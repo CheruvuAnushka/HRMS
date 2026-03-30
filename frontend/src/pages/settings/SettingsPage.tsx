@@ -1,0 +1,464 @@
+import { useEffect, useState } from 'react';
+import api from '../../services/api';
+import { Settings, Users, Shield, Plus, Edit2, Trash2, ChevronDown, Check, X } from 'lucide-react';
+
+//
+// ─── SETTINGS PAGE (Tabbed: Tenant / Roles / Users) ─────
+//
+
+export default function SettingsPage() {
+  const [tab, setTab] = useState<'tenant' | 'roles' | 'users'>('roles');
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <h1 className="text-2xl font-bold text-text-primary">Settings</h1>
+        <p className="text-sm text-text-muted">Manage tenant, roles, and users</p>
+      </div>
+
+      <div className="flex gap-1 bg-surface-card border border-border rounded-lg p-1 w-fit">
+        {[
+          { key: 'tenant', label: 'Tenant', icon: Settings },
+          { key: 'roles', label: 'Roles & Permissions', icon: Shield },
+          { key: 'users', label: 'Users', icon: Users },
+        ].map((t) => (
+          <button key={t.key} onClick={() => setTab(t.key as any)}
+            className={`flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-all
+              ${tab === t.key ? 'bg-primary-600 text-white shadow-sm' : 'text-text-secondary hover:text-text-primary hover:bg-surface-hover'}`}>
+            <t.icon size={16} /> {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'tenant' && <TenantSettingsTab />}
+      {tab === 'roles' && <RolesTab />}
+      {tab === 'users' && <UsersTab />}
+    </div>
+  );
+}
+
+// ─── TENANT SETTINGS ────────────────────────
+
+function TenantSettingsTab() {
+  const [tenant, setTenant] = useState<any>(null);
+
+  useEffect(() => {
+    api.get('/org/tenant').then((r) => setTenant(r.data.data)).catch(console.error);
+  }, []);
+
+  if (!tenant) return <div className="animate-pulse h-40 bg-surface-card rounded-xl" />;
+
+  return (
+    <div className="bg-surface-card border border-border rounded-xl p-6 max-w-2xl">
+      <h3 className="text-lg font-semibold text-text-primary mb-4">Tenant Information</h3>
+      <div className="space-y-3">
+        <div>
+          <label className="text-sm text-text-muted">Name</label>
+          <p className="text-text-primary">{tenant.name}</p>
+        </div>
+        <div>
+          <label className="text-sm text-text-muted">Domain</label>
+          <p className="text-text-primary">{tenant.domain || '-'}</p>
+        </div>
+        <div>
+          <label className="text-sm text-text-muted">Created</label>
+          <p className="text-text-primary">{new Date(tenant.createdAt).toLocaleDateString()}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── ROLES TAB ───────────────────────────────
+
+function RolesTab() {
+  const [roles, setRoles] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [showForm, setShowForm] = useState(false);
+  const [editingRole, setEditingRole] = useState<any>(null);
+  const [allPerms, setAllPerms] = useState<{ all: string[]; grouped: Record<string, string[]> }>({ all: [], grouped: {} });
+
+  const fetchRoles = async () => {
+    setLoading(true);
+    try {
+      const [rolesRes, permsRes] = await Promise.all([
+        api.get('/roles'),
+        api.get('/roles/permissions'),
+      ]);
+      setRoles(rolesRes.data.data);
+      setAllPerms(permsRes.data.data);
+    } catch (err) { console.error(err); }
+    setLoading(false);
+  };
+
+  useEffect(() => { fetchRoles(); }, []);
+
+  const scopeColors: Record<string, string> = {
+    TENANT: 'bg-primary-500/20 text-primary-400',
+    COMPANY: 'bg-accent-500/20 text-accent-500',
+    OFFICE: 'bg-warning-500/20 text-warning-500',
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex justify-between items-center">
+        <h3 className="text-lg font-semibold text-text-primary">{roles.length} Roles</h3>
+        <button onClick={() => { setEditingRole(null); setShowForm(true); }}
+          className="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg text-sm hover:bg-primary-500 transition-colors">
+          <Plus size={16} /> Create Role
+        </button>
+      </div>
+
+      {loading ? (
+        <div className="space-y-3">{[1,2,3].map(i => <div key={i} className="h-16 bg-surface-card border border-border rounded-xl animate-pulse" />)}</div>
+      ) : (
+        <div className="space-y-3">
+          {roles.map((role) => (
+            <div key={role.id} className="bg-surface-card border border-border rounded-xl p-4 flex items-center justify-between">
+              <div className="flex items-center gap-4">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h4 className="font-medium text-text-primary">{role.name}</h4>
+                    {role.isSuperHR && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-danger-500/20 text-danger-500">SUPER HR</span>}
+                    {role.isSystem && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-text-muted/20 text-text-muted">SYSTEM</span>}
+                  </div>
+                  <div className="flex items-center gap-2 mt-1">
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${scopeColors[role.scope] || ''}`}>{role.scope}</span>
+                    <span className="text-xs text-text-muted">{role.description}</span>
+                    <span className="text-xs text-text-muted">• {role._count?.userRoles || 0} users</span>
+                  </div>
+                </div>
+              </div>
+              <div className="flex gap-2">
+                <button onClick={() => { setEditingRole(role); setShowForm(true); }}
+                  className="p-2 rounded-lg hover:bg-surface-hover text-text-muted"><Edit2 size={16} /></button>
+                {!role.isSystem && (
+                  <button onClick={async () => {
+                    if (confirm('Delete this role?')) {
+                      try { await api.delete(`/roles/${role.id}`); fetchRoles(); } catch (err: any) { alert(err.response?.data?.message || 'Failed'); }
+                    }
+                  }} className="p-2 rounded-lg hover:bg-surface-hover text-danger-500"><Trash2 size={16} /></button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {showForm && <RoleFormModal role={editingRole} allPerms={allPerms} onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchRoles(); }} />}
+    </div>
+  );
+}
+
+function RoleFormModal({ role, allPerms, onClose, onSuccess }: { role: any; allPerms: any; onClose: () => void; onSuccess: () => void }) {
+  const isEdit = !!role;
+  const [form, setForm] = useState({
+    name: role?.name || '',
+    description: role?.description || '',
+    scope: role?.scope || 'COMPANY',
+    isSuperHR: role?.isSuperHR || false,
+    permissions: (role?.permissions as string[]) || [],
+  });
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const togglePerm = (perm: string) => {
+    setForm((f) => ({
+      ...f,
+      permissions: f.permissions.includes(perm) ? f.permissions.filter((p) => p !== perm) : [...f.permissions, perm],
+    }));
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true); setError('');
+    try {
+      if (isEdit) await api.put(`/roles/${role.id}`, form);
+      else await api.post('/roles', form);
+      onSuccess();
+    } catch (err: any) { setError(err.response?.data?.message || 'Failed'); }
+    setLoading(false);
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-2xl p-6 shadow-2xl max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+        <h2 className="text-lg font-bold text-text-primary mb-4">{isEdit ? 'Edit Role' : 'Create Role'}</h2>
+        {error && <div className="mb-4 text-sm text-danger-500 bg-danger-50/10 border border-danger-500/30 rounded-lg p-3">{error}</div>}
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm text-text-secondary mb-1">Name *</label>
+              <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+            </div>
+            <div>
+              <label className="block text-sm text-text-secondary mb-1">Scope *</label>
+              <select value={form.scope} onChange={(e) => setForm({ ...form, scope: e.target.value })}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
+                <option value="TENANT">Tenant</option>
+                <option value="COMPANY">Company</option>
+                <option value="OFFICE">Office</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className="block text-sm text-text-secondary mb-1">Description</label>
+            <input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })}
+              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+          </div>
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" checked={form.isSuperHR} onChange={(e) => setForm({ ...form, isSuperHR: e.target.checked })}
+              className="w-4 h-4 rounded border-border text-primary-600 focus:ring-primary-500" />
+            <span className="text-sm text-text-primary">Super HR (full tenant-wide override)</span>
+          </label>
+
+          <div>
+            <label className="block text-sm text-text-secondary mb-2">Permissions</label>
+            <div className="space-y-3 max-h-60 overflow-y-auto">
+              {Object.entries(allPerms.grouped || {}).map(([module, perms]) => (
+                <div key={module} className="border border-border rounded-lg p-3">
+                  <p className="text-xs font-semibold text-text-muted uppercase mb-2">{module}</p>
+                  <div className="flex flex-wrap gap-2">
+                    {(perms as string[]).map((perm) => (
+                      <button key={perm} type="button" onClick={() => togglePerm(perm)}
+                        className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors
+                          ${form.permissions.includes(perm) ? 'bg-primary-600 text-white' : 'bg-surface text-text-muted border border-border hover:border-primary-500'}`}>
+                        {perm.split(':')[1]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-3 pt-2">
+            <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-text-secondary border border-border rounded-lg hover:bg-surface-hover">Cancel</button>
+            <button type="submit" disabled={loading} className="px-4 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-500 disabled:opacity-50">
+              {loading ? 'Saving...' : isEdit ? 'Update Role' : 'Create Role'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+// ─── USERS TAB ───────────────────────────────
+
+function UsersTab() {
+  const [users, setUsers] = useState<any[]>([]);
+  const [roles, setRoles] = useState<any[]>([]);
+  const [companies, setCompanies] = useState<any[]>([]);
+  const [offices, setOffices] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [assigningRole, setAssigningRole] = useState<string | null>(null);
+
+  const fetchAll = async () => {
+    setLoading(true);
+    try {
+      const [usersRes, rolesRes, companiesRes, officesRes] = await Promise.all([
+        api.get('/users'),
+        api.get('/roles'),
+        api.get('/org/companies'),
+        api.get('/org/offices'),
+      ]);
+      setUsers(usersRes.data.data);
+      setRoles(rolesRes.data.data);
+      setCompanies(companiesRes.data.data || []);
+      setOffices(officesRes.data.data || []);
+    } catch (err) { console.error(err); }
+    setLoading(false);
+  };
+
+  useEffect(() => { fetchAll(); }, []);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex justify-between items-center">
+        <h3 className="text-lg font-semibold text-text-primary">{users.length} Users</h3>
+        <button onClick={() => setShowCreateForm(true)}
+          className="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg text-sm hover:bg-primary-500 transition-colors">
+          <Plus size={16} /> Create User
+        </button>
+      </div>
+
+      {loading ? (
+        <div className="space-y-3">{[1,2,3].map(i => <div key={i} className="h-20 bg-surface-card border border-border rounded-xl animate-pulse" />)}</div>
+      ) : (
+        <div className="space-y-3">
+          {users.map((user) => (
+            <div key={user.id} className="bg-surface-card border border-border rounded-xl p-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-primary-400 to-primary-600 flex items-center justify-center text-white text-sm font-bold">
+                    {user.firstName[0]}{user.lastName[0]}
+                  </div>
+                  <div>
+                    <h4 className="font-medium text-text-primary">{user.firstName} {user.lastName}</h4>
+                    <p className="text-xs text-text-muted">{user.email}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${user.isActive ? 'bg-accent-500/20 text-accent-500' : 'bg-danger-500/20 text-danger-500'}`}>
+                    {user.isActive ? 'Active' : 'Inactive'}
+                  </span>
+                  <button onClick={() => setAssigningRole(user.id)}
+                    className="px-3 py-1.5 text-xs border border-border rounded-lg hover:bg-surface-hover text-text-secondary">
+                    + Assign Role
+                  </button>
+                </div>
+              </div>
+
+              {/* User's roles */}
+              {user.userRoles?.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {user.userRoles.map((ur: any) => (
+                    <div key={ur.id} className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface text-xs border border-border">
+                      <Shield size={12} className="text-primary-400" />
+                      <span className="text-text-primary font-medium">{ur.role.name}</span>
+                      {ur.role.scope !== 'TENANT' && <span className="text-text-muted">({ur.role.scope})</span>}
+                      <button onClick={async () => {
+                        if (confirm('Remove this role?')) {
+                          await api.delete(`/users/${user.id}/roles/${ur.id}`);
+                          fetchAll();
+                        }
+                      }} className="ml-1 text-danger-500 hover:text-danger-600"><X size={12} /></button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {showCreateForm && <CreateUserModal onClose={() => setShowCreateForm(false)} onSuccess={() => { setShowCreateForm(false); fetchAll(); }} />}
+      {assigningRole && <AssignRoleModal userId={assigningRole} roles={roles} companies={companies} offices={offices} onClose={() => setAssigningRole(null)} onSuccess={() => { setAssigningRole(null); fetchAll(); }} />}
+    </div>
+  );
+}
+
+function CreateUserModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
+  const [form, setForm] = useState({ email: '', password: '', firstName: '', lastName: '' });
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true); setError('');
+    try { await api.post('/users', form); onSuccess(); }
+    catch (err: any) { setError(err.response?.data?.message || 'Failed'); }
+    setLoading(false);
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-lg p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <h2 className="text-lg font-bold text-text-primary mb-4">Create User</h2>
+        {error && <div className="mb-4 text-sm text-danger-500 bg-danger-50/10 border border-danger-500/30 rounded-lg p-3">{error}</div>}
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm text-text-secondary mb-1">First Name *</label>
+              <input required value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+            </div>
+            <div>
+              <label className="block text-sm text-text-secondary mb-1">Last Name *</label>
+              <input required value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+            </div>
+          </div>
+          <div>
+            <label className="block text-sm text-text-secondary mb-1">Email *</label>
+            <input required type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })}
+              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+          </div>
+          <div>
+            <label className="block text-sm text-text-secondary mb-1">Password *</label>
+            <input required type="password" minLength={6} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })}
+              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+          </div>
+          <div className="flex justify-end gap-3 pt-2">
+            <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-text-secondary border border-border rounded-lg hover:bg-surface-hover">Cancel</button>
+            <button type="submit" disabled={loading} className="px-4 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-500 disabled:opacity-50">
+              {loading ? 'Creating...' : 'Create User'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function AssignRoleModal({ userId, roles, companies, offices, onClose, onSuccess }: any) {
+  const [roleId, setRoleId] = useState('');
+  const [companyId, setCompanyId] = useState('');
+  const [officeId, setOfficeId] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const selectedRole = roles.find((r: any) => r.id === roleId);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true); setError('');
+    try {
+      await api.post(`/users/${userId}/roles`, {
+        roleId,
+        companyId: companyId || null,
+        officeId: officeId || null,
+      });
+      onSuccess();
+    } catch (err: any) { setError(err.response?.data?.message || 'Failed'); }
+    setLoading(false);
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <h2 className="text-lg font-bold text-text-primary mb-4">Assign Role</h2>
+        {error && <div className="mb-4 text-sm text-danger-500 bg-danger-50/10 border border-danger-500/30 rounded-lg p-3">{error}</div>}
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-sm text-text-secondary mb-1">Role *</label>
+            <select required value={roleId} onChange={(e) => setRoleId(e.target.value)}
+              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
+              <option value="">Select role...</option>
+              {roles.map((r: any) => <option key={r.id} value={r.id}>{r.name} ({r.scope})</option>)}
+            </select>
+          </div>
+          {selectedRole && selectedRole.scope !== 'TENANT' && (
+            <div>
+              <label className="block text-sm text-text-secondary mb-1">Company</label>
+              <select value={companyId} onChange={(e) => setCompanyId(e.target.value)}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
+                <option value="">All companies</option>
+                {companies.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </div>
+          )}
+          {selectedRole && selectedRole.scope === 'OFFICE' && (
+            <div>
+              <label className="block text-sm text-text-secondary mb-1">Office</label>
+              <select value={officeId} onChange={(e) => setOfficeId(e.target.value)}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
+                <option value="">All offices</option>
+                {offices.map((o: any) => <option key={o.id} value={o.id}>{o.name}</option>)}
+              </select>
+            </div>
+          )}
+          <div className="flex justify-end gap-3 pt-2">
+            <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-text-secondary border border-border rounded-lg hover:bg-surface-hover">Cancel</button>
+            <button type="submit" disabled={loading || !roleId} className="px-4 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-500 disabled:opacity-50">
+              {loading ? 'Assigning...' : 'Assign Role'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

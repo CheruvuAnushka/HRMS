@@ -1,0 +1,142 @@
+import { Router } from 'express';
+import { authenticate } from '../../middleware/auth';
+import { loadPermissions, requirePermission, getTenantFilter } from '../../middleware/rbac';
+import { validate } from '../../middleware/validate';
+import { sendSuccess, sendCreated, sendPaginated } from '../../utils/response';
+import { parsePagination } from '../../utils/pagination';
+import { orgService } from './org.service';
+import {
+  createCompanySchema, updateCompanySchema,
+  createOfficeSchema, updateOfficeSchema,
+  createDepartmentSchema, updateDepartmentSchema,
+  createDesignationSchema, updateDesignationSchema,
+} from './org.validators';
+
+const router = Router();
+router.use(authenticate, loadPermissions);
+
+// ─── TENANT ──────────────────────────────────
+
+router.get('/tenant', async (req, res) => {
+  const tenant = await orgService.getTenant(req.user!.tenantId);
+  sendSuccess(res, tenant);
+});
+
+router.put('/tenant/settings', requirePermission('tenant:manage'), async (req, res) => {
+  const tenant = await orgService.updateTenantSettings(req.user!.tenantId, req.body.settings);
+  sendSuccess(res, tenant, 200, 'Settings updated');
+});
+
+// ─── COMPANIES ───────────────────────────────
+
+router.get('/companies', async (req, res) => {
+  const pagination = parsePagination(req.query as any);
+  const { data, total } = await orgService.getCompanies(req.user!.tenantId, pagination, req.query.search as string);
+  sendPaginated(res, data, total, pagination.page, pagination.pageSize);
+});
+
+router.post('/companies', requirePermission('company:create'), validate(createCompanySchema), async (req, res) => {
+  const company = await orgService.createCompany(req.user!.tenantId, req.body);
+  sendCreated(res, company);
+});
+
+router.get('/companies/:id', async (req, res) => {
+  const company = await orgService.getCompanyById(req.user!.tenantId, req.params.id);
+  sendSuccess(res, company);
+});
+
+router.put('/companies/:id', requirePermission('company:edit'), validate(updateCompanySchema), async (req, res) => {
+  const company = await orgService.updateCompany(req.user!.tenantId, req.params.id, req.body);
+  sendSuccess(res, company, 200, 'Company updated');
+});
+
+router.delete('/companies/:id', requirePermission('company:delete'), async (req, res) => {
+  await orgService.deleteCompany(req.user!.tenantId, req.params.id);
+  sendSuccess(res, null, 200, 'Company deactivated');
+});
+
+// ─── OFFICES ─────────────────────────────────
+
+router.get('/offices', async (req, res) => {
+  const pagination = parsePagination(req.query as any);
+  const { data, total } = await orgService.getOffices(
+    req.user!.tenantId,
+    req.query.companyId as string,
+    pagination,
+    req.query.search as string
+  );
+  sendPaginated(res, data, total, pagination.page, pagination.pageSize);
+});
+
+router.post('/offices', requirePermission('office:create'), validate(createOfficeSchema), async (req, res) => {
+  const office = await orgService.createOffice(req.user!.tenantId, req.body);
+  sendCreated(res, office);
+});
+
+router.get('/offices/:id', async (req, res) => {
+  const office = await orgService.getOfficeById(req.user!.tenantId, req.params.id);
+  sendSuccess(res, office);
+});
+
+router.put('/offices/:id', requirePermission('office:edit'), validate(updateOfficeSchema), async (req, res) => {
+  const office = await orgService.updateOffice(req.user!.tenantId, req.params.id, req.body);
+  sendSuccess(res, office, 200, 'Office updated');
+});
+
+router.delete('/offices/:id', requirePermission('office:delete'), async (req, res) => {
+  await orgService.deleteOffice(req.user!.tenantId, req.params.id);
+  sendSuccess(res, null, 200, 'Office deactivated');
+});
+
+// ─── DEPARTMENTS ─────────────────────────────
+
+router.get('/departments', async (req, res) => {
+  const pagination = parsePagination(req.query as any);
+  const { data, total } = await orgService.getDepartments(
+    req.user!.tenantId,
+    req.query.companyId as string,
+    req.query.officeId as string,
+    pagination,
+    req.query.search as string
+  );
+  sendPaginated(res, data, total, pagination.page, pagination.pageSize);
+});
+
+router.post('/departments', requirePermission('department:create'), validate(createDepartmentSchema), async (req, res) => {
+  const dept = await orgService.createDepartment(req.user!.tenantId, req.body);
+  sendCreated(res, dept);
+});
+
+router.put('/departments/:id', requirePermission('department:edit'), validate(updateDepartmentSchema), async (req, res) => {
+  const dept = await orgService.updateDepartment(req.user!.tenantId, req.params.id, req.body);
+  sendSuccess(res, dept, 200, 'Department updated');
+});
+
+router.delete('/departments/:id', requirePermission('department:delete'), async (req, res) => {
+  await orgService.deleteDepartment(req.user!.tenantId, req.params.id);
+  sendSuccess(res, null, 200, 'Department deactivated');
+});
+
+// ─── DESIGNATIONS ────────────────────────────
+
+router.get('/designations', async (req, res) => {
+  const designations = await orgService.getDesignations(req.user!.tenantId, req.query.search as string);
+  sendSuccess(res, designations);
+});
+
+router.post('/designations', requirePermission('designation:create'), validate(createDesignationSchema), async (req, res) => {
+  const designation = await orgService.createDesignation(req.user!.tenantId, req.body);
+  sendCreated(res, designation);
+});
+
+router.put('/designations/:id', requirePermission('designation:edit'), validate(updateDesignationSchema), async (req, res) => {
+  const designation = await orgService.updateDesignation(req.user!.tenantId, req.params.id, req.body);
+  sendSuccess(res, designation, 200, 'Designation updated');
+});
+
+router.delete('/designations/:id', requirePermission('designation:delete'), async (req, res) => {
+  await orgService.deleteDesignation(req.user!.tenantId, req.params.id);
+  sendSuccess(res, null, 200, 'Designation deactivated');
+});
+
+export default router;

@@ -1,0 +1,264 @@
+import prisma from '../../config/database';
+import { NotFoundError } from '../../utils/errors';
+import { PaginationParams } from '../../utils/pagination';
+import { EmployeeStatus } from '@prisma/client';
+
+const employeeIncludes = {
+  office: { select: { id: true, name: true, company: { select: { id: true, name: true } } } },
+  department: { select: { id: true, name: true } },
+  designation: { select: { id: true, name: true } },
+  reportingManager: { select: { id: true, firstName: true, lastName: true, employeeCode: true } },
+};
+
+export const employeeService = {
+  async create(tenantId: string, data: any) {
+    const employee = await prisma.employee.create({
+      data: {
+        tenantId,
+        ...data,
+        joiningDate: data.joiningDate ? new Date(data.joiningDate) : undefined,
+        dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : undefined,
+      },
+      include: employeeIncludes,
+    });
+
+    // If primaryCompanyId, create EmployeeCompany junction
+    if (data.primaryCompanyId) {
+      await prisma.employeeCompany.create({
+        data: {
+          employeeId: employee.id,
+          companyId: data.primaryCompanyId,
+          isPrimary: true,
+        },
+      });
+    }
+
+    // Create initial history record
+    await prisma.employeeHistory.create({
+      data: {
+        employeeId: employee.id,
+        fieldChanged: 'CREATED',
+        newValue: JSON.stringify({ status: 'ACTIVE' }),
+        effectiveDate: new Date(),
+      },
+    });
+
+    return employee;
+  },
+
+  async getAll(
+    tenantId: string,
+    pagination: PaginationParams,
+    filters: {
+      search?: string;
+      companyId?: string;
+      officeId?: string;
+      departmentId?: string;
+      status?: EmployeeStatus;
+    }
+  ) {
+    const where: any = { tenantId, isActive: true };
+
+    if (filters.search) {
+      where.OR = [
+        { firstName: { contains: filters.search, mode: 'insensitive' } },
+        { lastName: { contains: filters.search, mode: 'insensitive' } },
+        { employeeCode: { contains: filters.search, mode: 'insensitive' } },
+        { email: { contains: filters.search, mode: 'insensitive' } },
+      ];
+    }
+    if (filters.companyId) where.primaryCompanyId = filters.companyId;
+    if (filters.officeId) where.officeId = filters.officeId;
+    if (filters.departmentId) where.departmentId = filters.departmentId;
+    if (filters.status) where.status = filters.status;
+
+    const [data, total] = await Promise.all([
+      prisma.employee.findMany({
+        where,
+        skip: pagination.skip,
+        take: pagination.take,
+        orderBy: { firstName: 'asc' },
+        include: employeeIncludes,
+      }),
+      prisma.employee.count({ where }),
+    ]);
+
+    return { data, total };
+  },
+
+  async getById(tenantId: string, id: string) {
+    const employee = await prisma.employee.findFirst({
+      where: { id, tenantId },
+      include: {
+        ...employeeIncludes,
+        directReports: { select: { id: true, firstName: true, lastName: true, employeeCode: true, designationId: true } },
+        employeeCompanies: { include: { company: { select: { id: true, name: true } } } },
+        user: { select: { id: true, email: true } },
+      },
+    });
+    if (!employee) throw new NotFoundError('Employee');
+    return employee;
+  },
+
+  async update(tenantId: string, id: string, data: any, changedBy?: string) {
+    const existing = await this.getById(tenantId, id);
+
+    // Track changes for history
+    const changes: Array<{ field: string; oldValue: any; newValue: any }> = [];
+    for (const [key, value] of Object.entries(data)) {
+      if ((existing as any)[key] !== value && value !== undefined) {
+        changes.push({ field: key, oldValue: (existing as any)[key], newValue: value });
+      }
+    }
+
+    const updated = await prisma.employee.update({
+      where: { id },
+      data: {
+        ...data,
+        joiningDate: data.joiningDate ? new Date(data.joiningDate) : undefined,
+        dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : undefined,
+      },
+      include: employeeIncludes,
+    });
+
+    // Record in history
+    for (const change of changes) {
+      await prisma.employeeHistory.create({
+        data: {
+          employeeId: id,
+          fieldChanged: change.field,
+          oldValue: String(change.oldValue ?? ''),
+          newValue: String(change.newValue ?? ''),
+          changedBy,
+        },
+      });
+    }
+
+    return updated;
+  },
+
+  async transfer(tenantId: string, id: string, data: any, changedBy?: string) {
+    const employee = await this.getById(tenantId, id);
+    const transferFields = ['officeId', 'departmentId', 'primaryCompanyId', 'designationId', 'reportingManagerId'];
+
+    const updates: any = {};
+    for (const field of transferFields) {
+      if (data[field] !== undefined) {
+        updates[field] = data[field];
+
+        await prisma.employeeHistory.create({
+          data: {
+            employeeId: id,
+            fieldChanged: `TRANSFER_${field.toUpperCase()}`,
+            oldValue: String((employee as any)[field] ?? ''),
+            newValue: String(data[field] ?? ''),
+            effectiveDate: data.effectiveDate ? new Date(data.effectiveDate) : new Date(),
+            changedBy,
+            remarks: data.remarks,
+          },
+        });
+      }
+    }
+
+    // Update company junction if company changed
+    if (data.primaryCompanyId && data.primaryCompanyId !== employee.primaryCompanyId) {
+      // Set old primary to non-primary
+      if (employee.primaryCompanyId) {
+        await prisma.employeeCompany.updateMany({
+          where: { employeeId: id, companyId: employee.primaryCompanyId },
+          data: { isPrimary: false, endDate: new Date() },
+        });
+      }
+      // Create or update new primary
+      await prisma.employeeCompany.upsert({
+        where: { employeeId_companyId: { employeeId: id, companyId: data.primaryCompanyId } },
+        create: { employeeId: id, companyId: data.primaryCompanyId, isPrimary: true },
+        update: { isPrimary: true, endDate: null },
+      });
+    }
+
+    return prisma.employee.update({
+      where: { id },
+      data: updates,
+      include: employeeIncludes,
+    });
+  },
+
+  async initiateExit(tenantId: string, id: string, data: any, changedBy?: string) {
+    await this.getById(tenantId, id);
+
+    const updated = await prisma.employee.update({
+      where: { id },
+      data: {
+        status: 'ON_NOTICE',
+        exitDate: new Date(data.exitDate),
+        exitReason: data.exitReason,
+        lastWorkingDay: data.lastWorkingDay ? new Date(data.lastWorkingDay) : undefined,
+      },
+      include: employeeIncludes,
+    });
+
+    await prisma.employeeHistory.create({
+      data: {
+        employeeId: id,
+        fieldChanged: 'EXIT_INITIATED',
+        newValue: JSON.stringify({ exitDate: data.exitDate, reason: data.exitReason }),
+        changedBy,
+        remarks: data.remarks,
+      },
+    });
+
+    return updated;
+  },
+
+  async completeExit(tenantId: string, id: string, changedBy?: string) {
+    const updated = await prisma.employee.update({
+      where: { id },
+      data: { status: 'EXITED', isActive: false },
+      include: employeeIncludes,
+    });
+
+    await prisma.employeeHistory.create({
+      data: {
+        employeeId: id,
+        fieldChanged: 'EXIT_COMPLETED',
+        newValue: 'EXITED',
+        changedBy,
+      },
+    });
+
+    return updated;
+  },
+
+  async getHistory(tenantId: string, employeeId: string) {
+    return prisma.employeeHistory.findMany({
+      where: { employeeId, employee: { tenantId } },
+      orderBy: { createdAt: 'desc' },
+    });
+  },
+
+  async getDirectReports(tenantId: string, managerId: string) {
+    return prisma.employee.findMany({
+      where: { tenantId, reportingManagerId: managerId, isActive: true },
+      include: employeeIncludes,
+    });
+  },
+
+  // Dashboard stats
+  async getDashboardStats(tenantId: string) {
+    const [totalEmployees, activeEmployees, onNotice, departments, recentJoiners] = await Promise.all([
+      prisma.employee.count({ where: { tenantId } }),
+      prisma.employee.count({ where: { tenantId, status: 'ACTIVE' } }),
+      prisma.employee.count({ where: { tenantId, status: 'ON_NOTICE' } }),
+      prisma.department.count({ where: { company: { tenantId }, isActive: true } }),
+      prisma.employee.findMany({
+        where: { tenantId, status: 'ACTIVE' },
+        orderBy: { joiningDate: 'desc' },
+        take: 5,
+        select: { id: true, firstName: true, lastName: true, joiningDate: true, employeeCode: true },
+      }),
+    ]);
+
+    return { totalEmployees, activeEmployees, onNotice, departments, recentJoiners };
+  },
+};

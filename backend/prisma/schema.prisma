@@ -1,0 +1,1135 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── ENUMS ───────────────────────────────────────────────
+
+enum RoleScope {
+  TENANT
+  COMPANY
+  OFFICE
+}
+
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+  INTERN
+  PROBATION
+}
+
+enum EmployeeStatus {
+  ACTIVE
+  INACTIVE
+  ON_NOTICE
+  EXITED
+  SUSPENDED
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+  PREFER_NOT_TO_SAY
+}
+
+enum MaritalStatus {
+  SINGLE
+  MARRIED
+  DIVORCED
+  WIDOWED
+}
+
+enum WorkflowStatus {
+  DRAFT
+  SUBMITTED
+  RM_APPROVED
+  HR_APPROVED
+  COMPLETED
+  REJECTED
+  CANCELLED
+}
+
+enum JobOpeningStatus {
+  DRAFT
+  OPEN
+  CLOSED
+  ON_HOLD
+}
+
+enum ApplicantStatus {
+  NEW
+  SHORTLISTED
+  REJECTED
+  HIRED
+  WITHDRAWN
+}
+
+enum OfferLetterStatus {
+  DRAFT
+  SENT
+  ACCEPTED
+  REJECTED
+  EXPIRED
+}
+
+enum OnboardingStatus {
+  INITIATED
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum LeaveUnit {
+  FULL_DAY
+  FIRST_HALF
+  SECOND_HALF
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  HALF_DAY
+  ON_LEAVE
+  HOLIDAY
+  WEEK_OFF
+}
+
+enum AssetCondition {
+  NEW
+  GOOD
+  FAIR
+  DAMAGED
+  LOST
+}
+
+enum NotificationType {
+  INFO
+  WARNING
+  SUCCESS
+  ACTION_REQUIRED
+}
+
+enum ReviewCycle {
+  ANNUAL
+  BI_ANNUAL
+  QUARTERLY
+}
+
+enum AppraisalStatus {
+  DRAFT
+  SELF_ASSESSMENT
+  MANAGER_REVIEW
+  HR_REVIEW
+  FINALIZED
+}
+
+// ─── TENANT & ORGANIZATION ──────────────────────────────
+
+model Tenant {
+  id        String   @id @default(uuid())
+  name      String
+  domain    String?  @unique
+  isActive  Boolean  @default(true)
+  settings  Json?    // Tenant-level configurable settings
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  companies     Company[]
+  users         User[]
+  employees     Employee[]
+  roles         Role[]
+  leaveTypes    LeaveType[]
+  expenseTypes  ExpenseType[]
+  holidays      Holiday[]
+  notifications Notification[]
+  auditLogs     AuditLog[]
+  assets        Asset[]
+  reviewCycles  PerformanceReview[]
+
+  @@map("tenants")
+}
+
+model Company {
+  id        String   @id @default(uuid())
+  tenantId  String
+  name      String
+  code      String?
+  address   String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant          Tenant            @relation(fields: [tenantId], references: [id])
+  offices         Office[]
+  departments     Department[]
+  employeeCompany EmployeeCompany[]
+  holidays        Holiday[]
+  salaryStructures SalaryStructure[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+  @@map("companies")
+}
+
+model Office {
+  id              String   @id @default(uuid())
+  companyId       String
+  name            String
+  code            String?
+  address         String?
+  city            String?
+  state           String?
+  country         String?
+  latitude        Float?
+  longitude       Float?
+  geofenceRadius  Int?     @default(500) // meters, configurable
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  company     Company      @relation(fields: [companyId], references: [id])
+  departments Department[]
+  employees   Employee[]
+  holidays    Holiday[]
+  shifts      Shift[]
+
+  @@index([companyId])
+  @@map("offices")
+}
+
+model Department {
+  id        String   @id @default(uuid())
+  companyId String
+  officeId  String?  // null = company-level department
+  name      String
+  code      String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company    Company     @relation(fields: [companyId], references: [id])
+  office     Office?     @relation(fields: [officeId], references: [id])
+  employees  Employee[]
+  jobOpenings JobOpening[]
+
+  @@index([companyId])
+  @@index([officeId])
+  @@map("departments")
+}
+
+// ─── USER & AUTH ────────────────────────────────────────
+
+model User {
+  id             String   @id @default(uuid())
+  tenantId       String
+  email          String
+  passwordHash   String
+  firstName      String
+  lastName       String
+  isActive       Boolean  @default(true)
+  refreshToken   String?
+  lastLoginAt    DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  tenant         Tenant     @relation(fields: [tenantId], references: [id])
+  employee       Employee?
+  userRoles      UserRole[]
+  auditLogs      AuditLog[]
+  interviewFeedback InterviewFeedback[]
+
+  @@unique([tenantId, email])
+  @@index([tenantId])
+  @@map("users")
+}
+
+model Role {
+  id          String    @id @default(uuid())
+  tenantId    String
+  name        String
+  description String?
+  scope       RoleScope
+  isSuperHR   Boolean   @default(false) // Tenant-configurable super override
+  isSystem    Boolean   @default(false) // Cannot be deleted
+  permissions Json?     // Array of permission strings
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  tenant    Tenant     @relation(fields: [tenantId], references: [id])
+  userRoles UserRole[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@map("roles")
+}
+
+model UserRole {
+  id        String   @id @default(uuid())
+  userId    String
+  roleId    String
+  companyId String?  // Scope context: null for tenant-scoped
+  officeId  String?  // Scope context: null for tenant/company-scoped
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+  role Role @relation(fields: [roleId], references: [id])
+
+  @@unique([userId, roleId, companyId, officeId])
+  @@index([userId])
+  @@map("user_roles")
+}
+
+// ─── EMPLOYEE ───────────────────────────────────────────
+
+model Employee {
+  id                String         @id @default(uuid())
+  tenantId          String
+  userId            String?        @unique
+  employeeCode      String?
+  firstName         String
+  lastName          String
+  email             String?
+  phone             String?
+  dateOfBirth       DateTime?
+  gender            Gender?
+  maritalStatus     MaritalStatus?
+  bloodGroup        String?
+  nationality       String?
+  currentAddress    String?
+  permanentAddress  String?
+
+  // Primary assignment
+  primaryCompanyId  String?
+  officeId          String?
+  departmentId      String?
+  designationId     String?
+  reportingManagerId String?
+
+  // Employment info
+  employmentType    EmploymentType @default(FULL_TIME)
+  status            EmployeeStatus @default(ACTIVE)
+  joiningDate       DateTime?
+  confirmationDate  DateTime?
+  probationEndDate  DateTime?
+  exitDate          DateTime?
+  exitReason        String?
+  lastWorkingDay    DateTime?
+  noticePeriodDays  Int?           @default(30)
+
+  // Sensitive fields (encrypted values stored as text)
+  panNumber         String?
+  aadharNumber      String?
+  bankAccountNumber String?
+  bankName          String?
+  bankIfsc          String?
+
+  profileImageUrl   String?
+  isActive          Boolean        @default(true)
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  tenant            Tenant         @relation(fields: [tenantId], references: [id])
+  user              User?          @relation(fields: [userId], references: [id])
+  office            Office?        @relation(fields: [officeId], references: [id])
+  department        Department?    @relation(fields: [departmentId], references: [id])
+  designation       Designation?   @relation(fields: [designationId], references: [id])
+  reportingManager  Employee?      @relation("ReportingStructure", fields: [reportingManagerId], references: [id])
+  directReports     Employee[]     @relation("ReportingStructure")
+
+  employeeCompanies EmployeeCompany[]
+  employeeHistory   EmployeeHistory[]
+  attendances       Attendance[]
+  attendanceRequests AttendanceRequest[]
+  leaveAllocations  LeaveAllocation[]
+  leaveApplications LeaveApplication[]
+  shiftAssignments  ShiftAssignment[]
+  documents         Document[]
+  employeeAssets    EmployeeAsset[]
+  travelRequests    TravelRequest[]
+  expenseClaims     ExpenseClaim[]
+  advanceSalaries   AdvanceSalary[]
+  salaryAssignments SalaryStructureAssignment[]
+  salarySlips       SalarySlip[]
+  salaryRevisions   SalaryRevision[]
+  goals             Goal[]
+  performanceReviews PerformanceReview[] @relation("ReviewEmployee")
+  reviewsAsManager  PerformanceReview[] @relation("ReviewManager")
+  notifications     Notification[]
+  onboardings       Onboarding[]
+
+  @@unique([tenantId, employeeCode])
+  @@index([tenantId])
+  @@index([officeId])
+  @@index([departmentId])
+  @@index([primaryCompanyId])
+  @@index([reportingManagerId])
+  @@map("employees")
+}
+
+model Designation {
+  id        String   @id @default(uuid())
+  tenantId  String
+  name      String
+  level     Int?     // Seniority level for ordering
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  employees Employee[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@map("designations")
+}
+
+model EmployeeCompany {
+  id         String   @id @default(uuid())
+  employeeId String
+  companyId  String
+  isPrimary  Boolean  @default(false)
+  startDate  DateTime @default(now())
+  endDate    DateTime?
+  createdAt  DateTime @default(now())
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+  company  Company  @relation(fields: [companyId], references: [id])
+
+  @@unique([employeeId, companyId])
+  @@map("employee_companies")
+}
+
+model EmployeeHistory {
+  id            String   @id @default(uuid())
+  employeeId    String
+  fieldChanged  String
+  oldValue      String?
+  newValue      String?
+  effectiveDate DateTime @default(now())
+  changedBy     String?
+  remarks       String?
+  createdAt     DateTime @default(now())
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  @@index([employeeId])
+  @@map("employee_history")
+}
+
+// ─── RECRUITMENT ────────────────────────────────────────
+
+model JobOpening {
+  id           String           @id @default(uuid())
+  tenantId     String
+  companyId    String?
+  officeId     String?
+  departmentId String?
+  title        String
+  description  String?
+  requirements String?
+  positions    Int              @default(1)
+  status       JobOpeningStatus @default(DRAFT)
+  postedDate   DateTime?
+  closingDate  DateTime?
+  createdBy    String?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  department   Department? @relation(fields: [departmentId], references: [id])
+  applicants   Applicant[]
+
+  @@index([tenantId])
+  @@map("job_openings")
+}
+
+model Applicant {
+  id            String          @id @default(uuid())
+  tenantId      String
+  jobOpeningId  String?
+  firstName     String
+  lastName      String
+  email         String
+  phone         String?
+  resumeUrl     String?
+  coverLetter   String?
+  source        String?         // Website, referral, agency, etc.
+  status        ApplicantStatus @default(NEW)
+  notes         String?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  jobOpening      JobOpening?       @relation(fields: [jobOpeningId], references: [id])
+  interviewRounds InterviewRound[]
+  offerLetters    OfferLetter[]
+
+  @@index([tenantId])
+  @@index([jobOpeningId])
+  @@map("applicants")
+}
+
+model InterviewRound {
+  id           String   @id @default(uuid())
+  applicantId  String
+  roundNumber  Int
+  roundType    String?  // Technical, HR, Managerial, etc.
+  scheduledAt  DateTime?
+  location     String?
+  notes        String?
+  status       String   @default("SCHEDULED") // SCHEDULED, COMPLETED, CANCELLED
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  applicant  Applicant           @relation(fields: [applicantId], references: [id])
+  feedbacks  InterviewFeedback[]
+
+  @@index([applicantId])
+  @@map("interview_rounds")
+}
+
+model InterviewFeedback {
+  id               String   @id @default(uuid())
+  interviewRoundId String
+  interviewerId    String
+  rating           Int?     // 1-5
+  strengths        String?
+  weaknesses       String?
+  recommendation   String?  // HIRE, REJECT, NEXT_ROUND, ON_HOLD
+  comments         String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  interviewRound InterviewRound @relation(fields: [interviewRoundId], references: [id])
+  interviewer    User           @relation(fields: [interviewerId], references: [id])
+
+  @@index([interviewRoundId])
+  @@map("interview_feedbacks")
+}
+
+model OfferLetter {
+  id           String            @id @default(uuid())
+  tenantId     String
+  applicantId  String
+  designation  String?
+  department   String?
+  offeredCtc   String?           // Encrypted
+  joiningDate  DateTime?
+  expiryDate   DateTime?
+  status       OfferLetterStatus @default(DRAFT)
+  templateData Json?
+  createdBy    String?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  applicant   Applicant    @relation(fields: [applicantId], references: [id])
+  onboardings Onboarding[]
+
+  @@index([tenantId])
+  @@index([applicantId])
+  @@map("offer_letters")
+}
+
+// ─── ONBOARDING ─────────────────────────────────────────
+
+model Onboarding {
+  id            String           @id @default(uuid())
+  tenantId      String
+  employeeId    String?
+  offerLetterId String?
+  status        OnboardingStatus @default(INITIATED)
+  personalData  Json?
+  employmentData Json?
+  salaryData    String?          // Encrypted JSON
+  documentIds   String[]
+  completedAt   DateTime?
+  createdBy     String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  employee    Employee?   @relation(fields: [employeeId], references: [id])
+  offerLetter OfferLetter? @relation(fields: [offerLetterId], references: [id])
+
+  @@index([tenantId])
+  @@map("onboardings")
+}
+
+// ─── ATTENDANCE ─────────────────────────────────────────
+
+model Shift {
+  id                String   @id @default(uuid())
+  tenantId          String
+  officeId          String?
+  name              String
+  startTime         String   // "HH:mm" format
+  endTime           String   // "HH:mm" format
+  checkInBufferMin  Int      @default(15)
+  checkOutBufferMin Int      @default(15)
+  lateThresholdMin  Int      @default(30)
+  isDefault         Boolean  @default(false)
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  office           Office?           @relation(fields: [officeId], references: [id])
+  shiftAssignments ShiftAssignment[]
+
+  @@index([tenantId])
+  @@map("shifts")
+}
+
+model ShiftAssignment {
+  id         String    @id @default(uuid())
+  employeeId String
+  shiftId    String
+  startDate  DateTime
+  endDate    DateTime?
+  createdAt  DateTime  @default(now())
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+  shift    Shift    @relation(fields: [shiftId], references: [id])
+
+  @@index([employeeId])
+  @@map("shift_assignments")
+}
+
+model Attendance {
+  id             String           @id @default(uuid())
+  tenantId       String
+  employeeId     String
+  date           DateTime         @db.Date
+  status         AttendanceStatus @default(ABSENT)
+  checkInTime    DateTime?
+  checkOutTime   DateTime?
+  checkInLat     Float?
+  checkInLng     Float?
+  checkOutLat    Float?
+  checkOutLng    Float?
+  checkInImage   String?          // File path
+  checkOutImage  String?
+  deviceInfo     String?
+  lateMinutes    Int?
+  earlyLeaveMin  Int?
+  workingHours   Float?
+  remarks        String?
+  isManual       Boolean          @default(false)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  @@unique([employeeId, date])
+  @@index([tenantId])
+  @@index([employeeId, date])
+  @@map("attendances")
+}
+
+model AttendanceRequest {
+  id             String         @id @default(uuid())
+  tenantId       String
+  employeeId     String
+  date           DateTime       @db.Date
+  requestType    String         // CORRECTION, REGULARIZATION, WORK_FROM_HOME, OVERTIME
+  requestedStatus AttendanceStatus?
+  checkInTime    DateTime?
+  checkOutTime   DateTime?
+  reason         String
+  workflowStatus WorkflowStatus @default(DRAFT)
+  approvedBy     String?
+  approvedAt     DateTime?
+  rejectedBy     String?
+  rejectedAt     DateTime?
+  rejectionReason String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  @@index([tenantId])
+  @@index([employeeId])
+  @@map("attendance_requests")
+}
+
+// ─── LEAVE ──────────────────────────────────────────────
+
+model LeaveType {
+  id              String   @id @default(uuid())
+  tenantId        String
+  name            String
+  code            String
+  maxDaysPerYear  Int?
+  isCarryForward  Boolean  @default(false)
+  maxCarryForward Int?
+  isCompOff       Boolean  @default(false)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  tenant       Tenant            @relation(fields: [tenantId], references: [id])
+  allocations  LeaveAllocation[]
+  applications LeaveApplication[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+  @@map("leave_types")
+}
+
+model LeaveAllocation {
+  id           String   @id @default(uuid())
+  tenantId     String
+  employeeId   String
+  leaveTypeId  String
+  year         Int
+  allocated    Float
+  used         Float    @default(0)
+  carriedOver  Float    @default(0)
+  balance      Float    @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  employee  Employee  @relation(fields: [employeeId], references: [id])
+  leaveType LeaveType @relation(fields: [leaveTypeId], references: [id])
+
+  @@unique([employeeId, leaveTypeId, year])
+  @@index([tenantId])
+  @@index([employeeId])
+  @@map("leave_allocations")
+}
+
+model LeaveApplication {
+  id              String         @id @default(uuid())
+  tenantId        String
+  employeeId      String
+  leaveTypeId     String
+  startDate       DateTime       @db.Date
+  endDate         DateTime       @db.Date
+  totalDays       Float
+  leaveUnit       LeaveUnit      @default(FULL_DAY)
+  reason          String?
+  workflowStatus  WorkflowStatus @default(DRAFT)
+  approvedBy      String?
+  approvedAt      DateTime?
+  rejectedBy      String?
+  rejectedAt      DateTime?
+  rejectionReason String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  employee  Employee  @relation(fields: [employeeId], references: [id])
+  leaveType LeaveType @relation(fields: [leaveTypeId], references: [id])
+
+  @@index([tenantId])
+  @@index([employeeId])
+  @@map("leave_applications")
+}
+
+// ─── HOLIDAY ────────────────────────────────────────────
+
+model Holiday {
+  id          String   @id @default(uuid())
+  tenantId    String
+  companyId   String?
+  officeId    String?
+  name        String
+  date        DateTime @db.Date
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id])
+  company Company? @relation(fields: [companyId], references: [id])
+  office  Office?  @relation(fields: [officeId], references: [id])
+
+  @@index([tenantId])
+  @@index([date])
+  @@map("holidays")
+}
+
+// ─── TRAVEL & EXPENSE ───────────────────────────────────
+
+model TravelRequest {
+  id              String         @id @default(uuid())
+  tenantId        String
+  employeeId      String
+  purpose         String
+  destination     String?
+  travelStartDate DateTime       @db.Date
+  travelEndDate   DateTime       @db.Date
+  travelMode      String?        // Flight, Train, Bus, Car
+  accommodationNeeded Boolean    @default(false)
+  estimatedCost   Float?
+  advanceRequested Float?
+  workflowStatus  WorkflowStatus @default(DRAFT)
+  approvedBy      String?
+  approvedAt      DateTime?
+  approvedAmount  Float?
+  rejectedBy      String?
+  rejectionReason String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  employee     Employee      @relation(fields: [employeeId], references: [id])
+  expenseClaims ExpenseClaim[]
+
+  @@index([tenantId])
+  @@index([employeeId])
+  @@map("travel_requests")
+}
+
+model ExpenseType {
+  id        String   @id @default(uuid())
+  tenantId  String
+  name      String
+  code      String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant           @relation(fields: [tenantId], references: [id])
+  items  ExpenseClaimItem[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+  @@map("expense_types")
+}
+
+model ExpenseClaim {
+  id              String         @id @default(uuid())
+  tenantId        String
+  employeeId      String
+  travelRequestId String?
+  title           String
+  totalAmount     Float          @default(0)
+  approvedAmount  Float?
+  workflowStatus  WorkflowStatus @default(DRAFT)
+  approvedBy      String?
+  approvedAt      DateTime?
+  rejectedBy      String?
+  rejectionReason String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  employee      Employee          @relation(fields: [employeeId], references: [id])
+  travelRequest TravelRequest?    @relation(fields: [travelRequestId], references: [id])
+  items         ExpenseClaimItem[]
+
+  @@index([tenantId])
+  @@index([employeeId])
+  @@map("expense_claims")
+}
+
+model ExpenseClaimItem {
+  id             String   @id @default(uuid())
+  expenseClaimId String
+  expenseTypeId  String
+  description    String?
+  amount         Float
+  receiptUrl     String?
+  date           DateTime @db.Date
+  createdAt      DateTime @default(now())
+
+  expenseClaim ExpenseClaim @relation(fields: [expenseClaimId], references: [id], onDelete: Cascade)
+  expenseType  ExpenseType  @relation(fields: [expenseTypeId], references: [id])
+
+  @@index([expenseClaimId])
+  @@map("expense_claim_items")
+}
+
+model AdvanceSalary {
+  id              String         @id @default(uuid())
+  tenantId        String
+  employeeId      String
+  amount          String         // Encrypted
+  reason          String?
+  requestedMonth  String?        // "YYYY-MM"
+  workflowStatus  WorkflowStatus @default(DRAFT)
+  approvedBy      String?
+  approvedAt      DateTime?
+  approvedAmount  String?        // Encrypted
+  isSettled       Boolean        @default(false)
+  settledAt       DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  @@index([tenantId])
+  @@index([employeeId])
+  @@map("advance_salaries")
+}
+
+// ─── PAYROLL ────────────────────────────────────────────
+
+model SalaryStructure {
+  id          String   @id @default(uuid())
+  tenantId    String
+  companyId   String?
+  name        String
+  description String?
+  components  Json     // Array of { name, type: "earning"|"deduction", calcType: "fixed"|"percentage", value, baseComponent? }
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company     Company? @relation(fields: [companyId], references: [id])
+  assignments SalaryStructureAssignment[]
+
+  @@index([tenantId])
+  @@map("salary_structures")
+}
+
+model SalaryStructureAssignment {
+  id                String   @id @default(uuid())
+  employeeId        String
+  salaryStructureId String
+  baseSalary        String   // Encrypted - base amount for percentage calculations
+  effectiveFrom     DateTime
+  effectiveTo       DateTime?
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  employee        Employee        @relation(fields: [employeeId], references: [id])
+  salaryStructure SalaryStructure @relation(fields: [salaryStructureId], references: [id])
+
+  @@index([employeeId])
+  @@map("salary_structure_assignments")
+}
+
+model PayrollRun {
+  id           String   @id @default(uuid())
+  tenantId     String
+  companyId    String?
+  month        String   // "YYYY-MM"
+  status       String   @default("DRAFT") // DRAFT, PROCESSING, COMPLETED, CANCELLED
+  processedBy  String?
+  processedAt  DateTime?
+  totalEarnings String? // Encrypted
+  totalDeductions String? // Encrypted
+  totalNetPay  String?  // Encrypted
+  employeeCount Int?
+  remarks      String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  salarySlips SalarySlip[]
+
+  @@index([tenantId])
+  @@map("payroll_runs")
+}
+
+model SalarySlip {
+  id           String   @id @default(uuid())
+  tenantId     String
+  payrollRunId String
+  employeeId   String
+  month        String   // "YYYY-MM"
+  earnings     String   // Encrypted JSON: { componentName: amount }
+  deductions   String   // Encrypted JSON: { componentName: amount }
+  grossSalary  String   // Encrypted
+  totalDeductions String // Encrypted
+  netSalary    String   // Encrypted
+  lopDays      Float?   @default(0)
+  workingDays  Float?
+  paidDays     Float?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  payrollRun PayrollRun @relation(fields: [payrollRunId], references: [id])
+  employee   Employee   @relation(fields: [employeeId], references: [id])
+
+  @@unique([payrollRunId, employeeId])
+  @@index([tenantId])
+  @@index([employeeId])
+  @@map("salary_slips")
+}
+
+model SalaryRevision {
+  id              String   @id @default(uuid())
+  tenantId        String
+  employeeId      String
+  previousSalary  String   // Encrypted
+  revisedSalary   String   // Encrypted
+  effectiveDate   DateTime
+  reason          String?
+  revisedBy       String?
+  remarks         String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  @@index([tenantId])
+  @@index([employeeId])
+  @@map("salary_revisions")
+}
+
+// ─── DOCUMENTS ──────────────────────────────────────────
+
+model Document {
+  id           String   @id @default(uuid())
+  tenantId     String
+  employeeId   String
+  documentType String   // ID_PROOF, ADDRESS_PROOF, EDUCATION, OFFER_LETTER, NDA, etc.
+  name         String
+  filePath     String
+  fileSize     Int?
+  mimeType     String?
+  uploadedBy   String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  @@index([tenantId])
+  @@index([employeeId])
+  @@map("documents")
+}
+
+// ─── PERFORMANCE ────────────────────────────────────────
+
+model PerformanceReview {
+  id            String          @id @default(uuid())
+  tenantId      String
+  employeeId    String
+  reviewerId    String?         // Manager
+  cycle         ReviewCycle     @default(ANNUAL)
+  periodStart   DateTime
+  periodEnd     DateTime
+  status        AppraisalStatus @default(DRAFT)
+  selfRating    Float?
+  managerRating Float?
+  finalRating   Float?
+  selfComments  String?
+  managerComments String?
+  hrComments    String?
+  finalizedBy   String?
+  finalizedAt   DateTime?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id])
+  employee Employee  @relation("ReviewEmployee", fields: [employeeId], references: [id])
+  reviewer Employee? @relation("ReviewManager", fields: [reviewerId], references: [id])
+  goals    Goal[]
+
+  @@index([tenantId])
+  @@index([employeeId])
+  @@map("performance_reviews")
+}
+
+model Goal {
+  id           String   @id @default(uuid())
+  tenantId     String
+  employeeId   String
+  reviewId     String?
+  title        String
+  description  String?
+  targetValue  String?
+  achievedValue String?
+  weightage    Float?   @default(0)
+  selfScore    Float?
+  managerScore Float?
+  status       String   @default("NOT_STARTED") // NOT_STARTED, IN_PROGRESS, COMPLETED
+  dueDate      DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  employee Employee           @relation(fields: [employeeId], references: [id])
+  review   PerformanceReview? @relation(fields: [reviewId], references: [id])
+
+  @@index([tenantId])
+  @@index([employeeId])
+  @@map("goals")
+}
+
+// ─── ASSETS ─────────────────────────────────────────────
+
+model Asset {
+  id           String         @id @default(uuid())
+  tenantId     String
+  name         String
+  category     String         // LAPTOP, PHONE, ID_CARD, etc.
+  serialNumber String?
+  purchaseDate DateTime?
+  purchasePrice Float?
+  condition    AssetCondition @default(NEW)
+  isAvailable  Boolean        @default(true)
+  notes        String?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  tenant          Tenant          @relation(fields: [tenantId], references: [id])
+  employeeAssets  EmployeeAsset[]
+
+  @@index([tenantId])
+  @@map("assets")
+}
+
+model EmployeeAsset {
+  id           String    @id @default(uuid())
+  employeeId   String
+  assetId      String
+  assignedDate DateTime  @default(now())
+  returnDate   DateTime?
+  returnCondition AssetCondition?
+  notes        String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+  asset    Asset    @relation(fields: [assetId], references: [id])
+
+  @@index([employeeId])
+  @@index([assetId])
+  @@map("employee_assets")
+}
+
+// ─── NOTIFICATIONS ──────────────────────────────────────
+
+model Notification {
+  id         String           @id @default(uuid())
+  tenantId   String
+  employeeId String?
+  type       NotificationType @default(INFO)
+  title      String
+  message    String
+  link       String?
+  isRead     Boolean          @default(false)
+  readAt     DateTime?
+  createdAt  DateTime         @default(now())
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id])
+  employee Employee? @relation(fields: [employeeId], references: [id])
+
+  @@index([tenantId])
+  @@index([employeeId, isRead])
+  @@map("notifications")
+}
+
+// ─── AUDIT ──────────────────────────────────────────────
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  tenantId   String
+  userId     String?
+  action     String   // VIEW_SALARY, EDIT_SALARY, LOGIN, EXPORT_REPORT, etc.
+  entity     String?  // Table/model name
+  entityId   String?  // Record ID
+  oldValue   String?  // JSON or encrypted
+  newValue   String?  // JSON or encrypted
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  user   User?  @relation(fields: [userId], references: [id])
+
+  @@index([tenantId])
+  @@index([userId])
+  @@index([createdAt])
+  @@index([entity, entityId])
+  @@map("audit_logs")
+}

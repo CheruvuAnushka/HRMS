@@ -1,0 +1,74 @@
+import 'express-async-errors';
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import morgan from 'morgan';
+import path from 'path';
+import { env } from './config/env';
+import { errorHandler } from './middleware/errorHandler';
+
+// Route imports
+import authRoutes from './modules/auth/auth.routes';
+import orgRoutes from './modules/organization/org.routes';
+import employeeRoutes from './modules/employee/employee.routes';
+import leaveRoutes from './modules/leave/leave.routes';
+import attendanceRoutes from './modules/attendance/attendance.routes';
+import holidayRoutes from './modules/holidays/holiday.routes';
+import notificationRoutes from './modules/notifications/notification.routes';
+import auditRoutes from './modules/audit/audit.routes';
+import recruitmentRoutes from './modules/recruitment/recruitment.routes';
+import payrollRoutes from './modules/payroll/payroll.routes';
+import documentRoutes from './modules/documents/document.routes';
+import assetRoutes from './modules/assets/asset.routes';
+import travelExpenseRoutes from './modules/travel-expense/travel-expense.routes';
+import performanceRoutes from './modules/performance/performance.routes';
+import userRoutes from './modules/users/user.routes';
+import roleRoutes from './modules/roles/role.routes';
+import onboardingRoutes from './modules/onboarding/onboarding.routes';
+
+const app = express();
+
+// Global middleware
+app.use(helmet());
+app.use(cors({ origin: ['http://localhost:5173', 'http://localhost:3000'], credentials: true }));
+app.use(morgan('dev'));
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true }));
+
+// Serve uploaded files (protected in production)
+app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
+
+// Health check
+app.get('/api/health', (_req, res) => {
+  res.json({ status: 'ok', timestamp: new Date().toISOString() });
+});
+
+// API Routes
+app.use('/api/auth', authRoutes);
+app.use('/api/org', orgRoutes);
+app.use('/api/employees', employeeRoutes);
+app.use('/api/leave', leaveRoutes);
+app.use('/api/attendance', attendanceRoutes);
+app.use('/api/holidays', holidayRoutes);
+app.use('/api/notifications', notificationRoutes);
+app.use('/api/audit', auditRoutes);
+app.use('/api/recruitment', recruitmentRoutes);
+app.use('/api/payroll', payrollRoutes);
+app.use('/api/documents', documentRoutes);
+app.use('/api/assets', assetRoutes);
+app.use('/api/travel-expense', travelExpenseRoutes);
+app.use('/api/performance', performanceRoutes);
+app.use('/api/users', userRoutes);
+app.use('/api/roles', roleRoutes);
+app.use('/api/onboarding', onboardingRoutes);
+
+// Error handler (must be last)
+app.use(errorHandler);
+
+// Start server
+app.listen(env.PORT, () => {
+  console.log(`🚀 HRMS API server running on http://localhost:${env.PORT}`);
+  console.log(`📋 Environment: ${env.NODE_ENV}`);
+});
+
+export default app;

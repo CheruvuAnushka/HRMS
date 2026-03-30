@@ -1,0 +1,89 @@
+import { create } from 'zustand';
+import api from '../services/api';
+
+interface UserRole {
+  id: string;
+  name: string;
+  scope: string;
+  isSuperHR: boolean;
+  companyId?: string;
+  officeId?: string;
+}
+
+interface UserProfile {
+  id: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  tenantId: string;
+  tenantName: string;
+  employeeId?: string;
+  profileImageUrl?: string;
+  roles: UserRole[];
+  employee?: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    employeeCode?: string;
+    office?: { id: string; name: string; company?: { id: string; name: string } };
+    department?: { id: string; name: string };
+    designation?: { id: string; name: string };
+  };
+}
+
+interface AuthState {
+  user: UserProfile | null;
+  isAuthenticated: boolean;
+  isLoading: boolean;
+  login: (email: string, password: string) => Promise<void>;
+  logout: () => Promise<void>;
+  loadProfile: () => Promise<void>;
+  hasPermission: (perm: string) => boolean;
+  isSuperHR: () => boolean;
+}
+
+export const useAuthStore = create<AuthState>((set, get) => ({
+  user: null,
+  isAuthenticated: !!localStorage.getItem('accessToken'),
+  isLoading: false,
+
+  login: async (email: string, password: string) => {
+    const { data } = await api.post('/auth/login', { email, password });
+    const result = data.data;
+    localStorage.setItem('accessToken', result.accessToken);
+    localStorage.setItem('refreshToken', result.refreshToken);
+    set({ user: result.user, isAuthenticated: true });
+  },
+
+  logout: async () => {
+    try { await api.post('/auth/logout'); } catch {}
+    localStorage.removeItem('accessToken');
+    localStorage.removeItem('refreshToken');
+    set({ user: null, isAuthenticated: false });
+  },
+
+  loadProfile: async () => {
+    set({ isLoading: true });
+    try {
+      const { data } = await api.get('/auth/me');
+      set({ user: data.data, isAuthenticated: true, isLoading: false });
+    } catch {
+      localStorage.removeItem('accessToken');
+      localStorage.removeItem('refreshToken');
+      set({ user: null, isAuthenticated: false, isLoading: false });
+    }
+  },
+
+  hasPermission: (perm: string) => {
+    const user = get().user;
+    if (!user) return false;
+    if (user.roles.some((r) => r.isSuperHR)) return true;
+    return false; // Simplified; full permission check would need permissions in user response
+  },
+
+  isSuperHR: () => {
+    const user = get().user;
+    if (!user) return false;
+    return user.roles.some((r) => r.isSuperHR);
+  },
+}));

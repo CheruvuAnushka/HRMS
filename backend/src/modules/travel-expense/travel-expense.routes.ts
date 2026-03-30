@@ -1,0 +1,135 @@
+import { Router } from 'express';
+import { authenticate } from '../../middleware/auth';
+import { loadPermissions, requirePermission } from '../../middleware/rbac';
+import { sendSuccess, sendCreated, sendPaginated } from '../../utils/response';
+import { parsePagination } from '../../utils/pagination';
+import prisma from '../../config/database';
+
+const router = Router();
+router.use(authenticate, loadPermissions);
+
+// ─── TRAVEL REQUESTS ────────────────────────
+
+router.get('/travel-requests', async (req, res) => {
+  const pagination = parsePagination(req.query as any);
+  const where: any = { tenantId: req.user!.tenantId };
+  if (req.query.employeeId) where.employeeId = req.query.employeeId;
+  if (req.query.status) where.workflowStatus = req.query.status;
+
+  const [data, total] = await Promise.all([
+    prisma.travelRequest.findMany({
+      where, skip: pagination.skip, take: pagination.take,
+      orderBy: { createdAt: 'desc' },
+      include: { employee: { select: { id: true, firstName: true, lastName: true } } },
+    }),
+    prisma.travelRequest.count({ where }),
+  ]);
+  sendPaginated(res, data, total, pagination.page, pagination.pageSize);
+});
+
+router.post('/travel-requests', async (req, res) => {
+  const employee = await prisma.employee.findFirst({
+    where: { userId: req.user!.userId, tenantId: req.user!.tenantId },
+  });
+  if (!employee) return res.status(400).json({ success: false, message: 'No employee record found' });
+
+  const request = await prisma.travelRequest.create({
+    data: {
+      tenantId: req.user!.tenantId,
+      employeeId: employee.id,
+      ...req.body,
+      travelStartDate: new Date(req.body.travelStartDate),
+      travelEndDate: new Date(req.body.travelEndDate),
+      workflowStatus: 'SUBMITTED',
+    },
+  });
+  sendCreated(res, request);
+});
+
+router.put('/travel-requests/:id/status', requirePermission('travel:approve'), async (req, res) => {
+  const { status, approvedAmount, rejectionReason } = req.body;
+  const data: any = { workflowStatus: status };
+  if (status === 'REJECTED') { data.rejectedBy = req.user!.userId; data.rejectionReason = rejectionReason; }
+  else { data.approvedBy = req.user!.userId; data.approvedAt = new Date(); if (approvedAmount) data.approvedAmount = approvedAmount; }
+
+  const updated = await prisma.travelRequest.update({ where: { id: req.params.id }, data });
+  sendSuccess(res, updated);
+});
+
+// ─── EXPENSE TYPES ──────────────────────────
+
+router.get('/expense-types', async (req, res) => {
+  const types = await prisma.expenseType.findMany({
+    where: { tenantId: req.user!.tenantId, isActive: true },
+  });
+  sendSuccess(res, types);
+});
+
+router.post('/expense-types', requirePermission('expense:manage'), async (req, res) => {
+  const type = await prisma.expenseType.create({
+    data: { tenantId: req.user!.tenantId, ...req.body },
+  });
+  sendCreated(res, type);
+});
+
+// ─── EXPENSE CLAIMS ─────────────────────────
+
+router.get('/expense-claims', async (req, res) => {
+  const pagination = parsePagination(req.query as any);
+  const where: any = { tenantId: req.user!.tenantId };
+  if (req.query.employeeId) where.employeeId = req.query.employeeId;
+  if (req.query.status) where.workflowStatus = req.query.status;
+
+  const [data, total] = await Promise.all([
+    prisma.expenseClaim.findMany({
+      where, skip: pagination.skip, take: pagination.take,
+      orderBy: { createdAt: 'desc' },
+      include: {
+        employee: { select: { id: true, firstName: true, lastName: true } },
+        items: { include: { expenseType: { select: { name: true } } } },
+      },
+    }),
+    prisma.expenseClaim.count({ where }),
+  ]);
+  sendPaginated(res, data, total, pagination.page, pagination.pageSize);
+});
+
+router.post('/expense-claims', async (req, res) => {
+  const employee = await prisma.employee.findFirst({
+    where: { userId: req.user!.userId, tenantId: req.user!.tenantId },
+  });
+  if (!employee) return res.status(400).json({ success: false, message: 'No employee record found' });
+
+  const { items, ...claimData } = req.body;
+  const totalAmount = items?.reduce((sum: number, item: any) => sum + item.amount, 0) || 0;
+
+  const claim = await prisma.expenseClaim.create({
+    data: {
+      tenantId: req.user!.tenantId,
+      employeeId: employee.id,
+      ...claimData,
+      totalAmount,
+      workflowStatus: 'SUBMITTED',
+      items: items ? {
+        create: items.map((item: any) => ({
+          ...item,
+          date: new Date(item.date),
+        })),
+      } : undefined,
+    },
+    include: { items: true },
+  });
+  sendCreated(res, claim);
+});
+
+router.put('/expense-claims/:id/status', requirePermission('expense:approve'), async (req, res) => {
+  const { status, approvedAmount, rejectionReason } = req.body;
+  const data: any = { workflowStatus: status };
+  if (status === 'REJECTED') { data.rejectedBy = req.user!.userId; data.rejectionReason = rejectionReason; }
+  else { data.approvedBy = req.user!.userId; data.approvedAt = new Date(); if (approvedAmount !== undefined) data.approvedAmount = approvedAmount; }
+
+  const updated = await prisma.expenseClaim.update({ where: { id: req.params.id }, data });
+  sendSuccess(res, updated);
+});
+
+export default router;

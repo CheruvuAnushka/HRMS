@@ -1,0 +1,80 @@
+import { Router } from 'express';
+import { authenticate } from '../../middleware/auth';
+import { loadPermissions, requirePermission } from '../../middleware/rbac';
+import { validate } from '../../middleware/validate';
+import { sendSuccess, sendCreated, sendPaginated } from '../../utils/response';
+import { parsePagination } from '../../utils/pagination';
+import { employeeService } from './employee.service';
+import { createEmployeeSchema, updateEmployeeSchema, transferEmployeeSchema, exitEmployeeSchema } from './employee.validators';
+
+const router = Router();
+router.use(authenticate, loadPermissions);
+
+// GET /api/employees - List employees
+router.get('/', async (req, res) => {
+  const pagination = parsePagination(req.query as any);
+  const { data, total } = await employeeService.getAll(req.user!.tenantId, pagination, {
+    search: req.query.search as string,
+    companyId: req.query.companyId as string,
+    officeId: req.query.officeId as string,
+    departmentId: req.query.departmentId as string,
+    status: req.query.status as any,
+  });
+  sendPaginated(res, data, total, pagination.page, pagination.pageSize);
+});
+
+// GET /api/employees/dashboard - Dashboard stats
+router.get('/dashboard', async (req, res) => {
+  const stats = await employeeService.getDashboardStats(req.user!.tenantId);
+  sendSuccess(res, stats);
+});
+
+// POST /api/employees - Create employee
+router.post('/', requirePermission('employee:create'), validate(createEmployeeSchema), async (req, res) => {
+  const employee = await employeeService.create(req.user!.tenantId, req.body);
+  sendCreated(res, employee);
+});
+
+// GET /api/employees/:id - Get employee details
+router.get('/:id', async (req, res) => {
+  const employee = await employeeService.getById(req.user!.tenantId, req.params.id);
+  sendSuccess(res, employee);
+});
+
+// PUT /api/employees/:id - Update employee
+router.put('/:id', requirePermission('employee:edit'), validate(updateEmployeeSchema), async (req, res) => {
+  const employee = await employeeService.update(req.user!.tenantId, req.params.id, req.body, req.user!.userId);
+  sendSuccess(res, employee, 200, 'Employee updated');
+});
+
+// POST /api/employees/:id/transfer - Transfer employee
+router.post('/:id/transfer', requirePermission('employee:transfer'), validate(transferEmployeeSchema), async (req, res) => {
+  const employee = await employeeService.transfer(req.user!.tenantId, req.params.id, req.body, req.user!.userId);
+  sendSuccess(res, employee, 200, 'Employee transferred');
+});
+
+// POST /api/employees/:id/exit - Initiate exit
+router.post('/:id/exit', requirePermission('employee:exit'), validate(exitEmployeeSchema), async (req, res) => {
+  const employee = await employeeService.initiateExit(req.user!.tenantId, req.params.id, req.body, req.user!.userId);
+  sendSuccess(res, employee, 200, 'Exit initiated');
+});
+
+// POST /api/employees/:id/complete-exit - Complete exit
+router.post('/:id/complete-exit', requirePermission('employee:exit'), async (req, res) => {
+  const employee = await employeeService.completeExit(req.user!.tenantId, req.params.id, req.user!.userId);
+  sendSuccess(res, employee, 200, 'Exit completed');
+});
+
+// GET /api/employees/:id/history - Get employee history
+router.get('/:id/history', async (req, res) => {
+  const history = await employeeService.getHistory(req.user!.tenantId, req.params.id);
+  sendSuccess(res, history);
+});
+
+// GET /api/employees/:id/direct-reports - Get direct reports
+router.get('/:id/direct-reports', async (req, res) => {
+  const reports = await employeeService.getDirectReports(req.user!.tenantId, req.params.id);
+  sendSuccess(res, reports);
+});
+
+export default router;
