@@ -16,6 +16,7 @@ router.use(authenticate, loadPermissions);
 // ─── SHIFTS ──────────────────────────────────
 
 const createShiftSchema = z.object({
+  companyId: z.string().uuid().optional(),
   officeId: z.string().uuid().optional(),
   name: z.string().min(1),
   startTime: z.string().regex(/^\d{2}:\d{2}$/),
@@ -23,12 +24,17 @@ const createShiftSchema = z.object({
   checkInBufferMin: z.number().int().optional(),
   checkOutBufferMin: z.number().int().optional(),
   lateThresholdMin: z.number().int().optional(),
+  workingDays: z.array(z.number().int().min(0).max(6)).optional(),
   isDefault: z.boolean().optional(),
 });
 
 router.get('/shifts', async (req, res) => {
+  const { companyId } = req.query;
+  const filter: any = { tenantId: req.user!.tenantId, isActive: true };
+  if (companyId) filter.companyId = companyId;
+
   const shifts = await prisma.shift.findMany({
-    where: { tenantId: req.user!.tenantId, isActive: true },
+    where: filter,
     include: { office: { select: { id: true, name: true } } },
     orderBy: { name: 'asc' },
   });
@@ -59,11 +65,51 @@ router.post('/shift-assignments', requirePermission('attendance:manage'), async 
 router.post('/check-in', upload.single('selfie'), async (req, res) => {
   const employee = await prisma.employee.findFirst({
     where: { userId: req.user!.userId, tenantId: req.user!.tenantId },
+    include: { shiftAssignments: { include: { shift: true } } }
   });
   if (!employee) return res.status(400).json({ success: false, message: 'No employee record found' });
 
   const today = new Date();
   today.setHours(0, 0, 0, 0);
+
+  // SHIFT LOGIC: Prevent check-in if 2 hours before shift
+  // Simplified for demo: assume the first active shift assignment
+  const assignment = employee.shiftAssignments[0];
+  if (assignment?.shift) {
+    const [shiftHr, shiftMin] = assignment.shift.startTime.split(':').map(Number);
+    const shiftStart = new Date(today);
+    shiftStart.setHours(shiftHr, shiftMin, 0, 0);
+    const twoHoursBefore = new Date(shiftStart.getTime() - 2 * 60 * 60 * 1000);
+    if (new Date() < twoHoursBefore) {
+       return res.status(400).json({ success: false, message: 'You cannot check-in more than 2 hours before your shift starts.' });
+    }
+  }
+
+  const existing = await prisma.attendance.findUnique({
+    where: { employeeId_date: { employeeId: employee.id, date: today } }
+  });
+
+  if (existing && existing.checkOutTime) {
+      if (!employee.allowMultipleCheckIn) {
+         return res.status(400).json({ success: false, message: 'Multiple check-ins are not allowed for your profile.' });
+      }
+  }
+
+  let lateMinutes = 0;
+  let initialStatus: 'PRESENT' | 'HALF_DAY' | 'ABSENT' = 'PRESENT';
+  
+  if (assignment?.shift) {
+    const [shiftHr, shiftMin] = assignment.shift.startTime.split(':').map(Number);
+    const shiftStart = new Date(today);
+    shiftStart.setHours(shiftHr, shiftMin, 0, 0);
+    const lateThresholdMin = assignment.shift.lateThresholdMin || 0;
+    
+    // Check if check-in is late
+    if (new Date() > new Date(shiftStart.getTime() + lateThresholdMin * 60000)) {
+      lateMinutes = Math.floor((new Date().getTime() - shiftStart.getTime()) / 60000);
+      initialStatus = 'HALF_DAY';
+    }
+  }
 
   let imagePath: string | undefined;
   if (req.file) {
@@ -79,16 +125,20 @@ router.post('/check-in', upload.single('selfie'), async (req, res) => {
       tenantId: req.user!.tenantId,
       employeeId: employee.id,
       date: today,
-      status: 'PRESENT',
+      status: initialStatus,
+      lateMinutes: lateMinutes > 0 ? lateMinutes : undefined,
       checkInTime: new Date(),
       checkInLat: req.body.latitude ? parseFloat(req.body.latitude) : undefined,
       checkInLng: req.body.longitude ? parseFloat(req.body.longitude) : undefined,
       checkInImage: imagePath,
       deviceInfo: req.body.deviceInfo,
+      totalTimerSec: 0,
     },
     update: {
-      // If already checked in, this is an additional check-in (update if needed)
+      // If already checked in (and multiple allowed), reset checkInTime to now for tracking current session.
+      // Do not change status so we don't overwrite HALF_DAY from a late initial check-in.
       checkInTime: new Date(),
+      checkOutTime: null, // Clear checkout time to resume session
       checkInLat: req.body.latitude ? parseFloat(req.body.latitude) : undefined,
       checkInLng: req.body.longitude ? parseFloat(req.body.longitude) : undefined,
       checkInImage: imagePath,
@@ -101,6 +151,7 @@ router.post('/check-in', upload.single('selfie'), async (req, res) => {
 router.post('/check-out', upload.single('selfie'), async (req, res) => {
   const employee = await prisma.employee.findFirst({
     where: { userId: req.user!.userId, tenantId: req.user!.tenantId },
+    include: { shiftAssignments: { include: { shift: true } } }
   });
   if (!employee) return res.status(400).json({ success: false, message: 'No employee record found' });
 
@@ -111,6 +162,19 @@ router.post('/check-out', upload.single('selfie'), async (req, res) => {
     where: { employeeId_date: { employeeId: employee.id, date: today } },
   });
   if (!existing) return res.status(400).json({ success: false, message: 'No check-in found for today' });
+  if (existing.checkOutTime) return res.status(400).json({ success: false, message: 'Already checked out for the current session' });
+
+  // SHIFT LOGIC: Prevent check-out if 2 hours after shift ends
+  const assignment = employee.shiftAssignments[0];
+  if (assignment?.shift) {
+    const [shiftHr, shiftMin] = assignment.shift.endTime.split(':').map(Number);
+    const shiftEnd = new Date(today);
+    shiftEnd.setHours(shiftHr, shiftMin, 0, 0);
+    const twoHoursAfter = new Date(shiftEnd.getTime() + 2 * 60 * 60 * 1000);
+    if (new Date() > twoHoursAfter && !existing.isManual) {
+       return res.status(400).json({ success: false, message: 'You cannot manually check-out more than 2 hours after your shift ended.' });
+    }
+  }
 
   let imagePath: string | undefined;
   if (req.file) {
@@ -120,18 +184,48 @@ router.post('/check-out', upload.single('selfie'), async (req, res) => {
     imagePath = result.filePath;
   }
 
-  // Calculate working hours
+  // Calculate working hours and add to total time
   const checkIn = existing.checkInTime!;
   const checkOut = new Date();
-  const workingHours = (checkOut.getTime() - checkIn.getTime()) / (1000 * 60 * 60);
+  
+  // Calculate seconds for current session
+  const sessionSeconds = Math.floor((checkOut.getTime() - checkIn.getTime()) / 1000);
+  const newTotalSeconds = (existing.totalTimerSec || 0) + sessionSeconds;
+  
+  const workingHours = newTotalSeconds / 3600;
+
+  // SHIFT LOGIC: Early checkout
+  let earlyLeaveMin = existing.earlyLeaveMin || 0;
+  let newStatus = existing.status;
+
+  if (assignment?.shift) {
+    const [shiftHr, shiftMin] = assignment.shift.endTime.split(':').map(Number);
+    const shiftEnd = new Date(today);
+    shiftEnd.setHours(shiftHr, shiftMin, 0, 0);
+    
+    if (checkOut < shiftEnd) {
+      earlyLeaveMin = Math.floor((shiftEnd.getTime() - checkOut.getTime()) / 60000);
+      newStatus = 'HALF_DAY'; // Early checkout makes it half day
+    } else {
+      // If checkout is after shift ends, clear earlyLeaveMin. 
+      // Revert status to PRESENT only if they weren't late.
+      earlyLeaveMin = 0;
+      if (!existing.lateMinutes) {
+        newStatus = 'PRESENT';
+      }
+    }
+  }
 
   const attendance = await prisma.attendance.update({
     where: { id: existing.id },
     data: {
+      status: newStatus as any,
+      earlyLeaveMin: earlyLeaveMin > 0 ? earlyLeaveMin : null,
       checkOutTime: checkOut,
       checkOutLat: req.body.latitude ? parseFloat(req.body.latitude) : undefined,
       checkOutLng: req.body.longitude ? parseFloat(req.body.longitude) : undefined,
       checkOutImage: imagePath,
+      totalTimerSec: newTotalSeconds,
       workingHours: Math.round(workingHours * 100) / 100,
     },
   });
@@ -153,6 +247,19 @@ router.get('/', async (req, res) => {
     };
   }
   if (req.query.status) where.status = req.query.status;
+
+  const perms = (req as any).permissions;
+  if (!perms.isSuperHR && !perms.tenantScoped) {
+    const currentUserEmployee = await prisma.employee.findUnique({
+      where: { userId: req.user!.userId },
+      select: { id: true }
+    });
+    if (currentUserEmployee) {
+       where.employee = { OR: [{ id: currentUserEmployee.id }, { reportingManagerId: currentUserEmployee.id }] };
+    } else {
+       where.employeeId = 'NO_ACCESS';
+    }
+  }
 
   const [data, total] = await Promise.all([
     prisma.attendance.findMany({
@@ -221,6 +328,19 @@ router.get('/requests', async (req, res) => {
   if (req.query.employeeId) where.employeeId = req.query.employeeId;
   if (req.query.status) where.workflowStatus = req.query.status;
 
+  const perms = (req as any).permissions;
+  if (!perms.isSuperHR && !perms.tenantScoped) {
+    const currentUserEmployee = await prisma.employee.findUnique({
+      where: { userId: req.user!.userId },
+      select: { id: true }
+    });
+    if (currentUserEmployee) {
+       where.employee = { OR: [{ id: currentUserEmployee.id }, { reportingManagerId: currentUserEmployee.id }] };
+    } else {
+       where.employeeId = 'NO_ACCESS';
+    }
+  }
+
   const [data, total] = await Promise.all([
     prisma.attendanceRequest.findMany({
       where,
@@ -248,12 +368,135 @@ router.put('/requests/:id/status', requirePermission('attendance:approve'), asyn
     data.approvedAt = new Date();
   }
 
-  const updated = await prisma.attendanceRequest.update({
+  const updatedRequest = await prisma.attendanceRequest.update({
     where: { id: req.params.id },
     data,
     include: { employee: { select: { id: true, firstName: true, lastName: true } } },
   });
-  sendSuccess(res, updated);
+
+  // Automatically update Attendance record if approved
+  if (status === 'HR_APPROVED' || status === 'MANAGER_APPROVED') {
+    const updateData: any = {
+      isManual: true,
+      remarks: `Auto-updated via approved request: ${updatedRequest.requestType}`,
+    };
+    if (updatedRequest.requestedStatus) updateData.status = updatedRequest.requestedStatus;
+    if (updatedRequest.checkInTime) updateData.checkInTime = updatedRequest.checkInTime;
+    if (updatedRequest.checkOutTime) updateData.checkOutTime = updatedRequest.checkOutTime;
+
+    const createData = {
+      tenantId: updatedRequest.tenantId,
+      employeeId: updatedRequest.employeeId,
+      date: updatedRequest.date,
+      status: updatedRequest.requestedStatus || 'PRESENT',
+      checkInTime: updatedRequest.checkInTime,
+      checkOutTime: updatedRequest.checkOutTime,
+      isManual: true,
+      remarks: `Auto-updated via approved request: ${updatedRequest.requestType}`,
+    };
+
+    await prisma.attendance.upsert({
+      where: { 
+        employeeId_date: { 
+          employeeId: updatedRequest.employeeId, 
+          date: updatedRequest.date 
+        } 
+      },
+      create: createData,
+      update: updateData,
+    });
+  }
+
+  sendSuccess(res, updatedRequest);
+});
+// Get my attendance requests
+router.get('/requests/my', async (req, res) => {
+  const employee = await prisma.employee.findFirst({
+    where: { userId: req.user!.userId, tenantId: req.user!.tenantId },
+  });
+  if (!employee) return sendSuccess(res, []);
+
+  const where: any = { employeeId: employee.id };
+  if (req.query.status) where.workflowStatus = req.query.status;
+
+  const data = await prisma.attendanceRequest.findMany({
+    where,
+    orderBy: { createdAt: 'desc' },
+    include: {
+      employee: { select: { id: true, firstName: true, lastName: true, employeeCode: true } },
+    },
+  });
+  sendSuccess(res, data);
+});
+
+// Get team attendance requests (reportees + HR sees all)
+router.get('/requests/team', async (req, res) => {
+  const employee = await prisma.employee.findFirst({
+    where: { userId: req.user!.userId, tenantId: req.user!.tenantId },
+  });
+
+  // Check if user is HR/Super Admin
+  const userRoles = await prisma.userRole.findMany({
+    where: { userId: req.user!.userId },
+    include: { role: true },
+  });
+  const isHR = userRoles.some(ur => ur.role.isSuperHR || ur.role.name === 'HR Manager');
+
+  const where: any = { tenantId: req.user!.tenantId };
+  if (!isHR && employee) {
+    // Only show reportees' requests
+    where.employee = { reportingManagerId: employee.id };
+  }
+  if (req.query.status) where.workflowStatus = req.query.status;
+
+  const data = await prisma.attendanceRequest.findMany({
+    where,
+    orderBy: { createdAt: 'desc' },
+    include: {
+      employee: { select: { id: true, firstName: true, lastName: true, employeeCode: true, department: { select: { name: true } } } },
+    },
+  });
+  sendSuccess(res, data);
+});
+
+// Get single attendance request detail
+router.get('/requests/:id', async (req, res) => {
+  const request = await prisma.attendanceRequest.findUnique({
+    where: { id: req.params.id },
+    include: {
+      employee: {
+        select: {
+          id: true, firstName: true, lastName: true, employeeCode: true,
+          department: { select: { name: true } },
+          office: { select: { name: true } },
+        },
+      },
+    },
+  });
+  if (!request) return res.status(404).json({ success: false, message: 'Request not found' });
+  sendSuccess(res, request);
+});
+
+// Get single attendance record detail
+router.get('/:id', async (req, res) => {
+  // Avoid matching "requests", "my-attendance", "shifts" etc.
+  if (['requests', 'my-attendance', 'shifts', 'shift-assignments', 'check-in', 'check-out'].includes(req.params.id)) {
+    return res.status(404).json({ success: false, message: 'Not found' });
+  }
+  const attendance = await prisma.attendance.findUnique({
+    where: { id: req.params.id },
+    include: {
+      employee: {
+        select: {
+          id: true, firstName: true, lastName: true, employeeCode: true,
+          department: { select: { name: true } },
+          office: { select: { name: true } },
+        },
+      },
+    },
+  });
+  if (!attendance) return res.status(404).json({ success: false, message: 'Attendance not found' });
+  sendSuccess(res, attendance);
 });
 
 export default router;

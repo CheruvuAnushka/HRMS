@@ -1,26 +1,19 @@
 import { NavLink } from 'react-router-dom';
 import {
-  LayoutDashboard, Users, Building2, CalendarDays, ClipboardList,
-  Clock, Plane, DollarSign, FileText, Target, Package, Bell,
-  Calendar, BarChart3, Shield, UserPlus, Settings,
+  LayoutDashboard, Users, Building2, CalendarDays,
+  Clock, Plane, Calendar, Settings, Target
 } from 'lucide-react';
 
 const navItems = [
   { label: 'Dashboard', path: '/', icon: LayoutDashboard },
+  { label: 'Attendance', path: '/attendance', icon: Clock },
   { label: 'Employees', path: '/employees', icon: Users },
   { label: 'Organization', path: '/organization', icon: Building2 },
-  { label: 'Attendance', path: '/attendance', icon: Clock },
+  { label: 'Settings', path: '/settings', icon: Settings },
   { label: 'Leave', path: '/leave', icon: CalendarDays },
   { label: 'Holidays', path: '/holidays', icon: Calendar },
-  { label: 'Recruitment', path: '/recruitment', icon: UserPlus },
-  { label: 'Payroll', path: '/payroll', icon: DollarSign },
-  { label: 'Travel & Expense', path: '/travel-expense', icon: Plane },
-  { label: 'Documents', path: '/documents', icon: FileText },
-  { label: 'Performance', path: '/performance', icon: Target },
-  { label: 'Assets', path: '/assets', icon: Package },
-  { label: 'Reports', path: '/reports', icon: BarChart3 },
-  { label: 'Notifications', path: '/notifications', icon: Bell },
-  { label: 'Audit Log', path: '/audit', icon: Shield },
+  { label: 'Travel Req', path: '/travel-expense', icon: Plane },
+  { label: 'Org Chart', path: '/organization-chart', icon: Target },
 ];
 
 interface SidebarProps {
@@ -49,8 +42,8 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
               <span className="text-white font-bold text-sm">HR</span>
             </div>
             <div>
-              <h1 className="text-sm font-bold text-text-primary">MK Solar</h1>
-              <p className="text-[10px] text-text-muted">HRMS Platform</p>
+              <h1 className="text-sm font-bold text-text-primary">Cityscene HRMS</h1>
+              <p className="text-[10px] text-text-muted">Platform</p>
             </div>
           </div>
         </div>

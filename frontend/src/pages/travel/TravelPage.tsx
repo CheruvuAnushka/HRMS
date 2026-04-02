@@ -1,0 +1,330 @@
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import api from '../../services/api';
+import { useAuthStore } from '../../stores/authStore';
+import { Plane, FileText, Users, Plus, Clock, CheckCircle, XCircle, AlertCircle } from 'lucide-react';
+
+type Tab = 'my-applications' | 'team-applications';
+
+export default function TravelPage() {
+  const [tab, setTab] = useState<Tab>('my-applications');
+  const { user } = useAuthStore();
+  const isHR = user?.roles?.some(r => r.isSuperHR || r.name === 'HR Manager');
+  const [showApply, setShowApply] = useState(false);
+
+  const tabs = [
+    { key: 'my-applications' as const, label: 'My Requests', icon: FileText },
+    { key: 'team-applications' as const, label: isHR ? 'All Requests' : 'Team Requests', icon: Users },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-text-primary">Travel Requests</h1>
+          <p className="text-sm text-text-muted mt-1">Manage your travel requests and approvals</p>
+        </div>
+        {tab === 'my-applications' && (
+          <button onClick={() => setShowApply(true)}
+            className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-500 text-sm font-medium">
+            <Plus size={16} /> New Request
+          </button>
+        )}
+      </div>
+
+      <div className="flex gap-1 bg-surface-card border border-border rounded-xl p-1">
+        {tabs.map(({ key, label, icon: Icon }) => (
+          <button key={key} onClick={() => setTab(key)}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+              tab === key ? 'bg-primary-600 text-white' : 'text-text-secondary hover:bg-surface-hover'
+            }`}>
+            <Icon size={16} /> {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'my-applications' && <MyApplicationsTab />}
+      {tab === 'team-applications' && <TeamApplicationsTab isHR={!!isHR} />}
+
+      {showApply && <ApplyTravelModal onClose={() => setShowApply(false)} onSuccess={() => { setShowApply(false); setTab('my-applications'); }} />}
+    </div>
+  );
+}
+
+// ─── MY APPLICATIONS TAB ────────────────────
+
+function MyApplicationsTab() {
+  const [apps, setApps] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    api.get('/travel-expense/travel-requests/my')
+      .then(res => setApps(res.data.data || []))
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, []);
+
+  if (loading) return <div className="flex items-center justify-center py-20"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500" /></div>;
+
+  if (apps.length === 0) {
+    return (
+      <div className="text-center py-16 text-text-muted">
+        <Plane size={40} className="mx-auto mb-3 opacity-40" />
+        <p className="text-sm">No travel requests yet. Click "New Request" to submit one.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="bg-surface-card border border-border rounded-xl overflow-hidden">
+      <table className="w-full">
+        <thead>
+          <tr className="border-b border-border">
+            {['Destination', 'Dates', 'Purpose', 'Mode', 'Estimated Cost', 'Advance', 'Status'].map(h => (
+              <th key={h} className="text-left px-4 py-3 text-xs font-medium text-text-muted uppercase">{h}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {apps.map(app => (
+            <tr key={app.id}
+              onClick={() => navigate(`/travel-requests/${app.id}`)}
+              className="border-b border-border hover:bg-surface-hover transition-colors cursor-pointer">
+              <td className="px-4 py-3 text-sm font-medium text-text-primary">{app.destination}</td>
+              <td className="px-4 py-3 text-sm text-text-secondary">{new Date(app.travelStartDate).toLocaleDateString('en', { day: '2-digit', month: 'short' })} – {new Date(app.travelEndDate).toLocaleDateString('en', { day: '2-digit', month: 'short' })}</td>
+              <td className="px-4 py-3 text-sm text-text-secondary truncate max-w-[150px]">{app.purpose}</td>
+              <td className="px-4 py-3 text-sm text-text-secondary">{app.travelMode}</td>
+              <td className="px-4 py-3 text-sm text-text-secondary">{app.estimatedCost ? `$${app.estimatedCost}` : '—'}</td>
+              <td className="px-4 py-3 text-sm text-text-secondary">{app.advanceRequested ? `$${app.advanceRequested}` : '—'}</td>
+              <td className="px-4 py-3"><WorkflowBadge status={app.workflowStatus} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// ─── TEAM APPLICATIONS TAB ──────────────────
+
+function TeamApplicationsTab({ isHR }: { isHR: boolean }) {
+  const [apps, setApps] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState('');
+  const navigate = useNavigate();
+
+  const fetchApps = () => {
+    setLoading(true);
+    const params: any = {};
+    if (filter) params.status = filter;
+    api.get('/travel-expense/travel-requests/team', { params })
+      .then(res => setApps(res.data.data || []))
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => { fetchApps(); }, [filter]);
+
+  const handleAction = async (id: string, status: string) => {
+    try {
+      await api.put(`/travel-expense/travel-requests/${id}/status`, { status });
+      fetchApps();
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed');
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex gap-2">
+        {['', 'SUBMITTED', 'MANAGER_APPROVED', 'HR_APPROVED', 'REJECTED'].map(s => (
+          <button key={s} onClick={() => setFilter(s)}
+            className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+              filter === s ? 'bg-primary-600 text-white' : 'bg-surface border border-border text-text-secondary hover:bg-surface-hover'
+            }`}>
+            {s ? s.replace('_', ' ') : 'All'}
+          </button>
+        ))}
+      </div>
+
+      {loading ? (
+        <div className="flex items-center justify-center py-20"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500" /></div>
+      ) : apps.length === 0 ? (
+        <div className="text-center py-16 text-text-muted">
+          <Users size={40} className="mx-auto mb-3 opacity-40" />
+          <p className="text-sm">{isHR ? 'No travel requests from any employee.' : 'No travel requests from your reportees.'}</p>
+        </div>
+      ) : (
+        <div className="bg-surface-card border border-border rounded-xl overflow-hidden">
+          <table className="w-full">
+            <thead>
+              <tr className="border-b border-border">
+                {['Employee', 'Destination', 'Dates', 'Purpose', 'Status', 'Actions'].map(h => (
+                  <th key={h} className="text-left px-4 py-3 text-xs font-medium text-text-muted uppercase">{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {apps.map(app => (
+                <tr key={app.id} className="border-b border-border hover:bg-surface-hover transition-colors">
+                  <td className="px-4 py-3">
+                    <p className="text-sm font-medium text-text-primary">{app.employee?.firstName} {app.employee?.lastName}</p>
+                    <p className="text-xs text-text-muted">{app.employee?.department?.name || ''}</p>
+                  </td>
+                  <td className="px-4 py-3 text-sm text-text-secondary cursor-pointer hover:text-primary-400"
+                    onClick={() => navigate(`/travel-requests/${app.id}`)}>
+                    {app.destination}
+                  </td>
+                  <td className="px-4 py-3 text-sm text-text-secondary">
+                    {new Date(app.travelStartDate).toLocaleDateString('en', { day: '2-digit', month: 'short' })} – {new Date(app.travelEndDate).toLocaleDateString('en', { day: '2-digit', month: 'short' })}
+                  </td>
+                  <td className="px-4 py-3 text-sm text-text-secondary truncate max-w-[150px]">{app.purpose}</td>
+                  <td className="px-4 py-3"><WorkflowBadge status={app.workflowStatus} /></td>
+                  <td className="px-4 py-3">
+                    {((app.workflowStatus === 'SUBMITTED' && !isHR) || (app.workflowStatus === 'MANAGER_APPROVED' && isHR) || (app.workflowStatus === 'SUBMITTED' && isHR)) ? (
+                      <div className="flex gap-1.5">
+                        <button onClick={() => handleAction(app.id, isHR ? 'HR_APPROVED' : 'MANAGER_APPROVED')}
+                          className="p-1.5 rounded-lg bg-green-500/10 text-green-400 hover:bg-green-500/20" title="Approve">
+                          <CheckCircle size={16} />
+                        </button>
+                        <button onClick={() => handleAction(app.id, 'REJECTED')}
+                          className="p-1.5 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20" title="Reject">
+                          <XCircle size={16} />
+                        </button>
+                      </div>
+                    ) : null}
+                    {app.workflowStatus === 'HR_APPROVED' && <span className="text-xs text-green-400">Approved</span>}
+                    {app.workflowStatus === 'REJECTED' && <span className="text-xs text-red-400">Rejected</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── APPLY TRAVEL MODAL ──────────────────────
+
+function ApplyTravelModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
+  const [form, setForm] = useState({
+    purpose: '',
+    destination: '',
+    travelMode: 'Flight',
+    travelStartDate: '',
+    travelEndDate: '',
+    description: '',
+    estimatedCost: '',
+    advanceRequested: '',
+  });
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    try {
+      const payload: any = { ...form };
+      if (payload.estimatedCost) payload.estimatedCost = parseFloat(payload.estimatedCost);
+      if (payload.advanceRequested) payload.advanceRequested = parseFloat(payload.advanceRequested);
+      await api.post('/travel-expense/travel-requests', payload);
+      onSuccess();
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed to submit request');
+    }
+    setLoading(false);
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl" onClick={e => e.stopPropagation()}>
+        <h2 className="text-lg font-bold text-text-primary mb-4 flex items-center gap-2">
+          <Plane size={20} className="text-primary-500" /> New Travel Request
+        </h2>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs text-text-muted mb-1">Destination *</label>
+              <input required type="text" value={form.destination} onChange={e => setForm({ ...form, destination: e.target.value })}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+            </div>
+            <div>
+               <label className="block text-xs text-text-muted mb-1">Travel Mode</label>
+               <select value={form.travelMode} onChange={e => setForm({...form, travelMode: e.target.value})} className="w-full bg-surface border border-border rounded-lg px-3 py-2 text-sm text-text-primary focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none">
+                  <option value="Flight">Flight</option>
+                  <option value="Train">Train</option>
+                  <option value="Bus">Bus</option>
+                  <option value="Car">Car</option>
+               </select>
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs text-text-muted mb-1">Purpose / Title *</label>
+            <input required type="text" value={form.purpose} onChange={e => setForm({ ...form, purpose: e.target.value })}
+              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs text-text-muted mb-1">Start Date *</label>
+              <input required type="date" value={form.travelStartDate} onChange={e => setForm({ ...form, travelStartDate: e.target.value })}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+            </div>
+            <div>
+              <label className="block text-xs text-text-muted mb-1">End Date *</label>
+              <input required type="date" value={form.travelEndDate} min={form.travelStartDate}
+                onChange={e => setForm({ ...form, travelEndDate: e.target.value })}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs text-text-muted mb-1">Estimated Cost</label>
+              <input type="number" step="0.01" value={form.estimatedCost} onChange={e => setForm({ ...form, estimatedCost: e.target.value })}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+            </div>
+            <div>
+              <label className="block text-xs text-text-muted mb-1">Advance Requested</label>
+              <input type="number" step="0.01" value={form.advanceRequested}
+                onChange={e => setForm({ ...form, advanceRequested: e.target.value })}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs text-text-muted mb-1">Description</label>
+            <textarea value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} rows={2}
+              placeholder="Travel details..."
+              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none resize-none" />
+          </div>
+          <div className="flex justify-end gap-3 pt-2">
+            <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-text-secondary border border-border rounded-lg hover:bg-surface-hover">Cancel</button>
+            <button type="submit" disabled={loading} className="px-4 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-500 disabled:opacity-50 font-medium">
+              {loading ? 'Submitting...' : 'Submit Request'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+// ─── SHARED ─────────────────────────────────
+
+const workflowConfig: Record<string, { bg: string; text: string; icon: any }> = {
+  DRAFT: { bg: 'bg-gray-500/15', text: 'text-gray-400', icon: AlertCircle },
+  SUBMITTED: { bg: 'bg-blue-500/15', text: 'text-blue-400', icon: Clock },
+  MANAGER_APPROVED: { bg: 'bg-yellow-500/15', text: 'text-yellow-400', icon: CheckCircle },
+  HR_APPROVED: { bg: 'bg-green-500/15', text: 'text-green-400', icon: CheckCircle },
+  REJECTED: { bg: 'bg-red-500/15', text: 'text-red-400', icon: XCircle },
+};
+
+function WorkflowBadge({ status }: { status: string }) {
+  const cfg = workflowConfig[status] || { bg: 'bg-gray-500/15', text: 'text-gray-400', icon: AlertCircle };
+  const Icon = cfg.icon;
+  return (
+    <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium ${cfg.bg} ${cfg.text}`}>
+      <Icon size={12} /> {status?.replace('_', ' ')}
+    </span>
+  );
+}

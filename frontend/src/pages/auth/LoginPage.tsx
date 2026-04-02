@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../stores/authStore';
-import { Lock, Mail, Loader2 } from 'lucide-react';
+import { Lock, Mail, Loader2, Eye, EyeOff } from 'lucide-react';
 
 export default function LoginPage() {
-  const [email, setEmail] = useState('admin@mksolar.local');
+  const [email, setEmail] = useState('admin@cityscene.local');
   const [password, setPassword] = useState('admin123');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const login = useAuthStore((s) => s.login);
   const navigate = useNavigate();
 
@@ -39,7 +40,7 @@ export default function LoginPage() {
           <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-primary-500 to-primary-700 shadow-lg shadow-primary-600/30 mb-4">
             <span className="text-white font-bold text-2xl">HR</span>
           </div>
-          <h1 className="text-2xl font-bold text-text-primary">MK Solar HRMS</h1>
+          <h1 className="text-2xl font-bold text-text-primary">Cityscene HRMS</h1>
           <p className="text-sm text-text-muted mt-1">Sign in to your account</p>
         </div>
 
@@ -62,7 +63,7 @@ export default function LoginPage() {
                 onChange={(e) => setEmail(e.target.value)}
                 className="w-full pl-10 pr-4 py-2.5 bg-surface border border-border rounded-lg text-sm text-text-primary
                   focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-all"
-                placeholder="admin@mksolar.local"
+                placeholder="admin@cityscene.local"
                 required
               />
             </div>
@@ -74,14 +75,21 @@ export default function LoginPage() {
               <Lock size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" />
               <input
                 id="login-password"
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full pl-10 pr-4 py-2.5 bg-surface border border-border rounded-lg text-sm text-text-primary
+                className="w-full pl-10 pr-10 py-2.5 bg-surface border border-border rounded-lg text-sm text-text-primary
                   focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-all"
                 placeholder="••••••••"
                 required
               />
+              <button 
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary focus:outline-none"
+              >
+                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
             </div>
           </div>
 
@@ -99,7 +107,7 @@ export default function LoginPage() {
           </button>
 
           <p className="text-xs text-text-muted text-center mt-4">
-            Default: admin@mksolar.local / admin123
+            Default: admin@cityscene.local / admin123
           </p>
         </form>
       </div>

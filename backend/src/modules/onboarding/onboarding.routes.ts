@@ -140,7 +140,7 @@ router.put('/:id', requirePermission('onboarding:manage'), validate(updateOnboar
     where: { id: req.params.id, tenantId: req.user!.tenantId },
   });
   if (!existing) throw new NotFoundError('Onboarding');
-  if (existing.status === 'COMPLETED') throw new AppError(400, 'Onboarding already completed');
+  if (existing.status === 'COMPLETED') throw new AppError('Onboarding already completed', 400);
 
   const updateData: any = {};
   if (req.body.personalData) {
@@ -171,13 +171,13 @@ router.post('/:id/complete', requirePermission('onboarding:manage'), async (req,
     where: { id: req.params.id, tenantId: req.user!.tenantId },
   });
   if (!onboarding) throw new NotFoundError('Onboarding');
-  if (onboarding.status === 'COMPLETED') throw new AppError(400, 'Already completed');
+  if (onboarding.status === 'COMPLETED') throw new AppError('Already completed', 400);
 
   const personal = (onboarding.personalData as any) || {};
   const employment = (onboarding.employmentData as any) || {};
 
   if (!personal.firstName || !personal.lastName) {
-    throw new AppError(400, 'First name and last name are required');
+    throw new AppError('First name and last name are required', 400);
   }
 
   // 1. Create User account (if email provided)

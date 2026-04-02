@@ -47,8 +47,8 @@ router.put('/types/:id', requirePermission('leave:manage'), async (req, res) => 
 // ─── LEAVE ALLOCATIONS ──────────────────────
 
 const allocateLeaveSchema = z.object({
-  employeeId: z.string().uuid(),
-  leaveTypeId: z.string().uuid(),
+  employeeId: z.string().min(1),
+  leaveTypeId: z.string().min(1),
   year: z.number().int(),
   allocated: z.number().positive(),
   carriedOver: z.number().min(0).optional(),
@@ -59,6 +59,19 @@ router.get('/allocations', async (req, res) => {
   const where: any = { tenantId: req.user!.tenantId };
   if (req.query.employeeId) where.employeeId = req.query.employeeId;
   if (req.query.year) where.year = parseInt(req.query.year as string);
+
+  const perms = (req as any).permissions;
+  if (!perms.isSuperHR && !perms.tenantScoped) {
+    const currentUserEmployee = await prisma.employee.findUnique({
+      where: { userId: req.user!.userId },
+      select: { id: true }
+    });
+    if (currentUserEmployee) {
+       where.employee = { OR: [{ id: currentUserEmployee.id }, { reportingManagerId: currentUserEmployee.id }] };
+    } else {
+       where.employeeId = 'NO_ACCESS';
+    }
+  }
 
   const [data, total] = await Promise.all([
     prisma.leaveAllocation.findMany({
@@ -100,7 +113,7 @@ router.post('/allocations', requirePermission('leave:manage'), validate(allocate
 // ─── LEAVE APPLICATIONS ─────────────────────
 
 const applyLeaveSchema = z.object({
-  leaveTypeId: z.string().uuid(),
+  leaveTypeId: z.string().min(1),
   startDate: z.string(),
   endDate: z.string(),
   totalDays: z.number().positive(),
@@ -113,6 +126,19 @@ router.get('/applications', async (req, res) => {
   const where: any = { tenantId: req.user!.tenantId };
   if (req.query.employeeId) where.employeeId = req.query.employeeId;
   if (req.query.status) where.workflowStatus = req.query.status;
+
+  const perms = (req as any).permissions;
+  if (!perms.isSuperHR && !perms.tenantScoped) {
+    const currentUserEmployee = await prisma.employee.findUnique({
+      where: { userId: req.user!.userId },
+      select: { id: true }
+    });
+    if (currentUserEmployee) {
+       where.employee = { OR: [{ id: currentUserEmployee.id }, { reportingManagerId: currentUserEmployee.id }] };
+    } else {
+       where.employeeId = 'NO_ACCESS';
+    }
+  }
 
   const [data, total] = await Promise.all([
     prisma.leaveApplication.findMany({
@@ -173,18 +199,43 @@ router.put('/applications/:id/status', requirePermission('leave:approve'), async
     data.approvedAt = new Date();
   }
 
-  // If completed, deduct from balance
-  if (status === 'COMPLETED' || status === 'HR_APPROVED') {
-    const app = await prisma.leaveApplication.findUnique({ where: { id: req.params.id } });
-    if (app) {
+  // Process balances on HR_APPROVED
+  if (status === 'HR_APPROVED') {
+    const app = await prisma.leaveApplication.findUnique({ 
+        where: { id: req.params.id },
+        include: { leaveType: true }
+    });
+    
+    if (app && app.leaveType) {
+      const type = app.leaveType;
       const year = new Date(app.startDate).getFullYear();
-      await prisma.leaveAllocation.updateMany({
-        where: { employeeId: app.employeeId, leaveTypeId: app.leaveTypeId, year },
-        data: {
-          used: { increment: app.totalDays },
-          balance: { decrement: app.totalDays },
-        },
-      });
+      
+      if (type.isCompOff) {
+          // Compensatory Off INCREASES the balance of standard paid leave
+          // For the demo, we just find a paid leave allocation or standard leave and increase it
+          const standardLeave = await prisma.leaveType.findFirst({
+              where: { tenantId: req.user!.tenantId, isCompOff: false, code: { not: 'LWP' } }
+          });
+          if (standardLeave) {
+              await prisma.leaveAllocation.updateMany({
+                where: { employeeId: app.employeeId, leaveTypeId: standardLeave.id, year },
+                data: {
+                  allocated: { increment: app.totalDays },
+                  balance: { increment: app.totalDays },
+                },
+              });
+          }
+      } else if (type.code !== 'LWP') {
+          // Paid Leave (Decrease balance)
+          await prisma.leaveAllocation.updateMany({
+            where: { employeeId: app.employeeId, leaveTypeId: app.leaveTypeId, year },
+            data: {
+              used: { increment: app.totalDays },
+              balance: { decrement: app.totalDays },
+            },
+          });
+      }
+      // If code === 'LWP', do nothing (leave without pay)
     }
   }
 
@@ -212,6 +263,71 @@ router.get('/my-balance', async (req, res) => {
     include: { leaveType: { select: { id: true, name: true, code: true } } },
   });
   sendSuccess(res, balances);
+});
+
+// Get my leave applications
+router.get('/applications/my', async (req, res) => {
+  const employee = await prisma.employee.findFirst({
+    where: { userId: req.user!.userId, tenantId: req.user!.tenantId },
+  });
+  if (!employee) return sendSuccess(res, []);
+
+  const data = await prisma.leaveApplication.findMany({
+    where: { employeeId: employee.id },
+    orderBy: { createdAt: 'desc' },
+    include: {
+      leaveType: { select: { id: true, name: true, code: true } },
+    },
+  });
+  sendSuccess(res, data);
+});
+
+// Get team leave applications (reportees + HR sees all)
+router.get('/applications/team', async (req, res) => {
+  const employee = await prisma.employee.findFirst({
+    where: { userId: req.user!.userId, tenantId: req.user!.tenantId },
+  });
+
+  const userRoles = await prisma.userRole.findMany({
+    where: { userId: req.user!.userId },
+    include: { role: true },
+  });
+  const isHR = userRoles.some(ur => ur.role.isSuperHR || ur.role.name === 'HR Manager');
+
+  const where: any = { tenantId: req.user!.tenantId };
+  if (!isHR && employee) {
+    where.employee = { reportingManagerId: employee.id };
+  }
+  if (req.query.status) where.workflowStatus = req.query.status;
+
+  const data = await prisma.leaveApplication.findMany({
+    where,
+    orderBy: { createdAt: 'desc' },
+    include: {
+      employee: { select: { id: true, firstName: true, lastName: true, employeeCode: true, department: { select: { name: true } } } },
+      leaveType: { select: { id: true, name: true, code: true } },
+    },
+  });
+  sendSuccess(res, data);
+});
+
+// Get single leave application detail
+router.get('/applications/:id', async (req, res) => {
+  const application = await prisma.leaveApplication.findUnique({
+    where: { id: req.params.id },
+    include: {
+      employee: {
+        select: {
+          id: true, firstName: true, lastName: true, employeeCode: true,
+          department: { select: { name: true } },
+          office: { select: { name: true } },
+        },
+      },
+      leaveType: { select: { id: true, name: true, code: true } },
+    },
+  });
+  if (!application) return res.status(404).json({ success: false, message: 'Application not found' });
+  sendSuccess(res, application);
 });
 
 export default router;

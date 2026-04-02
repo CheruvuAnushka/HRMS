@@ -22,7 +22,7 @@ export const fileStorage = {
     buffer: Buffer
   ): Promise<{ filePath: string; fileSize: number }> {
     const ext = path.extname(originalName).toLowerCase();
-    if (!DEFAULTS.ALLOWED_FILE_EXTENSIONS.includes(ext)) {
+    if (!DEFAULTS.ALLOWED_FILE_EXTENSIONS.includes(ext as any)) {
       throw new Error(`File extension ${ext} is not allowed`);
     }
     if (buffer.length > DEFAULTS.MAX_FILE_SIZE) {

@@ -224,7 +224,59 @@ async function main() {
     },
   });
 
-  // 9. Create Admin Employee
+  // 9. Create Holiday Group
+  const currentYear = new Date().getFullYear();
+  const holidayGroup = await prisma.holidayGroup.create({
+    data: {
+      tenantId: tenant.id,
+      companyId: company.id,
+      name: `Standard Holidays ${currentYear}`,
+      description: 'Default company holiday list',
+    }
+  }).catch(async () => await prisma.holidayGroup.findFirst({ where: { companyId: company.id } }));
+
+  // 10. Create Holidays for current year
+  const holidays = [
+    { name: 'Republic Day', date: `${currentYear}-01-26` },
+    { name: 'Holi', date: `${currentYear}-03-14` },
+    { name: 'Independence Day', date: `${currentYear}-08-15` },
+    { name: 'Gandhi Jayanti', date: `${currentYear}-10-02` },
+    { name: 'Diwali', date: `${currentYear}-10-21` },
+    { name: 'Christmas', date: `${currentYear}-12-25` },
+  ];
+
+  for (const h of holidays) {
+    await prisma.holiday.create({
+      data: {
+        tenantId: tenant.id,
+        companyId: company.id,
+        holidayGroupId: holidayGroup?.id,
+        name: h.name,
+        date: new Date(h.date),
+      },
+    }).catch(() => {});
+  }
+
+  // 11. Create Default Shift
+  const shift = await prisma.shift.upsert({
+    where: { id: 'default-shift' },
+    update: {},
+    create: {
+      id: 'default-shift',
+      tenantId: tenant.id,
+      companyId: company.id,
+      officeId: office.id,
+      name: 'General Shift',
+      startTime: '09:00',
+      endTime: '18:00',
+      checkInBufferMin: 15,
+      checkOutBufferMin: 15,
+      lateThresholdMin: 30,
+      isDefault: true,
+    },
+  });
+
+  // 12. Create Admin Employee
   const adminEmployee = await prisma.employee.upsert({
     where: { tenantId_employeeCode: { tenantId: tenant.id, employeeCode: 'EMP001' } },
     update: {},
@@ -242,8 +294,17 @@ async function main() {
       employmentType: 'FULL_TIME',
       status: 'ACTIVE',
       joiningDate: new Date('2024-01-01'),
+      holidayGroupId: holidayGroup?.id,
     },
   });
+
+  await prisma.shiftAssignment.create({
+     data: {
+        employeeId: adminEmployee.id,
+        shiftId: shift.id,
+        startDate: new Date('2024-01-01'),
+     }
+  }).catch(() => {});
 
   await prisma.employeeCompany.upsert({
     where: { employeeId_companyId: { employeeId: adminEmployee.id, companyId: company.id } },
@@ -276,16 +337,16 @@ async function main() {
   ]);
 
   // 11. Create Leave Allocations for admin
-  const currentYear = new Date().getFullYear();
+  const currentYearAllocation = new Date().getFullYear();
   for (const lt of leaveTypes.filter((l) => l.maxDaysPerYear)) {
     await prisma.leaveAllocation.upsert({
-      where: { employeeId_leaveTypeId_year: { employeeId: adminEmployee.id, leaveTypeId: lt.id, year: currentYear } },
+      where: { employeeId_leaveTypeId_year: { employeeId: adminEmployee.id, leaveTypeId: lt.id, year: currentYearAllocation } },
       update: {},
       create: {
         tenantId: tenant.id,
         employeeId: adminEmployee.id,
         leaveTypeId: lt.id,
-        year: currentYear,
+        year: currentYearAllocation,
         allocated: lt.maxDaysPerYear!,
         balance: lt.maxDaysPerYear!,
       },
@@ -302,44 +363,7 @@ async function main() {
     prisma.expenseType.upsert({ where: { tenantId_code: { tenantId: tenant.id, code: 'MISC' } }, update: {}, create: { tenantId: tenant.id, name: 'Miscellaneous', code: 'MISC' } }),
   ]);
 
-  // 13. Create Holidays for current year
-  const holidays = [
-    { name: 'Republic Day', date: `${currentYear}-01-26` },
-    { name: 'Holi', date: `${currentYear}-03-14` },
-    { name: 'Independence Day', date: `${currentYear}-08-15` },
-    { name: 'Gandhi Jayanti', date: `${currentYear}-10-02` },
-    { name: 'Diwali', date: `${currentYear}-10-21` },
-    { name: 'Christmas', date: `${currentYear}-12-25` },
-  ];
 
-  for (const h of holidays) {
-    await prisma.holiday.create({
-      data: {
-        tenantId: tenant.id,
-        companyId: company.id,
-        name: h.name,
-        date: new Date(h.date),
-      },
-    }).catch(() => {}); // Ignore duplicates
-  }
-
-  // 14. Create Default Shift
-  await prisma.shift.upsert({
-    where: { id: 'default-shift' },
-    update: {},
-    create: {
-      id: 'default-shift',
-      tenantId: tenant.id,
-      officeId: office.id,
-      name: 'General Shift',
-      startTime: '09:00',
-      endTime: '18:00',
-      checkInBufferMin: 15,
-      checkOutBufferMin: 15,
-      lateThresholdMin: 30,
-      isDefault: true,
-    },
-  });
 
   // 15. Create Default Salary Structure
   await prisma.salaryStructure.create({

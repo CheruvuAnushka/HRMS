@@ -16,6 +16,19 @@ router.get('/travel-requests', async (req, res) => {
   if (req.query.employeeId) where.employeeId = req.query.employeeId;
   if (req.query.status) where.workflowStatus = req.query.status;
 
+  const perms = (req as any).permissions;
+  if (!perms.isSuperHR && !perms.tenantScoped) {
+    const currentUserEmployee = await prisma.employee.findUnique({
+      where: { userId: req.user!.userId },
+      select: { id: true }
+    });
+    if (currentUserEmployee) {
+       where.employee = { OR: [{ id: currentUserEmployee.id }, { reportingManagerId: currentUserEmployee.id }] };
+    } else {
+       where.employeeId = 'NO_ACCESS';
+    }
+  }
+
   const [data, total] = await Promise.all([
     prisma.travelRequest.findMany({
       where, skip: pagination.skip, take: pagination.take,
@@ -44,6 +57,64 @@ router.post('/travel-requests', async (req, res) => {
     },
   });
   sendCreated(res, request);
+});
+
+router.get('/travel-requests/my', async (req, res) => {
+  const employee = await prisma.employee.findFirst({
+    where: { userId: req.user!.userId, tenantId: req.user!.tenantId },
+  });
+  if (!employee) return sendSuccess(res, []);
+
+  const data = await prisma.travelRequest.findMany({
+    where: { employeeId: employee.id },
+    orderBy: { createdAt: 'desc' },
+  });
+  sendSuccess(res, data);
+});
+
+router.get('/travel-requests/team', async (req, res) => {
+  const employee = await prisma.employee.findFirst({
+    where: { userId: req.user!.userId, tenantId: req.user!.tenantId },
+  });
+
+  const userRoles = await prisma.userRole.findMany({
+    where: { userId: req.user!.userId },
+    include: { role: true },
+  });
+  const isHR = userRoles.some(ur => ur.role.isSuperHR || ur.role.name === 'HR Manager');
+
+  const where: any = { tenantId: req.user!.tenantId };
+  if (!isHR && employee) {
+    where.employee = { reportingManagerId: employee.id };
+  }
+  if (req.query.status) where.workflowStatus = req.query.status;
+
+  const data = await prisma.travelRequest.findMany({
+    where,
+    orderBy: { createdAt: 'desc' },
+    include: {
+      employee: { select: { id: true, firstName: true, lastName: true, employeeCode: true, department: { select: { name: true } } } },
+    },
+  });
+  sendSuccess(res, data);
+});
+
+router.get('/travel-requests/:id', async (req, res) => {
+  const request = await prisma.travelRequest.findUnique({
+    where: { id: req.params.id },
+    include: {
+      employee: {
+        select: {
+          id: true, firstName: true, lastName: true, employeeCode: true,
+          department: { select: { name: true } },
+          office: { select: { name: true } },
+        },
+      },
+      expenseClaims: true,
+    },
+  });
+  if (!request) return res.status(404).json({ success: false, message: 'Request not found' });
+  sendSuccess(res, request);
 });
 
 router.put('/travel-requests/:id/status', requirePermission('travel:approve'), async (req, res) => {
@@ -79,6 +150,19 @@ router.get('/expense-claims', async (req, res) => {
   const where: any = { tenantId: req.user!.tenantId };
   if (req.query.employeeId) where.employeeId = req.query.employeeId;
   if (req.query.status) where.workflowStatus = req.query.status;
+
+  const perms = (req as any).permissions;
+  if (!perms.isSuperHR && !perms.tenantScoped) {
+    const currentUserEmployee = await prisma.employee.findUnique({
+      where: { userId: req.user!.userId },
+      select: { id: true }
+    });
+    if (currentUserEmployee) {
+       where.employee = { OR: [{ id: currentUserEmployee.id }, { reportingManagerId: currentUserEmployee.id }] };
+    } else {
+       where.employeeId = 'NO_ACCESS';
+    }
+  }
 
   const [data, total] = await Promise.all([
     prisma.expenseClaim.findMany({

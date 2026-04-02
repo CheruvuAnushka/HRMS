@@ -74,7 +74,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
-  hasPermission: (perm: string) => {
+  hasPermission: (_perm: string) => {
     const user = get().user;
     if (!user) return false;
     if (user.roles.some((r) => r.isSuperHR)) return true;

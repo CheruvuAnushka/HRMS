@@ -12,25 +12,38 @@ const employeeIncludes = {
 
 export const employeeService = {
   async create(tenantId: string, data: any) {
+    const { shiftId, ...employeeData } = data;
+
     const employee = await prisma.employee.create({
       data: {
         tenantId,
-        ...data,
-        joiningDate: data.joiningDate ? new Date(data.joiningDate) : undefined,
-        dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : undefined,
+        ...employeeData,
+        joiningDate: employeeData.joiningDate ? new Date(employeeData.joiningDate) : undefined,
+        dateOfBirth: employeeData.dateOfBirth ? new Date(employeeData.dateOfBirth) : undefined,
       },
       include: employeeIncludes,
     });
 
     // If primaryCompanyId, create EmployeeCompany junction
-    if (data.primaryCompanyId) {
+    if (employeeData.primaryCompanyId) {
       await prisma.employeeCompany.create({
         data: {
           employeeId: employee.id,
-          companyId: data.primaryCompanyId,
+          companyId: employeeData.primaryCompanyId,
           isPrimary: true,
         },
       });
+    }
+
+    // Assign shift if provided
+    if (shiftId) {
+       await prisma.shiftAssignment.create({
+         data: {
+           employeeId: employee.id,
+           shiftId,
+           startDate: new Date(),
+         }
+       });
     }
 
     // Create initial history record
@@ -55,6 +68,8 @@ export const employeeService = {
       officeId?: string;
       departmentId?: string;
       status?: EmployeeStatus;
+      currentUserId?: string;
+      isSuperHR?: boolean;
     }
   ) {
     const where: any = { tenantId, isActive: true };
@@ -71,6 +86,32 @@ export const employeeService = {
     if (filters.officeId) where.officeId = filters.officeId;
     if (filters.departmentId) where.departmentId = filters.departmentId;
     if (filters.status) where.status = filters.status;
+
+    // RBAC Security Fencing
+    if (!filters.isSuperHR && filters.currentUserId) {
+      // Find the employee ID of the current user to build the OR condition
+      const currentUserEmployee = await prisma.employee.findUnique({
+        where: { userId: filters.currentUserId },
+        select: { id: true }
+      });
+      if (currentUserEmployee) {
+        if (where.OR) {
+          where.AND = [
+            { OR: where.OR },
+            { OR: [{ id: currentUserEmployee.id }, { reportingManagerId: currentUserEmployee.id }] }
+          ];
+          delete where.OR;
+        } else {
+          where.OR = [
+            { id: currentUserEmployee.id },
+            { reportingManagerId: currentUserEmployee.id }
+          ];
+        }
+      } else {
+         // If no employee profile linked, return nothing unless they have tenant/system bypass (which is handled by isSuperHR above)
+         where.id = 'NO_ACCESS'; 
+      }
+    }
 
     const [data, total] = await Promise.all([
       prisma.employee.findMany({
@@ -94,6 +135,7 @@ export const employeeService = {
         directReports: { select: { id: true, firstName: true, lastName: true, employeeCode: true, designationId: true } },
         employeeCompanies: { include: { company: { select: { id: true, name: true } } } },
         user: { select: { id: true, email: true } },
+        holidayGroup: { select: { id: true, name: true } },
       },
     });
     if (!employee) throw new NotFoundError('Employee');
@@ -245,14 +287,43 @@ export const employeeService = {
   },
 
   // Dashboard stats
-  async getDashboardStats(tenantId: string) {
+  // Dashboard stats
+  async getDashboardStats(
+    tenantId: string,
+    permissions: { isSuperHR: boolean; companyIds: string[]; officeIds: string[] }
+  ) {
+    const employeeWhere: any = { tenantId };
+    const departmentWhere: any = { company: { tenantId }, isActive: true };
+
+    // Apply strict RBAC scoping if the user is NOT a Super HR
+    if (!permissions.isSuperHR) {
+      // If they have neither company nor office scope, they see nothing
+      if (permissions.companyIds.length === 0 && permissions.officeIds.length === 0) {
+        return { totalEmployees: 0, activeEmployees: 0, onNotice: 0, departments: 0, recentJoiners: [] };
+      }
+
+      employeeWhere.OR = [];
+      if (permissions.companyIds.length > 0) {
+        employeeWhere.OR.push({ primaryCompanyId: { in: permissions.companyIds } });
+        departmentWhere.companyId = { in: permissions.companyIds };
+      }
+      if (permissions.officeIds.length > 0) {
+        employeeWhere.OR.push({ officeId: { in: permissions.officeIds } });
+        departmentWhere.OR = [
+          { officeId: { in: permissions.officeIds } },
+          // Include company-level departments if they belong to the office's company
+          // (Requires more complex joining, but for now we scope strictly to the office)
+        ];
+      }
+    }
+
     const [totalEmployees, activeEmployees, onNotice, departments, recentJoiners] = await Promise.all([
-      prisma.employee.count({ where: { tenantId } }),
-      prisma.employee.count({ where: { tenantId, status: 'ACTIVE' } }),
-      prisma.employee.count({ where: { tenantId, status: 'ON_NOTICE' } }),
-      prisma.department.count({ where: { company: { tenantId }, isActive: true } }),
+      prisma.employee.count({ where: employeeWhere }),
+      prisma.employee.count({ where: { ...employeeWhere, status: 'ACTIVE' } }),
+      prisma.employee.count({ where: { ...employeeWhere, status: 'ON_NOTICE' } }),
+      prisma.department.count({ where: departmentWhere }),
       prisma.employee.findMany({
-        where: { tenantId, status: 'ACTIVE' },
+        where: { ...employeeWhere, status: 'ACTIVE' },
         orderBy: { joiningDate: 'desc' },
         take: 5,
         select: { id: true, firstName: true, lastName: true, joiningDate: true, employeeCode: true },

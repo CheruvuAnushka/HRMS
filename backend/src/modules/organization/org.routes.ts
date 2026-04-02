@@ -92,10 +92,20 @@ router.delete('/offices/:id', requirePermission('office:delete'), async (req, re
 
 router.get('/departments', async (req, res) => {
   const pagination = parsePagination(req.query as any);
+  const perms = (req as any).permissions;
+  
+  let queryOfficeId = req.query.officeId as string;
+  let queryCompanyId = req.query.companyId as string;
+
+  if (!perms.isSuperHR && !perms.tenantScoped) {
+     if (perms.officeIds.length > 0) queryOfficeId = perms.officeIds[0];
+     else if (perms.companyIds.length > 0) queryCompanyId = perms.companyIds[0];
+  }
+
   const { data, total } = await orgService.getDepartments(
     req.user!.tenantId,
-    req.query.companyId as string,
-    req.query.officeId as string,
+    queryCompanyId,
+    queryOfficeId,
     pagination,
     req.query.search as string
   );
@@ -103,7 +113,15 @@ router.get('/departments', async (req, res) => {
 });
 
 router.post('/departments', requirePermission('department:create'), validate(createDepartmentSchema), async (req, res) => {
-  const dept = await orgService.createDepartment(req.user!.tenantId, req.body);
+  const perms = (req as any).permissions;
+  const body = req.body;
+  
+  if (!perms.isSuperHR && !perms.tenantScoped) {
+     if (perms.officeIds.length > 0) body.officeId = perms.officeIds[0];
+     if (perms.companyIds.length > 0) body.companyId = perms.companyIds[0];
+  }
+
+  const dept = await orgService.createDepartment(req.user!.tenantId, body);
   sendCreated(res, dept);
 });
 
@@ -137,6 +155,40 @@ router.put('/designations/:id', requirePermission('designation:edit'), validate(
 router.delete('/designations/:id', requirePermission('designation:delete'), async (req, res) => {
   await orgService.deleteDesignation(req.user!.tenantId, req.params.id);
   sendSuccess(res, null, 200, 'Designation deactivated');
+});
+
+// ─── HOLIDAY GROUPS ──────────────────────────
+
+import prisma from '../../config/database';
+
+router.get('/holiday-groups', async (req, res) => {
+  const { companyId } = req.query;
+  const filter: any = { tenantId: req.user!.tenantId, isActive: true };
+  if (companyId) filter.companyId = companyId;
+
+  const groups = await prisma.holidayGroup.findMany({
+    where: filter,
+    include: {
+      _count: { select: { holidays: true } },
+    },
+    orderBy: { name: 'asc' },
+  });
+  sendSuccess(res, groups);
+});
+
+router.post('/holiday-groups', async (req, res) => {
+  const { name, companyId, description } = req.body;
+  if (!name || !companyId) return res.status(400).json({ success: false, message: 'Name and companyId are required' });
+  
+  const group = await prisma.holidayGroup.create({
+    data: {
+      tenantId: req.user!.tenantId,
+      name,
+      companyId,
+      description
+    }
+  });
+  sendSuccess(res, group, 201, 'Holiday Group created');
 });
 
 export default router;

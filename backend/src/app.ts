@@ -6,7 +6,7 @@ import morgan from 'morgan';
 import path from 'path';
 import { env } from './config/env';
 import { errorHandler } from './middleware/errorHandler';
-
+import { startAttendanceCron } from './services/attendanceCron';
 // Route imports
 import authRoutes from './modules/auth/auth.routes';
 import orgRoutes from './modules/organization/org.routes';
@@ -30,7 +30,10 @@ const app = express();
 
 // Global middleware
 app.use(helmet());
-app.use(cors({ origin: ['http://localhost:5173', 'http://localhost:3000'], credentials: true }));
+app.use(cors({ 
+  origin: env.CORS_ORIGIN.split(',').map(o => o.trim()), 
+  credentials: true 
+}));
 app.use(morgan('dev'));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
@@ -69,6 +72,9 @@ app.use(errorHandler);
 app.listen(env.PORT, () => {
   console.log(`🚀 HRMS API server running on http://localhost:${env.PORT}`);
   console.log(`📋 Environment: ${env.NODE_ENV}`);
+  
+  // Start Cron Jobs
+  startAttendanceCron();
 });
 
 export default app;

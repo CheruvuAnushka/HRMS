@@ -1,19 +1,24 @@
 import { useEffect, useState } from 'react';
 import api from '../../services/api';
-import { Building2, MapPin, Users, Plus, Edit2, Trash2 } from 'lucide-react';
+import { Building2, MapPin, Users, Plus, Calendar, Clock, Trash2 } from 'lucide-react';
 
 interface Company { id: string; name: string; code: string; address?: string; _count?: { offices: number; departments: number } }
 interface Office { id: string; name: string; code: string; city?: string; state?: string; geofenceRadius?: number; company?: { id: string; name: string } }
 interface Department { id: string; name: string; code: string; company?: { id: string; name: string }; office?: { id: string; name: string }; _count?: { employees: number } }
 
+const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
 export default function OrganizationPage() {
-  const [tab, setTab] = useState<'companies' | 'offices' | 'departments' | 'designations'>('companies');
+  const [tab, setTab] = useState<'companies' | 'offices' | 'departments' | 'designations' | 'shifts' | 'holiday-lists'>('companies');
   const [companies, setCompanies] = useState<Company[]>([]);
   const [offices, setOffices] = useState<Office[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [designations, setDesignations] = useState<any[]>([]);
+  const [shifts, setShifts] = useState<any[]>([]);
+  const [holidayGroups, setHolidayGroups] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
+  const [managingGroup, setManagingGroup] = useState<any>(null);
 
   const fetchData = async () => {
     setLoading(true);
@@ -21,6 +26,8 @@ export default function OrganizationPage() {
       if (tab === 'companies') { const { data } = await api.get('/org/companies'); setCompanies(data.data); }
       else if (tab === 'offices') { const { data } = await api.get('/org/offices'); setOffices(data.data); }
       else if (tab === 'departments') { const { data } = await api.get('/org/departments'); setDepartments(data.data); }
+      else if (tab === 'shifts') { const { data } = await api.get('/attendance/shifts'); setShifts(data.data); }
+      else if (tab === 'holiday-lists') { const { data } = await api.get('/org/holiday-groups'); setHolidayGroups(data.data); }
       else { const { data } = await api.get('/org/designations'); setDesignations(data.data); }
     } catch (err) { console.error(err); }
     setLoading(false);
@@ -28,48 +35,55 @@ export default function OrganizationPage() {
 
   useEffect(() => { fetchData(); }, [tab]);
 
+  const tabs = [
+    { key: 'companies' as const, label: 'Companies', icon: Building2 },
+    { key: 'offices' as const, label: 'Offices', icon: MapPin },
+    { key: 'departments' as const, label: 'Departments', icon: Users },
+    { key: 'designations' as const, label: 'Designations', icon: Users },
+    { key: 'shifts' as const, label: 'Shifts', icon: Clock },
+    { key: 'holiday-lists' as const, label: 'Holiday Lists', icon: Calendar },
+  ];
+
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-text-primary">Organization</h1>
-          <p className="text-sm text-text-muted">Manage your company structure</p>
+          <p className="text-sm text-text-muted mt-1">Manage your organizational structure</p>
         </div>
-        <button onClick={() => setShowForm(true)}
-          className="inline-flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-primary-600 to-primary-500 text-white rounded-lg text-sm font-medium hover:from-primary-500 hover:to-primary-400 transition-all shadow-lg shadow-primary-600/25">
-          <Plus size={16} /> Add {tab.slice(0, -1).replace(/^./, c => c.toUpperCase())}
+        <button onClick={() => setShowForm(true)} className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-500 text-sm font-medium">
+          <Plus size={18} />
+          Add {tab === 'companies' ? 'Company' : tab === 'holiday-lists' ? 'Holiday List' : tab.charAt(0).toUpperCase() + tab.slice(1, -1)}
         </button>
       </div>
 
-      <div className="flex gap-1 bg-surface-card border border-border rounded-lg p-1 w-fit">
-        {(['companies', 'offices', 'departments', 'designations'] as const).map((t) => (
-          <button key={t} onClick={() => setTab(t)}
-            className={`px-4 py-2 rounded-md text-sm font-medium transition-all capitalize
-              ${tab === t ? 'bg-primary-600 text-white shadow-sm' : 'text-text-secondary hover:text-text-primary hover:bg-surface-hover'}`}>
-            {t}
+      {/* Tab navigation */}
+      <div className="flex gap-1 bg-surface-card border border-border rounded-xl p-1">
+        {tabs.map(({ key, label, icon: Icon }) => (
+          <button key={key} onClick={() => setTab(key)}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${tab === key ? 'bg-primary-600 text-white' : 'text-text-secondary hover:bg-surface-hover'}`}>
+            <Icon size={16} /> {label}
           </button>
         ))}
       </div>
 
+      {/* Content */}
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {[1, 2, 3].map((i) => <div key={i} className="bg-surface-card border border-border rounded-xl p-5 animate-pulse h-28" />)}
-        </div>
+        <div className="flex items-center justify-center py-20"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500" /></div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {tab === 'companies' && companies.map((c) => (
             <div key={c.id} className="bg-surface-card border border-border rounded-xl p-5 hover:border-primary-500/50 transition-colors">
               <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-primary-500/10"><Building2 size={20} className="text-primary-400" /></div>
+                <div className="p-2 rounded-lg bg-primary-500/10"><Building2 size={20} className="text-primary-500" /></div>
                 <div>
                   <h3 className="font-semibold text-text-primary">{c.name}</h3>
-                  <p className="text-xs text-text-muted">{c.code}</p>
+                  <p className="text-xs text-text-muted">{c.code}{c.address ? ` · ${c.address}` : ''}</p>
                 </div>
               </div>
-              {c.address && <p className="text-xs text-text-muted mt-3 flex items-center gap-1"><MapPin size={12} />{c.address}</p>}
-              <div className="flex gap-4 mt-3 pt-3 border-t border-border">
-                <span className="text-xs text-text-muted">{c._count?.offices || 0} offices</span>
-                <span className="text-xs text-text-muted">{c._count?.departments || 0} departments</span>
+              <div className="flex gap-4 mt-3 text-xs text-text-muted">
+                <span>{c._count?.offices || 0} offices</span>
+                <span>{c._count?.departments || 0} depts</span>
               </div>
             </div>
           ))}
@@ -100,13 +114,56 @@ export default function OrganizationPage() {
           {tab === 'designations' && designations.map((d: any) => (
             <div key={d.id} className="bg-surface-card border border-border rounded-xl p-5 hover:border-primary-500/50 transition-colors">
               <h3 className="font-semibold text-text-primary">{d.name}</h3>
-              <p className="text-xs text-text-muted">Level: {d.level || '-'}</p>
+              <p className="text-xs text-text-muted mt-2">Level: {d.level || 'N/A'}</p>
+            </div>
+          ))}
+          {tab === 'shifts' && shifts.map((s: any) => (
+            <div key={s.id} className="bg-surface-card border border-border rounded-xl p-5 hover:border-primary-500/50 transition-colors">
+              <div className="flex items-center gap-3">
+                <div className="p-2 rounded-lg bg-blue-500/10"><Clock size={20} className="text-blue-400" /></div>
+                <div>
+                  <h3 className="font-semibold text-text-primary">{s.name}</h3>
+                  <p className="text-sm text-text-secondary">{s.startTime} – {s.endTime}</p>
+                </div>
+              </div>
+              <div className="flex gap-1 mt-3">
+                {DAY_LABELS.map((day, i) => {
+                  const isWorking = (s.workingDays || [1,2,3,4,5]).includes(i);
+                  return (
+                    <span key={i} className={`px-2 py-0.5 text-xs rounded-full font-medium ${isWorking ? 'bg-green-500/20 text-green-400' : 'bg-red-500/15 text-red-400'}`}>
+                      {day}
+                    </span>
+                  );
+                })}
+              </div>
+              <p className="text-xs text-text-muted mt-2">{s.isDefault ? 'Default Shift' : 'Custom Shift'}</p>
+            </div>
+          ))}
+          {tab === 'holiday-lists' && holidayGroups.map((hg: any) => (
+            <div key={hg.id} className="bg-surface-card border border-border rounded-xl p-5 hover:border-primary-500/50 transition-colors">
+              <div className="flex items-center gap-3">
+                <div className="p-2 rounded-lg bg-purple-500/10"><Calendar size={20} className="text-purple-400" /></div>
+                <div className="flex-1">
+                  <h3 className="font-semibold text-text-primary">{hg.name}</h3>
+                  <p className="text-sm text-text-secondary">{hg.description || 'No description'}</p>
+                </div>
+              </div>
+              <div className="flex items-center justify-between mt-3">
+                <p className="text-xs text-text-muted">{hg._count?.holidays || 0} holidays configured</p>
+                <button
+                  onClick={() => setManagingGroup(hg)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-primary-400 bg-primary-500/10 rounded-lg hover:bg-primary-500/20 transition-colors"
+                >
+                  <Calendar size={14} /> Manage Dates
+                </button>
+              </div>
             </div>
           ))}
           {((tab === 'companies' && companies.length === 0) || (tab === 'offices' && offices.length === 0) ||
-            (tab === 'departments' && departments.length === 0) || (tab === 'designations' && designations.length === 0)) && (
-            <p className="text-text-muted text-sm col-span-full">No {tab} found. Click "Add" to create one.</p>
-          )}
+            (tab === 'departments' && departments.length === 0) || (tab === 'designations' && designations.length === 0) ||
+            (tab === 'shifts' && shifts.length === 0) || (tab === 'holiday-lists' && holidayGroups.length === 0)) && (
+              <p className="text-text-muted text-sm col-span-full">No {tab} found. Click "Add" to create one.</p>
+            )}
         </div>
       )}
 
@@ -115,6 +172,11 @@ export default function OrganizationPage() {
       {showForm && tab === 'offices' && <CreateOfficeModal companies={companies} onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); }} />}
       {showForm && tab === 'departments' && <CreateDepartmentModal companies={companies} offices={offices} onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); }} />}
       {showForm && tab === 'designations' && <CreateDesignationModal onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); }} />}
+      {showForm && tab === 'shifts' && <CreateShiftModal companies={companies} onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); }} />}
+      {showForm && tab === 'holiday-lists' && <CreateHolidayGroupModal companies={companies} onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); }} />}
+
+      {/* Manage Holiday Dates Modal */}
+      {managingGroup && <ManageHolidayDatesModal group={managingGroup} onClose={() => { setManagingGroup(null); fetchData(); }} />}
     </div>
   );
 }
@@ -145,7 +207,7 @@ function CreateCompanyModal({ onClose, onSuccess }: { onClose: () => void; onSuc
 }
 
 function CreateOfficeModal({ companies, onClose, onSuccess }: { companies: Company[]; onClose: () => void; onSuccess: () => void }) {
-  const [form, setForm] = useState({ companyId: '', name: '', code: '', address: '', city: '', state: '', country: 'India', geofenceRadius: 500 });
+  const [form, setForm] = useState({ companyId: companies.length === 1 ? companies[0].id : '', name: '', code: '', city: '', state: '' });
   const [loading, setLoading] = useState(false);
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault(); setLoading(true);
@@ -154,7 +216,7 @@ function CreateOfficeModal({ companies, onClose, onSuccess }: { companies: Compa
   };
   return (
     <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-lg p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <h2 className="text-lg font-bold text-text-primary mb-4">Create Office</h2>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
@@ -165,15 +227,11 @@ function CreateOfficeModal({ companies, onClose, onSuccess }: { companies: Compa
               {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </div>
+          <InputField label="Name *" required value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
+          <InputField label="Code" value={form.code} onChange={(v) => setForm({ ...form, code: v })} />
           <div className="grid grid-cols-2 gap-4">
-            <InputField label="Name *" required value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
-            <InputField label="Code" value={form.code} onChange={(v) => setForm({ ...form, code: v })} />
-          </div>
-          <InputField label="Address" value={form.address} onChange={(v) => setForm({ ...form, address: v })} />
-          <div className="grid grid-cols-3 gap-4">
             <InputField label="City" value={form.city} onChange={(v) => setForm({ ...form, city: v })} />
             <InputField label="State" value={form.state} onChange={(v) => setForm({ ...form, state: v })} />
-            <InputField label="Country" value={form.country} onChange={(v) => setForm({ ...form, country: v })} />
           </div>
           <ModalActions loading={loading} onClose={onClose} label="Create Office" />
         </form>
@@ -185,7 +243,9 @@ function CreateOfficeModal({ companies, onClose, onSuccess }: { companies: Compa
 function CreateDepartmentModal({ companies, offices, onClose, onSuccess }: { companies: Company[]; offices: Office[]; onClose: () => void; onSuccess: () => void }) {
   const [form, setForm] = useState({ companyId: '', officeId: '', name: '', code: '' });
   const [loading, setLoading] = useState(false);
-  const filteredOffices = offices.filter((o) => o.company?.id === form.companyId);
+
+  const filteredOffices = offices.filter((o: any) => o.company?.id === form.companyId || o.companyId === form.companyId);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault(); setLoading(true);
     try {
@@ -194,6 +254,7 @@ function CreateDepartmentModal({ companies, offices, onClose, onSuccess }: { com
     } catch (err: any) { alert(err.response?.data?.message || 'Failed'); }
     setLoading(false);
   };
+
   return (
     <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
       <div className="bg-surface-light border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
@@ -208,10 +269,13 @@ function CreateDepartmentModal({ companies, offices, onClose, onSuccess }: { com
             </select>
           </div>
           <div>
-            <label className="block text-sm text-text-secondary mb-1">Office (optional — leave empty for company-wide)</label>
-            <select value={form.officeId} onChange={(e) => setForm({ ...form, officeId: e.target.value })}
-              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
-              <option value="">Company-wide (no specific office)</option>
+            <label className="block text-sm text-text-secondary mb-1">Office (Optional)</label>
+            <select
+              value={form.officeId}
+              onChange={(e) => setForm({ ...form, officeId: e.target.value })}
+              disabled={!form.companyId}
+              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed">
+              <option value="">{form.companyId ? 'Company-wide (no specific office)' : 'Select a company first'}</option>
               {filteredOffices.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
             </select>
           </div>
@@ -247,6 +311,235 @@ function CreateDesignationModal({ onClose, onSuccess }: { onClose: () => void; o
           </div>
           <ModalActions loading={loading} onClose={onClose} label="Create Designation" />
         </form>
+      </div>
+    </div>
+  );
+}
+
+function CreateHolidayGroupModal({ companies, onClose, onSuccess }: { companies: Company[]; onClose: () => void; onSuccess: () => void }) {
+  const [form, setForm] = useState({ name: '', description: '', companyId: companies.length === 1 ? companies[0].id : '' });
+  const [loading, setLoading] = useState(false);
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault(); setLoading(true);
+    try { await api.post('/org/holiday-groups', form); onSuccess(); } catch (err: any) { alert(err.response?.data?.message || 'Failed'); }
+    setLoading(false);
+  };
+  return (
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <h2 className="text-lg font-bold text-text-primary mb-4">Create Holiday Calendar</h2>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-sm text-text-secondary mb-1">Company *</label>
+            <select required value={form.companyId} onChange={(e) => setForm({ ...form, companyId: e.target.value })}
+              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
+              <option value="">Select company...</option>
+              {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </div>
+          <InputField label="Calendar Name *" required value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
+          <InputField label="Description" value={form.description} onChange={(v) => setForm({ ...form, description: v })} />
+          <ModalActions loading={loading} onClose={onClose} label="Create Calendar" />
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function CreateShiftModal({ companies, onClose, onSuccess }: { companies: Company[]; onClose: () => void; onSuccess: () => void }) {
+  const [form, setForm] = useState({
+    name: '', startTime: '09:00', endTime: '18:00',
+    companyId: companies.length === 1 ? companies[0].id : '',
+    workingDays: [1, 2, 3, 4, 5] as number[],
+  });
+  const [loading, setLoading] = useState(false);
+
+  const toggleDay = (dayIndex: number) => {
+    setForm(prev => ({
+      ...prev,
+      workingDays: prev.workingDays.includes(dayIndex)
+        ? prev.workingDays.filter(d => d !== dayIndex)
+        : [...prev.workingDays, dayIndex].sort()
+    }));
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault(); setLoading(true);
+    try { await api.post('/attendance/shifts', form); onSuccess(); } catch (err: any) { alert(err.response?.data?.message || 'Failed'); }
+    setLoading(false);
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <h2 className="text-lg font-bold text-text-primary mb-4">Create Shift</h2>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-sm text-text-secondary mb-1">Company *</label>
+            <select required value={form.companyId} onChange={(e) => setForm({ ...form, companyId: e.target.value })}
+              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
+              <option value="">Select company...</option>
+              {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </div>
+          <InputField label="Shift Name *" required value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm text-text-secondary mb-1">Start Time *</label>
+              <input required type="time" value={form.startTime} onChange={(e) => setForm({ ...form, startTime: e.target.value })}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+            </div>
+            <div>
+              <label className="block text-sm text-text-secondary mb-1">End Time *</label>
+              <input required type="time" value={form.endTime} onChange={(e) => setForm({ ...form, endTime: e.target.value })}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+            </div>
+          </div>
+          {/* Working Days Toggle */}
+          <div>
+            <label className="block text-sm text-text-secondary mb-2">Working Days <span className="text-xs text-text-muted">(unchecked = weekly off)</span></label>
+            <div className="flex gap-2">
+              {DAY_LABELS.map((day, i) => {
+                const isActive = form.workingDays.includes(i);
+                return (
+                  <button key={i} type="button" onClick={() => toggleDay(i)}
+                    className={`flex-1 py-2 rounded-lg text-xs font-semibold border transition-all ${isActive
+                      ? 'bg-green-500/20 border-green-500/40 text-green-400'
+                      : 'bg-red-500/10 border-red-500/30 text-red-400'
+                    }`}>
+                    {day}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <ModalActions loading={loading} onClose={onClose} label="Create Shift" />
+        </form>
+      </div>
+    </div>
+  );
+}
+
+// ─── MANAGE HOLIDAY DATES MODAL ─────────────────
+
+function ManageHolidayDatesModal({ group, onClose }: { group: any; onClose: () => void }) {
+  const [holidays, setHolidays] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [addForm, setAddForm] = useState({ name: '', date: '', description: '' });
+  const [adding, setAdding] = useState(false);
+
+  const fetchHolidays = async () => {
+    setLoading(true);
+    try {
+      const { data } = await api.get(`/holidays?holidayGroupId=${group.id}`);
+      setHolidays(data.data || []);
+    } catch (err) { console.error(err); }
+    setLoading(false);
+  };
+
+  useEffect(() => { fetchHolidays(); }, []);
+
+  const handleAdd = async (e: React.FormEvent) => {
+    e.preventDefault(); setAdding(true);
+    try {
+      await api.post('/holidays', {
+        name: addForm.name,
+        date: addForm.date,
+        description: addForm.description || undefined,
+        holidayGroupId: group.id,
+        companyId: group.companyId,
+      });
+      setAddForm({ name: '', date: '', description: '' });
+      fetchHolidays();
+    } catch (err: any) { alert(err.response?.data?.message || 'Failed to add holiday'); }
+    setAdding(false);
+  };
+
+  const handleDelete = async (id: string) => {
+    if (!confirm('Delete this holiday?')) return;
+    try {
+      await api.delete(`/holidays/${id}`);
+      fetchHolidays();
+    } catch (err: any) { alert(err.response?.data?.message || 'Failed to delete'); }
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-lg p-6 shadow-2xl max-h-[85vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h2 className="text-lg font-bold text-text-primary">{group.name}</h2>
+            <p className="text-xs text-text-muted">Manage holiday dates in this calendar</p>
+          </div>
+          <button onClick={onClose} className="text-text-muted hover:text-text-primary text-xl leading-none">&times;</button>
+        </div>
+
+        {/* Quick Add Form */}
+        <form onSubmit={handleAdd} className="bg-surface border border-border rounded-xl p-4 mb-4 space-y-3">
+          <p className="text-sm font-semibold text-text-secondary">Add Holiday Date</p>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs text-text-muted mb-1">Holiday Name *</label>
+              <input required value={addForm.name} onChange={(e) => setAddForm({ ...addForm, name: e.target.value })}
+                placeholder="e.g. Republic Day"
+                className="w-full px-3 py-2 bg-surface-light border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+            </div>
+            <div>
+              <label className="block text-xs text-text-muted mb-1">Date *</label>
+              <input required type="date" value={addForm.date} onChange={(e) => setAddForm({ ...addForm, date: e.target.value })}
+                className="w-full px-3 py-2 bg-surface-light border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+            </div>
+          </div>
+          <div className="flex items-end gap-3">
+            <div className="flex-1">
+              <label className="block text-xs text-text-muted mb-1">Description (optional)</label>
+              <input value={addForm.description} onChange={(e) => setAddForm({ ...addForm, description: e.target.value })}
+                placeholder="e.g. National holiday"
+                className="w-full px-3 py-2 bg-surface-light border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+            </div>
+            <button type="submit" disabled={adding}
+              className="px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-500 text-sm font-medium disabled:opacity-50 whitespace-nowrap">
+              {adding ? 'Adding...' : '+ Add'}
+            </button>
+          </div>
+        </form>
+
+        {/* Holiday List */}
+        <div className="flex-1 overflow-y-auto">
+          {loading ? (
+            <div className="flex items-center justify-center py-8"><div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary-500" /></div>
+          ) : holidays.length === 0 ? (
+            <p className="text-center text-text-muted text-sm py-8">No holidays added yet. Use the form above to start adding dates.</p>
+          ) : (
+            <div className="space-y-2">
+              {holidays.map((h: any) => (
+                <div key={h.id} className="flex items-center justify-between bg-surface border border-border rounded-lg px-4 py-3 group hover:border-primary-500/30 transition-colors">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-lg bg-primary-500/10 flex flex-col items-center justify-center">
+                      <span className="text-xs font-bold text-primary-400 leading-none">
+                        {new Date(h.date).toLocaleDateString('en', { day: '2-digit' })}
+                      </span>
+                      <span className="text-[10px] text-primary-400/70 uppercase leading-tight">
+                        {new Date(h.date).toLocaleDateString('en', { month: 'short' })}
+                      </span>
+                    </div>
+                    <div>
+                      <p className="text-sm font-medium text-text-primary">{h.name}</p>
+                      <p className="text-xs text-text-muted">
+                        {new Date(h.date).toLocaleDateString('en', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+                        {h.description ? ` · ${h.description}` : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <button onClick={() => handleDelete(h.id)}
+                    className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg text-red-400 hover:bg-red-500/10 transition-all">
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

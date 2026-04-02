@@ -29,9 +29,9 @@ const updateUserSchema = z.object({
 });
 
 const assignRoleSchema = z.object({
-  roleId: z.string().uuid(),
-  companyId: z.string().uuid().optional().nullable(),
-  officeId: z.string().uuid().optional().nullable(),
+  roleId: z.string().min(1),
+  companyId: z.string().min(1).optional().nullable(),
+  officeId: z.string().min(1).optional().nullable(),
 });
 
 // ─── LIST USERS ──────────────────────────────
@@ -186,6 +186,14 @@ router.post('/:id/roles', requirePermission('tenant:manage'), validate(assignRol
   });
   if (!role) throw new NotFoundError('Role');
 
+  // STRICT SCOPING VALIDATION
+  if (role.scope === 'COMPANY' && !companyId) {
+    return res.status(400).json({ success: false, message: 'companyId is required for COMPANY scoped roles' });
+  }
+  if (role.scope === 'OFFICE' && !officeId) {
+    return res.status(400).json({ success: false, message: 'officeId is required for OFFICE scoped roles' });
+  }
+
   // Create or update role assignment
   const assignment = await prisma.userRole.upsert({
     where: {
@@ -199,8 +207,8 @@ router.post('/:id/roles', requirePermission('tenant:manage'), validate(assignRol
     create: {
       userId: req.params.id,
       roleId,
-      companyId: companyId || null,
-      officeId: officeId || null,
+      companyId: role.scope === 'COMPANY' || role.scope === 'OFFICE' ? companyId : null,
+      officeId: role.scope === 'OFFICE' ? officeId : null,
     },
     update: {},
     include: { role: { select: { id: true, name: true, scope: true } } },

@@ -106,7 +106,7 @@ export const orgService = {
   async getDepartments(tenantId: string, companyId?: string, officeId?: string, pagination?: PaginationParams, search?: string) {
     const where: any = { company: { tenantId }, isActive: true };
     if (companyId) where.companyId = companyId;
-    if (officeId) where.officeId = officeId;
+    if (officeId) where.OR = [{ officeId }, { officeId: null }];
     if (search) where.name = { contains: search, mode: 'insensitive' };
 
     const [data, total] = await Promise.all([

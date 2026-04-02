@@ -140,12 +140,12 @@ router.delete('/:id', requirePermission('tenant:manage'), async (req, res) => {
     where: { id: req.params.id, tenantId: req.user!.tenantId },
   });
   if (!role) throw new NotFoundError('Role');
-  if (role.isSystem) throw new AppError(400, 'Cannot delete system role');
+  if (role.isSystem) throw new AppError('Cannot delete system role', 400);
 
   // Check if role is assigned to anyone
   const assignmentCount = await prisma.userRole.count({ where: { roleId: req.params.id } });
   if (assignmentCount > 0) {
-    throw new AppError(400, `Cannot delete role — assigned to ${assignmentCount} user(s). Remove assignments first.`);
+    throw new AppError(`Cannot delete role — assigned to ${assignmentCount} user(s). Remove assignments first.`, 400);
   }
 
   await prisma.role.delete({ where: { id: req.params.id } });

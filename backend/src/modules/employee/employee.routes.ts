@@ -13,25 +13,58 @@ router.use(authenticate, loadPermissions);
 // GET /api/employees - List employees
 router.get('/', async (req, res) => {
   const pagination = parsePagination(req.query as any);
+  const perms = (req as any).permissions;
+  
+  // Strict Scope Demo Limits
+  let queryOfficeId = req.query.officeId as string;
+  let queryCompanyId = req.query.companyId as string;
+
+  if (!perms.isSuperHR && !perms.tenantScoped) {
+     if (perms.officeIds.length > 0) queryOfficeId = perms.officeIds[0];
+     else if (perms.companyIds.length > 0) queryCompanyId = perms.companyIds[0];
+  }
+
   const { data, total } = await employeeService.getAll(req.user!.tenantId, pagination, {
     search: req.query.search as string,
-    companyId: req.query.companyId as string,
-    officeId: req.query.officeId as string,
+    companyId: queryCompanyId,
+    officeId: queryOfficeId,
     departmentId: req.query.departmentId as string,
     status: req.query.status as any,
+    currentUserId: req.user!.userId,
+    isSuperHR: perms.isSuperHR || perms.tenantScoped,
   });
   sendPaginated(res, data, total, pagination.page, pagination.pageSize);
 });
 
 // GET /api/employees/dashboard - Dashboard stats
 router.get('/dashboard', async (req, res) => {
-  const stats = await employeeService.getDashboardStats(req.user!.tenantId);
+  const perms = (req as any).permissions;
+
+  const stats = await employeeService.getDashboardStats(req.user!.tenantId, {
+    isSuperHR: perms.isSuperHR || perms.tenantScoped,
+    companyIds: perms.companyIds,
+    officeIds: perms.officeIds,
+  });
+
   sendSuccess(res, stats);
 });
 
 // POST /api/employees - Create employee
 router.post('/', requirePermission('employee:create'), validate(createEmployeeSchema), async (req, res) => {
-  const employee = await employeeService.create(req.user!.tenantId, req.body);
+  const perms = (req as any).permissions;
+  const body = req.body;
+  
+  // Enforce implicit scope on creation for Demo
+  if (!perms.isSuperHR && !perms.tenantScoped) {
+     if (perms.officeIds.length > 0) {
+        body.officeId = perms.officeIds[0];
+     }
+     if (perms.companyIds.length > 0) {
+        body.primaryCompanyId = perms.companyIds[0];
+     }
+  }
+
+  const employee = await employeeService.create(req.user!.tenantId, body);
   sendCreated(res, employee);
 });
 

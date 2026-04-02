@@ -135,7 +135,7 @@ model Tenant {
   name      String
   domain    String?  @unique
   isActive  Boolean  @default(true)
-  settings  Json?    // Tenant-level configurable settings
+  settings  Json? // Tenant-level configurable settings
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -164,11 +164,13 @@ model Company {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  tenant          Tenant            @relation(fields: [tenantId], references: [id])
-  offices         Office[]
-  departments     Department[]
-  employeeCompany EmployeeCompany[]
-  holidays        Holiday[]
+  tenant           Tenant            @relation(fields: [tenantId], references: [id])
+  offices          Office[]
+  departments      Department[]
+  employeeCompany  EmployeeCompany[]
+  holidays         Holiday[]
+  holidayGroups    HolidayGroup[]
+  shifts           Shift[]
   salaryStructures SalaryStructure[]
 
   @@unique([tenantId, code])
@@ -177,20 +179,20 @@ model Company {
 }
 
 model Office {
-  id              String   @id @default(uuid())
-  companyId       String
-  name            String
-  code            String?
-  address         String?
-  city            String?
-  state           String?
-  country         String?
-  latitude        Float?
-  longitude       Float?
-  geofenceRadius  Int?     @default(500) // meters, configurable
-  isActive        Boolean  @default(true)
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id             String   @id @default(uuid())
+  companyId      String
+  name           String
+  code           String?
+  address        String?
+  city           String?
+  state          String?
+  country        String?
+  latitude       Float?
+  longitude      Float?
+  geofenceRadius Int?     @default(500) // meters, configurable
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   company     Company      @relation(fields: [companyId], references: [id])
   departments Department[]
@@ -205,16 +207,16 @@ model Office {
 model Department {
   id        String   @id @default(uuid())
   companyId String
-  officeId  String?  // null = company-level department
+  officeId  String? // null = company-level department
   name      String
   code      String?
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  company    Company     @relation(fields: [companyId], references: [id])
-  office     Office?     @relation(fields: [officeId], references: [id])
-  employees  Employee[]
+  company     Company      @relation(fields: [companyId], references: [id])
+  office      Office?      @relation(fields: [officeId], references: [id])
+  employees   Employee[]
   jobOpenings JobOpening[]
 
   @@index([companyId])
@@ -225,22 +227,22 @@ model Department {
 // ─── USER & AUTH ────────────────────────────────────────
 
 model User {
-  id             String   @id @default(uuid())
-  tenantId       String
-  email          String
-  passwordHash   String
-  firstName      String
-  lastName       String
-  isActive       Boolean  @default(true)
-  refreshToken   String?
-  lastLoginAt    DateTime?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id           String    @id @default(uuid())
+  tenantId     String
+  email        String
+  passwordHash String
+  firstName    String
+  lastName     String
+  isActive     Boolean   @default(true)
+  refreshToken String?
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
-  tenant         Tenant     @relation(fields: [tenantId], references: [id])
-  employee       Employee?
-  userRoles      UserRole[]
-  auditLogs      AuditLog[]
+  tenant            Tenant              @relation(fields: [tenantId], references: [id])
+  employee          Employee?
+  userRoles         UserRole[]
+  auditLogs         AuditLog[]
   interviewFeedback InterviewFeedback[]
 
   @@unique([tenantId, email])
@@ -256,7 +258,7 @@ model Role {
   scope       RoleScope
   isSuperHR   Boolean   @default(false) // Tenant-configurable super override
   isSystem    Boolean   @default(false) // Cannot be deleted
-  permissions Json?     // Array of permission strings
+  permissions Json? // Array of permission strings
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
@@ -272,8 +274,8 @@ model UserRole {
   id        String   @id @default(uuid())
   userId    String
   roleId    String
-  companyId String?  // Scope context: null for tenant-scoped
-  officeId  String?  // Scope context: null for tenant/company-scoped
+  companyId String? // Scope context: null for tenant-scoped
+  officeId  String? // Scope context: null for tenant/company-scoped
   createdAt DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id])
@@ -287,39 +289,39 @@ model UserRole {
 // ─── EMPLOYEE ───────────────────────────────────────────
 
 model Employee {
-  id                String         @id @default(uuid())
-  tenantId          String
-  userId            String?        @unique
-  employeeCode      String?
-  firstName         String
-  lastName          String
-  email             String?
-  phone             String?
-  dateOfBirth       DateTime?
-  gender            Gender?
-  maritalStatus     MaritalStatus?
-  bloodGroup        String?
-  nationality       String?
-  currentAddress    String?
-  permanentAddress  String?
+  id               String         @id @default(uuid())
+  tenantId         String
+  userId           String?        @unique
+  employeeCode     String?
+  firstName        String
+  lastName         String
+  email            String?
+  phone            String?
+  dateOfBirth      DateTime?
+  gender           Gender?
+  maritalStatus    MaritalStatus?
+  bloodGroup       String?
+  nationality      String?
+  currentAddress   String?
+  permanentAddress String?
 
   // Primary assignment
-  primaryCompanyId  String?
-  officeId          String?
-  departmentId      String?
-  designationId     String?
+  primaryCompanyId   String?
+  officeId           String?
+  departmentId       String?
+  designationId      String?
   reportingManagerId String?
 
   // Employment info
-  employmentType    EmploymentType @default(FULL_TIME)
-  status            EmployeeStatus @default(ACTIVE)
-  joiningDate       DateTime?
-  confirmationDate  DateTime?
-  probationEndDate  DateTime?
-  exitDate          DateTime?
-  exitReason        String?
-  lastWorkingDay    DateTime?
-  noticePeriodDays  Int?           @default(30)
+  employmentType   EmploymentType @default(FULL_TIME)
+  status           EmployeeStatus @default(ACTIVE)
+  joiningDate      DateTime?
+  confirmationDate DateTime?
+  probationEndDate DateTime?
+  exitDate         DateTime?
+  exitReason       String?
+  lastWorkingDay   DateTime?
+  noticePeriodDays Int?           @default(30)
 
   // Sensitive fields (encrypted values stored as text)
   panNumber         String?
@@ -328,39 +330,44 @@ model Employee {
   bankName          String?
   bankIfsc          String?
 
-  profileImageUrl   String?
-  isActive          Boolean        @default(true)
-  createdAt         DateTime       @default(now())
-  updatedAt         DateTime       @updatedAt
+  profileImageUrl String?
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
-  tenant            Tenant         @relation(fields: [tenantId], references: [id])
-  user              User?          @relation(fields: [userId], references: [id])
-  office            Office?        @relation(fields: [officeId], references: [id])
-  department        Department?    @relation(fields: [departmentId], references: [id])
-  designation       Designation?   @relation(fields: [designationId], references: [id])
-  reportingManager  Employee?      @relation("ReportingStructure", fields: [reportingManagerId], references: [id])
-  directReports     Employee[]     @relation("ReportingStructure")
+  tenant           Tenant       @relation(fields: [tenantId], references: [id])
+  user             User?        @relation(fields: [userId], references: [id])
+  office           Office?      @relation(fields: [officeId], references: [id])
+  department       Department?  @relation(fields: [departmentId], references: [id])
+  designation      Designation? @relation(fields: [designationId], references: [id])
+  reportingManager Employee?    @relation("ReportingStructure", fields: [reportingManagerId], references: [id])
+  directReports    Employee[]   @relation("ReportingStructure")
 
-  employeeCompanies EmployeeCompany[]
-  employeeHistory   EmployeeHistory[]
-  attendances       Attendance[]
-  attendanceRequests AttendanceRequest[]
-  leaveAllocations  LeaveAllocation[]
-  leaveApplications LeaveApplication[]
-  shiftAssignments  ShiftAssignment[]
-  documents         Document[]
-  employeeAssets    EmployeeAsset[]
-  travelRequests    TravelRequest[]
-  expenseClaims     ExpenseClaim[]
-  advanceSalaries   AdvanceSalary[]
-  salaryAssignments SalaryStructureAssignment[]
-  salarySlips       SalarySlip[]
-  salaryRevisions   SalaryRevision[]
-  goals             Goal[]
-  performanceReviews PerformanceReview[] @relation("ReviewEmployee")
-  reviewsAsManager  PerformanceReview[] @relation("ReviewManager")
-  notifications     Notification[]
-  onboardings       Onboarding[]
+  employeeCompanies    EmployeeCompany[]
+  employeeHistory      EmployeeHistory[]
+  attendances          Attendance[]
+  attendanceRequests   AttendanceRequest[]
+  leaveAllocations     LeaveAllocation[]
+  leaveApplications    LeaveApplication[]
+  shiftAssignments     ShiftAssignment[]
+  documents            Document[]
+  employeeAssets       EmployeeAsset[]
+  travelRequests       TravelRequest[]
+  expenseClaims        ExpenseClaim[]
+  advanceSalaries      AdvanceSalary[]
+  salaryAssignments    SalaryStructureAssignment[]
+  salarySlips          SalarySlip[]
+  salaryRevisions      SalaryRevision[]
+  goals                Goal[]
+  performanceReviews   PerformanceReview[]         @relation("ReviewEmployee")
+  reviewsAsManager     PerformanceReview[]         @relation("ReviewManager")
+  notifications        Notification[]
+  onboardings          Onboarding[]
+  // Specific Demo Rules
+  allowMultipleCheckIn Boolean                     @default(true)
+
+  holidayGroupId String?
+  holidayGroup   HolidayGroup? @relation(fields: [holidayGroupId], references: [id])
 
   @@unique([tenantId, employeeCode])
   @@index([tenantId])
@@ -375,7 +382,7 @@ model Designation {
   id        String   @id @default(uuid())
   tenantId  String
   name      String
-  level     Int?     // Seniority level for ordering
+  level     Int? // Seniority level for ordering
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -388,13 +395,13 @@ model Designation {
 }
 
 model EmployeeCompany {
-  id         String   @id @default(uuid())
+  id         String    @id @default(uuid())
   employeeId String
   companyId  String
-  isPrimary  Boolean  @default(false)
-  startDate  DateTime @default(now())
+  isPrimary  Boolean   @default(false)
+  startDate  DateTime  @default(now())
   endDate    DateTime?
-  createdAt  DateTime @default(now())
+  createdAt  DateTime  @default(now())
 
   employee Employee @relation(fields: [employeeId], references: [id])
   company  Company  @relation(fields: [companyId], references: [id])
@@ -439,30 +446,30 @@ model JobOpening {
   createdAt    DateTime         @default(now())
   updatedAt    DateTime         @updatedAt
 
-  department   Department? @relation(fields: [departmentId], references: [id])
-  applicants   Applicant[]
+  department Department? @relation(fields: [departmentId], references: [id])
+  applicants Applicant[]
 
   @@index([tenantId])
   @@map("job_openings")
 }
 
 model Applicant {
-  id            String          @id @default(uuid())
-  tenantId      String
-  jobOpeningId  String?
-  firstName     String
-  lastName      String
-  email         String
-  phone         String?
-  resumeUrl     String?
-  coverLetter   String?
-  source        String?         // Website, referral, agency, etc.
-  status        ApplicantStatus @default(NEW)
-  notes         String?
-  createdAt     DateTime        @default(now())
-  updatedAt     DateTime        @updatedAt
+  id           String          @id @default(uuid())
+  tenantId     String
+  jobOpeningId String?
+  firstName    String
+  lastName     String
+  email        String
+  phone        String?
+  resumeUrl    String?
+  coverLetter  String?
+  source       String? // Website, referral, agency, etc.
+  status       ApplicantStatus @default(NEW)
+  notes        String?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
 
-  jobOpening      JobOpening?       @relation(fields: [jobOpeningId], references: [id])
+  jobOpening      JobOpening?      @relation(fields: [jobOpeningId], references: [id])
   interviewRounds InterviewRound[]
   offerLetters    OfferLetter[]
 
@@ -472,19 +479,19 @@ model Applicant {
 }
 
 model InterviewRound {
-  id           String   @id @default(uuid())
-  applicantId  String
-  roundNumber  Int
-  roundType    String?  // Technical, HR, Managerial, etc.
-  scheduledAt  DateTime?
-  location     String?
-  notes        String?
-  status       String   @default("SCHEDULED") // SCHEDULED, COMPLETED, CANCELLED
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id          String    @id @default(uuid())
+  applicantId String
+  roundNumber Int
+  roundType   String? // Technical, HR, Managerial, etc.
+  scheduledAt DateTime?
+  location    String?
+  notes       String?
+  status      String    @default("SCHEDULED") // SCHEDULED, COMPLETED, CANCELLED
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
-  applicant  Applicant           @relation(fields: [applicantId], references: [id])
-  feedbacks  InterviewFeedback[]
+  applicant Applicant           @relation(fields: [applicantId], references: [id])
+  feedbacks InterviewFeedback[]
 
   @@index([applicantId])
   @@map("interview_rounds")
@@ -494,10 +501,10 @@ model InterviewFeedback {
   id               String   @id @default(uuid())
   interviewRoundId String
   interviewerId    String
-  rating           Int?     // 1-5
+  rating           Int? // 1-5
   strengths        String?
   weaknesses       String?
-  recommendation   String?  // HIRE, REJECT, NEXT_ROUND, ON_HOLD
+  recommendation   String? // HIRE, REJECT, NEXT_ROUND, ON_HOLD
   comments         String?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
@@ -515,7 +522,7 @@ model OfferLetter {
   applicantId  String
   designation  String?
   department   String?
-  offeredCtc   String?           // Encrypted
+  offeredCtc   String? // Encrypted
   joiningDate  DateTime?
   expiryDate   DateTime?
   status       OfferLetterStatus @default(DRAFT)
@@ -535,21 +542,21 @@ model OfferLetter {
 // ─── ONBOARDING ─────────────────────────────────────────
 
 model Onboarding {
-  id            String           @id @default(uuid())
-  tenantId      String
-  employeeId    String?
-  offerLetterId String?
-  status        OnboardingStatus @default(INITIATED)
-  personalData  Json?
+  id             String           @id @default(uuid())
+  tenantId       String
+  employeeId     String?
+  offerLetterId  String?
+  status         OnboardingStatus @default(INITIATED)
+  personalData   Json?
   employmentData Json?
-  salaryData    String?          // Encrypted JSON
-  documentIds   String[]
-  completedAt   DateTime?
-  createdBy     String?
-  createdAt     DateTime         @default(now())
-  updatedAt     DateTime         @updatedAt
+  salaryData     String? // Encrypted JSON
+  documentIds    String[]
+  completedAt    DateTime?
+  createdBy      String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
 
-  employee    Employee?   @relation(fields: [employeeId], references: [id])
+  employee    Employee?    @relation(fields: [employeeId], references: [id])
   offerLetter OfferLetter? @relation(fields: [offerLetterId], references: [id])
 
   @@index([tenantId])
@@ -561,10 +568,12 @@ model Onboarding {
 model Shift {
   id                String   @id @default(uuid())
   tenantId          String
+  companyId         String?
   officeId          String?
   name              String
-  startTime         String   // "HH:mm" format
-  endTime           String   // "HH:mm" format
+  startTime         String // "HH:mm" format
+  endTime           String // "HH:mm" format
+  workingDays       Int[]    @default([1, 2, 3, 4, 5]) // 0=Sunday, 1=Monday...
   checkInBufferMin  Int      @default(15)
   checkOutBufferMin Int      @default(15)
   lateThresholdMin  Int      @default(30)
@@ -573,6 +582,7 @@ model Shift {
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
+  company          Company?          @relation(fields: [companyId], references: [id])
   office           Office?           @relation(fields: [officeId], references: [id])
   shiftAssignments ShiftAssignment[]
 
@@ -596,27 +606,28 @@ model ShiftAssignment {
 }
 
 model Attendance {
-  id             String           @id @default(uuid())
-  tenantId       String
-  employeeId     String
-  date           DateTime         @db.Date
-  status         AttendanceStatus @default(ABSENT)
-  checkInTime    DateTime?
-  checkOutTime   DateTime?
-  checkInLat     Float?
-  checkInLng     Float?
-  checkOutLat    Float?
-  checkOutLng    Float?
-  checkInImage   String?          // File path
-  checkOutImage  String?
-  deviceInfo     String?
-  lateMinutes    Int?
-  earlyLeaveMin  Int?
-  workingHours   Float?
-  remarks        String?
-  isManual       Boolean          @default(false)
-  createdAt      DateTime         @default(now())
-  updatedAt      DateTime         @updatedAt
+  id            String           @id @default(uuid())
+  tenantId      String
+  employeeId    String
+  date          DateTime         @db.Date
+  status        AttendanceStatus @default(ABSENT)
+  checkInTime   DateTime?
+  checkOutTime  DateTime?
+  checkInLat    Float?
+  checkInLng    Float?
+  checkOutLat   Float?
+  checkOutLng   Float?
+  checkInImage  String? // File path
+  checkOutImage String?
+  deviceInfo    String?
+  lateMinutes   Int?
+  earlyLeaveMin Int?
+  workingHours  Float?
+  totalTimerSec Int?             @default(0) // Accumulates seconds for multiple check-ins
+  remarks       String?
+  isManual      Boolean          @default(false)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
 
   employee Employee @relation(fields: [employeeId], references: [id])
 
@@ -627,23 +638,23 @@ model Attendance {
 }
 
 model AttendanceRequest {
-  id             String         @id @default(uuid())
-  tenantId       String
-  employeeId     String
-  date           DateTime       @db.Date
-  requestType    String         // CORRECTION, REGULARIZATION, WORK_FROM_HOME, OVERTIME
+  id              String            @id @default(uuid())
+  tenantId        String
+  employeeId      String
+  date            DateTime          @db.Date
+  requestType     String // CORRECTION, REGULARIZATION, WORK_FROM_HOME, OVERTIME
   requestedStatus AttendanceStatus?
-  checkInTime    DateTime?
-  checkOutTime   DateTime?
-  reason         String
-  workflowStatus WorkflowStatus @default(DRAFT)
-  approvedBy     String?
-  approvedAt     DateTime?
-  rejectedBy     String?
-  rejectedAt     DateTime?
+  checkInTime     DateTime?
+  checkOutTime    DateTime?
+  reason          String
+  workflowStatus  WorkflowStatus    @default(DRAFT)
+  approvedBy      String?
+  approvedAt      DateTime?
+  rejectedBy      String?
+  rejectedAt      DateTime?
   rejectionReason String?
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
 
   employee Employee @relation(fields: [employeeId], references: [id])
 
@@ -667,7 +678,7 @@ model LeaveType {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  tenant       Tenant            @relation(fields: [tenantId], references: [id])
+  tenant       Tenant             @relation(fields: [tenantId], references: [id])
   allocations  LeaveAllocation[]
   applications LeaveApplication[]
 
@@ -677,17 +688,17 @@ model LeaveType {
 }
 
 model LeaveAllocation {
-  id           String   @id @default(uuid())
-  tenantId     String
-  employeeId   String
-  leaveTypeId  String
-  year         Int
-  allocated    Float
-  used         Float    @default(0)
-  carriedOver  Float    @default(0)
-  balance      Float    @default(0)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id          String   @id @default(uuid())
+  tenantId    String
+  employeeId  String
+  leaveTypeId String
+  year        Int
+  allocated   Float
+  used        Float    @default(0)
+  carriedOver Float    @default(0)
+  balance     Float    @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
   employee  Employee  @relation(fields: [employeeId], references: [id])
   leaveType LeaveType @relation(fields: [leaveTypeId], references: [id])
@@ -727,6 +738,25 @@ model LeaveApplication {
 
 // ─── HOLIDAY ────────────────────────────────────────────
 
+model HolidayGroup {
+  id          String   @id @default(uuid())
+  tenantId    String
+  companyId   String
+  name        String
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company   Company    @relation(fields: [companyId], references: [id])
+  holidays  Holiday[]
+  employees Employee[]
+
+  @@index([tenantId])
+  @@index([companyId])
+  @@map("holiday_groups")
+}
+
 model Holiday {
   id          String   @id @default(uuid())
   tenantId    String
@@ -737,6 +767,9 @@ model Holiday {
   description String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+
+  holidayGroupId String?
+  holidayGroup   HolidayGroup? @relation(fields: [holidayGroupId], references: [id])
 
   tenant  Tenant   @relation(fields: [tenantId], references: [id])
   company Company? @relation(fields: [companyId], references: [id])
@@ -750,27 +783,29 @@ model Holiday {
 // ─── TRAVEL & EXPENSE ───────────────────────────────────
 
 model TravelRequest {
-  id              String         @id @default(uuid())
-  tenantId        String
-  employeeId      String
-  purpose         String
-  destination     String?
-  travelStartDate DateTime       @db.Date
-  travelEndDate   DateTime       @db.Date
-  travelMode      String?        // Flight, Train, Bus, Car
-  accommodationNeeded Boolean    @default(false)
-  estimatedCost   Float?
-  advanceRequested Float?
-  workflowStatus  WorkflowStatus @default(DRAFT)
-  approvedBy      String?
-  approvedAt      DateTime?
-  approvedAmount  Float?
-  rejectedBy      String?
-  rejectionReason String?
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
+  id                  String         @id @default(uuid())
+  tenantId            String
+  employeeId          String
+  purpose             String
+  destination         String?
+  travelStartDate     DateTime       @db.Date
+  travelEndDate       DateTime       @db.Date
+  travelMode          String? // Flight, Train, Bus, Car
+  description         String?
+  attachmentUrl       String?
+  accommodationNeeded Boolean        @default(false)
+  estimatedCost       Float?
+  advanceRequested    Float?
+  workflowStatus      WorkflowStatus @default(DRAFT)
+  approvedBy          String?
+  approvedAt          DateTime?
+  approvedAmount      Float?
+  rejectedBy          String?
+  rejectionReason     String?
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
 
-  employee     Employee      @relation(fields: [employeeId], references: [id])
+  employee      Employee       @relation(fields: [employeeId], references: [id])
   expenseClaims ExpenseClaim[]
 
   @@index([tenantId])
@@ -787,7 +822,7 @@ model ExpenseType {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  tenant Tenant           @relation(fields: [tenantId], references: [id])
+  tenant Tenant             @relation(fields: [tenantId], references: [id])
   items  ExpenseClaimItem[]
 
   @@unique([tenantId, code])
@@ -811,8 +846,8 @@ model ExpenseClaim {
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
 
-  employee      Employee          @relation(fields: [employeeId], references: [id])
-  travelRequest TravelRequest?    @relation(fields: [travelRequestId], references: [id])
+  employee      Employee           @relation(fields: [employeeId], references: [id])
+  travelRequest TravelRequest?     @relation(fields: [travelRequestId], references: [id])
   items         ExpenseClaimItem[]
 
   @@index([tenantId])
@@ -838,20 +873,20 @@ model ExpenseClaimItem {
 }
 
 model AdvanceSalary {
-  id              String         @id @default(uuid())
-  tenantId        String
-  employeeId      String
-  amount          String         // Encrypted
-  reason          String?
-  requestedMonth  String?        // "YYYY-MM"
-  workflowStatus  WorkflowStatus @default(DRAFT)
-  approvedBy      String?
-  approvedAt      DateTime?
-  approvedAmount  String?        // Encrypted
-  isSettled       Boolean        @default(false)
-  settledAt       DateTime?
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
+  id             String         @id @default(uuid())
+  tenantId       String
+  employeeId     String
+  amount         String // Encrypted
+  reason         String?
+  requestedMonth String? // "YYYY-MM"
+  workflowStatus WorkflowStatus @default(DRAFT)
+  approvedBy     String?
+  approvedAt     DateTime?
+  approvedAmount String? // Encrypted
+  isSettled      Boolean        @default(false)
+  settledAt      DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
 
   employee Employee @relation(fields: [employeeId], references: [id])
 
@@ -868,12 +903,12 @@ model SalaryStructure {
   companyId   String?
   name        String
   description String?
-  components  Json     // Array of { name, type: "earning"|"deduction", calcType: "fixed"|"percentage", value, baseComponent? }
+  components  Json // Array of { name, type: "earning"|"deduction", calcType: "fixed"|"percentage", value, baseComponent? }
   isActive    Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  company     Company? @relation(fields: [companyId], references: [id])
+  company     Company?                    @relation(fields: [companyId], references: [id])
   assignments SalaryStructureAssignment[]
 
   @@index([tenantId])
@@ -881,15 +916,15 @@ model SalaryStructure {
 }
 
 model SalaryStructureAssignment {
-  id                String   @id @default(uuid())
+  id                String    @id @default(uuid())
   employeeId        String
   salaryStructureId String
-  baseSalary        String   // Encrypted - base amount for percentage calculations
+  baseSalary        String // Encrypted - base amount for percentage calculations
   effectiveFrom     DateTime
   effectiveTo       DateTime?
-  isActive          Boolean  @default(true)
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  isActive          Boolean   @default(true)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   employee        Employee        @relation(fields: [employeeId], references: [id])
   salaryStructure SalaryStructure @relation(fields: [salaryStructureId], references: [id])
@@ -899,20 +934,20 @@ model SalaryStructureAssignment {
 }
 
 model PayrollRun {
-  id           String   @id @default(uuid())
-  tenantId     String
-  companyId    String?
-  month        String   // "YYYY-MM"
-  status       String   @default("DRAFT") // DRAFT, PROCESSING, COMPLETED, CANCELLED
-  processedBy  String?
-  processedAt  DateTime?
-  totalEarnings String? // Encrypted
+  id              String    @id @default(uuid())
+  tenantId        String
+  companyId       String?
+  month           String // "YYYY-MM"
+  status          String    @default("DRAFT") // DRAFT, PROCESSING, COMPLETED, CANCELLED
+  processedBy     String?
+  processedAt     DateTime?
+  totalEarnings   String? // Encrypted
   totalDeductions String? // Encrypted
-  totalNetPay  String?  // Encrypted
-  employeeCount Int?
-  remarks      String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  totalNetPay     String? // Encrypted
+  employeeCount   Int?
+  remarks         String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   salarySlips SalarySlip[]
 
@@ -921,21 +956,21 @@ model PayrollRun {
 }
 
 model SalarySlip {
-  id           String   @id @default(uuid())
-  tenantId     String
-  payrollRunId String
-  employeeId   String
-  month        String   // "YYYY-MM"
-  earnings     String   // Encrypted JSON: { componentName: amount }
-  deductions   String   // Encrypted JSON: { componentName: amount }
-  grossSalary  String   // Encrypted
+  id              String   @id @default(uuid())
+  tenantId        String
+  payrollRunId    String
+  employeeId      String
+  month           String // "YYYY-MM"
+  earnings        String // Encrypted JSON: { componentName: amount }
+  deductions      String // Encrypted JSON: { componentName: amount }
+  grossSalary     String // Encrypted
   totalDeductions String // Encrypted
-  netSalary    String   // Encrypted
-  lopDays      Float?   @default(0)
-  workingDays  Float?
-  paidDays     Float?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  netSalary       String // Encrypted
+  lopDays         Float?   @default(0)
+  workingDays     Float?
+  paidDays        Float?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   payrollRun PayrollRun @relation(fields: [payrollRunId], references: [id])
   employee   Employee   @relation(fields: [employeeId], references: [id])
@@ -947,17 +982,17 @@ model SalarySlip {
 }
 
 model SalaryRevision {
-  id              String   @id @default(uuid())
-  tenantId        String
-  employeeId      String
-  previousSalary  String   // Encrypted
-  revisedSalary   String   // Encrypted
-  effectiveDate   DateTime
-  reason          String?
-  revisedBy       String?
-  remarks         String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id             String   @id @default(uuid())
+  tenantId       String
+  employeeId     String
+  previousSalary String // Encrypted
+  revisedSalary  String // Encrypted
+  effectiveDate  DateTime
+  reason         String?
+  revisedBy      String?
+  remarks        String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   employee Employee @relation(fields: [employeeId], references: [id])
 
@@ -972,7 +1007,7 @@ model Document {
   id           String   @id @default(uuid())
   tenantId     String
   employeeId   String
-  documentType String   // ID_PROOF, ADDRESS_PROOF, EDUCATION, OFFER_LETTER, NDA, etc.
+  documentType String // ID_PROOF, ADDRESS_PROOF, EDUCATION, OFFER_LETTER, NDA, etc.
   name         String
   filePath     String
   fileSize     Int?
@@ -991,24 +1026,24 @@ model Document {
 // ─── PERFORMANCE ────────────────────────────────────────
 
 model PerformanceReview {
-  id            String          @id @default(uuid())
-  tenantId      String
-  employeeId    String
-  reviewerId    String?         // Manager
-  cycle         ReviewCycle     @default(ANNUAL)
-  periodStart   DateTime
-  periodEnd     DateTime
-  status        AppraisalStatus @default(DRAFT)
-  selfRating    Float?
-  managerRating Float?
-  finalRating   Float?
-  selfComments  String?
+  id              String          @id @default(uuid())
+  tenantId        String
+  employeeId      String
+  reviewerId      String? // Manager
+  cycle           ReviewCycle     @default(ANNUAL)
+  periodStart     DateTime
+  periodEnd       DateTime
+  status          AppraisalStatus @default(DRAFT)
+  selfRating      Float?
+  managerRating   Float?
+  finalRating     Float?
+  selfComments    String?
   managerComments String?
-  hrComments    String?
-  finalizedBy   String?
-  finalizedAt   DateTime?
-  createdAt     DateTime        @default(now())
-  updatedAt     DateTime        @updatedAt
+  hrComments      String?
+  finalizedBy     String?
+  finalizedAt     DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
 
   tenant   Tenant    @relation(fields: [tenantId], references: [id])
   employee Employee  @relation("ReviewEmployee", fields: [employeeId], references: [id])
@@ -1021,21 +1056,21 @@ model PerformanceReview {
 }
 
 model Goal {
-  id           String   @id @default(uuid())
-  tenantId     String
-  employeeId   String
-  reviewId     String?
-  title        String
-  description  String?
-  targetValue  String?
+  id            String    @id @default(uuid())
+  tenantId      String
+  employeeId    String
+  reviewId      String?
+  title         String
+  description   String?
+  targetValue   String?
   achievedValue String?
-  weightage    Float?   @default(0)
-  selfScore    Float?
-  managerScore Float?
-  status       String   @default("NOT_STARTED") // NOT_STARTED, IN_PROGRESS, COMPLETED
-  dueDate      DateTime?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  weightage     Float?    @default(0)
+  selfScore     Float?
+  managerScore  Float?
+  status        String    @default("NOT_STARTED") // NOT_STARTED, IN_PROGRESS, COMPLETED
+  dueDate       DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
   employee Employee           @relation(fields: [employeeId], references: [id])
   review   PerformanceReview? @relation(fields: [reviewId], references: [id])
@@ -1048,36 +1083,36 @@ model Goal {
 // ─── ASSETS ─────────────────────────────────────────────
 
 model Asset {
-  id           String         @id @default(uuid())
-  tenantId     String
-  name         String
-  category     String         // LAPTOP, PHONE, ID_CARD, etc.
-  serialNumber String?
-  purchaseDate DateTime?
+  id            String         @id @default(uuid())
+  tenantId      String
+  name          String
+  category      String // LAPTOP, PHONE, ID_CARD, etc.
+  serialNumber  String?
+  purchaseDate  DateTime?
   purchasePrice Float?
-  condition    AssetCondition @default(NEW)
-  isAvailable  Boolean        @default(true)
-  notes        String?
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
+  condition     AssetCondition @default(NEW)
+  isAvailable   Boolean        @default(true)
+  notes         String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
 
-  tenant          Tenant          @relation(fields: [tenantId], references: [id])
-  employeeAssets  EmployeeAsset[]
+  tenant         Tenant          @relation(fields: [tenantId], references: [id])
+  employeeAssets EmployeeAsset[]
 
   @@index([tenantId])
   @@map("assets")
 }
 
 model EmployeeAsset {
-  id           String    @id @default(uuid())
-  employeeId   String
-  assetId      String
-  assignedDate DateTime  @default(now())
-  returnDate   DateTime?
+  id              String          @id @default(uuid())
+  employeeId      String
+  assetId         String
+  assignedDate    DateTime        @default(now())
+  returnDate      DateTime?
   returnCondition AssetCondition?
-  notes        String?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  notes           String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
 
   employee Employee @relation(fields: [employeeId], references: [id])
   asset    Asset    @relation(fields: [assetId], references: [id])
@@ -1112,17 +1147,17 @@ model Notification {
 // ─── AUDIT ──────────────────────────────────────────────
 
 model AuditLog {
-  id         String   @id @default(uuid())
-  tenantId   String
-  userId     String?
-  action     String   // VIEW_SALARY, EDIT_SALARY, LOGIN, EXPORT_REPORT, etc.
-  entity     String?  // Table/model name
-  entityId   String?  // Record ID
-  oldValue   String?  // JSON or encrypted
-  newValue   String?  // JSON or encrypted
-  ipAddress  String?
-  userAgent  String?
-  createdAt  DateTime @default(now())
+  id        String   @id @default(uuid())
+  tenantId  String
+  userId    String?
+  action    String // VIEW_SALARY, EDIT_SALARY, LOGIN, EXPORT_REPORT, etc.
+  entity    String? // Table/model name
+  entityId  String? // Record ID
+  oldValue  String? // JSON or encrypted
+  newValue  String? // JSON or encrypted
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
 
   tenant Tenant @relation(fields: [tenantId], references: [id])
   user   User?  @relation(fields: [userId], references: [id])

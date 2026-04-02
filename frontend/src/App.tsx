@@ -8,14 +8,19 @@ import ProtectedRoute from './components/layout/ProtectedRoute';
 import LoginPage from './pages/auth/LoginPage';
 import DashboardPage from './pages/DashboardPage';
 import EmployeeListPage from './pages/employees/EmployeeListPage';
+import EmployeeDetailPage from './pages/employees/EmployeeDetailPage';
 import OrganizationPage from './pages/organization/OrganizationPage';
 import AttendancePage from './pages/attendance/AttendancePage';
+import AttendanceDetailPage from './pages/attendance/AttendanceDetailPage';
+import AttendanceRequestDetailPage from './pages/attendance/AttendanceRequestDetailPage';
 import LeavePage from './pages/leave/LeavePage';
+import LeaveDetailPage from './pages/leave/LeaveDetailPage';
 import HolidaysPage from './pages/holidays/HolidaysPage';
-import {
-  RecruitmentPage, PayrollPage, TravelExpensePage, DocumentsPage,
-  PerformancePage, AssetsPage, NotificationsPage, ReportsPage, AuditPage,
-} from './pages/PlaceholderPages';
+import SettingsPage from './pages/settings/SettingsPage';
+import TravelPage from './pages/travel/TravelPage';
+import TravelRequestDetailPage from './pages/travel/TravelRequestDetailPage';
+import NotificationsPage from './pages/notifications/NotificationsPage';
+import OrgChartPage from './pages/organization/OrgChartPage';
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
@@ -53,19 +58,19 @@ export default function App() {
               <Route element={<AppLayout />}>
                 <Route path="/" element={<DashboardPage />} />
                 <Route path="/employees" element={<EmployeeListPage />} />
+                <Route path="/employees/:id" element={<EmployeeDetailPage />} />
                 <Route path="/organization" element={<OrganizationPage />} />
                 <Route path="/attendance" element={<AttendancePage />} />
+                <Route path="/attendance/requests/:id" element={<AttendanceRequestDetailPage />} />
+                <Route path="/attendance/:id" element={<AttendanceDetailPage />} />
                 <Route path="/leave" element={<LeavePage />} />
+                <Route path="/leave/:id" element={<LeaveDetailPage />} />
                 <Route path="/holidays" element={<HolidaysPage />} />
-                <Route path="/recruitment" element={<RecruitmentPage />} />
-                <Route path="/payroll" element={<PayrollPage />} />
-                <Route path="/travel-expense" element={<TravelExpensePage />} />
-                <Route path="/documents" element={<DocumentsPage />} />
-                <Route path="/performance" element={<PerformancePage />} />
-                <Route path="/assets" element={<AssetsPage />} />
+                <Route path="/travel-expense" element={<TravelPage />} />
+                <Route path="/travel-requests/:id" element={<TravelRequestDetailPage />} />
+                <Route path="/settings" element={<SettingsPage />} />
                 <Route path="/notifications" element={<NotificationsPage />} />
-                <Route path="/reports" element={<ReportsPage />} />
-                <Route path="/audit" element={<AuditPage />} />
+                <Route path="/organization-chart" element={<OrgChartPage />} />
               </Route>
             </Route>
           </Routes>

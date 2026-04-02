@@ -1,4 +1,4 @@
-import { Menu, Bell, LogOut, User } from 'lucide-react';
+import { Menu, Bell, LogOut } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
 import { useNavigate } from 'react-router-dom';
 

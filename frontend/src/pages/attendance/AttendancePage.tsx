@@ -1,96 +1,116 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import api from '../../services/api';
-import { Clock, MapPin, CheckCircle } from 'lucide-react';
+import { useAuthStore } from '../../stores/authStore';
+import { Calendar, Clock, FileText, Users, Plus, CheckCircle, XCircle, AlertCircle } from 'lucide-react';
+
+type Tab = 'my-records' | 'my-requests' | 'team-requests' | 'raw-logs';
 
 export default function AttendancePage() {
-  const [attendances, setAttendances] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [checkingIn, setCheckingIn] = useState(false);
+  const [tab, setTab] = useState<Tab>('my-records');
+  const { user } = useAuthStore();
+  const isHR = user?.roles?.some(r => r.isSuperHR || r.name === 'HR Manager');
 
-  useEffect(() => {
-    const now = new Date();
-    const startDate = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
-    const endDate = now.toISOString().split('T')[0];
-    api.get('/attendance/my-attendance', { params: { startDate, endDate } })
-      .then((res) => setAttendances(res.data.data))
-      .catch(console.error)
-      .finally(() => setLoading(false));
-  }, []);
-
-  const handleCheckIn = async () => {
-    setCheckingIn(true);
-    try {
-      // Get location
-      let latitude, longitude;
-      try {
-        const pos: GeolocationPosition = await new Promise((resolve, reject) =>
-          navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 5000 })
-        );
-        latitude = pos.coords.latitude;
-        longitude = pos.coords.longitude;
-      } catch { /* Location not available */ }
-
-      await api.post('/attendance/check-in', { latitude, longitude });
-      alert('Checked in successfully!');
-      window.location.reload();
-    } catch (err: any) {
-      alert(err.response?.data?.message || 'Check-in failed');
-    }
-    setCheckingIn(false);
-  };
-
-  const handleCheckOut = async () => {
-    try {
-      let latitude, longitude;
-      try {
-        const pos: GeolocationPosition = await new Promise((resolve, reject) =>
-          navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 5000 })
-        );
-        latitude = pos.coords.latitude;
-        longitude = pos.coords.longitude;
-      } catch {}
-
-      await api.post('/attendance/check-out', { latitude, longitude });
-      alert('Checked out successfully!');
-      window.location.reload();
-    } catch (err: any) {
-      alert(err.response?.data?.message || 'Check-out failed');
-    }
-  };
-
-  const statusColors: Record<string, string> = {
-    PRESENT: 'bg-accent-500/20 text-accent-500',
-    ABSENT: 'bg-danger-500/20 text-danger-500',
-    HALF_DAY: 'bg-warning-500/20 text-warning-500',
-    ON_LEAVE: 'bg-primary-500/20 text-primary-400',
-    HOLIDAY: 'bg-primary-400/20 text-primary-300',
-  };
+  const tabs = [
+    { key: 'my-records' as const, label: 'My Attendance', icon: Calendar },
+    { key: 'my-requests' as const, label: 'My Requests', icon: FileText },
+    { key: 'team-requests' as const, label: isHR ? 'All Requests' : 'Team Requests', icon: Users },
+    { key: 'raw-logs' as const, label: 'Raw Punches', icon: Clock },
+  ];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-text-primary">Attendance</h1>
-          <p className="text-sm text-text-muted">Track your daily attendance</p>
+          <p className="text-sm text-text-muted mt-1">View attendance records and manage requests</p>
         </div>
-        <div className="flex gap-3">
-          <button onClick={handleCheckIn} disabled={checkingIn}
-            className="inline-flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-accent-500 to-accent-600 text-white rounded-lg text-sm font-medium hover:from-accent-500/90 hover:to-accent-600/90 transition-all shadow-lg shadow-accent-600/25 disabled:opacity-50">
-            <Clock size={16} /> {checkingIn ? 'Checking in...' : 'Check In'}
+        {tab === 'my-requests' && (
+          <AddRequestButton />
+        )}
+      </div>
+
+      {/* Tabs */}
+      <div className="flex gap-1 bg-surface-card border border-border rounded-xl p-1">
+        {tabs.map(({ key, label, icon: Icon }) => (
+          <button key={key} onClick={() => setTab(key)}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+              tab === key ? 'bg-primary-600 text-white' : 'text-text-secondary hover:bg-surface-hover'
+            }`}>
+            <Icon size={16} /> {label}
           </button>
-          <button onClick={handleCheckOut}
-            className="inline-flex items-center gap-2 px-4 py-2.5 border border-border text-text-primary rounded-lg text-sm font-medium hover:bg-surface-hover transition-all">
-            <CheckCircle size={16} /> Check Out
-          </button>
+        ))}
+      </div>
+
+      {/* Tab Content */}
+      {tab === 'my-records' && <MyAttendanceTab />}
+      {tab === 'my-requests' && <MyRequestsTab />}
+      {tab === 'team-requests' && <TeamRequestsTab isHR={!!isHR} />}
+      {tab === 'raw-logs' && <RawPunchesTab />}
+    </div>
+  );
+}
+
+// ─── MY ATTENDANCE TAB ──────────────────────
+
+function MyAttendanceTab() {
+  const [records, setRecords] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [view, setView] = useState<'list' | 'week' | 'month'>('list');
+  const [month, setMonth] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  });
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    setLoading(true);
+    const [year, m] = month.split('-').map(Number);
+    const startDate = new Date(year, m - 1, 1).toISOString().split('T')[0];
+    const endDate = new Date(year, m, 0).toISOString().split('T')[0];
+    api.get('/attendance/my-attendance', { params: { startDate, endDate } })
+      .then(res => setRecords(res.data.data || []))
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, [month]);
+
+  // Stats
+  const present = records.filter(r => r.status === 'PRESENT').length;
+  const absent = records.filter(r => r.status === 'ABSENT').length;
+  const halfDay = records.filter(r => r.status === 'HALF_DAY').length;
+  const onLeave = records.filter(r => r.status === 'ON_LEAVE').length;
+
+  return (
+    <div className="space-y-4">
+      {/* Month picker & View Toggle & Stats */}
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <input type="month" value={month} onChange={e => setMonth(e.target.value)}
+            className="px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+          
+          <div className="flex bg-surface border border-border rounded-lg p-1">
+            <button onClick={() => setView('list')} className={`px-4 py-1.5 text-xs font-medium rounded-md transition-colors ${view === 'list' ? 'bg-primary-600 text-white' : 'text-text-secondary hover:bg-surface-hover'}`}>List</button>
+            <button onClick={() => setView('week')} className={`px-4 py-1.5 text-xs font-medium rounded-md transition-colors ${view === 'week' ? 'bg-primary-600 text-white' : 'text-text-secondary hover:bg-surface-hover'}`}>Week</button>
+            <button onClick={() => setView('month')} className={`px-4 py-1.5 text-xs font-medium rounded-md transition-colors ${view === 'month' ? 'bg-primary-600 text-white' : 'text-text-secondary hover:bg-surface-hover'}`}>Month</button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-2 md:gap-3">
+          <StatBadge label="Present" value={present} color="green" />
+          <StatBadge label="Absent" value={absent} color="red" />
+          <StatBadge label="Half Day" value={halfDay} color="yellow" />
+          <StatBadge label="Leave" value={onLeave} color="blue" />
         </div>
       </div>
 
+      {view === 'list' && (
       <div className="bg-surface-card border border-border rounded-xl overflow-hidden">
+        <div className="overflow-x-auto">
         <table className="w-full">
           <thead>
             <tr className="border-b border-border">
-              {['Date', 'Status', 'Check In', 'Check Out', 'Working Hours'].map((h) => (
-                <th key={h} className="text-left px-4 py-3 text-xs font-medium text-text-muted uppercase">{h}</th>
+              {['Date', 'Day', 'Status', 'Check In', 'Check Out', 'Hours'].map(h => (
+                <th key={h} className="text-left px-4 py-3 text-xs font-medium text-text-muted uppercase whitespace-nowrap">{h}</th>
               ))}
             </tr>
           </thead>
@@ -98,27 +118,548 @@ export default function AttendancePage() {
             {loading ? (
               Array.from({ length: 5 }).map((_, i) => (
                 <tr key={i} className="border-b border-border">
-                  {Array.from({ length: 5 }).map((_, j) => (
-                    <td key={j} className="px-4 py-3"><div className="h-4 bg-surface-lighter rounded animate-pulse w-20" /></td>
+                  {Array.from({ length: 6 }).map((_, j) => (
+                    <td key={j} className="px-4 py-3"><div className="h-4 bg-surface-lighter rounded animate-pulse w-16" /></td>
                   ))}
                 </tr>
               ))
-            ) : attendances.length === 0 ? (
-              <tr><td colSpan={5} className="text-center py-12 text-text-muted">No attendance records this month</td></tr>
-            ) : attendances.map((att) => (
-              <tr key={att.id} className="border-b border-border hover:bg-surface-hover transition-colors">
-                <td className="px-4 py-3 text-sm text-text-primary">{new Date(att.date).toLocaleDateString()}</td>
-                <td className="px-4 py-3">
-                  <span className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium ${statusColors[att.status] || ''}`}>{att.status}</span>
-                </td>
-                <td className="px-4 py-3 text-sm text-text-secondary">{att.checkInTime ? new Date(att.checkInTime).toLocaleTimeString() : '-'}</td>
-                <td className="px-4 py-3 text-sm text-text-secondary">{att.checkOutTime ? new Date(att.checkOutTime).toLocaleTimeString() : '-'}</td>
-                <td className="px-4 py-3 text-sm text-text-secondary">{att.workingHours ? `${att.workingHours}h` : '-'}</td>
+            ) : records.length === 0 ? (
+              <tr><td colSpan={6} className="text-center py-12 text-text-muted">No records for this month</td></tr>
+            ) : records.map(att => (
+              <tr key={att.id}
+                onClick={() => navigate(`/attendance/${att.id}`)}
+                className="border-b border-border hover:bg-surface-hover transition-colors cursor-pointer">
+                <td className="px-4 py-3 text-sm text-text-primary whitespace-nowrap">{new Date(att.date).toLocaleDateString('en', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
+                <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">{new Date(att.date).toLocaleDateString('en', { weekday: 'short' })}</td>
+                <td className="px-4 py-3 whitespace-nowrap"><StatusBadge status={att.status} /></td>
+                <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">{att.checkInTime ? new Date(att.checkInTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : '—'}</td>
+                <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">{att.checkOutTime ? new Date(att.checkOutTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : '—'}</td>
+                <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">{att.workingHours ? `${att.workingHours}h` : '—'}</td>
               </tr>
             ))}
           </tbody>
         </table>
+        </div>
+      </div>
+      )}
+
+      {view === 'week' && <WeeklyAttendanceView records={records} month={month} navigate={navigate} />}
+      {view === 'month' && <MonthlyAttendanceView records={records} month={month} navigate={navigate} />}
+    </div>
+  );
+}
+
+function WeeklyAttendanceView({ records, month, navigate }: { records: any[], month: string, navigate: any }) {
+  const [year, m] = month.split('-').map(Number);
+  const daysInMonth = new Date(year, m, 0).getDate();
+  const firstDay = new Date(year, m - 1, 1).getDay(); 
+  
+  const grid: any[] = [];
+  for (let i = 0; i < firstDay; i++) {
+     grid.push(null);
+  }
+  for (let i = 1; i <= daysInMonth; i++) {
+     const dateStr = new Date(Date.UTC(year, m - 1, i)).toISOString().split('T')[0];
+     const record = records.find(r => r.date.startsWith(dateStr));
+     grid.push({ day: i, record, dateStr });
+  }
+
+  const weeks: any[][] = [];
+  let currentWeek: any[] = [];
+  grid.forEach((day, i) => {
+    currentWeek.push(day);
+    if (currentWeek.length === 7 || i === grid.length - 1) {
+      weeks.push(currentWeek);
+      currentWeek = [];
+    }
+  });
+
+  return (
+    <div className="space-y-4">
+      {weeks.map((week, idx) => (
+        <div key={idx} className="bg-surface-card border border-border rounded-xl p-4 overflow-x-auto">
+          <h3 className="text-xs font-semibold text-text-secondary uppercase mb-3">Week {idx + 1}</h3>
+          <div className="flex gap-2 min-w-max">
+            {week.map((d, j) => (
+              <div key={j}
+                 onClick={() => d?.record ? navigate(`/attendance/${d.record.id}`) : null}
+                 className={`flex-1 min-w-[120px] p-4 border border-border rounded-lg flex flex-col items-center transition-colors ${d?.record ? 'cursor-pointer hover:border-primary-500' : 'opacity-50'}`}>
+                 <p className="text-xs font-medium text-text-muted mb-1">{['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][j]}</p>
+                 {d ? (
+                   <>
+                     <p className="text-lg font-bold text-text-primary mb-2">{d.day}</p>
+                     {d.record ? (
+                       <>
+                         <StatusBadge status={d.record.status} />
+                         <p className="text-[10px] text-text-muted mt-3">
+                           {d.record.checkInTime ? new Date(d.record.checkInTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit'}) : 'No punch'}
+                         </p>
+                       </>
+                     ) : (
+                       <p className="text-xs text-text-muted mt-2">—</p>
+                     )}
+                   </>
+                 ) : (
+                   <p className="text-lg font-medium text-text-muted mt-5">—</p>
+                 )}
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function MonthlyAttendanceView({ records, month, navigate }: { records: any[], month: string, navigate: any }) {
+  const [year, m] = month.split('-').map(Number);
+  const daysInMonth = new Date(year, m, 0).getDate();
+  const firstDay = new Date(year, m - 1, 1).getDay();
+  
+  const grid: any[] = [];
+  for (let i = 0; i < firstDay; i++) {
+     grid.push(null);
+  }
+  for (let i = 1; i <= daysInMonth; i++) {
+     const dateStr = new Date(Date.UTC(year, m - 1, i)).toISOString().split('T')[0];
+     const record = records.find(r => r.date.startsWith(dateStr));
+     grid.push({ day: i, record, dateStr });
+  }
+
+  // Pre-define color mappings for dot
+  const dotColors: Record<string, string> = {
+    PRESENT: 'bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.6)]',
+    ABSENT: 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.6)]',
+    HALF_DAY: 'bg-yellow-500 shadow-[0_0_8px_rgba(234,179,8,0.6)]',
+    ON_LEAVE: 'bg-blue-500 shadow-[0_0_8px_rgba(59,130,246,0.6)]',
+    HOLIDAY: 'bg-purple-500 shadow-[0_0_8px_rgba(168,85,247,0.6)]',
+  };
+
+  return (
+    <div className="bg-surface-card border border-border rounded-xl p-4 md:p-6">
+       <div className="grid grid-cols-7 gap-2 mb-4">
+         {['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d => (
+           <div key={d} className="text-center text-xs font-semibold text-text-muted uppercase tracking-wider">{d}</div>
+         ))}
+       </div>
+       <div className="grid grid-cols-7 gap-2 md:gap-3">
+         {grid.map((d, i) => (
+           <div key={i} 
+             onClick={() => d?.record ? navigate(`/attendance/${d.record.id}`) : null}
+             className={`aspect-square border rounded-xl p-2 md:p-3 flex flex-col relative transition-all duration-200 ${
+               d 
+                 ? d.record 
+                    ? 'bg-surface hover:-translate-y-1 hover:shadow-lg cursor-pointer border-border hover:border-primary-500' 
+                    : 'bg-surface border-border opacity-60' 
+                 : 'bg-transparent border-transparent'
+             }`}>
+             {d && (
+               <>
+                 <span className={`text-xs md:text-sm font-semibold ${d.record ? 'text-text-primary' : 'text-text-muted'}`}>{d.day}</span>
+                 <div className="flex-1 flex items-center justify-center mt-1">
+                   {d.record ? (
+                      <div className={`w-2.5 h-2.5 md:w-3.5 md:h-3.5 rounded-full ${dotColors[d.record.status] || 'bg-gray-500'}`} title={d.record.status} />
+                   ) : (
+                      <div className="w-1 h-1 md:w-1.5 md:h-1.5 rounded-full bg-border" />
+                   )}
+                 </div>
+               </>
+             )}
+           </div>
+         ))}
+       </div>
+       <div className="mt-6 flex flex-wrap justify-center gap-4 border-t border-border pt-4">
+          <div className="flex items-center gap-2 text-xs text-text-muted"><div className="w-2.5 h-2.5 rounded-full bg-green-500" /> Present</div>
+          <div className="flex items-center gap-2 text-xs text-text-muted"><div className="w-2.5 h-2.5 rounded-full bg-red-500" /> Absent</div>
+          <div className="flex items-center gap-2 text-xs text-text-muted"><div className="w-2.5 h-2.5 rounded-full bg-yellow-500" /> Half Day</div>
+          <div className="flex items-center gap-2 text-xs text-text-muted"><div className="w-2.5 h-2.5 rounded-full bg-blue-500" /> Leave</div>
+       </div>
+    </div>
+  );
+}
+
+
+
+// ─── RAW PUNCHES TAB ────────────────────────
+
+function RawPunchesTab() {
+  const [logs, setLogs] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [month, setMonth] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  });
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    setLoading(true);
+    const [year, m] = month.split('-').map(Number);
+    const startDate = new Date(year, m - 1, 1).toISOString().split('T')[0];
+    const endDate = new Date(year, m, 0).toISOString().split('T')[0];
+    api.get('/attendance/my-attendance', { params: { startDate, endDate } })
+      .then(res => {
+         const data = res.data.data || [];
+         const explodingLogs: any[] = [];
+         data.forEach((r: any) => {
+             if (r.checkInTime) {
+                explodingLogs.push({ id: `${r.id}-in`, type: 'Check In', time: r.checkInTime, parentId: r.id });
+             }
+             if (r.checkOutTime) {
+                explodingLogs.push({ id: `${r.id}-out`, type: 'Check Out', time: r.checkOutTime, parentId: r.id });
+             }
+         });
+         setLogs(explodingLogs.sort((a,b) => new Date(b.time).getTime() - new Date(a.time).getTime()));
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, [month]);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <input type="month" value={month} onChange={e => setMonth(e.target.value)}
+          className="px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+      </div>
+      <div className="bg-surface-card border border-border rounded-xl overflow-hidden">
+        <table className="w-full">
+          <thead>
+            <tr className="border-b border-border">
+              {['Date', 'Time', 'Punch Type', 'Linked Attendance'].map(h => (
+                <th key={h} className="text-left px-4 py-3 text-xs font-medium text-text-muted uppercase">{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+             {loading ? (
+                <tr><td colSpan={4} className="text-center py-12 text-text-muted">Loading logs...</td></tr>
+             ) : logs.length === 0 ? (
+                <tr><td colSpan={4} className="text-center py-12 text-text-muted">No raw punches found</td></tr>
+             ) : logs.map(l => (
+                <tr key={l.id} className="border-b border-border hover:bg-surface-hover transition-colors">
+                  <td className="px-4 py-3 text-sm text-text-primary">{new Date(l.time).toLocaleDateString('en', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
+                  <td className="px-4 py-3 text-sm font-medium text-text-primary">{new Date(l.time).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' })}</td>
+                  <td className="px-4 py-3 text-sm">
+                     <span className={`px-2 py-0.5 rounded-md text-xs font-semibold ${l.type === 'Check In' ? 'bg-green-500/10 text-green-500' : 'bg-red-500/10 text-red-500'}`}>
+                       {l.type}
+                     </span>
+                  </td>
+                  <td className="px-4 py-3 text-sm">
+                     <button onClick={() => navigate(`/attendance/${l.parentId}`)} className="text-primary-500 hover:underline flex items-center gap-1">
+                       <FileText size={14} /> View Attendance Record
+                     </button>
+                  </td>
+                </tr>
+             ))}
+          </tbody>
+        </table>
       </div>
     </div>
+  );
+}
+
+// ─── MY REQUESTS TAB ────────────────────────
+
+function MyRequestsTab() {
+  const [requests, setRequests] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    api.get('/attendance/requests/my')
+      .then(res => setRequests(res.data.data || []))
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, []);
+
+  return (
+    <div className="space-y-4">
+      {loading ? (
+        <div className="flex items-center justify-center py-20"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500" /></div>
+      ) : requests.length === 0 ? (
+        <div className="text-center py-16 text-text-muted">
+          <FileText size={40} className="mx-auto mb-3 opacity-40" />
+          <p className="text-sm">No attendance requests yet. Click "New Request" to create one.</p>
+        </div>
+      ) : (
+        <div className="bg-surface-card border border-border rounded-xl overflow-hidden">
+          <table className="w-full">
+            <thead>
+              <tr className="border-b border-border">
+                {['Date', 'Type', 'Requested Status', 'Reason', 'Approval Status'].map(h => (
+                  <th key={h} className="text-left px-4 py-3 text-xs font-medium text-text-muted uppercase">{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {requests.map(req => (
+                <tr key={req.id}
+                  onClick={() => navigate(`/attendance/requests/${req.id}`)}
+                  className="border-b border-border hover:bg-surface-hover transition-colors cursor-pointer">
+                  <td className="px-4 py-3 text-sm text-text-primary">{new Date(req.date).toLocaleDateString('en', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
+                  <td className="px-4 py-3 text-sm text-text-secondary">{req.requestType?.replace('_', ' ')}</td>
+                  <td className="px-4 py-3"><StatusBadge status={req.requestedStatus} /></td>
+                  <td className="px-4 py-3 text-sm text-text-secondary truncate max-w-[200px]">{req.reason}</td>
+                  <td className="px-4 py-3"><WorkflowBadge status={req.workflowStatus} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── TEAM REQUESTS TAB ──────────────────────
+
+function TeamRequestsTab({ isHR }: { isHR: boolean }) {
+  const [requests, setRequests] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState('');
+  const navigate = useNavigate();
+
+  const fetchRequests = () => {
+    setLoading(true);
+    const params: any = {};
+    if (filter) params.status = filter;
+    api.get('/attendance/requests/team', { params })
+      .then(res => setRequests(res.data.data || []))
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => { fetchRequests(); }, [filter]);
+
+  const handleAction = async (id: string, status: string) => {
+    try {
+      await api.put(`/attendance/requests/${id}/status`, { status });
+      fetchRequests();
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed');
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Filter */}
+      <div className="flex gap-2">
+        {['', 'SUBMITTED', 'MANAGER_APPROVED', 'HR_APPROVED', 'REJECTED'].map(s => (
+          <button key={s} onClick={() => setFilter(s)}
+            className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+              filter === s ? 'bg-primary-600 text-white' : 'bg-surface border border-border text-text-secondary hover:bg-surface-hover'
+            }`}>
+            {s ? s.replace('_', ' ') : 'All'}
+          </button>
+        ))}
+      </div>
+
+      {loading ? (
+        <div className="flex items-center justify-center py-20"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500" /></div>
+      ) : requests.length === 0 ? (
+        <div className="text-center py-16 text-text-muted">
+          <Users size={40} className="mx-auto mb-3 opacity-40" />
+          <p className="text-sm">{isHR ? 'No attendance requests from any employee.' : 'No attendance requests from your reportees.'}</p>
+        </div>
+      ) : (
+        <div className="bg-surface-card border border-border rounded-xl overflow-hidden">
+          <table className="w-full">
+            <thead>
+              <tr className="border-b border-border">
+                {['Employee', 'Date', 'Type', 'Reason', 'Status', 'Actions'].map(h => (
+                  <th key={h} className="text-left px-4 py-3 text-xs font-medium text-text-muted uppercase">{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {requests.map(req => (
+                <tr key={req.id} className="border-b border-border hover:bg-surface-hover transition-colors">
+                  <td className="px-4 py-3">
+                    <div>
+                      <p className="text-sm font-medium text-text-primary">{req.employee?.firstName} {req.employee?.lastName}</p>
+                      <p className="text-xs text-text-muted">{req.employee?.department?.name || ''}</p>
+                    </div>
+                  </td>
+                  <td className="px-4 py-3 text-sm text-text-secondary cursor-pointer hover:text-primary-400"
+                    onClick={() => navigate(`/attendance/requests/${req.id}`)}>
+                    {new Date(req.date).toLocaleDateString('en', { day: '2-digit', month: 'short', year: 'numeric' })}
+                  </td>
+                  <td className="px-4 py-3 text-sm text-text-secondary">{req.requestType?.replace('_', ' ')}</td>
+                  <td className="px-4 py-3 text-sm text-text-secondary truncate max-w-[180px]">{req.reason}</td>
+                  <td className="px-4 py-3"><WorkflowBadge status={req.workflowStatus} /></td>
+                  <td className="px-4 py-3">
+                    {(req.workflowStatus === 'SUBMITTED' || req.workflowStatus === 'MANAGER_APPROVED') && (
+                      <div className="flex gap-1.5">
+                        <button onClick={() => handleAction(req.id, isHR ? 'HR_APPROVED' : 'MANAGER_APPROVED')}
+                          className="p-1.5 rounded-lg bg-green-500/10 text-green-400 hover:bg-green-500/20 transition-colors" title="Approve">
+                          <CheckCircle size={16} />
+                        </button>
+                        <button onClick={() => handleAction(req.id, 'REJECTED')}
+                          className="p-1.5 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-colors" title="Reject">
+                          <XCircle size={16} />
+                        </button>
+                      </div>
+                    )}
+                    {req.workflowStatus === 'HR_APPROVED' && <span className="text-xs text-green-400">Approved</span>}
+                    {req.workflowStatus === 'REJECTED' && <span className="text-xs text-red-400">Rejected</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── ADD REQUEST BUTTON + MODAL ─────────────
+
+function AddRequestButton() {
+  const [showModal, setShowModal] = useState(false);
+  return (
+    <>
+      <button onClick={() => setShowModal(true)}
+        className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-500 text-sm font-medium">
+        <Plus size={16} /> New Request
+      </button>
+      {showModal && <AddRequestModal onClose={() => setShowModal(false)} onSuccess={() => { setShowModal(false); window.location.reload(); }} />}
+    </>
+  );
+}
+
+function AddRequestModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
+  const [form, setForm] = useState({
+    date: new Date().toISOString().split('T')[0],
+    requestType: 'CORRECTION',
+    requestedStatus: 'PRESENT',
+    checkInTime: '09:00',
+    checkOutTime: '18:00',
+    reason: '',
+  });
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    try {
+      const dateStr = form.date;
+      await api.post('/attendance/requests', {
+        date: dateStr,
+        requestType: form.requestType,
+        requestedStatus: form.requestedStatus,
+        checkInTime: `${dateStr}T${form.checkInTime}:00`,
+        checkOutTime: `${dateStr}T${form.checkOutTime}:00`,
+        reason: form.reason,
+      });
+      onSuccess();
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed');
+    }
+    setLoading(false);
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl" onClick={e => e.stopPropagation()}>
+        <h2 className="text-lg font-bold text-text-primary mb-4">Attendance Request</h2>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs text-text-muted mb-1">Date *</label>
+              <input required type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+            </div>
+            <div>
+              <label className="block text-xs text-text-muted mb-1">Request Type *</label>
+              <select value={form.requestType} onChange={e => setForm({ ...form, requestType: e.target.value })}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
+                <option value="CORRECTION">Correction</option>
+                <option value="REGULARIZATION">Regularization</option>
+                <option value="WORK_FROM_HOME">Work From Home</option>
+                <option value="OVERTIME">Overtime</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs text-text-muted mb-1">Requested Status</label>
+            <select value={form.requestedStatus} onChange={e => setForm({ ...form, requestedStatus: e.target.value })}
+              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
+              <option value="PRESENT">Present</option>
+              <option value="HALF_DAY">Half Day</option>
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs text-text-muted mb-1">Check In Time</label>
+              <input type="time" value={form.checkInTime} onChange={e => setForm({ ...form, checkInTime: e.target.value })}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+            </div>
+            <div>
+              <label className="block text-xs text-text-muted mb-1">Check Out Time</label>
+              <input type="time" value={form.checkOutTime} onChange={e => setForm({ ...form, checkOutTime: e.target.value })}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs text-text-muted mb-1">Reason *</label>
+            <textarea required value={form.reason} onChange={e => setForm({ ...form, reason: e.target.value })} rows={3}
+              placeholder="Explain your attendance request..."
+              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none resize-none" />
+          </div>
+          <div className="flex justify-end gap-3 pt-2">
+            <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-text-secondary border border-border rounded-lg hover:bg-surface-hover">Cancel</button>
+            <button type="submit" disabled={loading} className="px-4 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-500 disabled:opacity-50 font-medium">
+              {loading ? 'Submitting...' : 'Submit Request'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+// ─── SHARED COMPONENTS ──────────────────────
+
+const statusConfig: Record<string, { bg: string; text: string }> = {
+  PRESENT: { bg: 'bg-green-500/15', text: 'text-green-400' },
+  ABSENT: { bg: 'bg-red-500/15', text: 'text-red-400' },
+  HALF_DAY: { bg: 'bg-yellow-500/15', text: 'text-yellow-400' },
+  ON_LEAVE: { bg: 'bg-blue-500/15', text: 'text-blue-400' },
+  HOLIDAY: { bg: 'bg-purple-500/15', text: 'text-purple-400' },
+};
+
+function StatusBadge({ status }: { status: string }) {
+  const cfg = statusConfig[status] || { bg: 'bg-gray-500/15', text: 'text-gray-400' };
+  return <span className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium ${cfg.bg} ${cfg.text}`}>{status?.replace('_', ' ')}</span>;
+}
+
+const workflowConfig: Record<string, { bg: string; text: string; icon: any }> = {
+  SUBMITTED: { bg: 'bg-blue-500/15', text: 'text-blue-400', icon: Clock },
+  MANAGER_APPROVED: { bg: 'bg-yellow-500/15', text: 'text-yellow-400', icon: CheckCircle },
+  HR_APPROVED: { bg: 'bg-green-500/15', text: 'text-green-400', icon: CheckCircle },
+  REJECTED: { bg: 'bg-red-500/15', text: 'text-red-400', icon: XCircle },
+};
+
+function WorkflowBadge({ status }: { status: string }) {
+  const cfg = workflowConfig[status] || { bg: 'bg-gray-500/15', text: 'text-gray-400', icon: AlertCircle };
+  const Icon = cfg.icon;
+  return (
+    <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium ${cfg.bg} ${cfg.text}`}>
+      <Icon size={12} /> {status?.replace('_', ' ')}
+    </span>
+  );
+}
+
+function StatBadge({ label, value, color }: { label: string; value: number; color: string }) {
+  const colors: Record<string, string> = {
+    green: 'bg-green-500/10 text-green-400 border-green-500/20',
+    red: 'bg-red-500/10 text-red-400 border-red-500/20',
+    yellow: 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20',
+    blue: 'bg-blue-500/10 text-blue-400 border-blue-500/20',
+  };
+  return (
+    <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border ${colors[color]}`}>
+      {label}: <span className="font-bold">{value}</span>
+    </span>
   );
 }
