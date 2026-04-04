@@ -44,6 +44,7 @@ router.get('/dashboard', async (req, res) => {
     isSuperHR: perms.isSuperHR || perms.tenantScoped,
     companyIds: perms.companyIds,
     officeIds: perms.officeIds,
+    currentUserId: req.user!.userId,
   });
 
   sendSuccess(res, stats);

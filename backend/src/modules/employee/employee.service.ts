@@ -143,11 +143,12 @@ export const employeeService = {
   },
 
   async update(tenantId: string, id: string, data: any, changedBy?: string) {
+    const { shiftId, ...validData } = data;
     const existing = await this.getById(tenantId, id);
 
     // Track changes for history
     const changes: Array<{ field: string; oldValue: any; newValue: any }> = [];
-    for (const [key, value] of Object.entries(data)) {
+    for (const [key, value] of Object.entries(validData)) {
       if ((existing as any)[key] !== value && value !== undefined) {
         changes.push({ field: key, oldValue: (existing as any)[key], newValue: value });
       }
@@ -156,9 +157,9 @@ export const employeeService = {
     const updated = await prisma.employee.update({
       where: { id },
       data: {
-        ...data,
-        joiningDate: data.joiningDate ? new Date(data.joiningDate) : undefined,
-        dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : undefined,
+        ...validData,
+        joiningDate: validData.joiningDate ? new Date(validData.joiningDate) : undefined,
+        dateOfBirth: validData.dateOfBirth ? new Date(validData.dateOfBirth) : undefined,
       },
       include: employeeIncludes,
     });
@@ -290,30 +291,36 @@ export const employeeService = {
   // Dashboard stats
   async getDashboardStats(
     tenantId: string,
-    permissions: { isSuperHR: boolean; companyIds: string[]; officeIds: string[] }
+    permissions: { isSuperHR: boolean; companyIds: string[]; officeIds: string[]; currentUserId?: string }
   ) {
     const employeeWhere: any = { tenantId };
     const departmentWhere: any = { company: { tenantId }, isActive: true };
 
     // Apply strict RBAC scoping if the user is NOT a Super HR
-    if (!permissions.isSuperHR) {
-      // If they have neither company nor office scope, they see nothing
-      if (permissions.companyIds.length === 0 && permissions.officeIds.length === 0) {
-        return { totalEmployees: 0, activeEmployees: 0, onNotice: 0, departments: 0, recentJoiners: [] };
-      }
+    if (!permissions.isSuperHR && permissions.currentUserId) {
+      const currentUserEmployee = await prisma.employee.findUnique({
+        where: { userId: permissions.currentUserId },
+        select: { id: true, primaryCompanyId: true }
+      });
 
-      employeeWhere.OR = [];
-      if (permissions.companyIds.length > 0) {
-        employeeWhere.OR.push({ primaryCompanyId: { in: permissions.companyIds } });
-        departmentWhere.companyId = { in: permissions.companyIds };
-      }
-      if (permissions.officeIds.length > 0) {
-        employeeWhere.OR.push({ officeId: { in: permissions.officeIds } });
-        departmentWhere.OR = [
-          { officeId: { in: permissions.officeIds } },
-          // Include company-level departments if they belong to the office's company
-          // (Requires more complex joining, but for now we scope strictly to the office)
+      if (currentUserEmployee) {
+        // Find their subordinates
+        employeeWhere.OR = [
+          { id: currentUserEmployee.id },
+          { reportingManagerId: currentUserEmployee.id }
         ];
+
+        // Also, managers normally can see all departments in their own company
+        // Or if they have explicit scope, restrict by it
+        if (permissions.companyIds.length > 0) {
+          departmentWhere.companyId = { in: permissions.companyIds };
+        } else if (currentUserEmployee.primaryCompanyId) {
+          departmentWhere.companyId = currentUserEmployee.primaryCompanyId;
+        }
+      } else {
+         if (permissions.companyIds.length === 0 && permissions.officeIds.length === 0) {
+           return { totalEmployees: 0, activeEmployees: 0, onNotice: 0, departments: 0, recentJoiners: [] };
+         }
       }
     }
 

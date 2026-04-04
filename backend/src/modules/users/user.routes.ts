@@ -36,7 +36,7 @@ const assignRoleSchema = z.object({
 
 // ─── LIST USERS ──────────────────────────────
 
-router.get('/', requirePermission('tenant:manage'), async (req, res) => {
+router.get('/', requirePermission('employee:view'), async (req, res) => {
   const pagination = parsePagination(req.query as any);
   const where: any = { tenantId: req.user!.tenantId };
   if (req.query.search) {

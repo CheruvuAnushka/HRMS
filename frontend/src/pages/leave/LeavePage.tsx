@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
-import { CalendarDays, FileText, Users, Plus, Clock, CheckCircle, XCircle, AlertCircle } from 'lucide-react';
+import { CalendarDays, FileText, Users, Plus, Clock, CheckCircle, XCircle, AlertCircle, Download } from 'lucide-react';
+import { exportToCSV } from '../../utils/export';
+import { ApplyLeaveModal } from './ApplyLeaveModal';
 
 type Tab = 'balance' | 'my-applications' | 'team-applications';
 
@@ -190,17 +192,37 @@ function TeamApplicationsTab({ isHR }: { isHR: boolean }) {
     }
   };
 
+  const handleExport = () => {
+    const exportData = apps.map(app => ({
+      Employee: `${app.employee?.firstName} ${app.employee?.lastName}`,
+      Department: app.employee?.department?.name || '',
+      LeaveType: app.leaveType?.name,
+      StartDate: new Date(app.startDate).toLocaleDateString(),
+      EndDate: new Date(app.endDate).toLocaleDateString(),
+      Days: app.totalDays,
+      Reason: app.reason || '',
+      Status: app.workflowStatus
+    }));
+    exportToCSV(exportData, 'team_leave_applications');
+  };
+
   return (
     <div className="space-y-4">
-      <div className="flex gap-2">
-        {['', 'SUBMITTED', 'MANAGER_APPROVED', 'HR_APPROVED', 'REJECTED'].map(s => (
-          <button key={s} onClick={() => setFilter(s)}
-            className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
-              filter === s ? 'bg-primary-600 text-white' : 'bg-surface border border-border text-text-secondary hover:bg-surface-hover'
-            }`}>
-            {s ? s.replace('_', ' ') : 'All'}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex gap-2">
+          {['', 'SUBMITTED', 'MANAGER_APPROVED', 'HR_APPROVED', 'REJECTED'].map(s => (
+            <button key={s} onClick={() => setFilter(s)}
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+                filter === s ? 'bg-primary-600 text-white' : 'bg-surface border border-border text-text-secondary hover:bg-surface-hover'
+              }`}>
+              {s ? s.replace('_', ' ') : 'All'}
+            </button>
+          ))}
+        </div>
+        
+        <button onClick={handleExport} className="flex items-center gap-2 px-3 py-1.5 bg-surface border border-border rounded-lg text-xs font-medium text-text-secondary hover:text-text-primary hover:border-text-muted transition-colors">
+          <Download size={14} /> Export
+        </button>
       </div>
 
       {loading ? (
@@ -261,117 +283,6 @@ function TeamApplicationsTab({ isHR }: { isHR: boolean }) {
   );
 }
 
-// ─── APPLY LEAVE MODAL ──────────────────────
-
-function ApplyLeaveModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
-  const [leaveTypes, setLeaveTypes] = useState<any[]>([]);
-  const [form, setForm] = useState({
-    leaveTypeId: '',
-    startDate: '',
-    endDate: '',
-    totalDays: 1,
-    leaveUnit: 'FULL_DAY',
-    reason: '',
-  });
-  const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    api.get('/leave/types').then(res => {
-      const types = res.data.data || [];
-      setLeaveTypes(types);
-      if (types.length > 0) setForm(f => ({ ...f, leaveTypeId: types[0].id }));
-    });
-  }, []);
-
-  // Auto-calculate days
-  useEffect(() => {
-    if (form.startDate && form.endDate) {
-      const start = new Date(form.startDate);
-      const end = new Date(form.endDate);
-      if (end >= start) {
-        let days = 0;
-        const d = new Date(start);
-        while (d <= end) {
-          if (d.getDay() !== 0) days++; // Skip Sundays
-          d.setDate(d.getDate() + 1);
-        }
-        if (form.leaveUnit !== 'FULL_DAY') days = Math.max(days - 0.5, 0.5);
-        setForm(f => ({ ...f, totalDays: days }));
-      }
-    }
-  }, [form.startDate, form.endDate, form.leaveUnit]);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-    try {
-      await api.post('/leave/applications', form);
-      onSuccess();
-    } catch (err: any) {
-      alert(err.response?.data?.message || 'Failed to apply');
-    }
-    setLoading(false);
-  };
-
-  return (
-    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl" onClick={e => e.stopPropagation()}>
-        <h2 className="text-lg font-bold text-text-primary mb-4">Apply for Leave</h2>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-xs text-text-muted mb-1">Leave Type *</label>
-            <select required value={form.leaveTypeId} onChange={e => setForm({ ...form, leaveTypeId: e.target.value })}
-              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
-              {leaveTypes.map(t => <option key={t.id} value={t.id}>{t.name} ({t.code})</option>)}
-            </select>
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs text-text-muted mb-1">Start Date *</label>
-              <input required type="date" value={form.startDate} onChange={e => setForm({ ...form, startDate: e.target.value })}
-                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
-            </div>
-            <div>
-              <label className="block text-xs text-text-muted mb-1">End Date *</label>
-              <input required type="date" value={form.endDate} min={form.startDate}
-                onChange={e => setForm({ ...form, endDate: e.target.value })}
-                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs text-text-muted mb-1">Leave Unit</label>
-              <select value={form.leaveUnit} onChange={e => setForm({ ...form, leaveUnit: e.target.value })}
-                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
-                <option value="FULL_DAY">Full Day</option>
-                <option value="FIRST_HALF">First Half</option>
-                <option value="SECOND_HALF">Second Half</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs text-text-muted mb-1">Total Days</label>
-              <input type="number" step="0.5" min={0.5} value={form.totalDays}
-                onChange={e => setForm({ ...form, totalDays: parseFloat(e.target.value) || 1 })}
-                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
-            </div>
-          </div>
-          <div>
-            <label className="block text-xs text-text-muted mb-1">Reason</label>
-            <textarea value={form.reason} onChange={e => setForm({ ...form, reason: e.target.value })} rows={3}
-              placeholder="Optional reason for leave..."
-              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none resize-none" />
-          </div>
-          <div className="flex justify-end gap-3 pt-2">
-            <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-text-secondary border border-border rounded-lg hover:bg-surface-hover">Cancel</button>
-            <button type="submit" disabled={loading} className="px-4 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-500 disabled:opacity-50 font-medium">
-              {loading ? 'Submitting...' : 'Submit Application'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
-}
 
 // ─── SHARED ─────────────────────────────────
 

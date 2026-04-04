@@ -1,7 +1,7 @@
 import { NavLink } from 'react-router-dom';
 import {
   LayoutDashboard, Users, Building2, CalendarDays,
-  Clock, Plane, Calendar, Settings, Target
+  Clock, Plane, Calendar, Settings, Target, BarChart3
 } from 'lucide-react';
 
 const navItems = [
@@ -9,11 +9,12 @@ const navItems = [
   { label: 'Attendance', path: '/attendance', icon: Clock },
   { label: 'Employees', path: '/employees', icon: Users },
   { label: 'Organization', path: '/organization', icon: Building2 },
-  { label: 'Settings', path: '/settings', icon: Settings },
   { label: 'Leave', path: '/leave', icon: CalendarDays },
   { label: 'Holidays', path: '/holidays', icon: Calendar },
+  { label: 'Reports', path: '/reports', icon: BarChart3 },
   { label: 'Travel Req', path: '/travel-expense', icon: Plane },
   { label: 'Org Chart', path: '/organization-chart', icon: Target },
+  { label: 'Settings', path: '/settings', icon: Settings },
 ];
 
 interface SidebarProps {

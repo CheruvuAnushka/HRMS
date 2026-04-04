@@ -3,6 +3,7 @@ import { useAuthStore } from '../stores/authStore';
 import api from '../services/api';
 import { Users, Building2, AlertTriangle, UserPlus, Clock, CalendarDays } from 'lucide-react';
 import CheckInWidget from '../components/attendance/CheckInWidget';
+import PersonalStatsWidget from '../components/dashboard/PersonalStatsWidget';
 
 interface DashboardStats {
   totalEmployees: number;
@@ -16,7 +17,6 @@ export default function DashboardPage() {
   const user = useAuthStore((s) => s.user);
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
-  const [showComingSoon, setShowComingSoon] = useState(false);
 
   useEffect(() => {
     api.get('/employees/dashboard')
@@ -99,6 +99,7 @@ export default function DashboardPage() {
       {user?.roles?.some((r: any) => r.name === 'Employee' || r.name === 'HR Manager') && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-6">
           <CheckInWidget />
+          <PersonalStatsWidget />
         </div>
       )}
 
@@ -143,54 +144,21 @@ export default function DashboardPage() {
               { label: 'Add Employee', href: '/employees', icon: UserPlus, color: 'text-primary-400' },
               { label: 'Mark Attendance', href: '/attendance', icon: Clock, color: 'text-accent-500' },
               { label: 'Apply Leave', href: '/leave', icon: CalendarDays, color: 'text-warning-500' },
-              { label: 'View Reports', onClick: () => setShowComingSoon(true), icon: Building2, color: 'text-primary-300' },
-            ].map((action) => {
-              if (action.href) {
-                return (
-                  <a
-                    key={action.label}
-                    href={action.href}
-                    className="flex flex-col items-center gap-2 p-4 rounded-xl border border-border hover:border-primary-500/50 hover:bg-surface-hover transition-all group"
-                  >
-                    <action.icon size={24} className={`${action.color} group-hover:scale-110 transition-transform`} />
-                    <span className="text-xs text-text-secondary group-hover:text-text-primary">{action.label}</span>
-                  </a>
-                );
-              }
-              return (
-                <button
-                  key={action.label}
-                  onClick={action.onClick}
-                  className="flex flex-col items-center justify-center gap-2 p-4 rounded-xl border border-border hover:border-primary-500/50 hover:bg-surface-hover transition-all group"
-                >
-                  <action.icon size={24} className={`${action.color} group-hover:scale-110 transition-transform`} />
-                  <span className="text-xs text-text-secondary group-hover:text-text-primary">{action.label}</span>
-                </button>
-              );
-            })}
+              { label: 'View Reports', href: '/reports', icon: Building2, color: 'text-primary-300' },
+            ].map((action) => (
+              <a
+                key={action.label}
+                href={action.href}
+                className="flex flex-col items-center gap-2 p-4 rounded-xl border border-border hover:border-primary-500/50 hover:bg-surface-hover transition-all group"
+              >
+                <action.icon size={24} className={`${action.color} group-hover:scale-110 transition-transform`} />
+                <span className="text-xs text-text-secondary group-hover:text-text-primary">{action.label}</span>
+              </a>
+            ))}
           </div>
         </div>
       </div>
-
-
-      {showComingSoon && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="bg-surface border border-border rounded-xl p-6 w-full max-w-sm relative">
-            <h2 className="text-lg font-bold text-text-primary mb-2">Coming Soon</h2>
-            <p className="text-sm text-text-secondary mb-6">
-              The reporting module is currently under development. Stay tuned for advanced analytics and insights!
-            </p>
-            <div className="flex justify-end">
-              <button
-                onClick={() => setShowComingSoon(false)}
-                className="px-4 py-2 bg-primary-600 hover:bg-primary-500 text-white font-medium rounded-lg transition-colors text-sm"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
+

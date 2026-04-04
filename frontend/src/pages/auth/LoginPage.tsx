@@ -4,8 +4,8 @@ import { useAuthStore } from '../../stores/authStore';
 import { Lock, Mail, Loader2, Eye, EyeOff } from 'lucide-react';
 
 export default function LoginPage() {
-  const [email, setEmail] = useState('admin@cityscene.local');
-  const [password, setPassword] = useState('admin123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -83,7 +83,7 @@ export default function LoginPage() {
                 placeholder="••••••••"
                 required
               />
-              <button 
+              <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary focus:outline-none"
@@ -106,9 +106,9 @@ export default function LoginPage() {
             {loading ? 'Signing in...' : 'Sign In'}
           </button>
 
-          <p className="text-xs text-text-muted text-center mt-4">
+          {/* <p className="text-xs text-text-muted text-center mt-4">
             Default: admin@cityscene.local / admin123
-          </p>
+          </p> */}
         </form>
       </div>
     </div>

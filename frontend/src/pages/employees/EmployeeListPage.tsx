@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../services/api';
-import { Plus, Search, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Plus, Search, ChevronLeft, ChevronRight, Download } from 'lucide-react';
+import { exportToCSV } from '../../utils/export';
 
 interface Employee {
   id: string;
@@ -47,6 +48,20 @@ export default function EmployeeListPage() {
 
   const totalPages = Math.ceil(total / 20);
 
+  const handleExport = () => {
+    const exportData = employees.map(emp => ({
+      Code: emp.employeeCode || '',
+      FirstName: emp.firstName,
+      LastName: emp.lastName,
+      Email: emp.email,
+      Department: emp.department?.name || '',
+      Designation: emp.designation?.name || '',
+      Office: emp.office?.name || '',
+      Status: emp.status,
+    }));
+    exportToCSV(exportData, 'employees_export');
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -54,12 +69,20 @@ export default function EmployeeListPage() {
           <h1 className="text-2xl font-bold text-text-primary">Employees</h1>
           <p className="text-sm text-text-muted">{total} total employees</p>
         </div>
-        <button
-          onClick={() => setShowForm(true)}
-          className="inline-flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-primary-600 to-primary-500 text-white rounded-lg text-sm font-medium hover:from-primary-500 hover:to-primary-400 transition-all shadow-lg shadow-primary-600/25"
-        >
-          <Plus size={16} /> Add Employee
-        </button>
+        <div className="flex items-center gap-3">
+          <button
+            onClick={handleExport}
+            className="inline-flex items-center gap-2 px-4 py-2.5 bg-surface text-text-secondary border border-border rounded-lg text-sm font-medium hover:text-text-primary hover:border-text-muted transition-colors"
+          >
+            <Download size={16} /> Export CSV
+          </button>
+          <button
+            onClick={() => setShowForm(true)}
+            className="inline-flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-primary-600 to-primary-500 text-white rounded-lg text-sm font-medium hover:from-primary-500 hover:to-primary-400 transition-all shadow-lg shadow-primary-600/25"
+          >
+            <Plus size={16} /> Add Employee
+          </button>
+        </div>
       </div>
 
       {/* Search */}

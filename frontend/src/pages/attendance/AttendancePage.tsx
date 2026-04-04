@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
-import { Calendar, Clock, FileText, Users, Plus, CheckCircle, XCircle, AlertCircle } from 'lucide-react';
+import { exportToCSV } from '../../utils/export';
+import { Calendar, Clock, FileText, Users, Plus, CheckCircle, XCircle, AlertCircle, Download } from 'lucide-react';
 
 type Tab = 'my-records' | 'my-requests' | 'team-requests' | 'raw-logs';
 
@@ -80,6 +81,20 @@ function MyAttendanceTab() {
   const halfDay = records.filter(r => r.status === 'HALF_DAY').length;
   const onLeave = records.filter(r => r.status === 'ON_LEAVE').length;
 
+  const handleExport = () => {
+    const exportData = records.map(att => ({
+      Date: new Date(att.date).toLocaleDateString('en', { day: '2-digit', month: 'short', year: 'numeric' }),
+      Day: new Date(att.date).toLocaleDateString('en', { weekday: 'short' }),
+      Status: att.status,
+      CheckIn: att.checkInTime ? new Date(att.checkInTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : '',
+      CheckOut: att.checkOutTime ? new Date(att.checkOutTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : '',
+      Hours: att.workingHours || '',
+      LateMinutes: att.lateMinutes || 0,
+      EarlyLeaveMin: att.earlyLeaveMin || 0
+    }));
+    exportToCSV(exportData, `attendance_${month}`);
+  };
+
   return (
     <div className="space-y-4">
       {/* Month picker & View Toggle & Stats */}
@@ -87,6 +102,10 @@ function MyAttendanceTab() {
         <div className="flex flex-wrap items-center gap-3">
           <input type="month" value={month} onChange={e => setMonth(e.target.value)}
             className="px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+          
+          <button onClick={handleExport} className="flex items-center gap-2 px-3 py-2 bg-surface border border-border rounded-lg text-sm font-medium text-text-secondary hover:text-text-primary hover:border-text-muted transition-colors">
+            <Download size={16} /> Export
+          </button>
           
           <div className="flex bg-surface border border-border rounded-lg p-1">
             <button onClick={() => setView('list')} className={`px-4 py-1.5 text-xs font-medium rounded-md transition-colors ${view === 'list' ? 'bg-primary-600 text-white' : 'text-text-secondary hover:bg-surface-hover'}`}>List</button>

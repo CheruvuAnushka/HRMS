@@ -21,6 +21,7 @@ import TravelPage from './pages/travel/TravelPage';
 import TravelRequestDetailPage from './pages/travel/TravelRequestDetailPage';
 import NotificationsPage from './pages/notifications/NotificationsPage';
 import OrgChartPage from './pages/organization/OrgChartPage';
+import ReportsPage from './pages/reports/ReportsPage';
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
@@ -71,6 +72,7 @@ export default function App() {
                 <Route path="/settings" element={<SettingsPage />} />
                 <Route path="/notifications" element={<NotificationsPage />} />
                 <Route path="/organization-chart" element={<OrgChartPage />} />
+                <Route path="/reports" element={<ReportsPage />} />
               </Route>
             </Route>
           </Routes>
