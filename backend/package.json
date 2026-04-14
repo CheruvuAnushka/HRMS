@@ -3,9 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "tsx watch src/app.ts",
+    "dev": "TZ=Asia/Kolkata tsx watch src/app.ts",
     "build": "tsc",
-    "start": "node dist/app.js",
+    "start": "TZ=Asia/Kolkata node dist/app.js",
     "db:migrate": "npx prisma migrate dev",
     "db:push": "npx prisma db push",
     "db:seed": "tsx prisma/seed.ts",

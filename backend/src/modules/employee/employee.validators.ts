@@ -25,6 +25,12 @@ export const createEmployeeSchema = z.object({
   holidayGroupId: z.string().min(1).optional(),
   userId: z.string().optional().transform((v: string | undefined) => v === '' ? undefined : v),
   allowMultipleCheckIn: z.boolean().optional(),
+  // Identity & Financial fields
+  panNumber: z.string().optional(),
+  aadharNumber: z.string().optional(),
+  bankAccountNumber: z.string().optional(),
+  bankName: z.string().optional(),
+  bankIfsc: z.string().optional(),
 });
 
 export const updateEmployeeSchema = createEmployeeSchema.partial();

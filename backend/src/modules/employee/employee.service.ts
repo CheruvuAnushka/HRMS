@@ -136,6 +136,12 @@ export const employeeService = {
         employeeCompanies: { include: { company: { select: { id: true, name: true } } } },
         user: { select: { id: true, email: true } },
         holidayGroup: { select: { id: true, name: true } },
+        shiftAssignments: {
+          where: { endDate: null },
+          orderBy: { startDate: 'desc' },
+          take: 1,
+          select: { id: true, shiftId: true, startDate: true, shift: { select: { id: true, name: true, startTime: true, endTime: true } } },
+        },
       },
     });
     if (!employee) throw new NotFoundError('Employee');
@@ -163,6 +169,65 @@ export const employeeService = {
       },
       include: employeeIncludes,
     });
+
+    // Handle shift assignment update
+    if (shiftId) {
+      // Find the current active shift assignment (no endDate = currently active)
+      const currentShiftAssignment = await prisma.shiftAssignment.findFirst({
+        where: { employeeId: id, endDate: null },
+        orderBy: { startDate: 'desc' },
+      });
+
+      const currentShiftId = currentShiftAssignment?.shiftId;
+
+      // Only update if the shift has actually changed
+      if (currentShiftId !== shiftId) {
+        // End the current active shift assignment
+        if (currentShiftAssignment) {
+          await prisma.shiftAssignment.update({
+            where: { id: currentShiftAssignment.id },
+            data: { endDate: new Date() },
+          });
+        }
+
+        // Create the new shift assignment
+        await prisma.shiftAssignment.create({
+          data: {
+            employeeId: id,
+            shiftId,
+            startDate: new Date(),
+          },
+        });
+
+        // Record shift change in history
+        await prisma.employeeHistory.create({
+          data: {
+            employeeId: id,
+            fieldChanged: 'shiftId',
+            oldValue: currentShiftId || '',
+            newValue: shiftId,
+            changedBy,
+          },
+        });
+      }
+    }
+
+    // Handle EmployeeCompany junction sync when primaryCompanyId changes
+    if (validData.primaryCompanyId && validData.primaryCompanyId !== existing.primaryCompanyId) {
+      // End old primary company assignment
+      if (existing.primaryCompanyId) {
+        await prisma.employeeCompany.updateMany({
+          where: { employeeId: id, companyId: existing.primaryCompanyId },
+          data: { isPrimary: false, endDate: new Date() },
+        });
+      }
+      // Upsert new primary company assignment
+      await prisma.employeeCompany.upsert({
+        where: { employeeId_companyId: { employeeId: id, companyId: validData.primaryCompanyId } },
+        create: { employeeId: id, companyId: validData.primaryCompanyId, isPrimary: true },
+        update: { isPrimary: true, endDate: null },
+      });
+    }
 
     // Record in history
     for (const change of changes) {

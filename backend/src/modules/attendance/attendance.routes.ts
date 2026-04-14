@@ -72,18 +72,7 @@ router.post('/check-in', upload.single('selfie'), async (req, res) => {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
-  // SHIFT LOGIC: Prevent check-in if 2 hours before shift
-  // Simplified for demo: assume the first active shift assignment
-  const assignment = employee.shiftAssignments[0];
-  if (assignment?.shift) {
-    const [shiftHr, shiftMin] = assignment.shift.startTime.split(':').map(Number);
-    const shiftStart = new Date(today);
-    shiftStart.setHours(shiftHr, shiftMin, 0, 0);
-    const twoHoursBefore = new Date(shiftStart.getTime() - 2 * 60 * 60 * 1000);
-    if (new Date() < twoHoursBefore) {
-       return res.status(400).json({ success: false, message: 'You cannot check-in more than 2 hours before your shift starts.' });
-    }
-  }
+  // Removed strict pre-shift check-in boundaries to allow flexible 24-hour checkins
 
   const existing = await prisma.attendance.findUnique({
     where: { employeeId_date: { employeeId: employee.id, date: today } }
@@ -98,16 +87,18 @@ router.post('/check-in', upload.single('selfie'), async (req, res) => {
   let lateMinutes = 0;
   let initialStatus: 'PRESENT' | 'HALF_DAY' | 'ABSENT' = 'PRESENT';
   
+  const assignment = employee.shiftAssignments[0];
   if (assignment?.shift) {
     const [shiftHr, shiftMin] = assignment.shift.startTime.split(':').map(Number);
-    const shiftStart = new Date(today);
+    // Use the local checkIn Date to construct shift start time for comparison
+    const shiftStart = new Date();
     shiftStart.setHours(shiftHr, shiftMin, 0, 0);
     const lateThresholdMin = assignment.shift.lateThresholdMin || 0;
     
     // Check if check-in is late
     if (new Date() > new Date(shiftStart.getTime() + lateThresholdMin * 60000)) {
       lateMinutes = Math.floor((new Date().getTime() - shiftStart.getTime()) / 60000);
-      initialStatus = 'HALF_DAY';
+      // We ONLY flag lateMinutes. Status defaults to PRESENT, actual final status is evaluated at check-out based on total worked hours.
     }
   }
 
@@ -158,23 +149,22 @@ router.post('/check-out', upload.single('selfie'), async (req, res) => {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
-  const existing = await prisma.attendance.findUnique({
-    where: { employeeId_date: { employeeId: employee.id, date: today } },
+  // To support overnight checkouts, find the latest active session across dates
+  const existing = await prisma.attendance.findFirst({
+    where: { employeeId: employee.id, checkOutTime: null },
+    orderBy: { date: 'desc' },
   });
-  if (!existing) return res.status(400).json({ success: false, message: 'No check-in found for today' });
-  if (existing.checkOutTime) return res.status(400).json({ success: false, message: 'Already checked out for the current session' });
 
-  // SHIFT LOGIC: Prevent check-out if 2 hours after shift ends
-  const assignment = employee.shiftAssignments[0];
-  if (assignment?.shift) {
-    const [shiftHr, shiftMin] = assignment.shift.endTime.split(':').map(Number);
-    const shiftEnd = new Date(today);
-    shiftEnd.setHours(shiftHr, shiftMin, 0, 0);
-    const twoHoursAfter = new Date(shiftEnd.getTime() + 2 * 60 * 60 * 1000);
-    if (new Date() > twoHoursAfter && !existing.isManual) {
-       return res.status(400).json({ success: false, message: 'You cannot manually check-out more than 2 hours after your shift ended.' });
+  if (!existing) {
+    // Verify if they just tried to check out twice today
+    const currentDay = await prisma.attendance.findUnique({ where: { employeeId_date: { employeeId: employee.id, date: today } } });
+    if (currentDay?.checkOutTime) {
+      return res.status(400).json({ success: false, message: 'Already checked out for the current session' });
     }
+    return res.status(400).json({ success: false, message: 'No open check-in session found' });
   }
+
+  const assignment = employee.shiftAssignments[0];
 
   let imagePath: string | undefined;
   if (req.file) {
@@ -194,25 +184,32 @@ router.post('/check-out', upload.single('selfie'), async (req, res) => {
   
   const workingHours = newTotalSeconds / 3600;
 
-  // SHIFT LOGIC: Early checkout
-  let earlyLeaveMin = existing.earlyLeaveMin || 0;
-  let newStatus = existing.status;
+  // Fetch Tenant Settings for Dynamic Hour Thresholds
+  const tenant = await prisma.tenant.findUnique({ where: { id: req.user!.tenantId }, select: { settings: true } });
+  const settings = (tenant?.settings || {}) as any;
+  const FULL_DAY_HOURS = settings.fullDayHours || 7;
+  const HALF_DAY_HOURS = settings.halfDayHours || 4;
 
+  let newStatus = existing.status;
+  if (workingHours >= FULL_DAY_HOURS) {
+    newStatus = 'PRESENT';
+  } else if (workingHours >= HALF_DAY_HOURS) {
+    newStatus = 'HALF_DAY';
+  } else {
+    newStatus = 'ABSENT';
+  }
+
+  // Record earlyLeaveMin if applicable based on the session's date
+  let earlyLeaveMin = existing.earlyLeaveMin || 0;
   if (assignment?.shift) {
     const [shiftHr, shiftMin] = assignment.shift.endTime.split(':').map(Number);
-    const shiftEnd = new Date(today);
+    const shiftEnd = new Date(existing.date);
     shiftEnd.setHours(shiftHr, shiftMin, 0, 0);
     
     if (checkOut < shiftEnd) {
       earlyLeaveMin = Math.floor((shiftEnd.getTime() - checkOut.getTime()) / 60000);
-      newStatus = 'HALF_DAY'; // Early checkout makes it half day
     } else {
-      // If checkout is after shift ends, clear earlyLeaveMin. 
-      // Revert status to PRESENT only if they weren't late.
-      earlyLeaveMin = 0;
-      if (!existing.lateMinutes) {
-        newStatus = 'PRESENT';
-      }
+      earlyLeaveMin = 0; // Cleared if they eventually check out after shift ends
     }
   }
 

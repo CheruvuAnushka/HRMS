@@ -41,28 +41,75 @@ export default function SettingsPage() {
 
 function TenantSettingsTab() {
   const [tenant, setTenant] = useState<any>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [fullDay, setFullDay] = useState('7');
+  const [halfDay, setHalfDay] = useState('4');
 
   useEffect(() => {
-    api.get('/org/tenant').then((r) => setTenant(r.data.data)).catch(console.error);
+    api.get('/org/tenant').then((r) => {
+      setTenant(r.data.data);
+      if (r.data.data.settings) {
+        setFullDay(r.data.data.settings.fullDayHours?.toString() || '7');
+        setHalfDay(r.data.data.settings.halfDayHours?.toString() || '4');
+      }
+    }).catch(console.error);
   }, []);
+
+  const handleSaveSettings = async () => {
+    setIsSaving(true);
+    try {
+      const newSettings = {
+        ...(tenant.settings || {}),
+        fullDayHours: parseFloat(fullDay),
+        halfDayHours: parseFloat(halfDay)
+      };
+      await api.put('/org/tenant/settings', { settings: newSettings });
+      setTenant({ ...tenant, settings: newSettings });
+      alert('Settings updated successfully!');
+    } catch (e: any) {
+      alert(e.response?.data?.message || 'Failed to update settings');
+    }
+    setIsSaving(false);
+  };
 
   if (!tenant) return <div className="animate-pulse h-40 bg-surface-card rounded-xl" />;
 
   return (
     <div className="bg-surface-card border border-border rounded-xl p-6 max-w-2xl">
       <h3 className="text-lg font-semibold text-text-primary mb-4">Tenant Information</h3>
-      <div className="space-y-3">
-        <div>
-          <label className="text-sm text-text-muted">Name</label>
-          <p className="text-text-primary">{tenant.name}</p>
+      <div className="grid grid-cols-2 gap-8">
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-text-secondary mb-1">Name</label>
+            <p className="text-sm font-semibold text-text-primary">{tenant.name}</p>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-text-secondary mb-1">Domain</label>
+            <p className="text-sm font-semibold text-text-primary">{tenant.domain || '-'}</p>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-text-secondary mb-1">Created</label>
+            <p className="text-sm font-semibold text-text-primary">{new Date(tenant.createdAt).toLocaleDateString()}</p>
+          </div>
         </div>
-        <div>
-          <label className="text-sm text-text-muted">Domain</label>
-          <p className="text-text-primary">{tenant.domain || '-'}</p>
-        </div>
-        <div>
-          <label className="text-sm text-text-muted">Created</label>
-          <p className="text-text-primary">{new Date(tenant.createdAt).toLocaleDateString()}</p>
+
+        <div className="space-y-4 bg-surface p-4 rounded-lg border border-border">
+          <h4 className="font-semibold text-text-primary border-b border-border pb-2">Attendance Configuration</h4>
+          <div>
+            <label className="block text-sm text-text-secondary mb-1">Full Day Minimum Working Hours</label>
+            <input type="number" step="0.5" value={fullDay} onChange={e => setFullDay(e.target.value)}
+              className="w-full px-3 py-2 bg-surface-light border border-border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 outline-none" />
+          </div>
+          <div>
+            <label className="block text-sm text-text-secondary mb-1">Half Day Minimum Working Hours</label>
+            <input type="number" step="0.5" value={halfDay} onChange={e => setHalfDay(e.target.value)}
+              className="w-full px-3 py-2 bg-surface-light border border-border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 outline-none" />
+            <p className="text-xs text-text-muted mt-2">Hours worked below this threshold will mark attendance as Absent.</p>
+          </div>
+          <button onClick={handleSaveSettings} disabled={isSaving}
+            className="w-full mt-2 bg-primary-600 hover:bg-primary-500 text-white font-medium py-2 rounded-lg text-sm transition-colors">
+            {isSaving ? 'Saving...' : 'Save Settings'}
+          </button>
         </div>
       </div>
     </div>

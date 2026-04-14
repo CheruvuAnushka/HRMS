@@ -18,25 +18,10 @@ export const startAttendanceCron = () => {
         }
       });
 
-      for (const employee of employees) {
-        const assignment = employee.shiftAssignments[0];
-        if (!assignment || !assignment.shift) continue; // Skip if no shift
-
-        const shift = assignment.shift;
-        const [startHr, startMin] = shift.startTime.split(':').map(Number);
-        const [endHr, endMin] = shift.endTime.split(':').map(Number);
-        
-        const shiftStart = new Date(today);
-        shiftStart.setHours(startHr, startMin, 0, 0);
-
-        const shiftEnd = new Date(today);
-        shiftEnd.setHours(endHr, endMin, 0, 0);
-
-        const attendance = employee.attendances[0];
+        const todaySession = employee.attendances.find(a => a.date.getTime() === today.getTime());
 
         // 1. Missing Check-in -> Absent
-        if (!attendance || !attendance.checkInTime) {
-          // No attendance initialized or check-in missing
+        if (!todaySession || !todaySession.checkInTime) {
           await prisma.attendance.upsert({
             where: { employeeId_date: { employeeId: employee.id, date: today } },
             create: {
@@ -51,51 +36,30 @@ export const startAttendanceCron = () => {
               remarks: 'Auto-marked: Missing Check-in'
             }
           });
-          continue;
-        }
-
-        let newStatus = attendance.status;
-        let remarks = attendance.remarks || '';
-        let missingOut = false;
-
-        // 2. First check-in AFTER shift starts -> Half Day
-        if (attendance.checkInTime > shiftStart) {
-          newStatus = 'HALF_DAY';
-          remarks += ' Check-in late. ';
-        }
-
-        // 3. Missing checkout or Auto checkout
-        if (!attendance.checkOutTime) {
-          // Force checkout at 2 hrs post shift
-          missingOut = true;
-          const twoHrsPostShift = new Date(shiftEnd.getTime() + 2 * 60 * 60 * 1000);
-          
-          await prisma.attendance.update({
-            where: { id: attendance.id },
-            data: {
-               status: 'ABSENT',
-               checkOutTime: twoHrsPostShift,
-               remarks: remarks + ' Auto-checkout. Absent due to missing checkout.',
-               isManual: true // flag as auto/manual action
-            }
-          });
-          continue;
-        }
-
-        // 4. Last checkout BEFORE shift ends -> Half day
-        if (!missingOut && attendance.checkOutTime < shiftEnd) {
-           newStatus = 'HALF_DAY';
-           remarks += ' Early checkout. ';
-        }
-
-        // Apply half day if flagged
-        if (newStatus === 'HALF_DAY' && attendance.status !== 'HALF_DAY' && attendance.status !== 'ABSENT') {
-           await prisma.attendance.update({
-             where: { id: attendance.id },
-             data: { status: 'HALF_DAY', remarks }
-           });
         }
       }
+
+      // 2. Clean up abandoned sessions (checked in > 24 hours ago, never checked out)
+      const abandonedCutoff = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      const abandonedSessions = await prisma.attendance.findMany({
+        where: {
+          checkOutTime: null,
+          checkInTime: { lt: abandonedCutoff },
+        }
+      });
+
+      for (const session of abandonedSessions) {
+        await prisma.attendance.update({
+          where: { id: session.id },
+          data: {
+             status: 'ABSENT',
+             checkOutTime: new Date(session.checkInTime!.getTime() + 10 * 60 * 60 * 1000), // Force close 10 hours later
+             remarks: (session.remarks || '') + ' Auto-checkout. Abandoned session.',
+             isManual: true 
+          }
+        });
+      }
+      
       console.log('EOD Attendance Cron completed successfully.');
     } catch (error) {
       console.error('Error during EOD Attendance Cron:', error);

@@ -1,3 +1,5 @@
+process.env.TZ = 'Asia/Kolkata';
+
 import 'express-async-errors';
 import express from 'express';
 import cors from 'cors';
