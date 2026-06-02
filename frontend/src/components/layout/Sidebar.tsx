@@ -1,7 +1,15 @@
 import { NavLink } from 'react-router-dom';
 import {
-  LayoutDashboard, Users, Building2, CalendarDays,
-  Clock, Plane, Calendar, Settings, Target, BarChart3
+  LayoutDashboard,
+  Users,
+  Building2,
+  CalendarDays,
+  Clock,
+  Plane,
+  Calendar,
+  Settings,
+  Target,
+  BarChart3,
 } from 'lucide-react';
 
 const navItems = [
@@ -25,33 +33,38 @@ interface SidebarProps {
 export default function Sidebar({ isOpen, onClose }: SidebarProps) {
   return (
     <>
-      {/* Mobile overlay */}
       {isOpen && (
-        <div className="fixed inset-0 bg-black/50 z-40 lg:hidden" onClick={onClose} />
+        <div
+          className="fixed inset-0 bg-black/50 z-40 lg:hidden"
+          onClick={onClose}
+        />
       )}
 
       <aside
-        className={`fixed top-0 left-0 z-50 h-full w-64 bg-surface-light border-r border-border
+        className={`fixed top-0 left-0 z-50 h-full w-64 bg-[#1E2A44] border-r border-[#2D3B58]
           transform transition-transform duration-200 ease-in-out
           lg:translate-x-0 lg:static lg:z-auto
           ${isOpen ? 'translate-x-0' : '-translate-x-full'}`}
       >
-        {/* Logo */}
-        <div className="h-16 flex items-center px-6 border-b border-border">
+        <div className="h-16 flex items-center px-6 border-b border-[#2D3B58]">
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-primary-500 to-primary-700 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-blue-700 flex items-center justify-center">
               <span className="text-white font-bold text-sm">HR</span>
             </div>
+
             <div>
-              <h1 className="text-sm font-bold text-text-primary">Cityscene HRMS</h1>
-              <p className="text-[10px] text-text-muted">Platform</p>
+              <h1 className="text-sm font-bold text-white">
+                Cityscene HRMS
+              </h1>
+              <p className="text-[10px] text-gray-300">
+                Platform
+              </p>
             </div>
           </div>
         </div>
 
-        {/* Navigation */}
         <nav className="p-3 overflow-y-auto h-[calc(100%-4rem)]">
-          <ul className="space-y-0.5">
+          <ul className="space-y-1">
             {navItems.map((item) => (
               <li key={item.path}>
                 <NavLink
@@ -59,9 +72,10 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
                   onClick={onClose}
                   className={({ isActive }) =>
                     `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-all duration-150
-                    ${isActive
-                      ? 'bg-primary-600/20 text-primary-400 font-medium'
-                      : 'text-text-secondary hover:bg-surface-hover hover:text-text-primary'
+                    ${
+                      isActive
+                        ? 'bg-white text-[#1E2A44] font-semibold shadow-sm'
+                        : 'text-gray-300 hover:bg-[#24324F] hover:text-white'
                     }`
                   }
                 >
