@@ -27,7 +27,7 @@
   --color-warning-50: #fffbeb;
   --color-warning-500: #f59e0b;
 
-  /* Backgrounds */
+  /* MK Solar Style Theme */
   --color-surface: #f8fafc;
   --color-surface-light: #ffffff;
   --color-surface-lighter: #f1f5f9;
@@ -57,7 +57,11 @@
 
   body {
     @apply bg-surface text-text-primary antialiased;
-    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
+    font-family:
+      "Inter",
+      -apple-system,
+      BlinkMacSystemFont,
+      "Segoe UI",
       sans-serif;
     margin: 0;
   }
