@@ -1,5 +1,6 @@
-import { Menu, Bell, LogOut } from 'lucide-react';
+import { Menu, Bell, LogOut, Moon, Sun } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
+import { useThemeStore } from '../../stores/themeStore';
 import { useNavigate } from 'react-router-dom';
 
 interface HeaderProps {
@@ -8,6 +9,7 @@ interface HeaderProps {
 
 export default function Header({ onMenuClick }: HeaderProps) {
   const { user, logout } = useAuthStore();
+  const { darkMode, toggleTheme } = useThemeStore();
   const navigate = useNavigate();
 
   const handleLogout = async () => {
@@ -25,6 +27,7 @@ export default function Header({ onMenuClick }: HeaderProps) {
         >
           <Menu size={20} />
         </button>
+
         <div className="hidden sm:block">
           <p className="text-xs text-text-muted">Welcome back,</p>
           <p className="text-sm font-medium text-text-primary">
@@ -40,6 +43,15 @@ export default function Header({ onMenuClick }: HeaderProps) {
           {user?.tenantName}
         </span>
 
+        {/* Theme Toggle */}
+        <button
+          onClick={toggleTheme}
+          className="p-2 rounded-lg hover:bg-surface-hover text-text-secondary transition-colors"
+          title={darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+        >
+          {darkMode ? <Sun size={18} /> : <Moon size={18} />}
+        </button>
+
         {/* Notifications */}
         <button
           onClick={() => navigate('/notifications')}
@@ -49,11 +61,13 @@ export default function Header({ onMenuClick }: HeaderProps) {
           <span className="absolute top-1 right-1 w-2 h-2 bg-danger-500 rounded-full"></span>
         </button>
 
-        {/* Profile dropdown */}
+        {/* Profile + Logout */}
         <div className="flex items-center gap-2 ml-2">
           <div className="w-8 h-8 rounded-full bg-gradient-to-br from-primary-400 to-primary-600 flex items-center justify-center text-white text-xs font-bold">
-            {user?.firstName?.[0]}{user?.lastName?.[0]}
+            {user?.firstName?.[0]}
+            {user?.lastName?.[0]}
           </div>
+
           <button
             onClick={handleLogout}
             className="p-2 rounded-lg hover:bg-surface-hover text-text-secondary transition-colors"
