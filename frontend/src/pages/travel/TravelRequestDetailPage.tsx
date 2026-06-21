@@ -76,8 +76,8 @@ export default function TravelRequestDetailPage() {
           <InfoBox icon={Plane} label="Travel Mode" value={request.travelMode} />
           <InfoBox icon={Clock} label="Start Date" value={new Date(request.travelStartDate).toLocaleDateString('en', { weekday: 'short', day: '2-digit', month: 'long', year: 'numeric' })} />
           <InfoBox icon={Clock} label="End Date" value={new Date(request.travelEndDate).toLocaleDateString('en', { weekday: 'short', day: '2-digit', month: 'long', year: 'numeric' })} />
-          <InfoBox icon={CreditCard} label="Estimated Cost" value={request.estimatedCost ? `$${request.estimatedCost}` : 'Not provided'} />
-          <InfoBox icon={CreditCard} label="Advance Requested" value={request.advanceRequested ? `$${request.advanceRequested}` : 'None'} />
+          <InfoBox icon={CreditCard} label="Estimated Cost" value={request.estimatedCost ? `₹${request.estimatedCost}` : 'Not provided'} />
+          <InfoBox icon={CreditCard} label="Advance Requested" value={request.advanceRequested ? `₹${request.advanceRequested}` : 'None'} />
         </div>
 
         {request.description && (

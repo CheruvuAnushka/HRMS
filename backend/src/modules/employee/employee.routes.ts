@@ -36,19 +36,6 @@ router.get('/', async (req, res) => {
   sendPaginated(res, data, total, pagination.page, pagination.pageSize);
 });
 
-// GET /api/employees/dashboard - Dashboard stats
-router.get('/dashboard', async (req, res) => {
-  const perms = (req as any).permissions;
-
-  const stats = await employeeService.getDashboardStats(req.user!.tenantId, {
-    isSuperHR: perms.isSuperHR || perms.tenantScoped,
-    companyIds: perms.companyIds,
-    officeIds: perms.officeIds,
-    currentUserId: req.user!.userId,
-  });
-
-  sendSuccess(res, stats);
-});
 
 // POST /api/employees - Create employee
 router.post('/', requirePermission('employee:create'), validate(createEmployeeSchema), async (req, res) => {

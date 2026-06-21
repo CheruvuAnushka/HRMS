@@ -1,8 +1,25 @@
 import { useState, useEffect, useRef } from 'react';
 import { Camera, MapPin, Clock, LogOut, CheckCircle, RefreshCcw } from 'lucide-react';
 import api from '../../services/api';
+import { useAuthStore } from '../../stores/authStore';
+
+function getDistance(lat1: number, lon1: number, lat2: number, lon2: number) {
+  const R = 6371e3; // metres
+  const p1 = lat1 * Math.PI / 180;
+  const p2 = lat2 * Math.PI / 180;
+  const dp = (lat2 - lat1) * Math.PI / 180;
+  const dl = (lon2 - lon1) * Math.PI / 180;
+
+  const a = Math.sin(dp/2) * Math.sin(dp/2) +
+            Math.cos(p1) * Math.cos(p2) *
+            Math.sin(dl/2) * Math.sin(dl/2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+
+  return R * c;
+}
 
 export default function CheckInWidget() {
+  const user = useAuthStore((s) => s.user);
   const [isCheckedIn, setIsCheckedIn] = useState(false);
   const [timerSec, setTimerSec] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -169,7 +186,28 @@ export default function CheckInWidget() {
        try {
          position = await getLocation();
        } catch (geoErr) {
-         console.warn('Location denied or unavailable');
+         if (!user?.employee?.allowRemoteCheckIn) {
+            setError('Location access is required for office check-in.');
+            setLoading(false);
+            return;
+         }
+       }
+
+       if (position && user?.employee) {
+          if (!user.employee.allowRemoteCheckIn && user.employee.office?.latitude && user.employee.office?.longitude) {
+            const distance = getDistance(
+              position.coords.latitude,
+              position.coords.longitude,
+              user.employee.office.latitude,
+              user.employee.office.longitude
+            );
+            const radius = user.employee.office.geofenceRadius || 500;
+            if (distance > radius) {
+              setError(`You are ${Math.round(distance - radius)}m outside the permitted office zone.`);
+              setLoading(false);
+              return;
+            }
+          }
        }
 
        const formData = new FormData();

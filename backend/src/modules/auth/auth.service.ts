@@ -154,6 +154,7 @@ export const authService = {
             department: user.employee.department,
             designation: user.employee.designation,
             profileImageUrl: user.employee.profileImageUrl,
+            allowRemoteCheckIn: user.employee.allowRemoteCheckIn,
           }
         : null,
       roles: user.userRoles.map((ur) => ({

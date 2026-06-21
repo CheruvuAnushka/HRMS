@@ -6,35 +6,39 @@ import { useAuthStore } from './stores/authStore';
 import AppLayout from './components/layout/AppLayout';
 import ProtectedRoute from './components/layout/ProtectedRoute';
 
-import LoginPage from './pages/auth/LoginPage';
-import DashboardPage from './pages/DashboardPage';
+import { lazy, Suspense } from 'react';
 
-import EmployeeListPage from './pages/employees/EmployeeListPage';
-import EmployeeDetailPage from './pages/employees/EmployeeDetailPage';
+const LoginPage = lazy(() => import('./pages/auth/LoginPage'));
+const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 
-import OrganizationPage from './pages/organization/OrganizationPage';
-import OrgChartPage from './pages/organization/OrgChartPage';
+const EmployeeListPage = lazy(() => import('./pages/employees/EmployeeListPage'));
+const EmployeeDetailPage = lazy(() => import('./pages/employees/EmployeeDetailPage'));
 
-import AttendancePage from './pages/attendance/AttendancePage';
-import AttendanceDetailPage from './pages/attendance/AttendanceDetailPage';
-import AttendanceRequestDetailPage from './pages/attendance/AttendanceRequestDetailPage';
+const OrganizationPage = lazy(() => import('./pages/organization/OrganizationPage'));
+const OrgChartPage = lazy(() => import('./pages/organization/OrgChartPage'));
 
-import LeavePage from './pages/leave/LeavePage';
-import LeaveDetailPage from './pages/leave/LeaveDetailPage';
+const AttendancePage = lazy(() => import('./pages/attendance/AttendancePage'));
+const AttendanceDetailPage = lazy(() => import('./pages/attendance/AttendanceDetailPage'));
+const AttendanceRequestDetailPage = lazy(() => import('./pages/attendance/AttendanceRequestDetailPage'));
 
-import HolidaysPage from './pages/holidays/HolidaysPage';
+const LeavePage = lazy(() => import('./pages/leave/LeavePage'));
+const LeaveDetailPage = lazy(() => import('./pages/leave/LeaveDetailPage'));
 
-import TravelPage from './pages/travel/TravelPage';
-import TravelRequestDetailPage from './pages/travel/TravelRequestDetailPage';
+const HolidaysPage = lazy(() => import('./pages/holidays/HolidaysPage'));
 
-import NotificationsPage from './pages/notifications/NotificationsPage';
+const TravelPage = lazy(() => import('./pages/travel/TravelPage'));
+const TravelRequestDetailPage = lazy(() => import('./pages/travel/TravelRequestDetailPage'));
 
-import ReportsPage from './pages/reports/ReportsPage';
+const NotificationsPage = lazy(() => import('./pages/notifications/NotificationsPage'));
 
-import SettingsPage from './pages/settings/SettingsPage';
+const ReportsPage = lazy(() => import('./pages/reports/ReportsPage'));
 
-import SalaryManagementPage from './pages/payroll/SalaryManagementPage';
-import SalaryDetailPage from './pages/payroll/SalaryDetailPage';
+const SettingsPage = lazy(() => import('./pages/settings/SettingsPage'));
+
+const ExpensePage = lazy(() => import('./pages/expenses/ExpensePage'));
+const ExpenseDetailPage = lazy(() => import('./pages/expenses/ExpenseDetailPage'));
+const PerformancePage = lazy(() => import('./pages/performance/PerformancePage'));
+const SalaryPage = lazy(() => import('./pages/payroll/SalaryPage'));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -80,7 +84,12 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <AuthLoader>
-          <Routes>
+          <Suspense fallback={
+            <div className="min-h-screen flex items-center justify-center bg-surface">
+              <div className="w-8 h-8 border-4 border-primary-600 border-t-transparent rounded-full animate-spin" />
+            </div>
+          }>
+            <Routes>
 
             {/* Login */}
             <Route
@@ -164,21 +173,32 @@ export default function App() {
                   element={<TravelRequestDetailPage />}
                 />
 
+                {/* Salary */}
+                <Route
+                  path="/salary-management"
+                  element={<SalaryPage />}
+                />
+
+                {/* Expenses */}
+                <Route
+                  path="/expenses"
+                  element={<ExpensePage />}
+                />
+                <Route
+                  path="/expenses/:id"
+                  element={<ExpenseDetailPage />}
+                />
+
+                {/* Performance */}
+                <Route
+                  path="/performance"
+                  element={<PerformancePage />}
+                />
+
                 {/* Reports */}
                 <Route
                   path="/reports"
                   element={<ReportsPage />}
-                />
-
-                {/* Salary */}
-                <Route
-                  path="/salary-management"
-                  element={<SalaryManagementPage />}
-                />
-
-                <Route
-                  path="/salary/:id"
-                  element={<SalaryDetailPage />}
                 />
 
                 {/* Notifications */}
@@ -196,7 +216,8 @@ export default function App() {
               </Route>
             </Route>
 
-          </Routes>
+            </Routes>
+          </Suspense>
         </AuthLoader>
       </BrowserRouter>
     </QueryClientProvider>

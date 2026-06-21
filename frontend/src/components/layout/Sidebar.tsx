@@ -29,8 +29,10 @@ const navItems = [
     icon: Wallet,
   },
 
-  { label: 'Travel Req', path: '/travel-expense', icon: Plane },
-  { label: 'Org Chart', path: '/organization-chart', icon: Target },
+  { label: 'Travel & Exp', path: '/travel-expense', icon: Plane },
+  { label: 'Expenses', path: '/expenses', icon: Wallet },
+  { label: 'Performance', path: '/performance', icon: Target },
+  { label: 'Org Chart', path: '/organization-chart', icon: Users },
   { label: 'Settings', path: '/settings', icon: Settings },
 ];
 

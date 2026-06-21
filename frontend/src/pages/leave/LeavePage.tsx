@@ -244,14 +244,19 @@ function TeamApplicationsTab({ isHR }: { isHR: boolean }) {
             </thead>
             <tbody>
               {apps.map(app => (
-                <tr key={app.id} className="border-b border-border hover:bg-surface-hover transition-colors">
+                <tr key={app.id} 
+                    className="border-b border-border hover:bg-surface-hover transition-colors cursor-pointer"
+                    onClick={(e) => {
+                      // Prevent navigation if clicking action buttons
+                      if ((e.target as HTMLElement).closest('button')) return;
+                      navigate(`/leave/${app.id}`);
+                    }}>
                   <td className="px-4 py-3">
                     <p className="text-sm font-medium text-text-primary">{app.employee?.firstName} {app.employee?.lastName}</p>
                     <p className="text-xs text-text-muted">{app.employee?.department?.name || ''}</p>
                   </td>
                   <td className="px-4 py-3 text-sm text-text-secondary">{app.leaveType?.name}</td>
-                  <td className="px-4 py-3 text-sm text-text-secondary cursor-pointer hover:text-primary-400"
-                    onClick={() => navigate(`/leave/${app.id}`)}>
+                  <td className="px-4 py-3 text-sm text-text-secondary">
                     {new Date(app.startDate).toLocaleDateString('en', { day: '2-digit', month: 'short' })} – {new Date(app.endDate).toLocaleDateString('en', { day: '2-digit', month: 'short' })}
                   </td>
                   <td className="px-4 py-3 text-sm text-text-secondary">{app.totalDays}</td>

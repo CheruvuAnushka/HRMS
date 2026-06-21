@@ -25,7 +25,15 @@ interface UserProfile {
     firstName: string;
     lastName: string;
     employeeCode?: string;
-    office?: { id: string; name: string; company?: { id: string; name: string } };
+    allowRemoteCheckIn?: boolean;
+    office?: { 
+      id: string; 
+      name: string; 
+      latitude?: number | null;
+      longitude?: number | null;
+      geofenceRadius?: number | null;
+      company?: { id: string; name: string };
+    };
     department?: { id: string; name: string };
     designation?: { id: string; name: string };
   };

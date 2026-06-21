@@ -365,6 +365,7 @@ model Employee {
   onboardings          Onboarding[]
   // Specific Demo Rules
   allowMultipleCheckIn Boolean                     @default(true)
+  allowRemoteCheckIn   Boolean                     @default(false)
 
   holidayGroupId String?
   holidayGroup   HolidayGroup? @relation(fields: [holidayGroupId], references: [id])

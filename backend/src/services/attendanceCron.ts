@@ -18,6 +18,7 @@ export const startAttendanceCron = () => {
         }
       });
 
+      for (const employee of employees) {
         const todaySession = employee.attendances.find(a => a.date.getTime() === today.getTime());
 
         // 1. Missing Check-in -> Absent

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import api from '../../services/api';
-import { Building2, MapPin, Users, Plus, Calendar, Clock, Trash2 } from 'lucide-react';
+import { Building2, MapPin, Users, Plus, Calendar, Clock, Trash2, Laptop } from 'lucide-react';
 
 interface Company { id: string; name: string; code: string; address?: string; _count?: { offices: number; departments: number } }
 interface Office { id: string; name: string; code: string; city?: string; state?: string; geofenceRadius?: number; company?: { id: string; name: string } }
@@ -9,13 +9,14 @@ interface Department { id: string; name: string; code: string; company?: { id: s
 const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export default function OrganizationPage() {
-  const [tab, setTab] = useState<'companies' | 'offices' | 'departments' | 'designations' | 'shifts' | 'holiday-lists'>('companies');
+  const [tab, setTab] = useState<'companies' | 'offices' | 'departments' | 'designations' | 'shifts' | 'holiday-lists' | 'assets'>('companies');
   const [companies, setCompanies] = useState<Company[]>([]);
   const [offices, setOffices] = useState<Office[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [designations, setDesignations] = useState<any[]>([]);
   const [shifts, setShifts] = useState<any[]>([]);
   const [holidayGroups, setHolidayGroups] = useState<any[]>([]);
+  const [assets, setAssets] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [managingGroup, setManagingGroup] = useState<any>(null);
@@ -28,6 +29,7 @@ export default function OrganizationPage() {
       else if (tab === 'departments') { const { data } = await api.get('/org/departments'); setDepartments(data.data); }
       else if (tab === 'shifts') { const { data } = await api.get('/attendance/shifts'); setShifts(data.data); }
       else if (tab === 'holiday-lists') { const { data } = await api.get('/org/holiday-groups'); setHolidayGroups(data.data); }
+      else if (tab === 'assets') { const { data } = await api.get('/assets?pageSize=100'); setAssets(data.data); }
       else { const { data } = await api.get('/org/designations'); setDesignations(data.data); }
     } catch (err) { console.error(err); }
     setLoading(false);
@@ -42,6 +44,7 @@ export default function OrganizationPage() {
     { key: 'designations' as const, label: 'Designations', icon: Users },
     { key: 'shifts' as const, label: 'Shifts', icon: Clock },
     { key: 'holiday-lists' as const, label: 'Holiday Lists', icon: Calendar },
+    { key: 'assets' as const, label: 'Assets', icon: Laptop },
   ];
 
   return (
@@ -159,9 +162,30 @@ export default function OrganizationPage() {
               </div>
             </div>
           ))}
+          {tab === 'assets' && assets.map((a: any) => (
+            <div key={a.id} className="bg-surface-card border border-border rounded-xl p-5 hover:border-primary-500/50 transition-colors">
+              <div className="flex items-start justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="p-2 rounded-lg bg-teal-500/10"><Laptop size={20} className="text-teal-400" /></div>
+                  <div>
+                    <h3 className="font-semibold text-text-primary">{a.name}</h3>
+                    <p className="text-xs text-text-muted">S/N: {a.serialNumber || 'N/A'}</p>
+                  </div>
+                </div>
+                <span className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${a.isAvailable ? 'bg-green-500/20 text-green-400' : 'bg-red-500/20 text-red-400'}`}>
+                  {a.isAvailable ? 'Available' : 'Assigned'}
+                </span>
+              </div>
+              <div className="mt-3 text-xs text-text-secondary">
+                <p>Category: {a.category}</p>
+                <p>Condition: <span className="font-medium text-text-primary">{a.condition}</span></p>
+              </div>
+            </div>
+          ))}
           {((tab === 'companies' && companies.length === 0) || (tab === 'offices' && offices.length === 0) ||
             (tab === 'departments' && departments.length === 0) || (tab === 'designations' && designations.length === 0) ||
-            (tab === 'shifts' && shifts.length === 0) || (tab === 'holiday-lists' && holidayGroups.length === 0)) && (
+            (tab === 'shifts' && shifts.length === 0) || (tab === 'holiday-lists' && holidayGroups.length === 0) ||
+            (tab === 'assets' && assets.length === 0)) && (
               <p className="text-text-muted text-sm col-span-full">No {tab} found. Click "Add" to create one.</p>
             )}
         </div>
@@ -174,6 +198,7 @@ export default function OrganizationPage() {
       {showForm && tab === 'designations' && <CreateDesignationModal onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); }} />}
       {showForm && tab === 'shifts' && <CreateShiftModal companies={companies} onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); }} />}
       {showForm && tab === 'holiday-lists' && <CreateHolidayGroupModal companies={companies} onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); }} />}
+      {showForm && tab === 'assets' && <CreateAssetModal onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); }} />}
 
       {/* Manage Holiday Dates Modal */}
       {managingGroup && <ManageHolidayDatesModal group={managingGroup} onClose={() => { setManagingGroup(null); fetchData(); }} />}
@@ -540,6 +565,51 @@ function ManageHolidayDatesModal({ group, onClose }: { group: any; onClose: () =
             </div>
           )}
         </div>
+      </div>
+    </div>
+  );
+}
+
+function CreateAssetModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
+  const [form, setForm] = useState({ name: '', category: 'LAPTOP', serialNumber: '', condition: 'NEW', isAvailable: true });
+  const [loading, setLoading] = useState(false);
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault(); setLoading(true);
+    try { await api.post('/assets', form); onSuccess(); } catch (err: any) { alert(err.response?.data?.message || 'Failed'); }
+    setLoading(false);
+  };
+  return (
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <h2 className="text-lg font-bold text-text-primary mb-4">Create Asset</h2>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <InputField label="Name *" required value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
+          <InputField label="Serial Number" value={form.serialNumber} onChange={(v) => setForm({ ...form, serialNumber: v })} />
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm text-text-secondary mb-1">Category</label>
+              <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
+                <option value="LAPTOP">Laptop</option>
+                <option value="PHONE">Phone</option>
+                <option value="MONITOR">Monitor</option>
+                <option value="ID_CARD">ID Card</option>
+                <option value="OTHER">Other</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm text-text-secondary mb-1">Condition</label>
+              <select value={form.condition} onChange={(e) => setForm({ ...form, condition: e.target.value })}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
+                <option value="NEW">New</option>
+                <option value="GOOD">Good</option>
+                <option value="FAIR">Fair</option>
+                <option value="DAMAGED">Damaged</option>
+              </select>
+            </div>
+          </div>
+          <ModalActions loading={loading} onClose={onClose} label="Create Asset" />
+        </form>
       </div>
     </div>
   );

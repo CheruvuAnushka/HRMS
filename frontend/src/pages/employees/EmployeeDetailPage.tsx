@@ -3,6 +3,10 @@ import { useParams, useNavigate } from 'react-router-dom';
 import api from '../../services/api';
 import { ArrowLeft, Mail, Phone, Building2, MapPin, Users, Briefcase, Clock, Shield, Edit3, Plus } from 'lucide-react';
 
+import EmployeeDocumentsTab from '../../components/employees/EmployeeDocumentsTab';
+import EmployeeAssetsTab from '../../components/employees/EmployeeAssetsTab';
+import EmployeeHistoryTab from '../../components/employees/EmployeeHistoryTab';
+
 export default function EmployeeDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -10,6 +14,7 @@ export default function EmployeeDetailPage() {
   const [loading, setLoading] = useState(true);
   const [showEdit, setShowEdit] = useState(false);
   const [showLeave, setShowLeave] = useState(false);
+  const [activeTab, setActiveTab] = useState<'overview' | 'documents' | 'assets' | 'history'>('overview');
 
   const fetchEmployee = () => {
     if (!id) return;
@@ -36,6 +41,13 @@ export default function EmployeeDetailPage() {
 
   const fullName = `${employee.firstName} ${employee.lastName}`;
   const initials = `${employee.firstName?.[0] || ''}${employee.lastName?.[0] || ''}`.toUpperCase();
+
+  const tabs = [
+    { id: 'overview', label: 'Overview' },
+    { id: 'documents', label: 'Documents' },
+    { id: 'assets', label: 'Assets' },
+    { id: 'history', label: 'History' },
+  ];
 
   return (
     <div className="space-y-6">
@@ -79,51 +91,74 @@ export default function EmployeeDetailPage() {
             </button>
           </div>
         </div>
+
+        {/* Tabs Navigation */}
+        <div className="flex gap-6 mt-6 border-b border-border">
+          {tabs.map(tab => (
+            <button key={tab.id} onClick={() => setActiveTab(tab.id as any)}
+              className={`pb-3 text-sm font-medium transition-colors relative ${
+                activeTab === tab.id ? 'text-primary-500' : 'text-text-muted hover:text-text-primary'
+              }`}>
+              {tab.label}
+              {activeTab === tab.id && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary-500 rounded-t-full" />}
+            </button>
+          ))}
+        </div>
       </div>
 
-      {/* Info Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        <InfoCard title="Organization" icon={Building2}>
-          <InfoRow label="Company" value={employee.office?.company?.name || employee.primaryCompanyId || '—'} />
-          <InfoRow label="Office" value={employee.office?.name || '—'} />
-          <InfoRow label="Department" value={employee.department?.name || '—'} />
-          <InfoRow label="Designation" value={employee.designation?.name || '—'} />
-        </InfoCard>
+      <div className="animate-in fade-in slide-in-from-bottom-2 duration-300">
+        {activeTab === 'overview' && (
+          <div className="space-y-6">
+            {/* Info Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              <InfoCard title="Organization" icon={Building2}>
+                <InfoRow label="Company" value={employee.office?.company?.name || employee.primaryCompanyId || '—'} />
+                <InfoRow label="Office" value={employee.office?.name || '—'} />
+                <InfoRow label="Department" value={employee.department?.name || '—'} />
+                <InfoRow label="Designation" value={employee.designation?.name || '—'} />
+              </InfoCard>
 
-        <InfoCard title="Employment" icon={Briefcase}>
-          <InfoRow label="Type" value={employee.employmentType?.replace('_', ' ') || 'Full Time'} />
-          <InfoRow label="Joining Date" value={employee.joiningDate ? new Date(employee.joiningDate).toLocaleDateString('en', { year: 'numeric', month: 'long', day: 'numeric' }) : '—'} />
-          <InfoRow label="Notice Period" value={employee.noticePeriodDays ? `${employee.noticePeriodDays} days` : '—'} />
-          <InfoRow label="Reporting To" value={employee.reportingManager ? `${employee.reportingManager.firstName} ${employee.reportingManager.lastName}` : '—'} />
-        </InfoCard>
+              <InfoCard title="Employment" icon={Briefcase}>
+                <InfoRow label="Type" value={employee.employmentType?.replace('_', ' ') || 'Full Time'} />
+                <InfoRow label="Joining Date" value={employee.joiningDate ? new Date(employee.joiningDate).toLocaleDateString('en', { year: 'numeric', month: 'long', day: 'numeric' }) : '—'} />
+                <InfoRow label="Notice Period" value={employee.noticePeriodDays ? `${employee.noticePeriodDays} days` : '—'} />
+                <InfoRow label="Reporting To" value={employee.reportingManager ? `${employee.reportingManager.firstName} ${employee.reportingManager.lastName}` : '—'} />
+              </InfoCard>
 
-        <InfoCard title="Personal Details" icon={Users}>
-          <InfoRow label="Gender" value={employee.gender?.replace('_', ' ') || '—'} />
-          <InfoRow label="Date of Birth" value={employee.dateOfBirth ? new Date(employee.dateOfBirth).toLocaleDateString('en', { year: 'numeric', month: 'long', day: 'numeric' }) : '—'} />
-          <InfoRow label="Blood Group" value={employee.bloodGroup || '—'} />
-          <InfoRow label="Marital Status" value={employee.maritalStatus?.replace('_', ' ') || '—'} />
-          <InfoRow label="Nationality" value={employee.nationality || '—'} />
-        </InfoCard>
+              <InfoCard title="Personal Details" icon={Users}>
+                <InfoRow label="Gender" value={employee.gender?.replace('_', ' ') || '—'} />
+                <InfoRow label="Date of Birth" value={employee.dateOfBirth ? new Date(employee.dateOfBirth).toLocaleDateString('en', { year: 'numeric', month: 'long', day: 'numeric' }) : '—'} />
+                <InfoRow label="Blood Group" value={employee.bloodGroup || '—'} />
+                <InfoRow label="Marital Status" value={employee.maritalStatus?.replace('_', ' ') || '—'} />
+                <InfoRow label="Nationality" value={employee.nationality || '—'} />
+              </InfoCard>
 
-        <InfoCard title="Attendance" icon={Clock}>
-          <InfoRow label="Multiple Check-ins" value={employee.allowMultipleCheckIn ? 'Enabled' : 'Disabled'} />
-          <InfoRow label="Holiday Group" value={employee.holidayGroup?.name || 'Default'} />
-        </InfoCard>
+              <InfoCard title="Attendance" icon={Clock}>
+                <InfoRow label="Multiple Check-ins" value={employee.allowMultipleCheckIn ? 'Enabled' : 'Disabled'} />
+                <InfoRow label="Holiday Group" value={employee.holidayGroup?.name || 'Default'} />
+              </InfoCard>
 
-        <InfoCard title="Address" icon={MapPin}>
-          <InfoRow label="Current" value={employee.currentAddress || '—'} />
-          <InfoRow label="Permanent" value={employee.permanentAddress || '—'} />
-        </InfoCard>
+              <InfoCard title="Address" icon={MapPin}>
+                <InfoRow label="Current" value={employee.currentAddress || '—'} />
+                <InfoRow label="Permanent" value={employee.permanentAddress || '—'} />
+              </InfoCard>
 
-        <InfoCard title="System" icon={Shield}>
-          <InfoRow label="Employee ID" value={employee.id} />
-          <InfoRow label="Created" value={new Date(employee.createdAt).toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric' })} />
-          <InfoRow label="Last Updated" value={new Date(employee.updatedAt).toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric' })} />
-        </InfoCard>
+              <InfoCard title="System" icon={Shield}>
+                <InfoRow label="Employee ID" value={employee.id} />
+                <InfoRow label="Created" value={new Date(employee.createdAt).toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric' })} />
+                <InfoRow label="Last Updated" value={new Date(employee.updatedAt).toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric' })} />
+              </InfoCard>
+            </div>
+
+            {/* Leave Balance Section */}
+            <LeaveBalanceSection employeeId={employee.id} />
+          </div>
+        )}
+
+        {activeTab === 'documents' && <EmployeeDocumentsTab employeeId={employee.id} />}
+        {activeTab === 'assets' && <EmployeeAssetsTab employeeId={employee.id} />}
+        {activeTab === 'history' && <EmployeeHistoryTab employeeId={employee.id} />}
       </div>
-
-      {/* Leave Balance Section */}
-      <LeaveBalanceSection employeeId={employee.id} />
 
       {/* Modals */}
       {showEdit && <EditEmployeeModal employee={employee} onClose={() => setShowEdit(false)} onSuccess={() => { setShowEdit(false); fetchEmployee(); }} />}

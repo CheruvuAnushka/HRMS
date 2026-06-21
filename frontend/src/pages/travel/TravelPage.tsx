@@ -95,8 +95,8 @@ function MyApplicationsTab() {
               <td className="px-4 py-3 text-sm text-text-secondary">{new Date(app.travelStartDate).toLocaleDateString('en', { day: '2-digit', month: 'short' })} – {new Date(app.travelEndDate).toLocaleDateString('en', { day: '2-digit', month: 'short' })}</td>
               <td className="px-4 py-3 text-sm text-text-secondary truncate max-w-[150px]">{app.purpose}</td>
               <td className="px-4 py-3 text-sm text-text-secondary">{app.travelMode}</td>
-              <td className="px-4 py-3 text-sm text-text-secondary">{app.estimatedCost ? `$${app.estimatedCost}` : '—'}</td>
-              <td className="px-4 py-3 text-sm text-text-secondary">{app.advanceRequested ? `$${app.advanceRequested}` : '—'}</td>
+              <td className="px-4 py-3 text-sm text-text-secondary">{app.estimatedCost ? `₹${app.estimatedCost}` : '—'}</td>
+              <td className="px-4 py-3 text-sm text-text-secondary">{app.advanceRequested ? `₹${app.advanceRequested}` : '—'}</td>
               <td className="px-4 py-3"><WorkflowBadge status={app.workflowStatus} /></td>
             </tr>
           ))}
