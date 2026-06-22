@@ -38,12 +38,18 @@ router.get('/stats', async (req, res) => {
     const late = attendances.filter(a => (a.status as string) === 'LATE').length;
     const avgDailyAttendance = Math.round(present / uniqueDays);
 
-    // Today's Attendance
-    const todayStr = now.toISOString().split('T')[0];
-    const todaysAttendances = attendances.filter(a => a.date.toISOString().split('T')[0] === todayStr);
-    const todayPresent = todaysAttendances.filter(a => (a.status as string) === 'PRESENT').length;
-    const todayAbsent = todaysAttendances.filter(a => (a.status as string) === 'ABSENT').length;
-    const todayLate = todaysAttendances.filter(a => (a.status as string) === 'LATE').length;
+    // Target Date Attendance
+    const attendanceDateStr = req.query.attendanceDate as string;
+    const targetDateStr = attendanceDateStr || now.toISOString().split('T')[0];
+    const targetDate = new Date(targetDateStr);
+
+    const targetDateAttendances = await prisma.attendance.findMany({
+      where: { tenantId, date: targetDate }
+    });
+
+    const todayPresent = targetDateAttendances.filter(a => (a.status as string) === 'PRESENT').length;
+    const todayAbsent = targetDateAttendances.filter(a => (a.status as string) === 'ABSENT').length;
+    const todayLate = targetDateAttendances.filter(a => (a.status as string) === 'LATE').length;
 
     // Leave Stats
     const leaves = await prisma.leaveApplication.findMany({
@@ -92,7 +98,7 @@ router.get('/stats', async (req, res) => {
       attendance: { 
         total: attendances.length, 
         present, absent, late, avgDailyAttendance,
-        today: { total: todaysAttendances.length, present: todayPresent, absent: todayAbsent, late: todayLate }
+        today: { total: targetDateAttendances.length, present: todayPresent, absent: todayAbsent, late: todayLate }
       },
       leaves: { total: leaves.length, pending: pendingLeaves, approved: approvedLeaves, rejected: rejectedLeaves },
       expenses: { total: expenses.length, pending: pendingExpenses, approved: approvedExpenses, totalPayout: totalExpensePayout },

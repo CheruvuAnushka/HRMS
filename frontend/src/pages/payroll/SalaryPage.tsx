@@ -9,6 +9,9 @@ export default function SalaryPage() {
   const [tab, setTab] = useState<'runs' | 'assignments' | 'slips' | 'structures'>(isHR ? 'runs' : 'slips');
   const [selectedMonth, setSelectedMonth] = useState<string>('');
   const [loading, setLoading] = useState(false);
+  const [processModalOpen, setProcessModalOpen] = useState(false);
+  const [processMonth, setProcessMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [processing, setProcessing] = useState(false);
 
   // Stats
   const [runs, setRuns] = useState<any[]>([]);
@@ -43,20 +46,17 @@ export default function SalaryPage() {
   useEffect(() => { fetchData(); }, [tab, selectedMonth]);
 
   const handleProcessPayroll = async () => {
-    const month = prompt('Enter month to process (YYYY-MM):', new Date().toISOString().slice(0, 7));
-    if (!month) return;
-    
-    if (!window.confirm(`Are you sure you want to process payroll for ${month}? This action cannot be undone.`)) {
-      return;
-    }
-    
+    if (!processMonth) return;
+    setProcessing(true);
     try {
-      await api.post('/payroll/runs/process', { month });
+      await api.post('/payroll/runs/process', { month: processMonth });
       alert('Payroll processed successfully!');
+      setProcessModalOpen(false);
       fetchData();
     } catch (err: any) {
       alert(err.response?.data?.message || 'Failed to process payroll');
     }
+    setProcessing(false);
   };
 
   return (
@@ -67,7 +67,7 @@ export default function SalaryPage() {
           <p className="text-sm text-text-muted mt-1">Manage employee salaries, payroll runs, and slips</p>
         </div>
         {isHR && tab === 'runs' && (
-          <button onClick={handleProcessPayroll} className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-500 text-sm font-medium shadow-md">
+          <button onClick={() => setProcessModalOpen(true)} className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-500 text-sm font-medium shadow-md">
             <Play size={16} /> Process Payroll
           </button>
         )}
@@ -94,6 +94,16 @@ export default function SalaryPage() {
           {tab === 'slips' && <SlipsView slips={slips} selectedMonth={selectedMonth} onMonthChange={setSelectedMonth} />}
         </>
       )}
+
+      {processModalOpen && (
+        <ProcessPayrollModal 
+          month={processMonth} 
+          setMonth={setProcessMonth} 
+          onClose={() => setProcessModalOpen(false)} 
+          onConfirm={handleProcessPayroll} 
+          processing={processing} 
+        />
+      )}
     </div>
   );
 }
@@ -103,6 +113,39 @@ function TabBtn({ active, onClick, icon: Icon, label }: any) {
     <button onClick={onClick} className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${active ? 'bg-primary-600 text-white shadow' : 'text-text-secondary hover:bg-surface-hover'}`}>
       <Icon size={16} /> {label}
     </button>
+  );
+}
+
+function ProcessPayrollModal({ month, setMonth, onClose, onConfirm, processing }: any) {
+  return (
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-surface border border-border rounded-2xl w-full max-w-sm p-6 shadow-2xl" onClick={e => e.stopPropagation()}>
+        <h2 className="text-xl font-bold text-text-primary mb-4">Process Payroll</h2>
+        
+        <div className="mb-6">
+          <label className="block text-sm font-semibold text-text-secondary mb-2">Select Month</label>
+          <input 
+            type="month" 
+            value={month} 
+            onChange={e => setMonth(e.target.value)} 
+            className="w-full px-3 py-2 bg-surface-light border border-border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 focus:outline-none" 
+          />
+        </div>
+
+        <div className="bg-yellow-500/10 border border-yellow-500/20 rounded-lg p-3 mb-6">
+          <p className="text-xs text-yellow-600">
+            <strong>Note:</strong> Processing payroll cannot be undone. Please ensure all attendances and leaves for {month} are finalized before proceeding.
+          </p>
+        </div>
+
+        <div className="flex justify-end gap-3">
+          <button onClick={onClose} disabled={processing} className="px-4 py-2 text-sm font-medium text-text-secondary hover:bg-surface-hover rounded-lg transition-colors">Cancel</button>
+          <button onClick={onConfirm} disabled={processing || !month} className="px-4 py-2 text-sm font-medium bg-primary-600 text-white rounded-lg hover:bg-primary-500 transition-colors disabled:opacity-50">
+            {processing ? 'Processing...' : 'Process'}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 

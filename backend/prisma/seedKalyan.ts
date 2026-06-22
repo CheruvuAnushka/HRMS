@@ -113,20 +113,25 @@ async function seedKalyan() {
       },
     });
 
-    const salaryStructure = await prisma.salaryStructure.create({
-      data: {
-        tenantId: tenant.id,
-        name: 'Standard Structure FY 2026-27',
-        description: 'Basic 50%, HRA 35%, Conveyance 15%',
-        components: [
-          { name: 'Basic', type: 'earning', calcType: 'percentage', value: 50 },
-          { name: 'HRA', type: 'earning', calcType: 'percentage', value: 35 },
-          { name: 'Conveyance', type: 'earning', calcType: 'percentage', value: 15 },
-          { name: 'PF', type: 'deduction', calcType: 'conditional_percentage', value: 12, conditionThreshold: 15000, conditionComponent: 'Basic' },
-          { name: 'ESI', type: 'deduction', calcType: 'conditional_percentage', value: 0.75, conditionThreshold: 21000, conditionComponent: 'Gross' }
-        ],
-      }
+    let salaryStructure = await prisma.salaryStructure.findFirst({
+      where: { tenantId: tenant.id, name: 'Standard Structure FY 2026-27' }
     });
+    if (!salaryStructure) {
+      salaryStructure = await prisma.salaryStructure.create({
+        data: {
+          tenantId: tenant.id,
+          name: 'Standard Structure FY 2026-27',
+          description: 'Basic 50%, HRA 35%, Conveyance 15%',
+          components: [
+            { name: 'Basic', type: 'earning', calcType: 'percentage', value: 50 },
+            { name: 'HRA', type: 'earning', calcType: 'percentage', value: 35 },
+            { name: 'Conveyance', type: 'earning', calcType: 'percentage', value: 15 },
+            { name: 'PF', type: 'deduction', calcType: 'conditional_percentage', value: 12, conditionThreshold: 15000, conditionComponent: 'Basic' },
+            { name: 'ESI', type: 'deduction', calcType: 'conditional_percentage', value: 0.75, conditionThreshold: 21000, conditionComponent: 'Gross' }
+          ],
+        }
+      });
+    }
 
     // 5. Read Excel & Generate Employees
     const workbook = new ExcelJS.Workbook();
@@ -255,7 +260,11 @@ async function seedKalyan() {
 
       // Leaves and Expenses (Random per month)
       for (const emp of generatedEmployees) {
-          if (Math.random() > 0.8) {
+          // Check if leave already exists for this month
+          const existingLeave = await prisma.leaveApplication.findFirst({
+              where: { employeeId: emp.id, startDate: { gte: new Date(year, month, 1), lte: new Date(year, month + 1, 0) } }
+          });
+          if (!existingLeave && Math.random() > 0.8) {
               await prisma.leaveApplication.create({
                   data: {
                       tenantId: tenant.id,
@@ -271,14 +280,18 @@ async function seedKalyan() {
               })
           }
 
-          if (Math.random() > 0.8) {
+          const existingExpense = await prisma.expenseClaim.findFirst({
+              where: { employeeId: emp.id, createdAt: { gte: new Date(year, month, 1), lte: new Date(year, month + 1, 0) } }
+          });
+          if (!existingExpense && Math.random() > 0.8) {
               await prisma.expenseClaim.create({
                   data: {
                       tenantId: tenant.id,
                       employeeId: emp.id,
                       title: 'Site Visit Expense',
                       totalAmount: Math.floor(Math.random() * 5000) + 500,
-                      workflowStatus: 'COMPLETED'
+                      workflowStatus: 'COMPLETED',
+                      createdAt: new Date(year, month, Math.floor(Math.random() * 28) + 1)
                   }
               })
           }
@@ -286,10 +299,20 @@ async function seedKalyan() {
 
       // Generate Payroll Run for the month
       const runDate = new Date(year, month + 1, 0); // last day of month
-      const payrollRun = await prisma.payrollRun.create({
+      const payrollMonthStr = `${year}-${(month + 1).toString().padStart(2, '0')}`;
+      
+      let payrollRun = await prisma.payrollRun.findFirst({
+          where: { tenantId: tenant.id, month: payrollMonthStr }
+      });
+      if (payrollRun) {
+          console.log(`Payroll Run for ${payrollMonthStr} already exists. Skipping slips generation.`);
+          continue;
+      }
+
+      payrollRun = await prisma.payrollRun.create({
           data: {
               tenantId: tenant.id,
-              month: `${year}-${(month + 1).toString().padStart(2, '0')}`,
+              month: payrollMonthStr,
               status: 'PROCESSED',
               processedBy: adminUser.id,
               processedAt: runDate
