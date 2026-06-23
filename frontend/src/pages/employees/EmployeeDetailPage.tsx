@@ -1,11 +1,17 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../../services/api';
-import { ArrowLeft, Mail, Phone, Building2, MapPin, Users, Briefcase, Clock, Shield, Edit3, Plus } from 'lucide-react';
+import { 
+  ArrowLeft, Mail, Phone, Building2, MapPin, Users, Briefcase, Clock, 
+  Shield, Edit3, Plus, CalendarDays, Wallet, CreditCard, Award, 
+  Activity, ChevronRight, Eye, Laptop
+} from 'lucide-react';
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 
 import EmployeeDocumentsTab from '../../components/employees/EmployeeDocumentsTab';
 import EmployeeAssetsTab from '../../components/employees/EmployeeAssetsTab';
 import EmployeeHistoryTab from '../../components/employees/EmployeeHistoryTab';
+import StatusCard from '../../components/dashboard/StatusCard';
 
 export default function EmployeeDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -14,7 +20,20 @@ export default function EmployeeDetailPage() {
   const [loading, setLoading] = useState(true);
   const [showEdit, setShowEdit] = useState(false);
   const [showLeave, setShowLeave] = useState(false);
-  const [activeTab, setActiveTab] = useState<'overview' | 'documents' | 'assets' | 'history'>('overview');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'profile_info' | 'documents' | 'assets' | 'history'>('dashboard');
+
+  // Dashboard state variables
+  const [attendance, setAttendance] = useState<any[]>([]);
+  const [leavesAlloc, setLeavesAlloc] = useState<any[]>([]);
+  const [leaveRequests, setLeaveRequests] = useState<any[]>([]);
+  const [assets, setAssets] = useState<any[]>([]);
+  const [expenses, setExpenses] = useState<any[]>([]);
+  const [goals, setGoals] = useState<any[]>([]);
+  const [reviews, setReviews] = useState<any[]>([]);
+  const [salaryAssignment, setSalaryAssignment] = useState<any>(null);
+  const [salarySlips, setSalarySlips] = useState<any[]>([]);
+  const [dashLoading, setDashLoading] = useState(true);
+  const [selectedSlip, setSelectedSlip] = useState<any>(null);
 
   const fetchEmployee = () => {
     if (!id) return;
@@ -26,6 +45,48 @@ export default function EmployeeDetailPage() {
   };
 
   useEffect(() => { fetchEmployee(); }, [id]);
+
+  useEffect(() => {
+    if (!id) return;
+    setDashLoading(true);
+    const year = new Date().getFullYear();
+
+    Promise.allSettled([
+      api.get(`/attendance?employeeId=${id}&pageSize=30`).catch(() => ({ data: { data: [] } })),
+      api.get(`/leave/allocations?employeeId=${id}&year=${year}`).catch(() => ({ data: { data: [] } })),
+      api.get(`/leave/applications?employeeId=${id}&pageSize=10`).catch(() => ({ data: { data: [] } })),
+      api.get(`/assets/employee/${id}`).catch(() => ({ data: { data: [] } })),
+      api.get(`/travel-expense/expense-claims?employeeId=${id}&pageSize=10`).catch(() => ({ data: { data: [] } })),
+      api.get(`/performance/goals?employeeId=${id}`).catch(() => ({ data: { data: [] } })),
+      api.get(`/performance/reviews?employeeId=${id}`).catch(() => ({ data: { data: [] } })),
+      api.get(`/payroll/assignments?employeeId=${id}`).catch(() => ({ data: { data: [] } })),
+      api.get(`/payroll/slips?employeeId=${id}&pageSize=10`).catch(() => ({ data: { data: [] } }))
+    ]).then((results) => {
+      const getVal = (res: any) => res.status === 'fulfilled' ? (res.value.data?.data || res.value.data || []) : [];
+      
+      setAttendance(getVal(results[0]));
+      setLeavesAlloc(getVal(results[1]));
+      setLeaveRequests(getVal(results[2]));
+      setAssets(getVal(results[3]));
+      setExpenses(getVal(results[4]));
+      setGoals(getVal(results[5]));
+      setReviews(getVal(results[6]));
+      
+      const salaryAssignRes = results[7];
+      if (salaryAssignRes.status === 'fulfilled') {
+        const assignData = salaryAssignRes.value.data?.data || salaryAssignRes.value.data;
+        setSalaryAssignment(Array.isArray(assignData) ? assignData[0] : assignData);
+      } else {
+        setSalaryAssignment(null);
+      }
+
+      setSalarySlips(getVal(results[8]));
+      setDashLoading(false);
+    }).catch(err => {
+      console.error("Error fetching dashboard details", err);
+      setDashLoading(false);
+    });
+  }, [id]);
 
   if (loading) {
     return (
@@ -43,7 +104,8 @@ export default function EmployeeDetailPage() {
   const initials = `${employee.firstName?.[0] || ''}${employee.lastName?.[0] || ''}`.toUpperCase();
 
   const tabs = [
-    { id: 'overview', label: 'Overview' },
+    { id: 'dashboard', label: 'Dashboard' },
+    { id: 'profile_info', label: 'Profile Info' },
     { id: 'documents', label: 'Documents' },
     { id: 'assets', label: 'Assets' },
     { id: 'history', label: 'History' },
@@ -107,7 +169,478 @@ export default function EmployeeDetailPage() {
       </div>
 
       <div className="animate-in fade-in slide-in-from-bottom-2 duration-300">
-        {activeTab === 'overview' && (
+        {activeTab === 'dashboard' && (
+          <div className="space-y-6">
+            {dashLoading ? (
+              <div className="space-y-6">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 animate-pulse">
+                  {[1, 2, 3, 4].map((i) => (
+                    <div key={i} className="h-32 bg-surface-card border border-border rounded-xl"></div>
+                  ))}
+                </div>
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 animate-pulse">
+                  <div className="lg:col-span-2 h-96 bg-surface-card border border-border rounded-xl"></div>
+                  <div className="lg:col-span-1 h-96 bg-surface-card border border-border rounded-xl"></div>
+                </div>
+              </div>
+            ) : (
+              <>
+                {/* Visual KPI Cards Grid */}
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                  {/* Attendance Card */}
+                  <StatusCard
+                    title="Attendance Rate"
+                    count={`${attendance.length > 0 ? Math.round((attendance.filter(a => a.status === 'PRESENT' || a.status === 'HALF_DAY').length / attendance.length) * 100) : 100}%`}
+                    total={attendance.length > 0 ? `${attendance.filter(a => a.status === 'PRESENT' || a.status === 'HALF_DAY').length} of ${attendance.length} Days` : '0 Days'}
+                    color="blue"
+                    icon={Clock}
+                    subLinks={[
+                      { label: "Present", count: attendance.filter(a => a.status === 'PRESENT').length, color: "green" },
+                      { label: "Half Day", count: attendance.filter(a => a.status === 'HALF_DAY').length, color: "yellow" },
+                      { label: "Absent", count: attendance.filter(a => a.status === 'ABSENT').length, color: "red" }
+                    ]}
+                  />
+
+                  {/* Leave Balance Card */}
+                  <StatusCard
+                    title="Remaining Leaves"
+                    count={leavesAlloc.reduce((sum, curr) => sum + (curr.balance || 0), 0)}
+                    total={`${leavesAlloc.reduce((sum, curr) => sum + (curr.allocated || 0), 0)} allocated`}
+                    color="yellow"
+                    icon={CalendarDays}
+                    subLinks={[
+                      { label: "Approved Requests", count: leaveRequests.filter(l => ['APPROVED', 'HR_APPROVED', 'MANAGER_APPROVED'].includes(l.status || l.workflowStatus)).length, color: "green" },
+                      { label: "Pending Review", count: leaveRequests.filter(l => ['PENDING', 'SUBMITTED'].includes(l.status || l.workflowStatus)).length, color: "yellow" }
+                    ]}
+                  />
+
+                  {/* Assigned Assets Card */}
+                  <StatusCard
+                    title="Assigned Assets"
+                    count={assets.length}
+                    color="indigo"
+                    icon={Laptop}
+                    subLinks={[
+                      { label: "Laptops", count: assets.filter(a => a.asset?.category === 'LAPTOP').length, color: "blue" },
+                      { label: "Mobiles", count: assets.filter(a => a.asset?.category === 'MOBILE').length, color: "purple" },
+                      { label: "Other Assets", count: assets.filter(a => !['LAPTOP', 'MOBILE'].includes(a.asset?.category)).length, color: "gray" }
+                    ]}
+                  />
+
+                  {/* Expense Claims Card */}
+                  <StatusCard
+                    title="Expense Claims"
+                    count={`₹${expenses.reduce((sum, curr) => sum + (parseFloat(curr.amount) || 0), 0).toLocaleString('en-IN')}`}
+                    total={`${expenses.length} claims`}
+                    color="purple"
+                    icon={CreditCard}
+                    subLinks={[
+                      { label: "Approved Claims", count: expenses.filter(e => ['APPROVED', 'PAID'].includes(e.status)).length, color: "green" },
+                      { label: "Pending Approval", count: expenses.filter(e => ['PENDING', 'SUBMITTED'].includes(e.status)).length, color: "yellow" }
+                    ]}
+                  />
+                </div>
+
+                {/* Dashboard Core Layout */}
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                  
+                  {/* Left Column (col-span-2) */}
+                  <div className="lg:col-span-2 space-y-6">
+                    
+                    {/* Reporting Structure Hierarchy */}
+                    <div className="bg-surface-card border border-border rounded-xl p-6">
+                      <h3 className="text-sm font-bold text-text-primary mb-4 flex items-center gap-2">
+                        <Users size={16} className="text-primary-500" /> Reporting Structure & Context
+                      </h3>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {/* Manager */}
+                        <div className="bg-surface border border-border rounded-lg p-4">
+                          <p className="text-xs text-text-muted mb-2 uppercase font-semibold">Reporting To</p>
+                          {employee.reportingManager ? (
+                            <div 
+                              onClick={() => navigate(`/employees/${employee.reportingManager.id}`)}
+                              className="flex items-center gap-3 cursor-pointer hover:bg-surface-hover p-1.5 rounded-lg transition-colors"
+                            >
+                              <div className="w-9 h-9 rounded-full bg-gradient-to-br from-indigo-500 to-primary-500 flex items-center justify-center text-white text-xs font-bold shrink-0">
+                                {employee.reportingManager.firstName[0]}{employee.reportingManager.lastName[0]}
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-sm font-medium text-text-primary truncate">{employee.reportingManager.firstName} {employee.reportingManager.lastName}</p>
+                                <p className="text-xs text-text-muted truncate">Code: {employee.reportingManager.employeeCode || '—'}</p>
+                              </div>
+                            </div>
+                          ) : (
+                            <p className="text-sm text-text-muted italic py-1">No direct manager assigned.</p>
+                          )}
+                        </div>
+
+                        {/* Direct Reports */}
+                        <div className="bg-surface border border-border rounded-lg p-4">
+                          <p className="text-xs text-text-muted mb-2 uppercase font-semibold">Direct Reports ({employee.directReports?.length || 0})</p>
+                          {employee.directReports && employee.directReports.length > 0 ? (
+                            <div className="space-y-2 max-h-36 overflow-y-auto pr-1">
+                              {employee.directReports.map((report: any) => (
+                                <div 
+                                  key={report.id}
+                                  onClick={() => navigate(`/employees/${report.id}`)}
+                                  className="flex items-center gap-3 cursor-pointer hover:bg-surface-hover p-1 rounded-lg transition-colors"
+                                >
+                                  <div className="w-7 h-7 rounded-full bg-gradient-to-br from-teal-500 to-green-500 flex items-center justify-center text-white text-[10px] font-bold shrink-0">
+                                    {report.firstName[0]}{report.lastName[0]}
+                                  </div>
+                                  <div className="min-w-0 flex-1">
+                                    <p className="text-xs font-medium text-text-primary truncate">{report.firstName} {report.lastName}</p>
+                                  </div>
+                                  <ChevronRight size={14} className="text-text-muted shrink-0" />
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="text-sm text-text-muted italic py-1">No direct reports.</p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Attendance Insights */}
+                    <div className="bg-surface-card border border-border rounded-xl p-6">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+                        <h3 className="text-sm font-bold text-text-primary flex items-center gap-2">
+                          <Activity size={16} className="text-primary-500" /> Attendance Trends & Logs
+                        </h3>
+                        <span className="text-xs text-text-muted">Last 30 records</span>
+                      </div>
+                      
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                        {/* Daily Status Grid */}
+                        <div className="md:col-span-1 bg-surface border border-border rounded-lg p-4">
+                          <p className="text-xs text-text-muted mb-3 uppercase font-semibold">Recent Statuses</p>
+                          {attendance.length > 0 ? (
+                            <div className="grid grid-cols-5 gap-2">
+                              {attendance.slice(0, 15).map((a, idx) => {
+                                const statusColor = 
+                                  a.status === 'PRESENT' ? 'bg-green-500/20 text-green-500 border border-green-500/30' :
+                                  a.status === 'HALF_DAY' ? 'bg-yellow-500/20 text-yellow-500 border border-yellow-500/30' :
+                                  a.status === 'ABSENT' ? 'bg-red-500/20 text-red-500 border border-red-500/30' :
+                                  'bg-text-muted/10 text-text-muted border border-border';
+                                const formattedDate = new Date(a.date).toLocaleDateString('en', { month: 'short', day: 'numeric' });
+                                return (
+                                  <div 
+                                    key={idx} 
+                                    title={`${formattedDate}: ${a.status}`}
+                                    className={`aspect-square flex flex-col items-center justify-center rounded text-[10px] font-bold ${statusColor}`}
+                                  >
+                                    <span>{new Date(a.date).getDate()}</span>
+                                    <span className="text-[7px] scale-90 opacity-80">{a.status[0]}</span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <p className="text-xs text-text-muted italic py-4 text-center">No attendance logs available.</p>
+                          )}
+                          <div className="mt-4 flex flex-wrap gap-2 text-[9px] text-text-secondary">
+                            <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-green-500" /> Present</span>
+                            <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-yellow-500" /> Half Day</span>
+                            <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-red-500" /> Absent</span>
+                          </div>
+                        </div>
+
+                        {/* Working Hours Chart */}
+                        <div className="md:col-span-2 bg-surface border border-border rounded-lg p-4">
+                          <p className="text-xs text-text-muted mb-3 uppercase font-semibold">Daily Working Hours (Recent check-ins)</p>
+                          <div className="h-40 w-full">
+                            {attendance.length > 0 ? (
+                              <ResponsiveContainer width="100%" height="100%">
+                                <BarChart
+                                  data={[...attendance].reverse().slice(-7).map(a => ({
+                                    date: new Date(a.date).toLocaleDateString('en', { month: 'short', day: 'numeric' }),
+                                    hours: a.workingHours || 0
+                                  }))}
+                                  margin={{ top: 5, right: 5, left: -25, bottom: 5 }}
+                                >
+                                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#334155" opacity={0.1} />
+                                  <XAxis dataKey="date" tick={{ fill: 'var(--color-text-muted)', fontSize: 10 }} axisLine={false} tickLine={false} />
+                                  <YAxis tick={{ fill: 'var(--color-text-muted)', fontSize: 10 }} axisLine={false} tickLine={false} />
+                                  <Tooltip 
+                                    contentStyle={{ background: 'var(--color-surface-card)', borderColor: 'var(--color-border)', borderRadius: '8px' }}
+                                    labelStyle={{ color: 'var(--color-text-primary)', fontSize: 11, fontWeight: 'bold' }}
+                                    itemStyle={{ color: 'var(--color-primary-500)', fontSize: 11 }}
+                                  />
+                                  <Bar dataKey="hours" name="Hours Worked" fill="#3b82f6" radius={[4, 4, 0, 0]} maxBarSize={28} />
+                                </BarChart>
+                              </ResponsiveContainer>
+                            ) : (
+                              <div className="h-full flex items-center justify-center text-xs text-text-muted italic">No hours data available.</div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Performance & Goals */}
+                    <div className="bg-surface-card border border-border rounded-xl p-6">
+                      <h3 className="text-sm font-bold text-text-primary mb-4 flex items-center gap-2">
+                        <Award size={16} className="text-primary-500" /> Performance appraisal & Goals
+                      </h3>
+                      
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        {/* Appraisal Ratings */}
+                        <div className="bg-surface border border-border rounded-lg p-4 flex flex-col justify-between">
+                          <div>
+                            <p className="text-xs text-text-muted mb-3 uppercase font-semibold">Latest Appraisal Review</p>
+                            {reviews && reviews.length > 0 ? (
+                              <div className="space-y-2">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-xs font-semibold text-text-secondary">Cycle: {reviews[0].cycle}</span>
+                                  <span className="px-2 py-0.5 rounded text-xs font-bold bg-primary-500/20 text-primary-400">
+                                    Rating: {reviews[0].score || reviews[0].rating || '—'}
+                                  </span>
+                                </div>
+                                <p className="text-xs text-text-primary font-medium">"{reviews[0].feedback || reviews[0].remarks || 'No remarks provided.'}"</p>
+                                <p className="text-[10px] text-text-muted">Reviewed by: {reviews[0].reviewer?.firstName || 'Manager'}</p>
+                              </div>
+                            ) : (
+                              <p className="text-xs text-text-muted italic py-4 text-center">No performance appraisals logged yet.</p>
+                            )}
+                          </div>
+                          {reviews && reviews.length > 1 && (
+                            <button 
+                              onClick={() => navigate('/performance')} 
+                              className="mt-4 text-left text-xs font-medium text-primary-500 hover:text-primary-400 flex items-center gap-1"
+                            >
+                              View historical appraisals <ChevronRight size={12} />
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Active Goals / KPIs */}
+                        <div className="bg-surface border border-border rounded-lg p-4">
+                          <p className="text-xs text-text-muted mb-3 uppercase font-semibold">Active Goals & KPIs</p>
+                          {goals && goals.length > 0 ? (
+                            <div className="space-y-3">
+                              {goals.slice(0, 3).map((goal: any, idx: number) => {
+                                const current = parseFloat(goal.currentValue) || 0;
+                                const target = parseFloat(goal.targetValue) || 100;
+                                const percent = Math.min(Math.round((current / target) * 100), 100);
+                                return (
+                                  <div key={idx} className="space-y-1">
+                                    <div className="flex justify-between text-xs">
+                                      <span className="font-medium text-text-secondary truncate max-w-[70%]">{goal.title}</span>
+                                      <span className="font-bold text-text-primary">{percent}%</span>
+                                    </div>
+                                    <div className="w-full bg-border rounded-full h-1.5 overflow-hidden">
+                                      <div className="bg-gradient-to-r from-primary-500 to-indigo-500 h-full rounded-full" style={{ width: `${percent}%` }} />
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <p className="text-xs text-text-muted italic py-4 text-center">No active performance goals.</p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                  </div>
+
+                  {/* Right Column (col-span-1) */}
+                  <div className="space-y-6">
+                    
+                    {/* Salary & Payroll Structure */}
+                    <div className="bg-surface-card border border-border rounded-xl p-6">
+                      <h3 className="text-sm font-bold text-text-primary mb-4 flex items-center gap-2">
+                        <Wallet size={16} className="text-primary-500" /> Salary & Pay Slips
+                      </h3>
+
+                      <div className="space-y-4">
+                        {/* Current Salary assignment */}
+                        <div className="bg-surface border border-border rounded-lg p-4">
+                          <p className="text-xs text-text-muted mb-2 uppercase font-semibold">Current Assignment</p>
+                          {salaryAssignment ? (
+                            <div>
+                              <p className="text-lg font-bold text-text-primary">₹{parseFloat(salaryAssignment.baseSalary).toLocaleString('en-IN')}</p>
+                              <p className="text-xs text-text-secondary">Structure: {salaryAssignment.salaryStructure?.name || 'Standard'}</p>
+                              <p className="text-[10px] text-text-muted">Effective From: {new Date(salaryAssignment.effectiveFrom).toLocaleDateString()}</p>
+                            </div>
+                          ) : (
+                            <p className="text-sm text-text-muted italic py-1">No salary structure assigned.</p>
+                          )}
+                        </div>
+
+                        {/* Recent slips */}
+                        <div>
+                          <p className="text-xs text-text-muted mb-2 uppercase font-semibold">Recent Salary Slips</p>
+                          {salarySlips && salarySlips.length > 0 ? (
+                            <div className="border border-border rounded-lg overflow-hidden bg-surface">
+                              <table className="w-full text-left text-xs">
+                                <thead className="bg-surface-lighter text-text-muted font-semibold">
+                                  <tr className="border-b border-border">
+                                    <th className="px-3 py-2">Month</th>
+                                    <th className="px-3 py-2">Net Pay</th>
+                                    <th className="px-3 py-2 text-right">Action</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {salarySlips.slice(0, 4).map((slip: any) => (
+                                    <tr key={slip.id} className="border-b border-border hover:bg-surface-hover transition-colors">
+                                      <td className="px-3 py-2 font-medium text-text-primary">{slip.month}</td>
+                                      <td className="px-3 py-2 text-text-secondary font-semibold">₹{parseFloat(slip.netSalary).toLocaleString('en-IN')}</td>
+                                      <td className="px-3 py-2 text-right">
+                                        <button 
+                                          onClick={() => setSelectedSlip(slip)}
+                                          className="p-1 rounded bg-primary-500/10 text-primary-500 hover:bg-primary-500/20"
+                                        >
+                                          <Eye size={12} />
+                                        </button>
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          ) : (
+                            <p className="text-xs text-text-muted italic py-2 text-center bg-surface border border-border rounded-lg">No salary slips processed yet.</p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Leave Balance Details */}
+                    <div className="bg-surface-card border border-border rounded-xl p-6">
+                      <h3 className="text-sm font-bold text-text-primary mb-4 flex items-center gap-2">
+                        <CalendarDays size={16} className="text-primary-500" /> Leaves & Applications
+                      </h3>
+
+                      <div className="space-y-4">
+                        {/* Circular/Linear progress balance */}
+                        <div className="space-y-3">
+                          <p className="text-xs text-text-muted uppercase font-semibold">Allocations & Usage</p>
+                          {leavesAlloc && leavesAlloc.length > 0 ? (
+                            <div className="space-y-2">
+                              {leavesAlloc.map((bal: any) => {
+                                const allocated = bal.allocated || 0;
+                                const used = bal.used || 0;
+                                const pct = allocated > 0 ? Math.min(Math.round((used / allocated) * 100), 100) : 0;
+                                return (
+                                  <div key={bal.id} className="bg-surface border border-border rounded-lg p-3">
+                                    <div className="flex justify-between text-xs mb-1">
+                                      <span className="font-semibold text-text-secondary">{bal.leaveType?.name || 'Leaves'}</span>
+                                      <span className="text-text-primary font-bold">{bal.balance} left <span className="text-[10px] text-text-muted font-normal">/ {allocated} days</span></span>
+                                    </div>
+                                    <div className="w-full bg-border rounded-full h-1.5 overflow-hidden">
+                                      <div className="bg-yellow-500 h-full rounded-full" style={{ width: `${100 - pct}%` }} />
+                                    </div>
+                                    <div className="flex justify-between text-[9px] text-text-muted mt-1">
+                                      <span>Used: {used} d</span>
+                                      <span>Allocated: {allocated} d</span>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <p className="text-xs text-text-muted italic py-3 text-center bg-surface border border-border rounded-lg">No leave balances allocated.</p>
+                          )}
+                        </div>
+
+                        {/* Recent applications */}
+                        <div>
+                          <p className="text-xs text-text-muted mb-2 uppercase font-semibold">Recent Requests</p>
+                          {leaveRequests && leaveRequests.length > 0 ? (
+                            <div className="border border-border rounded-lg overflow-hidden bg-surface">
+                              <table className="w-full text-left text-xs">
+                                <thead className="bg-surface-lighter text-text-muted font-semibold">
+                                  <tr className="border-b border-border">
+                                    <th className="px-3 py-2">Dates</th>
+                                    <th className="px-3 py-2">Days</th>
+                                    <th className="px-3 py-2 text-right">Status</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {leaveRequests.slice(0, 4).map((req: any) => {
+                                    const reqStatus = req.workflowStatus || req.status || 'SUBMITTED';
+                                    const statusBadgeColor = 
+                                      reqStatus === 'APPROVED' || reqStatus === 'HR_APPROVED' || reqStatus === 'MANAGER_APPROVED' ? 'bg-green-500/10 text-green-500' :
+                                      reqStatus === 'REJECTED' ? 'bg-red-500/10 text-red-500' : 'bg-yellow-500/10 text-yellow-500';
+                                    
+                                    return (
+                                      <tr key={req.id} className="border-b border-border hover:bg-surface-hover transition-colors">
+                                        <td className="px-3 py-2 text-text-primary min-w-[70px] truncate">
+                                          {new Date(req.startDate).toLocaleDateString('en', { month: 'short', day: 'numeric' })}
+                                        </td>
+                                        <td className="px-3 py-2 text-text-secondary">{req.numberOfDays} d</td>
+                                        <td className="px-3 py-2 text-right">
+                                          <span className={`inline-flex px-1.5 py-0.5 rounded-[4px] text-[9px] font-bold ${statusBadgeColor}`}>
+                                            {reqStatus.replace('_APPROVED', '')}
+                                          </span>
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                          ) : (
+                            <p className="text-xs text-text-muted italic py-2 text-center bg-surface border border-border rounded-lg">No leave applications found.</p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Expense Claims / Travel Log */}
+                    <div className="bg-surface-card border border-border rounded-xl p-6">
+                      <h3 className="text-sm font-bold text-text-primary mb-4 flex items-center gap-2">
+                        <CreditCard size={16} className="text-primary-500" /> Recent Expense Claims
+                      </h3>
+                      {expenses && expenses.length > 0 ? (
+                        <div className="border border-border rounded-lg overflow-hidden bg-surface text-xs">
+                          <table className="w-full text-left">
+                            <thead className="bg-surface-lighter text-text-muted font-semibold">
+                              <tr className="border-b border-border">
+                                <th className="px-3 py-2">Description</th>
+                                <th className="px-3 py-2">Amount</th>
+                                <th className="px-3 py-2 text-right">Status</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {expenses.slice(0, 4).map((claim: any) => {
+                                const claimStatus = claim.status || 'SUBMITTED';
+                                const statusBadgeColor = 
+                                  claimStatus === 'APPROVED' || claimStatus === 'PAID' ? 'bg-green-500/10 text-green-500' :
+                                  claimStatus === 'REJECTED' ? 'bg-red-500/10 text-red-500' : 'bg-yellow-500/10 text-yellow-500';
+                                return (
+                                  <tr key={claim.id} className="border-b border-border hover:bg-surface-hover transition-colors">
+                                    <td className="px-3 py-2 font-medium text-text-primary truncate max-w-[100px]" title={claim.description || claim.purpose}>
+                                      {claim.description || claim.purpose || 'Claim'}
+                                    </td>
+                                    <td className="px-3 py-2 text-text-secondary font-semibold">₹{parseFloat(claim.amount).toLocaleString('en-IN')}</td>
+                                    <td className="px-3 py-2 text-right">
+                                      <span className={`inline-flex px-1.5 py-0.5 rounded-[4px] text-[9px] font-bold ${statusBadgeColor}`}>
+                                        {claimStatus}
+                                      </span>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : (
+                        <p className="text-xs text-text-muted italic py-3 text-center bg-surface border border-border rounded-lg">No claims found.</p>
+                      )}
+                    </div>
+
+                  </div>
+
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {activeTab === 'profile_info' && (
           <div className="space-y-6">
             {/* Info Cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -163,6 +696,7 @@ export default function EmployeeDetailPage() {
       {/* Modals */}
       {showEdit && <EditEmployeeModal employee={employee} onClose={() => setShowEdit(false)} onSuccess={() => { setShowEdit(false); fetchEmployee(); }} />}
       {showLeave && <AssignLeaveModal employeeId={employee.id} onClose={() => setShowLeave(false)} onSuccess={() => { setShowLeave(false); fetchEmployee(); }} />}
+      {selectedSlip && <SalarySlipModal slip={selectedSlip} onClose={() => setSelectedSlip(null)} />}
     </div>
   );
 }
@@ -642,6 +1176,65 @@ function SelectField({ label, value, onChange, options }: {
         className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
         {options.map(o => <option key={o.v} value={o.v}>{o.l}</option>)}
       </select>
+    </div>
+  );
+}
+
+// ─── SALARY SLIP DETAILS MODAL ───────────────
+
+function SalarySlipModal({ slip, onClose }: { slip: any, onClose: () => void }) {
+  return (
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-2xl p-8 shadow-2xl" onClick={e => e.stopPropagation()}>
+        <div className="flex justify-between items-center border-b border-border pb-4 mb-4">
+          <div>
+            <h2 className="text-xl font-bold text-text-primary">Salary Slip</h2>
+            <p className="text-sm text-text-muted">Month: {slip.month}</p>
+          </div>
+          <div className="text-right">
+            <h3 className="font-bold text-text-primary">{slip.employee?.firstName} {slip.employee?.lastName}</h3>
+            <p className="text-sm text-text-muted">ID: {slip.employee?.employeeCode}</p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-8">
+          <div>
+            <h4 className="font-semibold text-text-primary border-b border-border pb-2 mb-2">Earnings</h4>
+            {Object.entries(slip.earnings || {}).map(([key, val]: any) => (
+              <div key={key} className="flex justify-between text-sm py-1">
+                <span className="text-text-secondary">{key}</span>
+                <span className="font-medium">₹{val}</span>
+              </div>
+            ))}
+            <div className="flex justify-between text-sm py-2 mt-2 border-t border-border font-bold">
+              <span className="text-text-primary">Total Gross</span>
+              <span>₹{slip.grossSalary}</span>
+            </div>
+          </div>
+          <div>
+            <h4 className="font-semibold text-text-primary border-b border-border pb-2 mb-2">Deductions</h4>
+            {Object.entries(slip.deductions || {}).map(([key, val]: any) => (
+              <div key={key} className="flex justify-between text-sm py-1">
+                <span className="text-text-secondary">{key}</span>
+                <span className="text-red-400">₹{val}</span>
+              </div>
+            ))}
+            <div className="flex justify-between text-sm py-2 mt-2 border-t border-border font-bold">
+              <span className="text-text-primary">Total Deductions</span>
+              <span className="text-red-400">₹{slip.totalDeductions}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-8 bg-primary-500/10 border border-primary-500/20 rounded-xl p-4 flex justify-between items-center">
+          <span className="font-bold text-text-primary">Net Salary Payable</span>
+          <span className="text-2xl font-bold text-primary-500">₹{slip.netSalary}</span>
+        </div>
+
+        <div className="mt-6 text-center">
+          <button onClick={onClose} className="px-6 py-2 bg-surface border border-border text-text-secondary rounded-lg hover:bg-surface-hover font-medium">Close</button>
+        </div>
+      </div>
     </div>
   );
 }

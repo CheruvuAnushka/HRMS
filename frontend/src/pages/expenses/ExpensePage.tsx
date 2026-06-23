@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
 import { Wallet, FileText, Users, Plus, CheckCircle, XCircle, AlertCircle } from 'lucide-react';
@@ -7,7 +7,13 @@ import { Wallet, FileText, Users, Plus, CheckCircle, XCircle, AlertCircle } from
 type Tab = 'my-claims' | 'team-claims';
 
 export default function ExpensePage() {
-  const [tab, setTab] = useState<Tab>('my-claims');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = (searchParams.get('tab') as Tab) || 'my-claims';
+  
+  const setTab = (newTab: Tab) => {
+    setSearchParams({ tab: newTab });
+  };
+
   const { user } = useAuthStore();
   const isHR = user?.roles?.some(r => r.isSuperHR || r.name === 'HR Manager');
   const [showApply, setShowApply] = useState(false);

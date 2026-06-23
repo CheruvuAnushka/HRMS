@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
 import { CalendarDays, FileText, Users, Plus, Clock, CheckCircle, XCircle, AlertCircle, Download } from 'lucide-react';
@@ -9,7 +9,13 @@ import { ApplyLeaveModal } from './ApplyLeaveModal';
 type Tab = 'balance' | 'my-applications' | 'team-applications';
 
 export default function LeavePage() {
-  const [tab, setTab] = useState<Tab>('balance');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = (searchParams.get('tab') as Tab) || 'balance';
+  
+  const setTab = (newTab: Tab) => {
+    setSearchParams({ tab: newTab });
+  };
+
   const { user } = useAuthStore();
   const isHR = user?.roles?.some(r => r.isSuperHR || r.name === 'HR Manager');
   const [showApply, setShowApply] = useState(false);

@@ -118,9 +118,9 @@ const StatusCard = ({
       onClick={onClick}
       className={`${className} ${onClick ? "cursor-pointer" : ""} group bg-white p-6 rounded-lg shadow-sm border border-gray-200 hover:shadow-md transition-all duration-200`}
     >
-      <div className="flex items-center justify-between">
-        <div className="w-full">
-          <div className="flex items-center justify-between mb-1">
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex-1 min-w-0">
+          <div className={`flex flex-wrap items-center justify-between gap-2 ${headerRight ? 'mb-2' : 'mb-1'}`}>
             <p className="text-sm font-medium text-gray-600">{title}</p>
             {headerRight}
           </div>
@@ -128,8 +128,8 @@ const StatusCard = ({
           {total !== undefined && <p className={`text-xs mt-1 ${styles.text}`}>Out of {total}</p>}
         </div>
 
-        <div className={`w-12 h-12 ${styles.bg} rounded-lg flex items-center justify-center ml-4 shrink-0`}>
-          <Icon className={`w-6 h-6 ${styles.text}`} />
+        <div className={`w-12 h-12 ${styles.bg} rounded-lg flex items-center justify-center shrink-0 overflow-hidden`}>
+          <Icon className={`w-5 h-5 ${styles.text}`} />
         </div>
       </div>
 

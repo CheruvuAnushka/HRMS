@@ -219,7 +219,7 @@ async function seedKalyan() {
       today.setHours(0, 0, 0, 0); // Start of today
       
       // Attendance Generation
-      while (currentDay <= endDate && currentDay < today) {
+      while (currentDay <= endDate && currentDay <= today) {
         // Skip Sundays
         if (currentDay.getDay() !== 0) {
           const attendanceData = [];
@@ -239,7 +239,7 @@ async function seedKalyan() {
               attendanceData.push({
                 tenantId: tenant.id,
                 employeeId: emp.id,
-                date: new Date(currentDay),
+                date: new Date(Date.UTC(currentDay.getFullYear(), currentDay.getMonth(), currentDay.getDate())),
                 checkInTime: checkIn,
                 checkOutTime: checkOut,
                 status: isLate ? 'LATE' : 'PRESENT'
@@ -248,7 +248,7 @@ async function seedKalyan() {
                 attendanceData.push({
                     tenantId: tenant.id,
                     employeeId: emp.id,
-                    date: new Date(currentDay),
+                    date: new Date(Date.UTC(currentDay.getFullYear(), currentDay.getMonth(), currentDay.getDate())),
                     status: 'ABSENT'
                 });
             }

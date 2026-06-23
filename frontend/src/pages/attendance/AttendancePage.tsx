@@ -1,14 +1,20 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
 import { exportToCSV } from '../../utils/export';
 import { Calendar, Clock, FileText, Users, Plus, CheckCircle, XCircle, AlertCircle, Download, X } from 'lucide-react';
 
-type Tab = 'my-records' | 'my-requests' | 'team-requests' | 'raw-logs';
+type Tab = 'my-records' | 'all-records' | 'my-requests' | 'team-requests' | 'raw-logs';
 
 export default function AttendancePage() {
-  const [tab, setTab] = useState<Tab>('my-records');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = (searchParams.get('tab') as Tab) || 'my-records';
+  
+  const setTab = (newTab: Tab) => {
+    setSearchParams({ tab: newTab });
+  };
+
   const { user } = useAuthStore();
   const isHR = user?.roles?.some(r => r.isSuperHR || r.name === 'HR Manager');
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
 import { Building2, MapPin, Users, Plus, Calendar, Clock, Trash2, Laptop } from 'lucide-react';
 
@@ -9,7 +10,9 @@ interface Department { id: string; name: string; code: string; company?: { id: s
 const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export default function OrganizationPage() {
-  const [tab, setTab] = useState<'companies' | 'offices' | 'departments' | 'designations' | 'shifts' | 'holiday-lists' | 'assets'>('companies');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = (searchParams.get('tab') as any) || 'companies';
+  const setTab = (t: string) => setSearchParams({ tab: t });
   const [companies, setCompanies] = useState<Company[]>([]);
   const [offices, setOffices] = useState<Office[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
@@ -129,7 +132,7 @@ export default function OrganizationPage() {
                   <p className="text-sm text-text-secondary">{s.startTime} – {s.endTime}</p>
                 </div>
               </div>
-              <div className="flex gap-1 mt-3">
+              <div className="flex flex-wrap gap-1 mt-3">
                 {DAY_LABELS.map((day, i) => {
                   const isWorking = (s.workingDays || [1,2,3,4,5]).includes(i);
                   return (
