@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
-import { Plane, FileText, Users, Plus, Clock, CheckCircle, XCircle, AlertCircle } from 'lucide-react';
+import { Plane, FileText, Users, Plus, Clock, CheckCircle, XCircle, AlertCircle, Paperclip, X } from 'lucide-react';
 
 type Tab = 'my-applications' | 'team-applications';
 
@@ -221,12 +221,30 @@ function ApplyTravelModal({ onClose, onSuccess }: { onClose: () => void; onSucce
     advanceRequested: '',
   });
   const [loading, setLoading] = useState(false);
+  const [attachmentUrls, setAttachmentUrls] = useState<string[]>([]);
+  const [uploadingAttachments, setUploadingAttachments] = useState(false);
+
+  const handleAttachmentUpload = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setUploadingAttachments(true);
+    const urls: string[] = [];
+    for (const file of Array.from(files)) {
+      const formData = new FormData();
+      formData.append('file', file);
+      try {
+        const res = await api.post('/travel-expense/upload', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
+        urls.push(res.data.data.url);
+      } catch { /* skip */ }
+    }
+    setAttachmentUrls(prev => [...prev, ...urls]);
+    setUploadingAttachments(false);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     try {
-      const payload: any = { ...form };
+      const payload: any = { ...form, attachmentUrls };
       if (payload.estimatedCost) payload.estimatedCost = parseFloat(payload.estimatedCost);
       if (payload.advanceRequested) payload.advanceRequested = parseFloat(payload.advanceRequested);
       await api.post('/travel-expense/travel-requests', payload);
@@ -291,18 +309,26 @@ function ApplyTravelModal({ onClose, onSuccess }: { onClose: () => void; onSucce
                 className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
             </div>
           </div>
+          {/* Attachments */}
           <div>
-            <label className="block text-xs text-text-muted mb-1">Description</label>
-            <textarea value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} rows={2}
-              placeholder="Travel details..."
-              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none resize-none" />
+            <label className="block text-xs text-text-muted mb-1">Attachments (optional)</label>
+            <div className="flex flex-wrap gap-2 items-center">
+              {attachmentUrls.map((url, i) => (
+                <div key={i} className="flex items-center gap-1 bg-primary-600/10 border border-primary-500/30 rounded-lg px-2 py-1 text-xs text-primary-400">
+                  <Paperclip size={12} />
+                  <a href={url} target="_blank" rel="noopener noreferrer" className="underline max-w-[120px] truncate">{url.split('/').pop()}</a>
+                  <button type="button" onClick={() => setAttachmentUrls(u => u.filter((_, j) => j !== i))} className="text-red-400 hover:text-red-300 ml-1"><X size={10} /></button>
+                </div>
+              ))}
+              <label className={`cursor-pointer flex items-center gap-1 text-xs px-3 py-1 rounded-lg border border-dashed border-border text-text-muted hover:border-primary-500 hover:text-primary-400 transition-colors ${uploadingAttachments ? 'opacity-50 cursor-not-allowed' : ''}`}>
+                <Paperclip size={12} />
+                {uploadingAttachments ? 'Uploading...' : 'Attach Files'}
+                <input type="file" multiple accept="image/*,.pdf,.doc,.docx" className="hidden" disabled={uploadingAttachments}
+                  onChange={e => handleAttachmentUpload(e.target.files)} />
+              </label>
+            </div>
           </div>
-          <div className="flex justify-end gap-3 pt-2">
-            <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-text-secondary border border-border rounded-lg hover:bg-surface-hover">Cancel</button>
-            <button type="submit" disabled={loading} className="px-4 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-500 disabled:opacity-50 font-medium">
-              {loading ? 'Submitting...' : 'Submit Request'}
-            </button>
-          </div>
+          <div className="flex justify-end gap-3 pt-2"><button type="button" onClick={onClose} className="px-4 py-2 text-sm text-text-secondary border border-border rounded-lg hover:bg-surface-hover">Cancel</button><button type="submit" disabled={loading || uploadingAttachments} className="px-4 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-500 disabled:opacity-50 font-medium">{loading ? 'Submitting...' : 'Submit Request'}</button></div>
         </form>
       </div>
     </div>
@@ -314,8 +340,10 @@ function ApplyTravelModal({ onClose, onSuccess }: { onClose: () => void; onSucce
 const workflowConfig: Record<string, { bg: string; text: string; icon: any }> = {
   DRAFT: { bg: 'bg-gray-500/15', text: 'text-gray-400', icon: AlertCircle },
   SUBMITTED: { bg: 'bg-blue-500/15', text: 'text-blue-400', icon: Clock },
+  RM_APPROVED: { bg: 'bg-yellow-500/15', text: 'text-yellow-400', icon: CheckCircle },
   MANAGER_APPROVED: { bg: 'bg-yellow-500/15', text: 'text-yellow-400', icon: CheckCircle },
   HR_APPROVED: { bg: 'bg-green-500/15', text: 'text-green-400', icon: CheckCircle },
+  COMPLETED: { bg: 'bg-green-500/15', text: 'text-green-400', icon: CheckCircle },
   REJECTED: { bg: 'bg-red-500/15', text: 'text-red-400', icon: XCircle },
 };
 

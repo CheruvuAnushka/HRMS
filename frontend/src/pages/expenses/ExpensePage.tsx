@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
-import { Wallet, FileText, Users, Plus, CheckCircle, XCircle, AlertCircle } from 'lucide-react';
+import { Wallet, FileText, Users, Plus, CheckCircle, XCircle, AlertCircle, Paperclip, X } from 'lucide-react';
 
 type Tab = 'my-claims' | 'team-claims';
 
@@ -216,7 +216,7 @@ function ApplyExpenseModal({ onClose, onSuccess }: { onClose: () => void; onSucc
   const [form, setForm] = useState({
     title: '',
   });
-  const [items, setItems] = useState([{ expenseTypeId: '', amount: '', date: '', description: '' }]);
+  const [items, setItems] = useState<{ expenseTypeId: string; amount: string; date: string; description: string; receiptUrls: string[]; uploading: boolean }[]>([{ expenseTypeId: '', amount: '', date: '', description: '', receiptUrls: [], uploading: false }]);
   const [expenseTypes, setExpenseTypes] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -230,9 +230,9 @@ function ApplyExpenseModal({ onClose, onSuccess }: { onClose: () => void; onSucc
     e.preventDefault();
     setLoading(true);
     try {
-      const payload: any = { 
+      const payload: any = {
         title: form.title,
-        items: items.map(i => ({ ...i, amount: parseFloat(i.amount) }))
+        items: items.map(i => ({ expenseTypeId: i.expenseTypeId, amount: parseFloat(i.amount), date: i.date, description: i.description, receiptUrls: i.receiptUrls }))
       };
       await api.post('/travel-expense/expense-claims', payload);
       onSuccess();
@@ -248,7 +248,32 @@ function ApplyExpenseModal({ onClose, onSuccess }: { onClose: () => void; onSucc
     setItems(newItems);
   };
 
-  const addItem = () => setItems([...items, { expenseTypeId: '', amount: '', date: '', description: '' }]);
+  const handleFileUpload = async (index: number, files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const newItems = [...items];
+    newItems[index] = { ...newItems[index], uploading: true };
+    setItems(newItems);
+    const uploadedUrls: string[] = [];
+    for (const file of Array.from(files)) {
+      const formData = new FormData();
+      formData.append('file', file);
+      try {
+        const res = await api.post('/travel-expense/upload', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
+        uploadedUrls.push(res.data.data.url);
+      } catch { /* skip failed uploads */ }
+    }
+    const updated = [...items];
+    updated[index] = { ...updated[index], receiptUrls: [...updated[index].receiptUrls, ...uploadedUrls], uploading: false };
+    setItems(updated);
+  };
+
+  const removeReceipt = (itemIndex: number, urlIndex: number) => {
+    const updated = [...items];
+    updated[itemIndex].receiptUrls = updated[itemIndex].receiptUrls.filter((_, i) => i !== urlIndex);
+    setItems(updated);
+  };
+
+  const addItem = () => setItems([...items, { expenseTypeId: '', amount: '', date: '', description: '', receiptUrls: [], uploading: false }]);
   const removeItem = (index: number) => setItems(items.filter((_, i) => i !== index));
 
   return (
@@ -297,6 +322,25 @@ function ApplyExpenseModal({ onClose, onSuccess }: { onClose: () => void; onSucc
                       <XCircle size={16} />
                     </button>
                   )}
+                </div>
+                {/* Receipt Uploads */}
+                <div className="col-span-12">
+                  <label className="block text-xs text-text-muted mb-1">Receipts / Documents</label>
+                  <div className="flex flex-wrap gap-2 items-center">
+                    {item.receiptUrls.map((url, ui) => (
+                      <div key={ui} className="flex items-center gap-1 bg-primary-600/10 border border-primary-500/30 rounded-lg px-2 py-1 text-xs text-primary-400">
+                        <Paperclip size={12} />
+                        <a href={url} target="_blank" rel="noopener noreferrer" className="underline max-w-[120px] truncate">{url.split('/').pop()}</a>
+                        <button type="button" onClick={() => removeReceipt(index, ui)} className="text-red-400 hover:text-red-300 ml-1"><X size={10} /></button>
+                      </div>
+                    ))}
+                    <label className={`cursor-pointer flex items-center gap-1 text-xs px-3 py-1 rounded-lg border border-dashed border-border text-text-muted hover:border-primary-500 hover:text-primary-400 transition-colors ${item.uploading ? 'opacity-50 cursor-not-allowed' : ''}`}>
+                      <Paperclip size={12} />
+                      {item.uploading ? 'Uploading...' : 'Attach Files'}
+                      <input type="file" multiple accept="image/*,.pdf,.doc,.docx" className="hidden" disabled={item.uploading}
+                        onChange={e => handleFileUpload(index, e.target.files)} />
+                    </label>
+                  </div>
                 </div>
               </div>
             ))}

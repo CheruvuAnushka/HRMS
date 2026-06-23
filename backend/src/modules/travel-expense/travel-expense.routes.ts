@@ -1,4 +1,7 @@
 import { Router } from 'express';
+import multer from 'multer';
+import path from 'path';
+import fs from 'fs';
 import { authenticate } from '../../middleware/auth';
 import { loadPermissions, requirePermission } from '../../middleware/rbac';
 import { sendSuccess, sendCreated, sendPaginated } from '../../utils/response';
@@ -7,6 +10,21 @@ import prisma from '../../config/database';
 
 const router = Router();
 router.use(authenticate, loadPermissions);
+
+// ─── FILE UPLOAD ─────────────────────────────
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
+
+router.post('/upload', upload.single('file'), async (req, res) => {
+  if (!req.file) return res.status(400).json({ success: false, message: 'No file uploaded' });
+  const tenantId = req.user!.tenantId;
+  const dir = path.resolve(__dirname, `../../../../uploads/${tenantId}/expenses`);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  const ext = path.extname(req.file.originalname);
+  const filename = `${Date.now()}-${Math.random().toString(36).slice(2)}${ext}`;
+  fs.writeFileSync(path.join(dir, filename), req.file.buffer);
+  const url = `/uploads/${tenantId}/expenses/${filename}`;
+  sendSuccess(res, { url });
+});
 
 // ─── TRAVEL REQUESTS ────────────────────────
 
@@ -119,9 +137,39 @@ router.get('/travel-requests/:id', async (req, res) => {
 
 router.put('/travel-requests/:id/status', requirePermission('travel:approve'), async (req, res) => {
   const { status, approvedAmount, rejectionReason } = req.body;
-  const data: any = { workflowStatus: status };
-  if (status === 'REJECTED') { data.rejectedBy = req.user!.userId; data.rejectionReason = rejectionReason; }
-  else { data.approvedBy = req.user!.userId; data.approvedAt = new Date(); if (approvedAmount) data.approvedAmount = approvedAmount; }
+
+  // Determine who is acting
+  const userRoles = await prisma.userRole.findMany({
+    where: { userId: req.user!.userId },
+    include: { role: true },
+  });
+  const isHR = userRoles.some(ur => ur.role.isSuperHR || ur.role.name === 'HR Manager');
+
+  // Build update payload
+  const data: any = {};
+
+  if (status === 'REJECTED') {
+    // RM or HR reject → immediately REJECTED
+    data.workflowStatus = 'REJECTED';
+    data.rejectedBy = req.user!.userId;
+    data.rejectionReason = rejectionReason || null;
+  } else if (status === 'APPROVED' || status === 'HR_APPROVED') {
+    if (isHR) {
+      // HR approves → final approval, mark COMPLETED
+      data.workflowStatus = 'COMPLETED';
+      data.approvedBy = req.user!.userId;
+      data.approvedAt = new Date();
+      if (approvedAmount) data.approvedAmount = approvedAmount;
+    } else {
+      // RM approves → move to RM_APPROVED stage
+      data.workflowStatus = 'RM_APPROVED';
+      data.approvedBy = req.user!.userId;
+      data.approvedAt = new Date();
+    }
+  } else {
+    // fallthrough: set whatever status was passed
+    data.workflowStatus = status;
+  }
 
   const updated = await prisma.travelRequest.update({ where: { id: req.params.id }, data });
   sendSuccess(res, updated);
