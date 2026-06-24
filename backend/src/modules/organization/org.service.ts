@@ -20,7 +20,10 @@ export const orgService = {
         skip: pagination.skip,
         take: pagination.take,
         orderBy: { name: 'asc' },
-        include: { _count: { select: { offices: true, departments: true } } },
+        include: { 
+          _count: { select: { offices: true, departments: true } },
+          manager: { select: { id: true, firstName: true, lastName: true } }
+        },
       }),
       prisma.company.count({ where }),
     ]);
@@ -31,8 +34,9 @@ export const orgService = {
     const company = await prisma.company.findFirst({
       where: { id, tenantId },
       include: {
-        offices: { where: { isActive: true }, orderBy: { name: 'asc' } },
-        departments: { where: { isActive: true, officeId: null }, orderBy: { name: 'asc' } },
+        manager: { select: { id: true, firstName: true, lastName: true } },
+        offices: { where: { isActive: true }, orderBy: { name: 'asc' }, include: { manager: { select: { id: true, firstName: true, lastName: true } } } },
+        departments: { where: { isActive: true, officeId: null }, orderBy: { name: 'asc' }, include: { manager: { select: { id: true, firstName: true, lastName: true } } } },
       },
     });
     if (!company) throw new NotFoundError('Company');
@@ -69,7 +73,10 @@ export const orgService = {
         skip: pagination.skip,
         take: pagination.take,
         orderBy: { name: 'asc' },
-        include: { company: { select: { id: true, name: true } } },
+        include: { 
+          company: { select: { id: true, name: true } },
+          manager: { select: { id: true, firstName: true, lastName: true } }
+        },
       }),
       prisma.office.count({ where }),
     ]);
@@ -81,7 +88,8 @@ export const orgService = {
       where: { id, company: { tenantId } },
       include: {
         company: true,
-        departments: { where: { isActive: true }, orderBy: { name: 'asc' } },
+        manager: { select: { id: true, firstName: true, lastName: true } },
+        departments: { where: { isActive: true }, orderBy: { name: 'asc' }, include: { manager: { select: { id: true, firstName: true, lastName: true } } } },
       },
     });
     if (!office) throw new NotFoundError('Office');
@@ -118,6 +126,7 @@ export const orgService = {
         include: {
           company: { select: { id: true, name: true } },
           office: { select: { id: true, name: true } },
+          manager: { select: { id: true, firstName: true, lastName: true } },
           _count: { select: { employees: true } },
         },
       }),

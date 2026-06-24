@@ -161,10 +161,12 @@ model Company {
   code      String?
   address   String?
   isActive  Boolean  @default(true)
+  managerId String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   tenant           Tenant            @relation(fields: [tenantId], references: [id])
+  manager          Employee?         @relation("CompanyManager", fields: [managerId], references: [id])
   offices          Office[]
   departments      Department[]
   employeeCompany  EmployeeCompany[]
@@ -175,6 +177,7 @@ model Company {
 
   @@unique([tenantId, code])
   @@index([tenantId])
+  @@index([managerId])
   @@map("companies")
 }
 
@@ -191,16 +194,19 @@ model Office {
   longitude      Float?
   geofenceRadius Int?     @default(500) // meters, configurable
   isActive       Boolean  @default(true)
+  managerId      String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
   company     Company      @relation(fields: [companyId], references: [id])
+  manager     Employee?    @relation("OfficeManager", fields: [managerId], references: [id])
   departments Department[]
   employees   Employee[]
   holidays    Holiday[]
   shifts      Shift[]
 
   @@index([companyId])
+  @@index([managerId])
   @@map("offices")
 }
 
@@ -211,16 +217,19 @@ model Department {
   name      String
   code      String?
   isActive  Boolean  @default(true)
+  managerId String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   company     Company      @relation(fields: [companyId], references: [id])
   office      Office?      @relation(fields: [officeId], references: [id])
+  manager     Employee?    @relation("DeptManager", fields: [managerId], references: [id])
   employees   Employee[]
   jobOpenings JobOpening[]
 
   @@index([companyId])
   @@index([officeId])
+  @@index([managerId])
   @@map("departments")
 }
 
@@ -369,6 +378,10 @@ model Employee {
 
   holidayGroupId String?
   holidayGroup   HolidayGroup? @relation(fields: [holidayGroupId], references: [id])
+
+  managedCompanies Company[] @relation("CompanyManager")
+  managedOffices   Office[]  @relation("OfficeManager")
+  managedDepts     Department[] @relation("DeptManager")
 
   @@unique([tenantId, employeeCode])
   @@index([tenantId])

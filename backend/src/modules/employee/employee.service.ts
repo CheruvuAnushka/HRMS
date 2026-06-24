@@ -12,7 +12,7 @@ const employeeIncludes = {
 
 export const employeeService = {
   async create(tenantId: string, data: any) {
-    const { shiftId, ...employeeData } = data;
+    const { shiftId, roleId, ...employeeData } = data;
 
     const employee = await prisma.employee.create({
       data: {
@@ -55,6 +55,17 @@ export const employeeService = {
         effectiveDate: new Date(),
       },
     });
+
+    if (roleId && employeeData.userId) {
+      await prisma.userRole.create({
+        data: {
+          userId: employeeData.userId,
+          roleId: roleId,
+          companyId: employeeData.primaryCompanyId || null,
+          officeId: employeeData.officeId || null,
+        }
+      });
+    }
 
     return employee;
   },
@@ -149,7 +160,7 @@ export const employeeService = {
   },
 
   async update(tenantId: string, id: string, data: any, changedBy?: string) {
-    const { shiftId, ...validData } = data;
+    const { shiftId, roleId, ...validData } = data;
     const existing = await this.getById(tenantId, id);
 
     // Track changes for history
@@ -239,6 +250,26 @@ export const employeeService = {
           newValue: String(change.newValue ?? ''),
           changedBy,
         },
+      });
+    }
+
+    if (roleId && validData.userId) {
+      await prisma.userRole.upsert({
+        where: {
+          userId_roleId_companyId_officeId: {
+            userId: validData.userId,
+            roleId: roleId,
+            companyId: validData.primaryCompanyId || existing.primaryCompanyId || '',
+            officeId: validData.officeId || existing.officeId || '',
+          }
+        },
+        create: {
+          userId: validData.userId,
+          roleId: roleId,
+          companyId: validData.primaryCompanyId || existing.primaryCompanyId || null,
+          officeId: validData.officeId || existing.officeId || null,
+        },
+        update: {}
       });
     }
 

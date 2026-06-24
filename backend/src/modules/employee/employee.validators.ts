@@ -25,6 +25,7 @@ export const createEmployeeSchema = z.object({
   holidayGroupId: z.string().min(1).optional(),
   userId: z.string().optional().transform((v: string | undefined) => v === '' ? undefined : v),
   allowMultipleCheckIn: z.boolean().optional(),
+  roleId: z.string().optional().transform((v: string | undefined) => v === '' ? undefined : v),
   // Identity & Financial fields
   panNumber: z.string().optional(),
   aadharNumber: z.string().optional(),
