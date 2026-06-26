@@ -36,12 +36,19 @@ export default function TravelRequestDetailPage() {
 
   const workflowColors: Record<string, string> = {
     SUBMITTED: 'bg-blue-500/20 text-blue-400',
-    MANAGER_APPROVED: 'bg-yellow-500/20 text-yellow-400',
+    RM_APPROVED: 'bg-yellow-500/20 text-yellow-400',
     HR_APPROVED: 'bg-green-500/20 text-green-400',
+    COMPLETED: 'bg-green-500/20 text-green-400',
     REJECTED: 'bg-red-500/20 text-red-400',
   };
 
-  const canApprove = (request.workflowStatus === 'SUBMITTED' || request.workflowStatus === 'MANAGER_APPROVED') && isHR;
+  // RM can approve SUBMITTED; HR can approve SUBMITTED or RM_APPROVED
+  const isRM = !isHR;
+  const canApprove =
+    (isRM && request.workflowStatus === 'SUBMITTED') ||
+    (isHR && (request.workflowStatus === 'SUBMITTED' || request.workflowStatus === 'RM_APPROVED'));
+  const canReject =
+    request.workflowStatus === 'SUBMITTED' || request.workflowStatus === 'RM_APPROVED';
 
   return (
     <div className="space-y-6 max-w-3xl mx-auto">
@@ -76,8 +83,9 @@ export default function TravelRequestDetailPage() {
           <InfoBox icon={Plane} label="Travel Mode" value={request.travelMode} />
           <InfoBox icon={Clock} label="Start Date" value={new Date(request.travelStartDate).toLocaleDateString('en', { weekday: 'short', day: '2-digit', month: 'long', year: 'numeric' })} />
           <InfoBox icon={Clock} label="End Date" value={new Date(request.travelEndDate).toLocaleDateString('en', { weekday: 'short', day: '2-digit', month: 'long', year: 'numeric' })} />
-          <InfoBox icon={CreditCard} label="Estimated Cost" value={request.estimatedCost ? `₹${request.estimatedCost}` : 'Not provided'} />
-          <InfoBox icon={CreditCard} label="Advance Requested" value={request.advanceRequested ? `₹${request.advanceRequested}` : 'None'} />
+          <InfoBox icon={CreditCard} label="Estimated Cost" value={request.estimatedCost ? `₹${Number(request.estimatedCost).toLocaleString('en-IN')}` : 'Not provided'} />
+          <InfoBox icon={CreditCard} label="Advance Requested" value={request.advanceRequested ? `₹${Number(request.advanceRequested).toLocaleString('en-IN')}` : 'None'} />
+          {request.projectLead && <InfoBox icon={CreditCard} label="Project / Lead" value={request.projectLead} />}
         </div>
 
         {request.description && (
@@ -103,16 +111,20 @@ export default function TravelRequestDetailPage() {
           </div>
         </div>
 
-        {canApprove && (
+        {(canApprove || canReject) && (
           <div className="flex gap-3 mt-6 pt-4 border-t border-border">
-            <button onClick={() => handleAction(isHR ? 'HR_APPROVED' : 'MANAGER_APPROVED')}
-              className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-green-600 text-white rounded-lg hover:bg-green-500 text-sm font-medium transition-colors">
-              <CheckCircle size={16} /> Approve
-            </button>
-            <button onClick={() => handleAction('REJECTED')}
-              className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-red-600 text-white rounded-lg hover:bg-red-500 text-sm font-medium transition-colors">
-              <XCircle size={16} /> Reject
-            </button>
+            {canApprove && (
+              <button onClick={() => handleAction(isHR ? 'HR_APPROVED' : 'RM_APPROVED')}
+                className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-green-600 text-white rounded-lg hover:bg-green-500 text-sm font-medium transition-colors">
+                <CheckCircle size={16} /> Approve
+              </button>
+            )}
+            {canReject && (
+              <button onClick={() => handleAction('REJECTED')}
+                className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-red-600 text-white rounded-lg hover:bg-red-500 text-sm font-medium transition-colors">
+                <XCircle size={16} /> Reject
+              </button>
+            )}
           </div>
         )}
       </div>

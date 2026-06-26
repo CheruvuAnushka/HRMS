@@ -3,9 +3,9 @@ import { useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
 import { Building2, MapPin, Users, Plus, Calendar, Clock, Trash2, Laptop } from 'lucide-react';
 
-interface Company { id: string; name: string; code: string; address?: string; _count?: { offices: number; departments: number } }
-interface Office { id: string; name: string; code: string; city?: string; state?: string; geofenceRadius?: number; company?: { id: string; name: string } }
-interface Department { id: string; name: string; code: string; company?: { id: string; name: string }; office?: { id: string; name: string }; _count?: { employees: number } }
+interface Company { id: string; name: string; code: string; address?: string; manager?: { id: string; firstName: string; lastName: string; }; _count?: { offices: number; departments: number } }
+interface Office { id: string; name: string; code: string; city?: string; state?: string; geofenceRadius?: number; company?: { id: string; name: string }; manager?: { id: string; firstName: string; lastName: string; } }
+interface Department { id: string; name: string; code: string; company?: { id: string; name: string }; office?: { id: string; name: string }; manager?: { id: string; firstName: string; lastName: string; }; _count?: { employees: number } }
 
 const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -20,6 +20,7 @@ export default function OrganizationPage() {
   const [shifts, setShifts] = useState<any[]>([]);
   const [holidayGroups, setHolidayGroups] = useState<any[]>([]);
   const [assets, setAssets] = useState<any[]>([]);
+  const [employees, setEmployees] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [managingGroup, setManagingGroup] = useState<any>(null);
@@ -34,6 +35,9 @@ export default function OrganizationPage() {
       else if (tab === 'holiday-lists') { const { data } = await api.get('/org/holiday-groups'); setHolidayGroups(data.data); }
       else if (tab === 'assets') { const { data } = await api.get('/assets?pageSize=100'); setAssets(data.data); }
       else { const { data } = await api.get('/org/designations'); setDesignations(data.data); }
+      
+      const { data: empData } = await api.get('/employees?pageSize=1000');
+      setEmployees(empData.data || []);
     } catch (err) { console.error(err); }
     setLoading(false);
   };
@@ -91,6 +95,7 @@ export default function OrganizationPage() {
                 <span>{c._count?.offices || 0} offices</span>
                 <span>{c._count?.departments || 0} depts</span>
               </div>
+              {c.manager && <p className="text-xs text-primary-400 mt-2 font-medium">Head: {c.manager.firstName} {c.manager.lastName}</p>}
             </div>
           ))}
           {tab === 'offices' && offices.map((o) => (
@@ -103,6 +108,7 @@ export default function OrganizationPage() {
                 </div>
               </div>
               {o.geofenceRadius && <p className="text-xs text-text-muted mt-2">Geofence: {o.geofenceRadius}m</p>}
+              {o.manager && <p className="text-xs text-primary-400 mt-2 font-medium">Head: {o.manager.firstName} {o.manager.lastName}</p>}
             </div>
           ))}
           {tab === 'departments' && departments.map((d) => (
@@ -115,6 +121,7 @@ export default function OrganizationPage() {
                 </div>
               </div>
               <p className="text-xs text-text-muted mt-2">{d._count?.employees || 0} employees</p>
+              {d.manager && <p className="text-xs text-primary-400 mt-2 font-medium">Head: {d.manager.firstName} {d.manager.lastName}</p>}
             </div>
           ))}
           {tab === 'designations' && designations.map((d: any) => (
@@ -195,9 +202,9 @@ export default function OrganizationPage() {
       )}
 
       {/* Create Forms */}
-      {showForm && tab === 'companies' && <CreateCompanyModal onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); }} />}
-      {showForm && tab === 'offices' && <CreateOfficeModal companies={companies} onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); }} />}
-      {showForm && tab === 'departments' && <CreateDepartmentModal companies={companies} offices={offices} onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); }} />}
+      {showForm && tab === 'companies' && <CreateCompanyModal employees={employees} onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); }} />}
+      {showForm && tab === 'offices' && <CreateOfficeModal companies={companies} employees={employees} onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); }} />}
+      {showForm && tab === 'departments' && <CreateDepartmentModal companies={companies} offices={offices} employees={employees} onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); }} />}
       {showForm && tab === 'designations' && <CreateDesignationModal onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); }} />}
       {showForm && tab === 'shifts' && <CreateShiftModal companies={companies} onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); }} />}
       {showForm && tab === 'holiday-lists' && <CreateHolidayGroupModal companies={companies} onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); }} />}
@@ -211,8 +218,8 @@ export default function OrganizationPage() {
 
 // ─── CREATE MODALS ───────────────────────────
 
-function CreateCompanyModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
-  const [form, setForm] = useState({ name: '', code: '', address: '' });
+function CreateCompanyModal({ employees, onClose, onSuccess }: { employees: any[]; onClose: () => void; onSuccess: () => void }) {
+  const [form, setForm] = useState({ name: '', code: '', address: '', managerId: '' });
   const [loading, setLoading] = useState(false);
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault(); setLoading(true);
@@ -227,6 +234,14 @@ function CreateCompanyModal({ onClose, onSuccess }: { onClose: () => void; onSuc
           <InputField label="Name *" required value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
           <InputField label="Code" value={form.code} onChange={(v) => setForm({ ...form, code: v })} />
           <InputField label="Address" value={form.address} onChange={(v) => setForm({ ...form, address: v })} />
+          <div>
+            <label className="block text-sm text-text-secondary mb-1">Company Head</label>
+            <select value={form.managerId} onChange={(e) => setForm({ ...form, managerId: e.target.value })}
+              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
+              <option value="">No Manager</option>
+              {employees.map(e => <option key={e.id} value={e.id}>{e.firstName} {e.lastName}</option>)}
+            </select>
+          </div>
           <ModalActions loading={loading} onClose={onClose} label="Create Company" />
         </form>
       </div>
@@ -234,8 +249,8 @@ function CreateCompanyModal({ onClose, onSuccess }: { onClose: () => void; onSuc
   );
 }
 
-function CreateOfficeModal({ companies, onClose, onSuccess }: { companies: Company[]; onClose: () => void; onSuccess: () => void }) {
-  const [form, setForm] = useState({ companyId: companies.length === 1 ? companies[0].id : '', name: '', code: '', city: '', state: '' });
+function CreateOfficeModal({ companies, employees, onClose, onSuccess }: { companies: Company[]; employees: any[]; onClose: () => void; onSuccess: () => void }) {
+  const [form, setForm] = useState({ companyId: companies.length === 1 ? companies[0].id : '', name: '', code: '', city: '', state: '', managerId: '' });
   const [loading, setLoading] = useState(false);
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault(); setLoading(true);
@@ -261,6 +276,14 @@ function CreateOfficeModal({ companies, onClose, onSuccess }: { companies: Compa
             <InputField label="City" value={form.city} onChange={(v) => setForm({ ...form, city: v })} />
             <InputField label="State" value={form.state} onChange={(v) => setForm({ ...form, state: v })} />
           </div>
+          <div>
+            <label className="block text-sm text-text-secondary mb-1">Office Head</label>
+            <select value={form.managerId} onChange={(e) => setForm({ ...form, managerId: e.target.value })}
+              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
+              <option value="">No Manager</option>
+              {employees.map(e => <option key={e.id} value={e.id}>{e.firstName} {e.lastName}</option>)}
+            </select>
+          </div>
           <ModalActions loading={loading} onClose={onClose} label="Create Office" />
         </form>
       </div>
@@ -268,8 +291,8 @@ function CreateOfficeModal({ companies, onClose, onSuccess }: { companies: Compa
   );
 }
 
-function CreateDepartmentModal({ companies, offices, onClose, onSuccess }: { companies: Company[]; offices: Office[]; onClose: () => void; onSuccess: () => void }) {
-  const [form, setForm] = useState({ companyId: '', officeId: '', name: '', code: '' });
+function CreateDepartmentModal({ companies, offices, employees, onClose, onSuccess }: { companies: Company[]; offices: Office[]; employees: any[]; onClose: () => void; onSuccess: () => void }) {
+  const [form, setForm] = useState({ companyId: '', officeId: '', name: '', code: '', managerId: '' });
   const [loading, setLoading] = useState(false);
 
   const filteredOffices = offices.filter((o: any) => o.company?.id === form.companyId || o.companyId === form.companyId);
@@ -310,6 +333,14 @@ function CreateDepartmentModal({ companies, offices, onClose, onSuccess }: { com
           <div className="grid grid-cols-2 gap-4">
             <InputField label="Name *" required value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
             <InputField label="Code" value={form.code} onChange={(v) => setForm({ ...form, code: v })} />
+          </div>
+          <div>
+            <label className="block text-sm text-text-secondary mb-1">Department Head</label>
+            <select value={form.managerId} onChange={(e) => setForm({ ...form, managerId: e.target.value })}
+              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
+              <option value="">No Manager</option>
+              {employees.map(e => <option key={e.id} value={e.id}>{e.firstName} {e.lastName}</option>)}
+            </select>
           </div>
           <ModalActions loading={loading} onClose={onClose} label="Create Department" />
         </form>

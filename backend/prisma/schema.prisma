@@ -802,6 +802,7 @@ model TravelRequest {
   employeeId          String
   purpose             String
   destination         String?
+  projectLead         String? // Project name, enquiry number, or lead name
   travelStartDate     DateTime       @db.Date
   travelEndDate       DateTime       @db.Date
   travelMode          String? // Flight, Train, Bus, Car
@@ -850,6 +851,7 @@ model ExpenseClaim {
   employeeId      String
   travelRequestId String?
   title           String
+  projectLead     String? // Project name, enquiry number, or lead name
   totalAmount     Float          @default(0)
   approvedAmount  Float?
   workflowStatus  WorkflowStatus @default(DRAFT)

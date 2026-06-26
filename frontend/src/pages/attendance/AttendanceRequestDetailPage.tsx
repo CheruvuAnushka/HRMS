@@ -55,7 +55,7 @@ export default function AttendanceRequestDetailPage() {
 
   const workflowColors: Record<string, string> = {
     SUBMITTED: 'bg-blue-500/20 text-blue-400',
-    MANAGER_APPROVED: 'bg-yellow-500/20 text-yellow-400',
+    RM_APPROVED: 'bg-yellow-500/20 text-yellow-400',
     HR_APPROVED: 'bg-green-500/20 text-green-400',
     REJECTED: 'bg-red-500/20 text-red-400',
   };
@@ -65,7 +65,14 @@ export default function AttendanceRequestDetailPage() {
     HALF_DAY: 'bg-yellow-500/20 text-yellow-400',
   };
 
-  const canApprove = (request.workflowStatus === 'SUBMITTED' || request.workflowStatus === 'MANAGER_APPROVED') && isHR;
+  // Manager (non-HR): approve SUBMITTED → RM_APPROVED
+  // HR: approve SUBMITTED or RM_APPROVED → HR_APPROVED
+  const isManager = !isHR;
+  const canManagerApprove = isManager && request.workflowStatus === 'SUBMITTED';
+  const canHRApprove = isHR && (request.workflowStatus === 'SUBMITTED' || request.workflowStatus === 'RM_APPROVED');
+  const canApprove = canManagerApprove || canHRApprove;
+  const approveStatus = isHR ? 'HR_APPROVED' : 'RM_APPROVED';
+  const approveLabel = isHR ? (request.workflowStatus === 'SUBMITTED' ? 'Approve (Skip to HR)' : 'Final Approve (HR)') : 'Approve (Manager)';
 
   return (
     <div className="space-y-6 max-w-3xl mx-auto">
@@ -169,6 +176,23 @@ export default function AttendanceRequestDetailPage() {
           </div>
         )}
 
+        {/* Approval stage info */}
+        {(request.workflowStatus === 'SUBMITTED' || request.workflowStatus === 'RM_APPROVED') && (
+          <div className="mt-4 p-3 bg-yellow-500/5 border border-yellow-500/20 rounded-xl">
+            {request.workflowStatus === 'SUBMITTED' ? (
+              <>
+                <p className="text-xs font-semibold text-yellow-400">Step 1 of 2 — Pending Manager Approval</p>
+                <p className="text-xs text-text-muted mt-0.5">Reporting manager must approve before HR gives final approval.</p>
+              </>
+            ) : (
+              <>
+                <p className="text-xs font-semibold text-yellow-400">Step 2 of 2 — Pending HR Final Approval</p>
+                <p className="text-xs text-text-muted mt-0.5">Manager has approved. Awaiting HR final approval.</p>
+              </>
+            )}
+          </div>
+        )}
+
         {/* Approval timeline */}
         <div className="mt-4 p-4 bg-surface border border-border rounded-xl">
           <p className="text-xs font-medium text-text-secondary mb-3">Timeline</p>
@@ -182,9 +206,9 @@ export default function AttendanceRequestDetailPage() {
         {/* Action Buttons */}
         {canApprove && (
           <div className="flex gap-3 mt-6 pt-4 border-t border-border">
-            <button onClick={() => handleAction(isHR ? 'HR_APPROVED' : 'MANAGER_APPROVED')}
+            <button onClick={() => handleAction(approveStatus)}
               className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-green-600 text-white rounded-lg hover:bg-green-500 text-sm font-medium transition-colors">
-              <CheckCircle size={16} /> Approve
+              <CheckCircle size={16} /> {approveLabel}
             </button>
             <button onClick={() => handleAction('REJECTED')}
               className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-red-600 text-white rounded-lg hover:bg-red-500 text-sm font-medium transition-colors">

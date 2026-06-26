@@ -7,6 +7,12 @@ import PersonalStatsWidget from '../components/dashboard/PersonalStatsWidget';
 import StatusCard from '../components/dashboard/StatusCard';
 import { useNavigate } from 'react-router-dom';
 
+// Format a number as Indian currency (e.g. 3564903.75 → ₹35,64,904)
+const formatINR = (value?: number) => {
+  if (value === undefined || value === null) return '₹0';
+  return '₹' + Number(value).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+};
+
 interface DashboardStats {
   employees: { total: number };
   attendance: { 
@@ -116,11 +122,11 @@ export default function DashboardPage() {
               </div>
               <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20">
                 <p className="text-primary-100 text-sm">Total Payouts (Expenses)</p>
-                <p className="text-2xl font-bold">₹{stats?.expenses?.totalPayout?.toLocaleString() || '0'}</p>
+                <p className="text-2xl font-bold">{formatINR(stats?.expenses?.totalPayout)}</p>
               </div>
               <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20">
                 <p className="text-primary-100 text-sm">Total Payroll Run</p>
-                <p className="text-2xl font-bold">₹{stats?.payroll?.totalGross?.toLocaleString() || '0'}</p>
+                <p className="text-2xl font-bold">{formatINR(stats?.payroll?.totalGross)}</p>
               </div>
               <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20">
                 <p className="text-primary-100 text-sm">Avg Daily Attendance</p>
@@ -193,14 +199,14 @@ export default function DashboardPage() {
 
               <StatusCard
                 title="Payroll Highlights"
-                count={stats.payroll.runs}
+                count={`${stats.payroll.runs} Run${stats.payroll.runs !== 1 ? 's' : ''}`}
+                total={undefined}
                 color="indigo"
                 icon={Wallet}
-                onClick={() => navigate('/payroll/process')}
                 subLinks={[
-                  { label: "Net Pay (₹)", count: stats.payroll.totalNet, color: "green" },
-                  { label: "Deductions (₹)", count: stats.payroll.totalDeductions, color: "red" },
-                  { label: "Gross Pay (₹)", count: stats.payroll.totalGross, color: "blue" }
+                  { label: "Net Pay", count: formatINR(stats.payroll.totalNet), color: "green" },
+                  { label: "Deductions", count: formatINR(stats.payroll.totalDeductions), color: "red" },
+                  { label: "Gross Pay", count: formatINR(stats.payroll.totalGross), color: "blue" }
                 ]}
               />
             </div>
@@ -315,7 +321,7 @@ function DashboardAttendanceModal({ title, date, status, onClose, navigate }: { 
                      <td className="px-4 py-3 text-sm font-medium text-text-primary">{r.employee?.firstName} {r.employee?.lastName}</td>
                      <td className="px-4 py-3 text-xs text-text-secondary">{r.employee?.employeeCode}</td>
                      <td className="px-4 py-3 text-sm">
-                       <span className={`px-2 py-0.5 rounded text-xs font-semibold ${r.status === 'PRESENT' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
+                       <span className={`px-2 py-0.5 rounded text-xs font-semibold ${r.status === 'PRESENT' ? 'bg-green-500/20 text-green-700 dark:text-green-400' : 'bg-red-500/20 text-red-700 dark:text-red-400'}`}>
                          {r.status}
                        </span>
                      </td>
@@ -381,7 +387,7 @@ function DashboardLeaveModal({ title, type, onClose, navigate }: { title: string
                         {new Date(r.startDate).toLocaleDateString()} - {new Date(r.endDate).toLocaleDateString()}
                      </td>
                      <td className="px-4 py-3 text-sm">
-                       <span className={`px-2 py-0.5 rounded text-xs font-semibold ${r.workflowStatus === 'COMPLETED' || r.workflowStatus === 'HR_APPROVED' ? 'bg-green-100 text-green-700' : r.workflowStatus === 'REJECTED' ? 'bg-red-100 text-red-700' : 'bg-yellow-100 text-yellow-700'}`}>
+                       <span className={`px-2 py-0.5 rounded text-xs font-semibold ${r.workflowStatus === 'COMPLETED' || r.workflowStatus === 'HR_APPROVED' ? 'bg-green-500/20 text-green-700 dark:text-green-400' : r.workflowStatus === 'REJECTED' ? 'bg-red-500/20 text-red-700 dark:text-red-400' : 'bg-yellow-500/20 text-yellow-700 dark:text-yellow-400'}`}>
                          {r.workflowStatus.replace('_', ' ')}
                        </span>
                      </td>
@@ -447,7 +453,7 @@ function DashboardExpenseModal({ title, type, onClose, navigate }: { title: stri
                         ₹{r.approvedAmount || r.totalAmount || 0}
                      </td>
                      <td className="px-4 py-3 text-sm">
-                       <span className={`px-2 py-0.5 rounded text-xs font-semibold ${r.workflowStatus === 'COMPLETED' ? 'bg-green-100 text-green-700' : r.workflowStatus === 'REJECTED' ? 'bg-red-100 text-red-700' : 'bg-yellow-100 text-yellow-700'}`}>
+                       <span className={`px-2 py-0.5 rounded text-xs font-semibold ${r.workflowStatus === 'COMPLETED' ? 'bg-green-500/20 text-green-700 dark:text-green-400' : r.workflowStatus === 'REJECTED' ? 'bg-red-500/20 text-red-700 dark:text-red-400' : 'bg-yellow-500/20 text-yellow-700 dark:text-yellow-400'}`}>
                          {r.workflowStatus.replace('_', ' ')}
                        </span>
                      </td>

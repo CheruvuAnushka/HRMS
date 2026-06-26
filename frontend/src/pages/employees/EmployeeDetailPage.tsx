@@ -772,6 +772,7 @@ function EditEmployeeModal({ employee, onClose, onSuccess }: { employee: any; on
     shiftId: employee.shiftAssignments?.[0]?.shiftId || '',
     holidayGroupId: employee.holidayGroupId || '',
     userId: employee.userId || '',
+    roleId: '', // We don't fetch roleId, we'll just allow assigning a new one
     aadharNumber: employee.aadharNumber || '',
     panNumber: employee.panNumber || '',
     bankAccountNumber: employee.bankAccountNumber || '',
@@ -790,11 +791,13 @@ function EditEmployeeModal({ employee, onClose, onSuccess }: { employee: any; on
   const [holidayGroups, setHolidayGroups] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
   const [allEmployees, setAllEmployees] = useState<any[]>([]);
+  const [roles, setRoles] = useState<any[]>([]);
 
   useEffect(() => {
     api.get('/org/companies').then(res => setCompanies(res.data.data || []));
     api.get('/org/designations').then(res => setDesignations(res.data.data || []));
     api.get('/users').then(res => setUsers(res.data.data || []));
+    api.get('/roles').then(res => setRoles(res.data.data || []));
     api.get('/employees?pageSize=100').then(res => setAllEmployees((res.data.data || []).filter((e: any) => e.id !== employee.id)));
   }, []);
 
@@ -859,11 +862,18 @@ function EditEmployeeModal({ employee, onClose, onSuccess }: { employee: any; on
                   <div className="col-span-2">
                      <Field label="Employee Code" value={form.employeeCode} onChange={v => setForm({ ...form, employeeCode: v })} />
                   </div>
-                  <div className="col-span-2">
+                  <div className="col-span-1">
                     <label className="block text-xs text-text-muted mb-1">Link User Account (Optional)</label>
                     <select value={form.userId} onChange={(e) => setForm({ ...form, userId: e.target.value })} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary-500">
                        <option value="">No Account</option>
                        {users.map(u => <option key={u.id} value={u.id}>{u.firstName} {u.lastName} ({u.email})</option>)}
+                    </select>
+                  </div>
+                  <div className="col-span-1">
+                    <label className="block text-xs text-text-muted mb-1">Assign System Role</label>
+                    <select value={form.roleId} onChange={(e) => setForm({ ...form, roleId: e.target.value })} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary-500">
+                       <option value="">No Change</option>
+                       {roles.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
                     </select>
                   </div>
                 </div>

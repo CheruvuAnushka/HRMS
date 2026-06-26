@@ -372,7 +372,7 @@ router.put('/requests/:id/status', requirePermission('attendance:approve'), asyn
   });
 
   // Automatically update Attendance record if approved
-  if (status === 'HR_APPROVED' || status === 'MANAGER_APPROVED') {
+  if (status === 'HR_APPROVED' || status === 'RM_APPROVED') {
     const updateData: any = {
       isManual: true,
       remarks: `Auto-updated via approved request: ${updatedRequest.requestType}`,

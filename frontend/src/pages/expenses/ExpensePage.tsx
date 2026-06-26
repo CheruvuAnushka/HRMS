@@ -63,12 +63,17 @@ function MyClaimsTab() {
   const [apps, setApps] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
+  const { user } = useAuthStore();
 
   useEffect(() => {
-    api.get('/travel-expense/expense-claims?pageSize=100')
+    // Pass employeeId so the backend correctly scopes to only this user's claims
+    // even for HR users who would otherwise see all claims
+    const params: any = { pageSize: 100 };
+    // employeeId is set after login; employee.id is set after /me profile load
+    const myEmpId = user?.employeeId || user?.employee?.id;
+    if (myEmpId) params.employeeId = myEmpId;
+    api.get('/travel-expense/expense-claims', { params })
       .then(res => {
-        // We filter by client side because the backend doesn't have a /my endpoint, it relies on employeeId
-        // Actually, backend has employeeId filter. Let's just use what we get.
         setApps(res.data.data || []);
       })
       .catch(() => {})
@@ -91,7 +96,7 @@ function MyClaimsTab() {
       <table className="w-full">
         <thead>
           <tr className="border-b border-border">
-            {['Title', 'Date', 'Total Amount', 'Status'].map(h => (
+            {['Title', 'Project / Lead', 'Date', 'Total Amount', 'Status'].map(h => (
               <th key={h} className="text-left px-4 py-3 text-xs font-medium text-text-muted uppercase">{h}</th>
             ))}
           </tr>
@@ -102,8 +107,13 @@ function MyClaimsTab() {
               onClick={() => navigate(`/expenses/${app.id}`)}
               className="border-b border-border hover:bg-surface-hover transition-colors cursor-pointer">
               <td className="px-4 py-3 text-sm font-medium text-text-primary">{app.title}</td>
+              <td className="px-4 py-3 text-sm text-text-secondary">
+                {app.projectLead ? (
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs bg-primary-500/10 text-primary-400 border border-primary-500/20">{app.projectLead}</span>
+                ) : '—'}
+              </td>
               <td className="px-4 py-3 text-sm text-text-secondary">{new Date(app.createdAt).toLocaleDateString('en', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
-              <td className="px-4 py-3 text-sm text-text-secondary font-medium">₹{app.totalAmount}</td>
+              <td className="px-4 py-3 text-sm text-text-secondary font-medium">₹{Number(app.totalAmount).toLocaleString('en-IN')}</td>
               <td className="px-4 py-3"><WorkflowBadge status={app.workflowStatus} /></td>
             </tr>
           ))}
@@ -145,12 +155,12 @@ function TeamClaimsTab({ isHR }: { isHR: boolean }) {
   return (
     <div className="space-y-4">
       <div className="flex gap-2">
-        {['', 'SUBMITTED', 'MANAGER_APPROVED', 'HR_APPROVED', 'REJECTED'].map(s => (
+        {['', 'SUBMITTED', 'RM_APPROVED', 'HR_APPROVED', 'REJECTED'].map(s => (
           <button key={s} onClick={() => setFilter(s)}
             className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
               filter === s ? 'bg-primary-600 text-white' : 'bg-surface border border-border text-text-secondary hover:bg-surface-hover'
             }`}>
-            {s ? s.replace('_', ' ') : 'All'}
+            {s ? s.replace(/_/g, ' ') : 'All'}
           </button>
         ))}
       </div>
@@ -167,7 +177,7 @@ function TeamClaimsTab({ isHR }: { isHR: boolean }) {
           <table className="w-full">
             <thead>
               <tr className="border-b border-border">
-                {['Employee', 'Title', 'Amount', 'Status', 'Actions'].map(h => (
+                {['Employee', 'Title', 'Project / Lead', 'Amount', 'Status', 'Actions'].map(h => (
                   <th key={h} className="text-left px-4 py-3 text-xs font-medium text-text-muted uppercase">{h}</th>
                 ))}
               </tr>
@@ -182,12 +192,17 @@ function TeamClaimsTab({ isHR }: { isHR: boolean }) {
                     onClick={() => navigate(`/expenses/${app.id}`)}>
                     {app.title}
                   </td>
-                  <td className="px-4 py-3 text-sm text-text-secondary">₹{app.totalAmount}</td>
+                  <td className="px-4 py-3 text-sm text-text-secondary">
+                    {app.projectLead ? (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs bg-primary-500/10 text-primary-400 border border-primary-500/20">{app.projectLead}</span>
+                    ) : '—'}
+                  </td>
+                  <td className="px-4 py-3 text-sm text-text-secondary">₹{Number(app.totalAmount).toLocaleString('en-IN')}</td>
                   <td className="px-4 py-3"><WorkflowBadge status={app.workflowStatus} /></td>
                   <td className="px-4 py-3">
-                    {((app.workflowStatus === 'SUBMITTED' && !isHR) || (app.workflowStatus === 'MANAGER_APPROVED' && isHR) || (app.workflowStatus === 'SUBMITTED' && isHR)) ? (
+                    {((app.workflowStatus === 'SUBMITTED' && !isHR) || (app.workflowStatus === 'RM_APPROVED' && isHR) || (app.workflowStatus === 'SUBMITTED' && isHR)) ? (
                       <div className="flex gap-1.5">
-                        <button onClick={() => handleAction(app.id, isHR ? 'HR_APPROVED' : 'MANAGER_APPROVED')}
+                        <button onClick={() => handleAction(app.id, isHR ? 'HR_APPROVED' : 'RM_APPROVED')}
                           className="p-1.5 rounded-lg bg-green-500/10 text-green-400 hover:bg-green-500/20" title="Approve">
                           <CheckCircle size={16} />
                         </button>
@@ -215,6 +230,7 @@ function TeamClaimsTab({ isHR }: { isHR: boolean }) {
 function ApplyExpenseModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
   const [form, setForm] = useState({
     title: '',
+    projectLead: '',
   });
   const [items, setItems] = useState<{ expenseTypeId: string; amount: string; date: string; description: string; receiptUrls: string[]; uploading: boolean }[]>([{ expenseTypeId: '', amount: '', date: '', description: '', receiptUrls: [], uploading: false }]);
   const [expenseTypes, setExpenseTypes] = useState<any[]>([]);
@@ -232,6 +248,7 @@ function ApplyExpenseModal({ onClose, onSuccess }: { onClose: () => void; onSucc
     try {
       const payload: any = {
         title: form.title,
+        projectLead: form.projectLead || undefined,
         items: items.map(i => ({ expenseTypeId: i.expenseTypeId, amount: parseFloat(i.amount), date: i.date, description: i.description, receiptUrls: i.receiptUrls }))
       };
       await api.post('/travel-expense/expense-claims', payload);
@@ -286,6 +303,12 @@ function ApplyExpenseModal({ onClose, onSuccess }: { onClose: () => void; onSucc
           <div>
             <label className="block text-xs text-text-muted mb-1">Claim Title *</label>
             <input required type="text" value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} placeholder="E.g., Client meeting at Mumbai"
+              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+          </div>
+          <div>
+            <label className="block text-xs text-text-muted mb-1">Project / Lead <span className="text-text-muted font-normal">(project name, enquiry no., or client name)</span></label>
+            <input type="text" value={form.projectLead} onChange={e => setForm({ ...form, projectLead: e.target.value })}
+              placeholder="e.g. Project Alpha, ENQ-2024-001, ABC Corp"
               className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
           </div>
 
@@ -366,7 +389,7 @@ function ApplyExpenseModal({ onClose, onSuccess }: { onClose: () => void; onSucc
 const workflowConfig: Record<string, { bg: string; text: string; icon: any }> = {
   DRAFT: { bg: 'bg-gray-500/15', text: 'text-gray-400', icon: AlertCircle },
   SUBMITTED: { bg: 'bg-blue-500/15', text: 'text-blue-400', icon: Wallet },
-  MANAGER_APPROVED: { bg: 'bg-yellow-500/15', text: 'text-yellow-400', icon: CheckCircle },
+  RM_APPROVED: { bg: 'bg-yellow-500/15', text: 'text-yellow-400', icon: CheckCircle },
   HR_APPROVED: { bg: 'bg-green-500/15', text: 'text-green-400', icon: CheckCircle },
   REJECTED: { bg: 'bg-red-500/15', text: 'text-red-400', icon: XCircle },
 };

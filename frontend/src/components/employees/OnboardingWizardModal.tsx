@@ -12,6 +12,7 @@ const schema = z.object({
   phone: z.string().optional(),
   employeeCode: z.string().optional(),
   userId: z.string().optional(),
+  roleId: z.string().optional(),
 
   primaryCompanyId: z.string().min(1, 'Company is required'),
   officeId: z.string().min(1, 'Office is required'),
@@ -50,6 +51,7 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
   const [holidayGroups, setHolidayGroups] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
   const [allEmployees, setAllEmployees] = useState<any[]>([]);
+  const [roles, setRoles] = useState<any[]>([]);
 
   const { register, handleSubmit, watch, trigger, formState: { errors } } = useForm<FormData>({
     resolver: zodResolver(schema) as any,
@@ -64,6 +66,7 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
     api.get('/org/companies').then(res => setCompanies(res.data.data));
     api.get('/org/designations').then(res => setDesignations(res.data.data));
     api.get('/users').then(res => setUsers(res.data.data));
+    api.get('/roles').then(res => setRoles(res.data.data));
     api.get('/employees?pageSize=100').then(res => setAllEmployees(res.data.data || []));
   }, []);
 
@@ -168,6 +171,13 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
                      <select {...register('userId')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500">
                         <option value="">No Account</option>
                         {users.map(u => <option key={u.id} value={u.id}>{u.firstName} {u.lastName}</option>)}
+                     </select>
+                   </div>
+                   <div>
+                     <label className="block text-sm text-text-secondary mb-1">System Role (requires Account)</label>
+                     <select {...register('roleId')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500">
+                        <option value="">No Role</option>
+                        {roles.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
                      </select>
                    </div>
                  </div>

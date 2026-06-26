@@ -529,7 +529,7 @@ function MyRequestsTab() {
                   onClick={() => navigate(`/attendance/requests/${req.id}`)}
                   className="border-b border-border hover:bg-surface-hover transition-colors cursor-pointer">
                   <td className="px-4 py-3 text-sm text-text-primary">{new Date(req.date).toLocaleDateString('en', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
-                  <td className="px-4 py-3 text-sm text-text-secondary">{req.requestType?.replace('_', ' ')}</td>
+                  <td className="px-4 py-3 text-sm text-text-secondary">{req.requestType?.replace(/_/g, ' ')}</td>
                   <td className="px-4 py-3"><StatusBadge status={req.requestedStatus} /></td>
                   <td className="px-4 py-3 text-sm text-text-secondary truncate max-w-[200px]">{req.reason}</td>
                   <td className="px-4 py-3"><WorkflowBadge status={req.workflowStatus} /></td>
@@ -588,7 +588,7 @@ function TeamRequestsTab({ isHR }: { isHR: boolean }) {
             className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
               filter === s ? 'bg-primary-600 text-white' : 'bg-surface border border-border text-text-secondary hover:bg-surface-hover'
             }`}>
-            {s ? s.replace('_', ' ') : 'All'}
+            {s ? s.replace(/_/g, ' ') : 'All'}
           </button>
         ))}
       </div>
@@ -623,7 +623,7 @@ function TeamRequestsTab({ isHR }: { isHR: boolean }) {
                     onClick={() => navigate(`/attendance/requests/${req.id}`)}>
                     {new Date(req.date).toLocaleDateString('en', { day: '2-digit', month: 'short', year: 'numeric' })}
                   </td>
-                  <td className="px-4 py-3 text-sm text-text-secondary">{req.requestType?.replace('_', ' ')}</td>
+                  <td className="px-4 py-3 text-sm text-text-secondary">{req.requestType?.replace(/_/g, ' ')}</td>
                   <td className="px-4 py-3 text-sm text-text-secondary truncate max-w-[180px]">{req.reason}</td>
                   <td className="px-4 py-3"><WorkflowBadge status={req.workflowStatus} /></td>
                   <td className="px-4 py-3">
