@@ -23,6 +23,13 @@ interface DashboardStats {
   expenses: { total: number; pending: number; approved: number; totalPayout: number };
   payroll: { runs: number; totalGross: number; totalNet: number; totalDeductions: number };
   upcomingHolidays: { name: string; date: string }[];
+  userLeaveBalances?: {
+    id: string;
+    allocated: number;
+    used: number;
+    balance: number;
+    leaveType: { name: string; code: string; isCompOff: boolean };
+  }[];
 }
 
 export default function DashboardPage() {
@@ -68,6 +75,7 @@ export default function DashboardPage() {
   }
 
   const isHR = user?.roles?.some((r: any) => r.isSuperHR || r.name === 'HR Manager');
+  const isAdminLevel = user?.roles?.some((r: any) => r.isSuperHR || r.name === 'HR Manager' || r.name === 'Admin' || r.name === 'CEO' || r.scope === 'TENANT' || r.scope === 'COMPANY');
 
   return (
     <div className="space-y-6">
@@ -115,24 +123,26 @@ export default function DashboardPage() {
           </div>
 
           {/* Quick Insights */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-6">
-             <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20">
-                <p className="text-primary-100 text-sm">Total Employees</p>
-                <p className="text-2xl font-bold">{stats?.employees?.total || 0}</p>
-              </div>
-              <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20">
-                <p className="text-primary-100 text-sm">Total Payouts (Expenses)</p>
-                <p className="text-2xl font-bold">{formatINR(stats?.expenses?.totalPayout)}</p>
-              </div>
-              <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20">
-                <p className="text-primary-100 text-sm">Total Payroll Run</p>
-                <p className="text-2xl font-bold">{formatINR(stats?.payroll?.totalGross)}</p>
-              </div>
-              <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20">
-                <p className="text-primary-100 text-sm">Avg Daily Attendance</p>
-                <p className="text-2xl font-bold">{stats?.attendance?.avgDailyAttendance || 0}</p>
-              </div>
-          </div>
+          {isAdminLevel && (
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-6">
+               <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20">
+                  <p className="text-primary-100 text-sm">Total Employees</p>
+                  <p className="text-2xl font-bold">{stats?.employees?.total || 0}</p>
+                </div>
+                <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20">
+                  <p className="text-primary-100 text-sm">Total Payouts (Expenses)</p>
+                  <p className="text-2xl font-bold">{formatINR(stats?.expenses?.totalPayout)}</p>
+                </div>
+                <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20">
+                  <p className="text-primary-100 text-sm">Total Payroll Run</p>
+                  <p className="text-2xl font-bold">{formatINR(stats?.payroll?.totalGross)}</p>
+                </div>
+                <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20">
+                  <p className="text-primary-100 text-sm">Avg Daily Attendance</p>
+                  <p className="text-2xl font-bold">{stats?.attendance?.avgDailyAttendance || 0}</p>
+                </div>
+            </div>
+          )}
         </div>
       </div>
 

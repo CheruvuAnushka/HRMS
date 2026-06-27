@@ -93,6 +93,17 @@ router.get('/stats', async (req, res) => {
       });
     });
 
+    // User Leave Balances
+    let userLeaveBalances: any[] = [];
+    const employee = await prisma.employee.findUnique({ where: { userId: req.user!.userId } });
+    if (employee) {
+      const currentYear = new Date().getFullYear();
+      userLeaveBalances = await prisma.leaveAllocation.findMany({
+        where: { employeeId: employee.id, year: currentYear },
+        include: { leaveType: { select: { name: true, code: true, isCompOff: true } } }
+      });
+    }
+
     sendSuccess(res, {
       employees: { total: totalEmployees },
       attendance: { 
@@ -103,7 +114,8 @@ router.get('/stats', async (req, res) => {
       leaves: { total: leaves.length, pending: pendingLeaves, approved: approvedLeaves, rejected: rejectedLeaves },
       expenses: { total: expenses.length, pending: pendingExpenses, approved: approvedExpenses, totalPayout: totalExpensePayout },
       payroll: { runs: payrollRuns.length, totalGross, totalNet, totalDeductions },
-      upcomingHolidays
+      upcomingHolidays,
+      userLeaveBalances
     });
 
   } catch (error) {

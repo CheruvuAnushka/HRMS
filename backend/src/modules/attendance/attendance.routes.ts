@@ -402,6 +402,37 @@ router.put('/requests/:id/status', requirePermission('attendance:approve'), asyn
       create: createData,
       update: updateData,
     });
+
+    if (updatedRequest.requestType === 'COMPENSATORY_OFF') {
+      const compOffType = await prisma.leaveType.findFirst({
+        where: { tenantId: updatedRequest.tenantId, isCompOff: true }
+      });
+      
+      if (compOffType) {
+        const currentYear = new Date().getFullYear();
+        await prisma.leaveAllocation.upsert({
+          where: {
+            employeeId_leaveTypeId_year: {
+              employeeId: updatedRequest.employeeId,
+              leaveTypeId: compOffType.id,
+              year: currentYear
+            }
+          },
+          update: {
+            allocated: { increment: 1 },
+            balance: { increment: 1 }
+          },
+          create: {
+            tenantId: updatedRequest.tenantId,
+            employeeId: updatedRequest.employeeId,
+            leaveTypeId: compOffType.id,
+            year: currentYear,
+            allocated: 1,
+            balance: 1
+          }
+        });
+      }
+    }
   }
 
   sendSuccess(res, updatedRequest);

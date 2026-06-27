@@ -718,6 +718,7 @@ function AddRequestModal({ onClose, onSuccess }: { onClose: () => void; onSucces
                 <option value="REGULARIZATION">Regularization</option>
                 <option value="WORK_FROM_HOME">Work From Home</option>
                 <option value="OVERTIME">Overtime</option>
+                <option value="COMPENSATORY_OFF">Complimentary Off</option>
               </select>
             </div>
           </div>
