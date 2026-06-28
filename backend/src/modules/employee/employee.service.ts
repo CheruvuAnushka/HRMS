@@ -324,33 +324,45 @@ export const employeeService = {
   },
 
   async initiateExit(tenantId: string, id: string, data: any, changedBy?: string) {
-    await this.getById(tenantId, id);
+    const employee = await this.getById(tenantId, id);
 
-    const updated = await prisma.employee.update({
-      where: { id },
+    const exitReq = await prisma.exitRequest.create({
       data: {
-        status: 'ON_NOTICE',
-        exitDate: new Date(data.exitDate),
-        exitReason: data.exitReason,
-        lastWorkingDay: data.lastWorkingDay ? new Date(data.lastWorkingDay) : undefined,
-      },
-      include: employeeIncludes,
+        tenantId,
+        employeeId: id,
+        initiatedById: changedBy || '',
+        reason: data.exitReason,
+        lastWorkingDate: data.lastWorkingDay ? new Date(data.lastWorkingDay) : null,
+        reportingManagerId: employee.reportingManagerId,
+        managerStatus: 'SUBMITTED',
+        hrManagerStatus: 'SUBMITTED',
+        status: 'SUBMITTED',
+      }
     });
 
     await prisma.employeeHistory.create({
       data: {
         employeeId: id,
-        fieldChanged: 'EXIT_INITIATED',
-        newValue: JSON.stringify({ exitDate: data.exitDate, reason: data.exitReason }),
+        fieldChanged: 'EXIT_REQUEST_CREATED',
+        newValue: JSON.stringify({ exitDate: data.exitDate, reason: data.exitReason, requestId: exitReq.id }),
         changedBy,
         remarks: data.remarks,
       },
     });
 
-    return updated;
+    return exitReq;
   },
 
   async completeExit(tenantId: string, id: string, changedBy?: string) {
+    const existing = await prisma.employee.findUnique({ where: { id } });
+    
+    if (existing?.userId) {
+      await prisma.user.update({
+        where: { id: existing.userId },
+        data: { isActive: false }
+      });
+    }
+
     const updated = await prisma.employee.update({
       where: { id },
       data: { status: 'EXITED', isActive: false },
@@ -365,6 +377,77 @@ export const employeeService = {
         changedBy,
       },
     });
+
+    return updated;
+  },
+
+  async getExitRequests(tenantId: string, currentUserId: string, isSuperHR: boolean) {
+    const where: any = { tenantId };
+
+    if (!isSuperHR) {
+      // Find current user's employee record
+      const currentUserEmployee = await prisma.employee.findUnique({
+        where: { userId: currentUserId },
+        select: { id: true }
+      });
+      if (currentUserEmployee) {
+        where.reportingManagerId = currentUserEmployee.id;
+      }
+    }
+
+    return prisma.exitRequest.findMany({
+      where,
+      include: {
+        employee: { select: { id: true, firstName: true, lastName: true, employeeCode: true } }
+      },
+      orderBy: { createdAt: 'desc' }
+    });
+  },
+
+  async updateExitRequestStatus(tenantId: string, requestId: string, statusType: 'MANAGER' | 'HR', status: any, changedBy: string) {
+    const req = await prisma.exitRequest.findFirst({
+      where: { id: requestId, tenantId }
+    });
+    if (!req) throw new Error('Exit request not found');
+
+    const updateData: any = {};
+    if (statusType === 'MANAGER') {
+      updateData.managerStatus = status;
+      updateData.managerApprovedAt = status === 'APPROVED' ? new Date() : null;
+    } else {
+      updateData.hrManagerStatus = status;
+      updateData.hrApprovedAt = status === 'APPROVED' ? new Date() : null;
+    }
+
+    // Determine overall status
+    const currentManagerStatus = statusType === 'MANAGER' ? status : req.managerStatus;
+    const currentHrStatus = statusType === 'HR' ? status : req.hrManagerStatus;
+
+    if (currentHrStatus === 'REJECTED' || currentManagerStatus === 'REJECTED') {
+      updateData.status = 'REJECTED';
+    } else if (currentHrStatus === 'APPROVED' && (currentManagerStatus === 'APPROVED' || !req.reportingManagerId)) {
+      updateData.status = 'APPROVED';
+    } else {
+      updateData.status = 'SUBMITTED';
+    }
+
+    const updated = await prisma.exitRequest.update({
+      where: { id: requestId },
+      data: updateData
+    });
+
+    if (updateData.status === 'APPROVED') {
+      // Mark employee ON_NOTICE or trigger complete exit immediately depending on the requirement
+      // Let's set ON_NOTICE and exitDate
+      await prisma.employee.update({
+        where: { id: req.employeeId },
+        data: {
+          status: 'ON_NOTICE',
+          exitReason: req.reason,
+          lastWorkingDay: req.lastWorkingDate,
+        }
+      });
+    }
 
     return updated;
   },

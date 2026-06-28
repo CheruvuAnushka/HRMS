@@ -4,6 +4,7 @@ import { loadPermissions, requirePermission } from '../../middleware/rbac';
 import { sendSuccess, sendCreated, sendPaginated } from '../../utils/response';
 import { parsePagination } from '../../utils/pagination';
 import prisma from '../../config/database';
+import { processPayrollForMonth } from './payrollService';
 
 const router = Router();
 router.use(authenticate, loadPermissions);
@@ -128,112 +129,12 @@ router.post('/runs/process', requirePermission('salary:process'), async (req, re
   const { month } = req.body; // YYYY-MM
   const tenantId = req.user!.tenantId;
 
-  // Check if run exists
-  let run = await prisma.payrollRun.findFirst({
-    where: { tenantId, month }
-  });
-
-  if (!run) {
-    run = await prisma.payrollRun.create({
-      data: { tenantId, month, status: 'PROCESSING', processedBy: req.user!.userId }
-    });
-  } else if (run.status === 'COMPLETED') {
-    return sendSuccess(res, null, 400, 'Payroll for this month is already completed.');
+  try {
+    const run = await processPayrollForMonth(tenantId, month, req.user!.userId);
+    sendSuccess(res, run);
+  } catch (err: any) {
+    sendSuccess(res, null, 400, err.message);
   }
-
-  // Get active assignments
-  const assignments = await prisma.salaryStructureAssignment.findMany({
-    where: { 
-      employee: { tenantId },
-      isActive: true 
-    },
-    include: { salaryStructure: true, employee: true }
-  });
-
-  let totalEarnings = 0;
-  let totalDeductions = 0;
-
-  for (const assign of assignments) {
-    const baseNum = parseFloat(assign.baseSalary);
-    const struct = assign.salaryStructure;
-    let componentsList = struct.components as any[];
-    
-    // Legacy support if components has earnings/deductions (from seed.ts fallback)
-    if (!Array.isArray(componentsList)) {
-      componentsList = [
-        ...(struct.components as any).earnings?.map((c: any) => ({ ...c, type: 'earning' })) || [],
-        ...(struct.components as any).deductions?.map((c: any) => ({ ...c, type: 'deduction' })) || []
-      ];
-    }
-
-    const earningsMap: Record<string, number> = {};
-    const deductionsMap: Record<string, number> = {};
-    let empEarnings = 0;
-    let empDeductions = 0;
-
-    for (const comp of componentsList) {
-      let amount = 0;
-      if (comp.calcType === 'percentage') {
-        amount = (baseNum * parseFloat(comp.value)) / 100;
-      } else if (comp.calcType === 'fixed') {
-        amount = parseFloat(comp.value);
-      } else if (comp.calcType === 'conditional_percentage') {
-        let conditionBase = baseNum; // Simplified for this demo
-        if (conditionBase <= comp.conditionThreshold) {
-          amount = (conditionBase * parseFloat(comp.value)) / 100;
-        }
-      }
-
-      if (comp.type === 'earning') {
-        earningsMap[comp.name] = amount;
-        empEarnings += amount;
-      } else {
-        deductionsMap[comp.name] = amount;
-        empDeductions += amount;
-      }
-    }
-
-    // Upsert salary slip
-    await prisma.salarySlip.upsert({
-      where: { payrollRunId_employeeId: { payrollRunId: run.id, employeeId: assign.employeeId } },
-      update: {
-        earnings: JSON.stringify(earningsMap),
-        deductions: JSON.stringify(deductionsMap),
-        grossSalary: empEarnings.toString(),
-        totalDeductions: empDeductions.toString(),
-        netSalary: (empEarnings - empDeductions).toString(),
-      },
-      create: {
-        tenantId,
-        payrollRunId: run.id,
-        employeeId: assign.employeeId,
-        month,
-        earnings: JSON.stringify(earningsMap),
-        deductions: JSON.stringify(deductionsMap),
-        grossSalary: empEarnings.toString(),
-        totalDeductions: empDeductions.toString(),
-        netSalary: (empEarnings - empDeductions).toString(),
-      }
-    });
-
-    totalEarnings += empEarnings;
-    totalDeductions += empDeductions;
-  }
-
-  // Finalize run
-  run = await prisma.payrollRun.update({
-    where: { id: run.id },
-    data: {
-      status: 'COMPLETED',
-      processedAt: new Date(),
-      totalEarnings: totalEarnings.toString(),
-      totalDeductions: totalDeductions.toString(),
-      totalNetPay: (totalEarnings - totalDeductions).toString(),
-      employeeCount: assignments.length
-    }
-  });
-
-  sendSuccess(res, run);
 });
 
 router.get('/slips', async (req, res) => {

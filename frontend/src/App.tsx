@@ -14,6 +14,7 @@ const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 
 const EmployeeListPage = lazy(() => import('./pages/employees/EmployeeListPage'));
 const EmployeeDetailPage = lazy(() => import('./pages/employees/EmployeeDetailPage'));
+const ExitRequestsPage = lazy(() => import('./pages/employees/ExitRequestsPage'));
 
 const OrganizationPage = lazy(() => import('./pages/organization/OrganizationPage'));
 const OrgChartPage = lazy(() => import('./pages/organization/OrgChartPage'));
@@ -29,6 +30,7 @@ const HolidaysPage = lazy(() => import('./pages/holidays/HolidaysPage'));
 
 const TravelPage = lazy(() => import('./pages/travel/TravelPage'));
 const TravelRequestDetailPage = lazy(() => import('./pages/travel/TravelRequestDetailPage'));
+const TravelLogsPage = lazy(() => import('./pages/travel/TravelLogsPage'));
 
 const NotificationsPage = lazy(() => import('./pages/notifications/NotificationsPage'));
 
@@ -120,6 +122,11 @@ export default function App() {
                   element={<EmployeeDetailPage />}
                 />
 
+                <Route
+                  path="/exit-requests"
+                  element={<ExitRequestsPage />}
+                />
+
                 {/* Organization */}
                 <Route
                   path="/organization"
@@ -173,6 +180,11 @@ export default function App() {
                 <Route
                   path="/travel-requests/:id"
                   element={<TravelRequestDetailPage />}
+                />
+
+                <Route
+                  path="/travel-logs"
+                  element={<TravelLogsPage />}
                 />
 
                 {/* Salary */}

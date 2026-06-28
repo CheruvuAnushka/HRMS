@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import api from '../../services/api';
-import { Settings, Users, Shield, Plus, Edit2, Trash2, X, Eye, EyeOff } from 'lucide-react';
+import { Settings, Users, Shield, Plus, Edit2, Trash2, X, Eye, EyeOff, RefreshCw } from 'lucide-react';
 import { useToast } from '../../contexts/ToastContext';
 
 //
@@ -375,7 +375,7 @@ function UsersTab() {
                           await api.put(`/users/${user.id}`, { isActive: true });
                           fetchAll();
                         }
-                      }} className="p-1.5 rounded hover:bg-surface-hover text-text-muted hover:text-accent-500" title="Reactivate User"><X size={16} /></button>
+                      }} className="p-1.5 rounded hover:bg-surface-hover text-green-500 hover:text-green-400" title="Reactivate User"><RefreshCw size={16} /></button>
                     )}
                   </div>
                 </div>

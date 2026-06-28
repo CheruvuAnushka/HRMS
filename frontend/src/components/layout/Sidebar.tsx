@@ -20,6 +20,7 @@ const navItems = [
   { label: 'Organization', path: '/organization', icon: Building2 },
   { label: 'Leave', path: '/leave', icon: CalendarDays },
   { label: 'Holidays', path: '/holidays', icon: Calendar },
+  { label: 'Exit Requests', path: '/exit-requests', icon: Users },
   { label: 'Reports', path: '/reports', icon: BarChart3 },
 
   /* NEW */
@@ -29,7 +30,8 @@ const navItems = [
     icon: Wallet,
   },
 
-  { label: 'Travel & Exp', path: '/travel-expense', icon: Plane },
+  { label: 'Travel Logs', path: '/travel-logs', icon: Plane },
+  { label: 'Travel & Exp', path: '/travel-expense', icon: Wallet },
   { label: 'Expenses', path: '/expenses', icon: Wallet },
   { label: 'Performance', path: '/performance', icon: Target },
   { label: 'Org Chart', path: '/organization-chart', icon: Users },

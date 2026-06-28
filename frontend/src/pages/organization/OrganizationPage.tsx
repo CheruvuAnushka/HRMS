@@ -30,6 +30,7 @@ export default function OrganizationPage() {
   const [shifts, setShifts] = useState<any[]>([]);
   const [holidayGroups, setHolidayGroups] = useState<any[]>([]);
   const [assets, setAssets] = useState<any[]>([]);
+  const [leaveTypes, setLeaveTypes] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [editItem, setEditItem] = useState<any>(null);
@@ -62,6 +63,9 @@ export default function OrganizationPage() {
       else if (tab === 'assets') { 
         const { data } = await api.get('/assets?pageSize=100'); setAssets(data.data); 
       }
+      else if (tab === 'leave-types') {
+        const { data } = await api.get('/leave/types'); setLeaveTypes(data.data);
+      }
       else { 
         const { data } = await api.get('/org/designations'); setDesignations(data.data); 
       }
@@ -78,6 +82,7 @@ export default function OrganizationPage() {
     { key: 'designations' as const, label: 'Designations', icon: Users },
     { key: 'shifts' as const, label: 'Shifts', icon: Clock },
     { key: 'holiday-lists' as const, label: 'Holiday Lists', icon: Calendar },
+    { key: 'leave-types' as const, label: 'Leave Types', icon: Calendar },
     { key: 'assets' as const, label: 'Assets', icon: Laptop },
   ];
 
@@ -90,11 +95,10 @@ export default function OrganizationPage() {
         </div>
         <button onClick={() => setShowForm(true)} className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-500 text-sm font-medium">
           <Plus size={18} />
-          Add {tab === 'companies' ? 'Company' : tab === 'holiday-lists' ? 'Holiday List' : tab.charAt(0).toUpperCase() + tab.slice(1, -1)}
+          Add {tab === 'companies' ? 'Company' : tab === 'holiday-lists' ? 'Holiday List' : tab === 'leave-types' ? 'Leave Type' : tab.charAt(0).toUpperCase() + tab.slice(1, -1)}
         </button>
       </div>
 
-      {/* Tab navigation */}
       <div className="flex gap-1 bg-surface-card border border-border rounded-xl p-1">
         {tabs.map(({ key, label, icon: Icon }) => (
           <button key={key} onClick={() => setTab(key)}
@@ -104,7 +108,6 @@ export default function OrganizationPage() {
         ))}
       </div>
 
-      {/* Content */}
       {loading ? (
         <div className="flex items-center justify-center py-20"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500" /></div>
       ) : (
@@ -183,6 +186,17 @@ export default function OrganizationPage() {
               <p className="text-xs text-text-muted mt-2">{s.isDefault ? 'Default Shift' : 'Custom Shift'}</p>
             </div>
           ))}
+          {tab === 'leave-types' && leaveTypes.map((lt: any) => (
+            <div key={lt.id} className="bg-surface-card border border-border rounded-xl p-5 hover:border-primary-500/50 transition-colors">
+              <div className="flex items-start justify-between">
+                <div>
+                  <h3 className="font-semibold text-text-primary">{lt.name} <span className="text-xs px-2 py-0.5 ml-2 bg-surface border border-border rounded-full">{lt.code}</span></h3>
+                  <p className="text-xs text-text-muted mt-1">{lt.maxDaysPerYear ? `${lt.maxDaysPerYear} days/year` : 'Unlimited'} · {lt.isCarryForward ? `Carry forward up to ${lt.maxCarryForward || 'unlimited'}` : 'No carry forward'}</p>
+                </div>
+                <ActionMenu onEdit={() => setEditItem(lt)} onDelete={() => setDeleteItem(lt)} />
+              </div>
+            </div>
+          ))}
           {tab === 'holiday-lists' && holidayGroups.map((hg: any) => (
             <div key={hg.id} className="bg-surface-card border border-border rounded-xl p-5 hover:border-primary-500/50 transition-colors">
               <div className="flex items-start gap-3">
@@ -230,31 +244,31 @@ export default function OrganizationPage() {
           {((tab === 'companies' && companies.length === 0) || (tab === 'offices' && offices.length === 0) ||
             (tab === 'departments' && departments.length === 0) || (tab === 'designations' && designations.length === 0) ||
             (tab === 'shifts' && shifts.length === 0) || (tab === 'holiday-lists' && holidayGroups.length === 0) ||
+            (tab === 'leave-types' && leaveTypes.length === 0) ||
             (tab === 'assets' && assets.length === 0)) && (
               <p className="text-text-muted text-sm col-span-full">No {tab} found. Click "Add" to create one.</p>
             )}
         </div>
       )}
 
-      {/* Create Forms */}
       {showForm && tab === 'companies' && <CreateCompanyModal onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); addToast('success', 'Company created successfully'); }} />}
       {showForm && tab === 'offices' && <CreateOfficeModal companies={companies} onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); addToast('success', 'Office created successfully'); }} />}
       {showForm && tab === 'departments' && <CreateDepartmentModal companies={companies} offices={offices} onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); addToast('success', 'Department created successfully'); }} />}
       {showForm && tab === 'designations' && <CreateDesignationModal onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); addToast('success', 'Designation created successfully'); }} />}
       {showForm && tab === 'shifts' && <CreateShiftModal companies={companies} onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); addToast('success', 'Shift created successfully'); }} />}
       {showForm && tab === 'holiday-lists' && <CreateHolidayGroupModal companies={companies} onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); addToast('success', 'Holiday Calendar created successfully'); }} />}
+      {showForm && tab === 'leave-types' && <CreateLeaveTypeModal onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); addToast('success', 'Leave type created successfully'); }} />}
       {showForm && tab === 'assets' && <CreateAssetModal onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); addToast('success', 'Asset created successfully'); }} />}
 
-      {/* Edit Forms */}
       {editItem && tab === 'companies' && <CreateCompanyModal initialData={editItem} onClose={() => setEditItem(null)} onSuccess={() => { setEditItem(null); fetchData(); addToast('success', 'Company updated successfully'); }} />}
       {editItem && tab === 'offices' && <CreateOfficeModal initialData={editItem} companies={companies} onClose={() => setEditItem(null)} onSuccess={() => { setEditItem(null); fetchData(); addToast('success', 'Office updated successfully'); }} />}
       {editItem && tab === 'departments' && <CreateDepartmentModal initialData={editItem} companies={companies} offices={offices} onClose={() => setEditItem(null)} onSuccess={() => { setEditItem(null); fetchData(); addToast('success', 'Department updated successfully'); }} />}
       {editItem && tab === 'designations' && <CreateDesignationModal initialData={editItem} onClose={() => setEditItem(null)} onSuccess={() => { setEditItem(null); fetchData(); addToast('success', 'Designation updated successfully'); }} />}
       {editItem && tab === 'shifts' && <CreateShiftModal initialData={editItem} companies={companies} onClose={() => setEditItem(null)} onSuccess={() => { setEditItem(null); fetchData(); addToast('success', 'Shift updated successfully'); }} />}
       {editItem && tab === 'holiday-lists' && <CreateHolidayGroupModal initialData={editItem} companies={companies} onClose={() => setEditItem(null)} onSuccess={() => { setEditItem(null); fetchData(); addToast('success', 'Holiday Calendar updated successfully'); }} />}
+      {editItem && tab === 'leave-types' && <CreateLeaveTypeModal initialData={editItem} onClose={() => setEditItem(null)} onSuccess={() => { setEditItem(null); fetchData(); addToast('success', 'Leave type updated successfully'); }} />}
       {editItem && tab === 'assets' && <CreateAssetModal initialData={editItem} onClose={() => setEditItem(null)} onSuccess={() => { setEditItem(null); fetchData(); addToast('success', 'Asset updated successfully'); }} />}
 
-      {/* Delete Confirmation */}
       {deleteItem && (
         <DeleteConfirmationModal 
           title={`Delete ${tab.slice(0, -1).replace('-', ' ')}`}
@@ -265,6 +279,7 @@ export default function OrganizationPage() {
               let endpoint = `/org/${tab}`;
               if (tab === 'shifts') endpoint = '/attendance/shifts';
               if (tab === 'assets') endpoint = '/assets';
+              if (tab === 'leave-types') endpoint = '/leave/types';
               
               await api.delete(`${endpoint}/${deleteItem.id}`);
               addToast('success', `${deleteItem.name} deleted successfully`);
@@ -277,7 +292,6 @@ export default function OrganizationPage() {
         />
       )}
 
-      {/* Manage Holiday Dates Modal */}
       {managingGroup && <ManageHolidayDatesModal group={managingGroup} onClose={() => { setManagingGroup(null); fetchData(); }} />}
     </div>
   );
@@ -825,6 +839,83 @@ export function DeleteConfirmationModal({ title, message, onConfirm, onClose }: 
             {loading ? 'Deleting...' : 'Delete'}
           </button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+function CreateLeaveTypeModal({ initialData, onClose, onSuccess }: { initialData?: any; onClose: () => void; onSuccess: () => void }) {
+  const [name, setName] = useState(initialData?.name || '');
+  const [code, setCode] = useState(initialData?.code || '');
+  const [maxDaysPerYear, setMaxDaysPerYear] = useState(initialData?.maxDaysPerYear || '');
+  const [isCarryForward, setIsCarryForward] = useState(initialData?.isCarryForward || false);
+  const [maxCarryForward, setMaxCarryForward] = useState(initialData?.maxCarryForward || '');
+  const [isCompOff, setIsCompOff] = useState(initialData?.isCompOff || false);
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    try {
+      const payload = { 
+        name, 
+        code, 
+        maxDaysPerYear: maxDaysPerYear ? parseInt(maxDaysPerYear) : undefined, 
+        isCarryForward, 
+        maxCarryForward: maxCarryForward ? parseInt(maxCarryForward) : undefined, 
+        isCompOff 
+      };
+      if (initialData) {
+        await api.put(`/leave/types/${initialData.id}`, stripNulls(payload));
+      } else {
+        await api.post('/leave/types', stripNulls(payload));
+      }
+      onSuccess();
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed to save leave type');
+    }
+    setLoading(false);
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <h2 className="text-xl font-bold text-text-primary mb-6">{initialData ? 'Edit' : 'Create'} Leave Type</h2>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-text-secondary mb-1">Name</label>
+            <input required type="text" value={name} onChange={e => setName(e.target.value)}
+              className="w-full bg-surface border border-border rounded-lg px-4 py-2 text-text-primary focus:outline-none focus:border-primary-500" placeholder="E.g., Casual Leave" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-text-secondary mb-1">Code</label>
+            <input required type="text" value={code} onChange={e => setCode(e.target.value)}
+              className="w-full bg-surface border border-border rounded-lg px-4 py-2 text-text-primary focus:outline-none focus:border-primary-500" placeholder="E.g., CL" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-text-secondary mb-1">Max Days Per Year (Optional)</label>
+            <input type="number" value={maxDaysPerYear} onChange={e => setMaxDaysPerYear(e.target.value)}
+              className="w-full bg-surface border border-border rounded-lg px-4 py-2 text-text-primary focus:outline-none focus:border-primary-500" placeholder="E.g., 20" />
+          </div>
+          <div className="flex items-center gap-2 mt-4">
+            <input type="checkbox" id="isCarryForward" checked={isCarryForward} onChange={e => setIsCarryForward(e.target.checked)}
+              className="rounded border-border text-primary-600 focus:ring-primary-500 bg-surface" />
+            <label htmlFor="isCarryForward" className="text-sm font-medium text-text-secondary">Allow Carry Forward</label>
+          </div>
+          {isCarryForward && (
+            <div className="mt-4">
+              <label className="block text-sm font-medium text-text-secondary mb-1">Max Carry Forward (Optional)</label>
+              <input type="number" value={maxCarryForward} onChange={e => setMaxCarryForward(e.target.value)}
+                className="w-full bg-surface border border-border rounded-lg px-4 py-2 text-text-primary focus:outline-none focus:border-primary-500" placeholder="E.g., 5" />
+            </div>
+          )}
+          <div className="flex items-center gap-2 mt-4">
+            <input type="checkbox" id="isCompOff" checked={isCompOff} onChange={e => setIsCompOff(e.target.checked)}
+              className="rounded border-border text-primary-600 focus:ring-primary-500 bg-surface" />
+            <label htmlFor="isCompOff" className="text-sm font-medium text-text-secondary">Is Compensatory Off (Comp Off)</label>
+          </div>
+          <ModalActions loading={loading} onClose={onClose} label={initialData ? "Update" : "Create"} />
+        </form>
       </div>
     </div>
   );

@@ -4,7 +4,7 @@ import api from '../../services/api';
 import { 
   ArrowLeft, Mail, Phone, Building2, MapPin, Users, Briefcase, Clock, 
   Shield, Edit3, Plus, CalendarDays, Wallet, CreditCard, Award, 
-  Activity, ChevronRight, Eye, Laptop
+  Activity, ChevronRight, Eye, Laptop, UserX
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 
@@ -20,7 +20,12 @@ export default function EmployeeDetailPage() {
   const [loading, setLoading] = useState(true);
   const [showEdit, setShowEdit] = useState(false);
   const [showLeave, setShowLeave] = useState(false);
+  const [showSalary, setShowSalary] = useState(false);
   const [activeTab, setActiveTab] = useState<'dashboard' | 'profile_info' | 'documents' | 'assets' | 'history'>('dashboard');
+  
+  const [showExitModal, setShowExitModal] = useState(false);
+  const [exitReason, setExitReason] = useState('');
+  const [exiting, setExiting] = useState(false);
 
   // Dashboard state variables
   const [attendance, setAttendance] = useState<any[]>([]);
@@ -100,6 +105,22 @@ export default function EmployeeDetailPage() {
     return <div className="text-center py-20 text-text-muted">Employee not found.</div>;
   }
 
+  const handleCompleteExit = async () => {
+    if (!confirm('Are you sure you want to exit this employee? This will immediately deactivate their account.')) return;
+    setExiting(true);
+    try {
+      // First initiate exit to save the reason
+      await api.post(`/employees/${id}/exit`, { exitDate: new Date().toISOString(), exitReason });
+      // Then complete exit
+      await api.post(`/employees/${id}/complete-exit`);
+      setShowExitModal(false);
+      fetchEmployee();
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed to exit employee');
+    }
+    setExiting(false);
+  };
+
   const fullName = `${employee.firstName} ${employee.lastName}`;
   const initials = `${employee.firstName?.[0] || ''}${employee.lastName?.[0] || ''}`.toUpperCase();
 
@@ -147,6 +168,16 @@ export default function EmployeeDetailPage() {
               className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-primary-400 bg-primary-500/10 rounded-lg hover:bg-primary-500/20 transition-colors">
               <Plus size={14} /> Leave Balance
             </button>
+            <button onClick={() => setShowSalary(true)}
+              className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-accent-400 bg-accent-500/10 rounded-lg hover:bg-accent-500/20 transition-colors">
+              <Wallet size={14} /> Assign Salary
+            </button>
+            {employee.status !== 'EXITED' && (
+              <button onClick={() => setShowExitModal(true)}
+                className="flex items-center gap-2 px-4 py-2 text-sm font-medium bg-error-600/10 text-error-600 rounded-lg hover:bg-error-600/20 transition-colors">
+                <UserX size={14} /> Exit Employee
+              </button>
+            )}
             <button onClick={() => setShowEdit(true)}
               className="flex items-center gap-2 px-4 py-2 text-sm font-medium bg-primary-600 text-white rounded-lg hover:bg-primary-500 transition-colors">
               <Edit3 size={14} /> Edit
@@ -668,6 +699,7 @@ export default function EmployeeDetailPage() {
 
               <InfoCard title="Attendance" icon={Clock}>
                 <InfoRow label="Multiple Check-ins" value={employee.allowMultipleCheckIn ? 'Enabled' : 'Disabled'} />
+                <InfoRow label="Remote Check-in" value={employee.allowRemoteCheckIn ? 'Enabled' : 'Disabled'} />
                 <InfoRow label="Holiday Group" value={employee.holidayGroup?.name || 'Default'} />
               </InfoCard>
 
@@ -693,9 +725,39 @@ export default function EmployeeDetailPage() {
         {activeTab === 'history' && <EmployeeHistoryTab employeeId={employee.id} />}
       </div>
 
+      {showExitModal && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+          <div className="bg-surface border border-border rounded-xl w-full max-w-md p-6">
+            <h3 className="text-lg font-bold mb-4 text-error-600">Exit Employee</h3>
+            <p className="text-sm text-text-muted mb-4">
+              This will mark <strong>{employee.firstName} {employee.lastName}</strong> as EXITED and immediately deactivate their associated user account.
+            </p>
+            <div className="space-y-4">
+              <div>
+                <label className="block text-sm text-text-secondary mb-1">Reason for Exit</label>
+                <textarea 
+                  value={exitReason} 
+                  onChange={e => setExitReason(e.target.value)} 
+                  className="w-full px-3 py-2 border border-border rounded-lg bg-surface" 
+                  rows={3} 
+                  placeholder="Resignation, Termination, etc."
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-3 mt-6">
+              <button onClick={() => setShowExitModal(false)} className="px-4 py-2 text-text-secondary hover:text-text-primary">Cancel</button>
+              <button onClick={handleCompleteExit} disabled={exiting} className="px-4 py-2 bg-error-600 text-white rounded-lg hover:bg-error-500 disabled:opacity-50">
+                {exiting ? 'Processing...' : 'Confirm Exit'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Modals */}
       {showEdit && <EditEmployeeModal employee={employee} onClose={() => setShowEdit(false)} onSuccess={() => { setShowEdit(false); fetchEmployee(); }} />}
       {showLeave && <AssignLeaveModal employeeId={employee.id} onClose={() => setShowLeave(false)} onSuccess={() => { setShowLeave(false); fetchEmployee(); }} />}
+      {showSalary && <AssignSalaryModal employeeId={employee.id} onClose={() => setShowSalary(false)} onSuccess={() => { setShowSalary(false); fetchEmployee(); }} />}
       {selectedSlip && <SalarySlipModal slip={selectedSlip} onClose={() => setSelectedSlip(null)} />}
     </div>
   );
@@ -765,6 +827,7 @@ function EditEmployeeModal({ employee, onClose, onSuccess }: { employee: any; on
     noticePeriodDays: employee.noticePeriodDays || '',
     reportingManagerId: employee.reportingManagerId || '',
     allowMultipleCheckIn: employee.allowMultipleCheckIn ?? true,
+    allowRemoteCheckIn: employee.allowRemoteCheckIn ?? false,
     primaryCompanyId: employee.primaryCompanyId || '',
     officeId: employee.officeId || '',
     departmentId: employee.departmentId || '',
@@ -778,6 +841,7 @@ function EditEmployeeModal({ employee, onClose, onSuccess }: { employee: any; on
     bankAccountNumber: employee.bankAccountNumber || '',
     bankName: employee.bankName || '',
     bankIfsc: employee.bankIfsc || '',
+    perKmRate: employee.perKmRate || '',
   });
 
   const [loading, setLoading] = useState(false);
@@ -795,11 +859,34 @@ function EditEmployeeModal({ employee, onClose, onSuccess }: { employee: any; on
 
   useEffect(() => {
     api.get('/org/companies').then(res => setCompanies(res.data.data || []));
-    api.get('/org/designations').then(res => setDesignations(res.data.data || []));
-    api.get('/users').then(res => setUsers(res.data.data || []));
+    api.get('/org/departments?pageSize=100').then(res => setDepartments(res.data.data || []));
+    api.get('/org/designations?pageSize=100').then(res => setDesignations(res.data.data || []));
+    api.get('/users?pageSize=1000').then(res => {
+      const validUsers = (res.data.data || []).filter((u: any) => 
+        !u.userRoles?.some((ur: any) => ur.role?.isSuperHR || ur.role?.name === 'Super Admin' || ur.role?.name === 'SuperAdmin') &&
+        (!u.employee || u.id === employee.userId)
+      );
+      setUsers(validUsers);
+    });
     api.get('/roles').then(res => setRoles(res.data.data || []));
     api.get('/employees?pageSize=100').then(res => setAllEmployees((res.data.data || []).filter((e: any) => e.id !== employee.id)));
-  }, []);
+  }, [employee]);
+
+  // Autofill role when user is selected
+  useEffect(() => {
+    if (form.userId && !form.roleId) {
+      const user = users.find(u => u.id === form.userId);
+      if (user && user.userRoles && user.userRoles.length > 0) {
+        setForm(prev => ({ ...prev, roleId: user.userRoles[0].roleId }));
+      }
+    }
+  }, [form.userId, form.roleId, users]);
+
+  // Filter users based on role selection
+  const displayedUsers = users.filter(u => {
+    if (!form.roleId) return true;
+    return u.userRoles?.some((ur: any) => ur.roleId === form.roleId) || !u.userRoles || u.userRoles.length === 0;
+  });
 
   useEffect(() => {
     if (form.primaryCompanyId) {
@@ -829,6 +916,7 @@ function EditEmployeeModal({ employee, onClose, onSuccess }: { employee: any; on
       const payload: any = { ...form };
       Object.keys(payload).forEach(k => { if (payload[k] === '') payload[k] = undefined; });
       if (payload.noticePeriodDays) payload.noticePeriodDays = parseInt(payload.noticePeriodDays);
+      if (payload.perKmRate) payload.perKmRate = parseFloat(payload.perKmRate);
       await api.put(`/employees/${employee.id}`, payload);
       onSuccess();
     } catch (err: any) {
@@ -838,8 +926,8 @@ function EditEmployeeModal({ employee, onClose, onSuccess }: { employee: any; on
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 overflow-y-auto" onClick={onClose}>
-      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-4xl p-6 shadow-2xl my-8" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-start justify-center p-4 pt-8 overflow-y-auto" onClick={onClose}>
+      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-4xl p-6 shadow-2xl mb-8 mt-4" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-bold text-text-primary">Edit Employee</h2>
           <button onClick={onClose} className="text-text-muted hover:text-text-primary text-xl">&times;</button>
@@ -866,7 +954,7 @@ function EditEmployeeModal({ employee, onClose, onSuccess }: { employee: any; on
                     <label className="block text-xs text-text-muted mb-1">Link User Account (Optional)</label>
                     <select value={form.userId} onChange={(e) => setForm({ ...form, userId: e.target.value })} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary-500">
                        <option value="">No Account</option>
-                       {users.map(u => <option key={u.id} value={u.id}>{u.firstName} {u.lastName} ({u.email})</option>)}
+                       {displayedUsers.map(u => <option key={u.id} value={u.id}>{u.firstName} {u.lastName} ({u.email})</option>)}
                     </select>
                   </div>
                   <div className="col-span-1">
@@ -907,6 +995,9 @@ function EditEmployeeModal({ employee, onClose, onSuccess }: { employee: any; on
                   <Field label="Bank Account" value={form.bankAccountNumber} onChange={v => setForm({ ...form, bankAccountNumber: v })} />
                   <div className="col-span-2">
                     <Field label="IFSC Code" value={form.bankIfsc} onChange={v => setForm({ ...form, bankIfsc: v })} />
+                  </div>
+                  <div className="col-span-2">
+                    <Field label="Per KM Travel Rate (₹)" type="number" value={form.perKmRate} onChange={v => setForm({ ...form, perKmRate: v })} placeholder="e.g. 10.0" />
                   </div>
                   <div className="col-span-2">
                     <label className="block text-xs text-text-muted mb-1">Resume Upload</label>
@@ -1011,6 +1102,18 @@ function EditEmployeeModal({ employee, onClose, onSuccess }: { employee: any; on
                 <button type="button" onClick={() => setForm({ ...form, allowMultipleCheckIn: !form.allowMultipleCheckIn })}
                   className={`relative w-11 h-6 rounded-full transition-colors ${form.allowMultipleCheckIn ? 'bg-primary-600' : 'bg-gray-600'}`}>
                   <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full transition-transform ${form.allowMultipleCheckIn ? 'translate-x-5' : ''}`} />
+                </button>
+              </div>
+
+              {/* Allow Remote Check-In Toggle */}
+              <div className="flex items-center justify-between py-3 px-4 bg-surface border border-border rounded-lg mt-3">
+                <div>
+                  <p className="text-sm font-medium text-text-primary">Allow Remote Check-in</p>
+                  <p className="text-xs text-text-muted">Enable if this employee can check in without location/geofence restriction</p>
+                </div>
+                <button type="button" onClick={() => setForm({ ...form, allowRemoteCheckIn: !form.allowRemoteCheckIn })}
+                  className={`relative w-11 h-6 rounded-full transition-colors ${form.allowRemoteCheckIn ? 'bg-primary-600' : 'bg-gray-600'}`}>
+                  <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full transition-transform ${form.allowRemoteCheckIn ? 'translate-x-5' : ''}`} />
                 </button>
               </div>
             </div>
@@ -1244,6 +1347,84 @@ function SalarySlipModal({ slip, onClose }: { slip: any, onClose: () => void }) 
         <div className="mt-6 text-center">
           <button onClick={onClose} className="px-6 py-2 bg-surface border border-border text-text-secondary rounded-lg hover:bg-surface-hover font-medium">Close</button>
         </div>
+      </div>
+    </div>
+  );
+}
+// ─── ASSIGN SALARY MODAL ──────────────────────
+
+function AssignSalaryModal({ employeeId, onClose, onSuccess }: { employeeId: string; onClose: () => void; onSuccess: () => void }) {
+  const [structures, setStructures] = useState<any[]>([]);
+  const [selectedStructureId, setSelectedStructureId] = useState('');
+  const [baseSalary, setBaseSalary] = useState('');
+  const [effectiveFrom, setEffectiveFrom] = useState(new Date().toISOString().slice(0, 10));
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    api.get('/payroll/structures').then(res => {
+      const activeStructures = res.data.data.filter((s: any) => s.isActive);
+      setStructures(activeStructures);
+      if (activeStructures.length > 0) setSelectedStructureId(activeStructures[0].id);
+      setLoading(false);
+    }).catch(err => {
+      console.error(err);
+      setLoading(false);
+    });
+  }, []);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await api.post('/payroll/assignments', {
+        employeeId,
+        salaryStructureId: selectedStructureId,
+        baseSalary: parseFloat(baseSalary),
+        effectiveFrom
+      });
+      onSuccess();
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed to assign salary');
+    }
+    setSaving(false);
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl" onClick={e => e.stopPropagation()}>
+        <h2 className="text-xl font-bold text-text-primary mb-6">Assign Salary Structure</h2>
+        {loading ? (
+          <div className="flex items-center justify-center py-10"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500" /></div>
+        ) : structures.length === 0 ? (
+          <p className="text-text-muted mb-6">No active salary structures found. Please create one in Payroll settings first.</p>
+        ) : (
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label className="block text-sm font-medium text-text-secondary mb-1">Salary Structure</label>
+              <select required value={selectedStructureId} onChange={e => setSelectedStructureId(e.target.value)}
+                className="w-full bg-surface border border-border rounded-lg px-4 py-2 text-text-primary focus:outline-none focus:border-primary-500">
+                {structures.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-text-secondary mb-1">Base Salary (Annual/Monthly based on structure)</label>
+              <input required type="number" min="0" step="0.01" value={baseSalary} onChange={e => setBaseSalary(e.target.value)}
+                className="w-full bg-surface border border-border rounded-lg px-4 py-2 text-text-primary focus:outline-none focus:border-primary-500" placeholder="e.g. 50000" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-text-secondary mb-1">Effective From</label>
+              <input required type="date" value={effectiveFrom} onChange={e => setEffectiveFrom(e.target.value)}
+                className="w-full bg-surface border border-border rounded-lg px-4 py-2 text-text-primary focus:outline-none focus:border-primary-500" />
+            </div>
+            <div className="flex justify-end gap-3 mt-6 pt-4 border-t border-border">
+              <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-text-secondary border border-border rounded-lg hover:bg-surface-hover">Cancel</button>
+              <button type="submit" disabled={saving} className="px-4 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-500 disabled:opacity-50">
+                {saving ? 'Assigning...' : 'Assign Salary'}
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     </div>
   );

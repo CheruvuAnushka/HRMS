@@ -375,6 +375,9 @@ model Employee {
   // Specific Demo Rules
   allowMultipleCheckIn Boolean                     @default(true)
   allowRemoteCheckIn   Boolean                     @default(false)
+  perKmRate            Float?                      @default(0)
+
+  travelLogs TravelLog[]
 
   holidayGroupId String?
   holidayGroup   HolidayGroup? @relation(fields: [holidayGroupId], references: [id])
@@ -688,6 +691,7 @@ model LeaveType {
   isCarryForward  Boolean  @default(false)
   maxCarryForward Int?
   isCompOff       Boolean  @default(false)
+  isPaid          Boolean  @default(true)
   isActive        Boolean  @default(true)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
@@ -1183,4 +1187,54 @@ model AuditLog {
   @@index([createdAt])
   @@index([entity, entityId])
   @@map("audit_logs")
+}
+
+// ─── NEW MODULES (TRAVEL & EXIT) ────────────────────────
+
+model TravelLog {
+  id              String         @id @default(uuid())
+  tenantId        String
+  employeeId      String
+  date            DateTime       @db.Date
+  fromLocation    String
+  toLocation      String
+  startKm         Float
+  endKm           Float
+  totalKm         Float
+  purpose         String?
+  startPhotoUrl   String?
+  endPhotoUrl     String?
+  workflowStatus  WorkflowStatus @default(SUBMITTED) // We use existing WorkflowStatus
+  approvedBy      String?
+  approvedAt      DateTime?
+  rejectionReason String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  @@index([tenantId])
+  @@index([employeeId])
+  @@map("travel_logs")
+}
+
+model ExitRequest {
+  id                 String         @id @default(uuid())
+  tenantId           String
+  employeeId         String
+  initiatedById      String
+  reason             String?
+  lastWorkingDate    DateTime?      @db.Date
+  reportingManagerId String?
+  managerStatus      WorkflowStatus @default(SUBMITTED)
+  managerApprovedAt  DateTime?
+  hrManagerStatus    WorkflowStatus @default(SUBMITTED)
+  hrApprovedAt       DateTime?
+  status             String         @default("SUBMITTED") // SUBMITTED, APPROVED, REJECTED
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  @@index([tenantId])
+  @@index([employeeId])
+  @@map("exit_requests")
 }

@@ -22,12 +22,14 @@ const schema = z.object({
   holidayGroupId: z.string().optional(),
   reportingManagerId: z.string().optional(),
   allowMultipleCheckIn: z.boolean().default(true),
+  allowRemoteCheckIn: z.boolean().default(false),
 
-  aadharNumber: z.string().regex(/^\d{12}₹/, 'Aadhar must be exactly 12 digits').optional().or(z.literal('')),
-  panNumber: z.string().regex(/^[A-Z]{5}[0-9]{4}[A-Z]{1}₹/, 'Invalid PAN format').optional().or(z.literal('')),
+  aadharNumber: z.string().regex(/^\d{12}$/, 'Aadhar must be exactly 12 digits').optional().or(z.literal('')),
+  panNumber: z.string().regex(/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/, 'Invalid PAN format').optional().or(z.literal('')),
   bankName: z.string().optional(),
   bankAccountNumber: z.string().optional(),
   bankIfsc: z.string().optional(),
+  perKmRate: z.string().optional(),
 });
 
 type FormData = z.infer<typeof schema>;
@@ -35,13 +37,15 @@ type FormData = z.infer<typeof schema>;
 const steps = [
   { id: 'basic', title: 'Basic Info' },
   { id: 'org', title: 'Organization' },
-  { id: 'finance', title: 'Identity & Finance' }
+  { id: 'finance', title: 'Identity & Finance' },
+  { id: 'docs', title: 'Documents (Optional)' }
 ];
 
 export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
   const [currentStep, setCurrentStep] = useState(0);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [documents, setDocuments] = useState<File[]>([]);
 
   const [companies, setCompanies] = useState<any[]>([]);
   const [offices, setOffices] = useState<any[]>([]);
@@ -49,26 +53,50 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
   const [designations, setDesignations] = useState<any[]>([]);
   const [shifts, setShifts] = useState<any[]>([]);
   const [holidayGroups, setHolidayGroups] = useState<any[]>([]);
-  const [users, setUsers] = useState<any[]>([]);
+  const [allUsers, setAllUsers] = useState<any[]>([]);
   const [allEmployees, setAllEmployees] = useState<any[]>([]);
   const [roles, setRoles] = useState<any[]>([]);
 
-  const { register, handleSubmit, watch, trigger, formState: { errors } } = useForm<FormData>({
+  const { register, handleSubmit, watch, trigger, setValue, formState: { errors } } = useForm<FormData>({
     resolver: zodResolver(schema) as any,
-    defaultValues: { allowMultipleCheckIn: true },
+    defaultValues: { allowMultipleCheckIn: true, allowRemoteCheckIn: false },
     mode: 'onChange'
   });
 
   const companyId = watch('primaryCompanyId');
   const officeId = watch('officeId');
+  const userId = watch('userId');
+  const roleId = watch('roleId');
 
   useEffect(() => {
     api.get('/org/companies').then(res => setCompanies(res.data.data));
     api.get('/org/designations').then(res => setDesignations(res.data.data));
-    api.get('/users').then(res => setUsers(res.data.data));
+    api.get('/users?pageSize=1000').then(res => {
+      const validUsers = (res.data.data || []).filter((u: any) => 
+        !u.userRoles?.some((ur: any) => ur.role?.isSuperHR || ur.role?.name === 'Super Admin' || ur.role?.name === 'SuperAdmin') &&
+        !u.employee
+      );
+      setAllUsers(validUsers);
+    });
     api.get('/roles').then(res => setRoles(res.data.data));
     api.get('/employees?pageSize=100').then(res => setAllEmployees(res.data.data || []));
   }, []);
+
+  // Autofill role when user is selected
+  useEffect(() => {
+    if (userId && !roleId) {
+      const user = allUsers.find(u => u.id === userId);
+      if (user && user.userRoles && user.userRoles.length > 0) {
+        setValue('roleId', user.userRoles[0].roleId);
+      }
+    }
+  }, [userId, roleId, allUsers, setValue]);
+
+  // Filter users based on role selection
+  const displayedUsers = allUsers.filter(u => {
+    if (!roleId) return true;
+    return u.userRoles?.some((ur: any) => ur.roleId === roleId) || !u.userRoles || u.userRoles.length === 0;
+  });
 
   useEffect(() => {
     if (companyId) {
@@ -104,7 +132,26 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
     setLoading(true);
     setErrorMsg('');
     try {
-      await api.post('/employees', data);
+      const payload = {
+        ...data,
+        perKmRate: data.perKmRate ? parseFloat(data.perKmRate) : undefined,
+      };
+      const res = await api.post('/employees', payload);
+      const employeeId = res.data.data.id;
+
+      // Upload documents if any
+      if (documents.length > 0) {
+        for (const file of documents) {
+          const formData = new FormData();
+          formData.append('file', file);
+          formData.append('employeeId', employeeId);
+          formData.append('documentType', 'OTHER');
+          await api.post('/documents', formData, {
+            headers: { 'Content-Type': 'multipart/form-data' }
+          });
+        }
+      }
+
       onSuccess();
     } catch (err: any) {
       setErrorMsg(err.response?.data?.message || 'Failed to create employee');
@@ -137,7 +184,16 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
         <div className="p-6 flex-1 overflow-y-auto max-h-[60vh]">
            {errorMsg && <div className="mb-6 text-sm text-error-500 bg-error-500/10 p-3 rounded-lg border border-error-500/20">{errorMsg}</div>}
            
-           <form id="onboarding-form" onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+           <form id="onboarding-form" onKeyDown={(e) => {
+             if (e.key === 'Enter') {
+               e.preventDefault();
+               if (currentStep < steps.length - 1) {
+                 handleNext();
+               } else {
+                 handleSubmit(onSubmit)();
+               }
+             }
+           }} className="space-y-5">
              
              {currentStep === 0 && (
                <div className="space-y-4 animate-in fade-in slide-in-from-right-4 duration-300">
@@ -170,7 +226,7 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
                      <label className="block text-sm text-text-secondary mb-1">Link User Account *</label>
                      <select {...register('userId')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500">
                         <option value="">Select User Account</option>
-                        {users.map(u => <option key={u.id} value={u.id}>{u.firstName} {u.lastName}</option>)}
+                        {displayedUsers.map(u => <option key={u.id} value={u.id}>{u.firstName} {u.lastName}</option>)}
                      </select>
                      {errors.userId && <p className="text-xs text-error-500 mt-1">{errors.userId.message}</p>}
                    </div>
@@ -243,9 +299,13 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
                    <div className="flex flex-col justify-center">
                      <label className="flex items-center gap-2 cursor-pointer mt-5 text-sm text-text-primary">
                         <input type="checkbox" {...register('allowMultipleCheckIn')} className="rounded border-border text-primary-600 focus:ring-primary-500" />
-                        Allow Multiple Check-Ins
-                     </label>
-                   </div>
+                        <span className="text-sm text-text-primary font-medium">Allow Multiple Check-ins</span>
+                      </label>
+                      <label className="flex items-center gap-2">
+                        <input type="checkbox" {...register('allowRemoteCheckIn')} className="rounded border-border text-primary-600 focus:ring-primary-500" />
+                        <span className="text-sm text-text-primary font-medium">Allow Remote Check-in (Skip location/geofence)</span>
+                      </label>
+                    </div>
                  </div>
                </div>
              )}
@@ -279,10 +339,49 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
                      <label className="block text-sm text-text-secondary mb-1">IFSC Code</label>
                      <input {...register('bankIfsc')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500" />
                    </div>
+                   <div>
+                     <label className="block text-sm text-text-secondary mb-1">Per KM Travel Rate (₹)</label>
+                     <input type="number" step="0.5" {...register('perKmRate')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500" placeholder="e.g. 10.0" />
+                   </div>
                  </div>
                </div>
              )}
 
+             {currentStep === 3 && (
+               <div className="space-y-4 animate-in fade-in slide-in-from-right-4 duration-300">
+                 <h3 className="text-lg font-bold text-text-primary mb-2">Upload Documents</h3>
+                 <p className="text-sm text-text-muted mb-4">You can upload ID proofs, certificates, or any other relevant documents for this employee now, or do it later from their profile.</p>
+                 
+                 <div className="bg-surface border-2 border-dashed border-border rounded-xl p-8 text-center hover:border-primary-500 hover:bg-primary-500/5 transition-colors cursor-pointer relative">
+                    <input type="file" multiple className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" onChange={(e) => {
+                      if (e.target.files) {
+                        setDocuments(prev => [...prev, ...Array.from(e.target.files!)]);
+                      }
+                    }} />
+                    <div className="w-12 h-12 bg-primary-500/10 text-primary-500 rounded-full flex items-center justify-center mx-auto mb-3">
+                      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+                    </div>
+                    <p className="text-sm font-medium text-text-primary">Click or drag files to upload</p>
+                    <p className="text-xs text-text-muted mt-1">PDF, JPG, PNG up to 10MB each</p>
+                 </div>
+
+                 {documents.length > 0 && (
+                   <div className="mt-4 space-y-2">
+                     <h4 className="text-sm font-medium text-text-secondary">Selected Files ({documents.length})</h4>
+                     <ul className="space-y-2">
+                       {documents.map((file, idx) => (
+                         <li key={idx} className="flex items-center justify-between p-3 bg-surface border border-border rounded-lg">
+                           <span className="text-sm text-text-primary truncate mr-4">{file.name}</span>
+                           <button type="button" onClick={() => setDocuments(docs => docs.filter((_, i) => i !== idx))} className="text-error-500 hover:bg-error-500/10 p-1 rounded-md shrink-0">
+                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                           </button>
+                         </li>
+                       ))}
+                     </ul>
+                   </div>
+                 )}
+               </div>
+             )}
            </form>
         </div>
 
@@ -297,7 +396,7 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
                 Next <ChevronRight size={16} />
              </button>
            ) : (
-             <button type="submit" form="onboarding-form" disabled={loading} className="px-6 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-500 flex items-center gap-2 font-medium disabled:opacity-50 transition-colors shadow-lg shadow-primary-600/20">
+             <button type="button" onClick={handleSubmit(onSubmit)} disabled={loading} className="px-6 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-500 flex items-center gap-2 font-medium disabled:opacity-50 transition-colors shadow-lg shadow-primary-600/20">
                 {loading ? 'Saving...' : <><Check size={16} /> Complete Onboarding</>}
              </button>
            )}

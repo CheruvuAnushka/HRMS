@@ -172,7 +172,11 @@ export default function CheckInWidget() {
   const getLocation = (): Promise<GeolocationPosition> => {
     return new Promise((resolve, reject) => {
       if (!navigator.geolocation) return reject('Geolocation not supported');
-      navigator.geolocation.getCurrentPosition(resolve, reject);
+      navigator.geolocation.getCurrentPosition(resolve, reject, {
+        timeout: 5000,
+        enableHighAccuracy: true,
+        maximumAge: 0
+      });
     });
   };
 
@@ -186,13 +190,17 @@ export default function CheckInWidget() {
        try {
          position = await getLocation();
        } catch (geoErr) {
-         if (!user?.employee?.allowRemoteCheckIn) {
-            setError('Location access is required for office check-in.');
-            setLoading(false);
-            return;
-         }
+         console.warn('Geolocation unavailable:', geoErr);
        }
 
+       if (!position && user?.employee && !user.employee.allowRemoteCheckIn) {
+         setError('Location access is required for office check-in. Please enable location or request remote check-in access.');
+         setLoading(false);
+         return;
+       }
+
+       // Geofence check: only enforce if we HAVE a position AND the employee
+       // is NOT remote AND the office has geofence coordinates configured.
        if (position && user?.employee) {
           if (!user.employee.allowRemoteCheckIn && user.employee.office?.latitude && user.employee.office?.longitude) {
             const distance = getDistance(
