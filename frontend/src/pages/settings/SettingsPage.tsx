@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import api from '../../services/api';
 import { Settings, Users, Shield, Plus, Edit2, Trash2, X, Eye, EyeOff } from 'lucide-react';
+import { useToast } from '../../contexts/ToastContext';
 
 //
 // ─── SETTINGS PAGE (Tabbed: Tenant / Roles / Users) ─────
@@ -301,6 +302,8 @@ function UsersTab() {
   const [offices, setOffices] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreateForm, setShowCreateForm] = useState(false);
+  const [editingUser, setEditingUser] = useState<any>(null);
+  const [resetPasswordUser, setResetPasswordUser] = useState<any>(null);
   const [assigningRole, setAssigningRole] = useState<string | null>(null);
 
   const fetchAll = async () => {
@@ -356,6 +359,25 @@ function UsersTab() {
                     className="px-3 py-1.5 text-xs border border-border rounded-lg hover:bg-surface-hover text-text-secondary">
                     + Assign Role
                   </button>
+                  <div className="flex items-center gap-1 border-l border-border pl-2 ml-1">
+                    <button onClick={() => setEditingUser(user)} className="p-1.5 rounded hover:bg-surface-hover text-text-muted hover:text-primary-500" title="Edit Details"><Edit2 size={16} /></button>
+                    <button onClick={() => setResetPasswordUser(user)} className="p-1.5 rounded hover:bg-surface-hover text-text-muted hover:text-primary-500" title="Reset Password"><Shield size={16} /></button>
+                    {user.isActive ? (
+                      <button onClick={async () => {
+                        if (confirm('Deactivate this user? They will no longer be able to log in.')) {
+                          await api.delete(`/users/${user.id}`);
+                          fetchAll();
+                        }
+                      }} className="p-1.5 rounded hover:bg-surface-hover text-text-muted hover:text-danger-500" title="Deactivate User"><Trash2 size={16} /></button>
+                    ) : (
+                      <button onClick={async () => {
+                        if (confirm('Reactivate this user?')) {
+                          await api.put(`/users/${user.id}`, { isActive: true });
+                          fetchAll();
+                        }
+                      }} className="p-1.5 rounded hover:bg-surface-hover text-text-muted hover:text-accent-500" title="Reactivate User"><X size={16} /></button>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -382,14 +404,21 @@ function UsersTab() {
         </div>
       )}
 
-      {showCreateForm && <CreateUserModal onClose={() => setShowCreateForm(false)} onSuccess={() => { setShowCreateForm(false); fetchAll(); }} />}
+      {showCreateForm && <UserFormModal onClose={() => setShowCreateForm(false)} onSuccess={() => { setShowCreateForm(false); fetchAll(); }} />}
+      {editingUser && <UserFormModal initialData={editingUser} onClose={() => setEditingUser(null)} onSuccess={() => { setEditingUser(null); fetchAll(); }} />}
+      {resetPasswordUser && <ResetPasswordModal user={resetPasswordUser} onClose={() => setResetPasswordUser(null)} onSuccess={() => { setResetPasswordUser(null); fetchAll(); }} />}
       {assigningRole && <AssignRoleModal userId={assigningRole} roles={roles} companies={companies} offices={offices} onClose={() => setAssigningRole(null)} onSuccess={() => { setAssigningRole(null); fetchAll(); }} />}
     </div>
   );
 }
 
-function CreateUserModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
-  const [form, setForm] = useState({ email: '', password: '', firstName: '', lastName: '' });
+function UserFormModal({ initialData, onClose, onSuccess }: { initialData?: any; onClose: () => void; onSuccess: () => void }) {
+  const [form, setForm] = useState({ 
+    email: initialData?.email || '', 
+    password: '', 
+    firstName: initialData?.firstName || '', 
+    lastName: initialData?.lastName || '' 
+  });
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
@@ -397,7 +426,18 @@ function CreateUserModal({ onClose, onSuccess }: { onClose: () => void; onSucces
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true); setError('');
-    try { await api.post('/users', form); onSuccess(); }
+    try { 
+      if (initialData) {
+        await api.put(`/users/${initialData.id}`, {
+          firstName: form.firstName,
+          lastName: form.lastName,
+          email: form.email
+        });
+      } else {
+        await api.post('/users', form); 
+      }
+      onSuccess(); 
+    }
     catch (err: any) { setError(err.response?.data?.message || 'Failed'); }
     setLoading(false);
   };
@@ -405,7 +445,7 @@ function CreateUserModal({ onClose, onSuccess }: { onClose: () => void; onSucces
   return (
     <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
       <div className="bg-surface-light border border-border rounded-2xl w-full max-w-lg p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <h2 className="text-lg font-bold text-text-primary mb-4">Create User</h2>
+        <h2 className="text-lg font-bold text-text-primary mb-4">{initialData ? 'Edit User Details' : 'Create User'}</h2>
         {error && <div className="mb-4 text-sm text-danger-500 bg-danger-50/10 border border-danger-500/30 rounded-lg p-3">{error}</div>}
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
@@ -425,10 +465,68 @@ function CreateUserModal({ onClose, onSuccess }: { onClose: () => void; onSucces
             <input required type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })}
               className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
           </div>
+          
+          {!initialData && (
+            <div>
+              <label className="block text-sm text-text-secondary mb-1">Password *</label>
+              <div className="relative">
+                <input required type={showPassword ? 'text' : 'password'} minLength={6} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })}
+                  className="w-full px-3 pr-10 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+                <button 
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary focus:outline-none"
+                >
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+            </div>
+          )}
+          
+          <div className="flex justify-end gap-3 pt-2">
+            <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-text-secondary border border-border rounded-lg hover:bg-surface-hover">Cancel</button>
+            <button type="submit" disabled={loading} className="px-4 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-500 disabled:opacity-50">
+              {loading ? 'Saving...' : initialData ? 'Save Changes' : 'Create User'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function ResetPasswordModal({ user, onClose, onSuccess }: { user: any; onClose: () => void; onSuccess: () => void }) {
+  const [password, setPassword] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState('');
+  const { addToast } = useToast();
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true); setError('');
+    try { 
+      await api.post(`/users/${user.id}/reset-password`, { newPassword: password });
+      addToast('success', 'Password reset successfully');
+      onSuccess(); 
+    }
+    catch (err: any) { setError(err.response?.data?.message || 'Failed'); }
+    setLoading(false);
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-sm p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <h2 className="text-lg font-bold text-text-primary mb-2">Reset Password</h2>
+        <p className="text-xs text-text-muted mb-4">Set a new password for {user.firstName} {user.lastName}</p>
+        
+        {error && <div className="mb-4 text-sm text-danger-500 bg-danger-50/10 border border-danger-500/30 rounded-lg p-3">{error}</div>}
+        
+        <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-sm text-text-secondary mb-1">Password *</label>
+            <label className="block text-sm text-text-secondary mb-1">New Password *</label>
             <div className="relative">
-              <input required type={showPassword ? 'text' : 'password'} minLength={6} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })}
+              <input required type={showPassword ? 'text' : 'password'} minLength={6} value={password} onChange={(e) => setPassword(e.target.value)}
                 className="w-full px-3 pr-10 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
               <button 
                 type="button"
@@ -439,10 +537,11 @@ function CreateUserModal({ onClose, onSuccess }: { onClose: () => void; onSucces
               </button>
             </div>
           </div>
+          
           <div className="flex justify-end gap-3 pt-2">
             <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-text-secondary border border-border rounded-lg hover:bg-surface-hover">Cancel</button>
             <button type="submit" disabled={loading} className="px-4 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-500 disabled:opacity-50">
-              {loading ? 'Creating...' : 'Create User'}
+              {loading ? 'Resetting...' : 'Reset Password'}
             </button>
           </div>
         </form>

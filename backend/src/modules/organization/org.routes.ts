@@ -191,4 +191,24 @@ router.post('/holiday-groups', async (req, res) => {
   sendSuccess(res, group, 201, 'Holiday Group created');
 });
 
+router.put('/holiday-groups/:id', requirePermission('holiday:manage'), async (req, res) => {
+  const { name, companyId, description } = req.body;
+  if (!name || !companyId) return res.status(400).json({ success: false, message: 'Name and companyId are required' });
+  
+  const group = await prisma.holidayGroup.update({
+    where: { id: req.params.id },
+    data: { name, companyId, description }
+  });
+  sendSuccess(res, group, 200, 'Holiday Group updated');
+});
+
+router.delete('/holiday-groups/:id', requirePermission('holiday:manage'), async (req, res) => {
+  const emps = await prisma.employee.count({ where: { holidayGroupId: req.params.id, isActive: true } });
+  if (emps > 0) {
+    return res.status(409).json({ success: false, message: `Cannot delete holiday group. It is assigned to ${emps} active employee(s).` });
+  }
+  await prisma.holidayGroup.update({ where: { id: req.params.id }, data: { isActive: false } });
+  sendSuccess(res, null, 200, 'Holiday Group deactivated');
+});
+
 export default router;

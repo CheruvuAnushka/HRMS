@@ -11,7 +11,7 @@ const schema = z.object({
   email: z.string().email('Invalid email address').optional().or(z.literal('')),
   phone: z.string().optional(),
   employeeCode: z.string().optional(),
-  userId: z.string().optional(),
+  userId: z.string().min(1, 'User account is required'),
   roleId: z.string().optional(),
 
   primaryCompanyId: z.string().min(1, 'Company is required'),
@@ -91,7 +91,7 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
 
   const handleNext = async () => {
     let fieldsToValidate: any[] = [];
-    if (currentStep === 0) fieldsToValidate = ['firstName', 'lastName', 'email', 'phone', 'employeeCode'];
+    if (currentStep === 0) fieldsToValidate = ['firstName', 'lastName', 'email', 'phone', 'employeeCode', 'userId'];
     if (currentStep === 1) fieldsToValidate = ['primaryCompanyId', 'officeId'];
 
     const isValid = await trigger(fieldsToValidate as any);
@@ -167,11 +167,12 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
                      <input {...register('employeeCode')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500" />
                    </div>
                    <div>
-                     <label className="block text-sm text-text-secondary mb-1">Link User Account (Optional)</label>
+                     <label className="block text-sm text-text-secondary mb-1">Link User Account *</label>
                      <select {...register('userId')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500">
-                        <option value="">No Account</option>
+                        <option value="">Select User Account</option>
                         {users.map(u => <option key={u.id} value={u.id}>{u.firstName} {u.lastName}</option>)}
                      </select>
+                     {errors.userId && <p className="text-xs text-error-500 mt-1">{errors.userId.message}</p>}
                    </div>
                    <div>
                      <label className="block text-sm text-text-secondary mb-1">System Role (requires Account)</label>

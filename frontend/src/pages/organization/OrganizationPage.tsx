@@ -1,13 +1,23 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
-import { Building2, MapPin, Users, Plus, Calendar, Clock, Trash2, Laptop } from 'lucide-react';
+import { Building2, MapPin, Users, Plus, Calendar, Clock, Trash2, Laptop, MoreVertical, Edit2, AlertTriangle } from 'lucide-react';
+import { useToast } from '../../contexts/ToastContext';
+import LocationPickerMap from '../../components/common/LocationPickerMap';
 
 interface Company { id: string; name: string; code: string; address?: string; manager?: { id: string; firstName: string; lastName: string; }; _count?: { offices: number; departments: number } }
 interface Office { id: string; name: string; code: string; city?: string; state?: string; geofenceRadius?: number; company?: { id: string; name: string }; manager?: { id: string; firstName: string; lastName: string; } }
 interface Department { id: string; name: string; code: string; company?: { id: string; name: string }; office?: { id: string; name: string }; manager?: { id: string; firstName: string; lastName: string; }; _count?: { employees: number } }
 
 const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+const stripNulls = (obj: any) => {
+  const cleaned = { ...obj };
+  Object.keys(cleaned).forEach(key => {
+    if (cleaned[key] === null) delete cleaned[key];
+  });
+  return cleaned;
+};
 
 export default function OrganizationPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -20,24 +30,41 @@ export default function OrganizationPage() {
   const [shifts, setShifts] = useState<any[]>([]);
   const [holidayGroups, setHolidayGroups] = useState<any[]>([]);
   const [assets, setAssets] = useState<any[]>([]);
-  const [employees, setEmployees] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
+  const [editItem, setEditItem] = useState<any>(null);
+  const [deleteItem, setDeleteItem] = useState<any>(null);
   const [managingGroup, setManagingGroup] = useState<any>(null);
+  const { addToast } = useToast();
 
   const fetchData = async () => {
     setLoading(true);
     try {
-      if (tab === 'companies') { const { data } = await api.get('/org/companies'); setCompanies(data.data); }
-      else if (tab === 'offices') { const { data } = await api.get('/org/offices'); setOffices(data.data); }
-      else if (tab === 'departments') { const { data } = await api.get('/org/departments'); setDepartments(data.data); }
-      else if (tab === 'shifts') { const { data } = await api.get('/attendance/shifts'); setShifts(data.data); }
-      else if (tab === 'holiday-lists') { const { data } = await api.get('/org/holiday-groups'); setHolidayGroups(data.data); }
-      else if (tab === 'assets') { const { data } = await api.get('/assets?pageSize=100'); setAssets(data.data); }
-      else { const { data } = await api.get('/org/designations'); setDesignations(data.data); }
-      
-      const { data: empData } = await api.get('/employees?pageSize=1000');
-      setEmployees(empData.data || []);
+      if (tab === 'companies') { 
+        const { data } = await api.get('/org/companies'); setCompanies(data.data); 
+      }
+      else if (tab === 'offices') { 
+        const [officesRes, compRes] = await Promise.all([api.get('/org/offices'), api.get('/org/companies')]);
+        setOffices(officesRes.data.data); setCompanies(compRes.data.data);
+      }
+      else if (tab === 'departments') { 
+        const [deptRes, compRes, offRes] = await Promise.all([api.get('/org/departments'), api.get('/org/companies'), api.get('/org/offices')]);
+        setDepartments(deptRes.data.data); setCompanies(compRes.data.data); setOffices(offRes.data.data);
+      }
+      else if (tab === 'shifts') { 
+        const [shiftRes, compRes] = await Promise.all([api.get('/attendance/shifts'), api.get('/org/companies')]);
+        setShifts(shiftRes.data.data); setCompanies(compRes.data.data);
+      }
+      else if (tab === 'holiday-lists') { 
+        const [holRes, compRes] = await Promise.all([api.get('/org/holiday-groups'), api.get('/org/companies')]);
+        setHolidayGroups(holRes.data.data); setCompanies(compRes.data.data);
+      }
+      else if (tab === 'assets') { 
+        const { data } = await api.get('/assets?pageSize=100'); setAssets(data.data); 
+      }
+      else { 
+        const { data } = await api.get('/org/designations'); setDesignations(data.data); 
+      }
     } catch (err) { console.error(err); }
     setLoading(false);
   };
@@ -84,60 +111,64 @@ export default function OrganizationPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {tab === 'companies' && companies.map((c) => (
             <div key={c.id} className="bg-surface-card border border-border rounded-xl p-5 hover:border-primary-500/50 transition-colors">
-              <div className="flex items-center gap-3">
+              <div className="flex items-start gap-3">
                 <div className="p-2 rounded-lg bg-primary-500/10"><Building2 size={20} className="text-primary-500" /></div>
-                <div>
+                <div className="flex-1">
                   <h3 className="font-semibold text-text-primary">{c.name}</h3>
                   <p className="text-xs text-text-muted">{c.code}{c.address ? ` · ${c.address}` : ''}</p>
                 </div>
+                <ActionMenu onEdit={() => setEditItem(c)} onDelete={() => setDeleteItem(c)} />
               </div>
               <div className="flex gap-4 mt-3 text-xs text-text-muted">
                 <span>{c._count?.offices || 0} offices</span>
                 <span>{c._count?.departments || 0} depts</span>
               </div>
-              {c.manager && <p className="text-xs text-primary-400 mt-2 font-medium">Head: {c.manager.firstName} {c.manager.lastName}</p>}
             </div>
           ))}
           {tab === 'offices' && offices.map((o) => (
             <div key={o.id} className="bg-surface-card border border-border rounded-xl p-5 hover:border-primary-500/50 transition-colors">
-              <div className="flex items-center gap-3">
+              <div className="flex items-start gap-3">
                 <div className="p-2 rounded-lg bg-accent-500/10"><MapPin size={20} className="text-accent-500" /></div>
-                <div>
+                <div className="flex-1">
                   <h3 className="font-semibold text-text-primary">{o.name}</h3>
                   <p className="text-xs text-text-muted">{o.company?.name} · {o.city}{o.state ? `, ${o.state}` : ''}</p>
                 </div>
+                <ActionMenu onEdit={() => setEditItem(o)} onDelete={() => setDeleteItem(o)} />
               </div>
               {o.geofenceRadius && <p className="text-xs text-text-muted mt-2">Geofence: {o.geofenceRadius}m</p>}
-              {o.manager && <p className="text-xs text-primary-400 mt-2 font-medium">Head: {o.manager.firstName} {o.manager.lastName}</p>}
             </div>
           ))}
           {tab === 'departments' && departments.map((d) => (
             <div key={d.id} className="bg-surface-card border border-border rounded-xl p-5 hover:border-primary-500/50 transition-colors">
-              <div className="flex items-center gap-3">
+              <div className="flex items-start gap-3">
                 <div className="p-2 rounded-lg bg-warning-500/10"><Users size={20} className="text-warning-500" /></div>
-                <div>
+                <div className="flex-1">
                   <h3 className="font-semibold text-text-primary">{d.name}</h3>
                   <p className="text-xs text-text-muted">{d.company?.name}{d.office ? ` · ${d.office.name}` : ' · Company-wide'}</p>
                 </div>
+                <ActionMenu onEdit={() => setEditItem(d)} onDelete={() => setDeleteItem(d)} />
               </div>
               <p className="text-xs text-text-muted mt-2">{d._count?.employees || 0} employees</p>
-              {d.manager && <p className="text-xs text-primary-400 mt-2 font-medium">Head: {d.manager.firstName} {d.manager.lastName}</p>}
             </div>
           ))}
           {tab === 'designations' && designations.map((d: any) => (
             <div key={d.id} className="bg-surface-card border border-border rounded-xl p-5 hover:border-primary-500/50 transition-colors">
-              <h3 className="font-semibold text-text-primary">{d.name}</h3>
+              <div className="flex items-start justify-between">
+                <h3 className="font-semibold text-text-primary">{d.name}</h3>
+                <ActionMenu onEdit={() => setEditItem(d)} onDelete={() => setDeleteItem(d)} />
+              </div>
               <p className="text-xs text-text-muted mt-2">Level: {d.level || 'N/A'}</p>
             </div>
           ))}
           {tab === 'shifts' && shifts.map((s: any) => (
             <div key={s.id} className="bg-surface-card border border-border rounded-xl p-5 hover:border-primary-500/50 transition-colors">
-              <div className="flex items-center gap-3">
+              <div className="flex items-start gap-3">
                 <div className="p-2 rounded-lg bg-blue-500/10"><Clock size={20} className="text-blue-400" /></div>
-                <div>
+                <div className="flex-1">
                   <h3 className="font-semibold text-text-primary">{s.name}</h3>
                   <p className="text-sm text-text-secondary">{s.startTime} – {s.endTime}</p>
                 </div>
+                <ActionMenu onEdit={() => setEditItem(s)} onDelete={() => setDeleteItem(s)} />
               </div>
               <div className="flex flex-wrap gap-1 mt-3">
                 {DAY_LABELS.map((day, i) => {
@@ -154,12 +185,13 @@ export default function OrganizationPage() {
           ))}
           {tab === 'holiday-lists' && holidayGroups.map((hg: any) => (
             <div key={hg.id} className="bg-surface-card border border-border rounded-xl p-5 hover:border-primary-500/50 transition-colors">
-              <div className="flex items-center gap-3">
+              <div className="flex items-start gap-3">
                 <div className="p-2 rounded-lg bg-purple-500/10"><Calendar size={20} className="text-purple-400" /></div>
                 <div className="flex-1">
                   <h3 className="font-semibold text-text-primary">{hg.name}</h3>
                   <p className="text-sm text-text-secondary">{hg.description || 'No description'}</p>
                 </div>
+                <ActionMenu onEdit={() => setEditItem(hg)} onDelete={() => setDeleteItem(hg)} />
               </div>
               <div className="flex items-center justify-between mt-3">
                 <p className="text-xs text-text-muted">{hg._count?.holidays || 0} holidays configured</p>
@@ -182,9 +214,12 @@ export default function OrganizationPage() {
                     <p className="text-xs text-text-muted">S/N: {a.serialNumber || 'N/A'}</p>
                   </div>
                 </div>
-                <span className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${a.isAvailable ? 'bg-green-500/20 text-green-400' : 'bg-red-500/20 text-red-400'}`}>
-                  {a.isAvailable ? 'Available' : 'Assigned'}
-                </span>
+                <div className="flex items-center gap-3">
+                  <span className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${a.isAvailable ? 'bg-green-500/20 text-green-400' : 'bg-red-500/20 text-red-400'}`}>
+                    {a.isAvailable ? 'Available' : 'Assigned'}
+                  </span>
+                  <ActionMenu onEdit={() => setEditItem(a)} onDelete={() => setDeleteItem(a)} />
+                </div>
               </div>
               <div className="mt-3 text-xs text-text-secondary">
                 <p>Category: {a.category}</p>
@@ -202,13 +237,45 @@ export default function OrganizationPage() {
       )}
 
       {/* Create Forms */}
-      {showForm && tab === 'companies' && <CreateCompanyModal employees={employees} onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); }} />}
-      {showForm && tab === 'offices' && <CreateOfficeModal companies={companies} employees={employees} onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); }} />}
-      {showForm && tab === 'departments' && <CreateDepartmentModal companies={companies} offices={offices} employees={employees} onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); }} />}
-      {showForm && tab === 'designations' && <CreateDesignationModal onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); }} />}
-      {showForm && tab === 'shifts' && <CreateShiftModal companies={companies} onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); }} />}
-      {showForm && tab === 'holiday-lists' && <CreateHolidayGroupModal companies={companies} onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); }} />}
-      {showForm && tab === 'assets' && <CreateAssetModal onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); }} />}
+      {showForm && tab === 'companies' && <CreateCompanyModal onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); addToast('success', 'Company created successfully'); }} />}
+      {showForm && tab === 'offices' && <CreateOfficeModal companies={companies} onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); addToast('success', 'Office created successfully'); }} />}
+      {showForm && tab === 'departments' && <CreateDepartmentModal companies={companies} offices={offices} onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); addToast('success', 'Department created successfully'); }} />}
+      {showForm && tab === 'designations' && <CreateDesignationModal onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); addToast('success', 'Designation created successfully'); }} />}
+      {showForm && tab === 'shifts' && <CreateShiftModal companies={companies} onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); addToast('success', 'Shift created successfully'); }} />}
+      {showForm && tab === 'holiday-lists' && <CreateHolidayGroupModal companies={companies} onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); addToast('success', 'Holiday Calendar created successfully'); }} />}
+      {showForm && tab === 'assets' && <CreateAssetModal onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); addToast('success', 'Asset created successfully'); }} />}
+
+      {/* Edit Forms */}
+      {editItem && tab === 'companies' && <CreateCompanyModal initialData={editItem} onClose={() => setEditItem(null)} onSuccess={() => { setEditItem(null); fetchData(); addToast('success', 'Company updated successfully'); }} />}
+      {editItem && tab === 'offices' && <CreateOfficeModal initialData={editItem} companies={companies} onClose={() => setEditItem(null)} onSuccess={() => { setEditItem(null); fetchData(); addToast('success', 'Office updated successfully'); }} />}
+      {editItem && tab === 'departments' && <CreateDepartmentModal initialData={editItem} companies={companies} offices={offices} onClose={() => setEditItem(null)} onSuccess={() => { setEditItem(null); fetchData(); addToast('success', 'Department updated successfully'); }} />}
+      {editItem && tab === 'designations' && <CreateDesignationModal initialData={editItem} onClose={() => setEditItem(null)} onSuccess={() => { setEditItem(null); fetchData(); addToast('success', 'Designation updated successfully'); }} />}
+      {editItem && tab === 'shifts' && <CreateShiftModal initialData={editItem} companies={companies} onClose={() => setEditItem(null)} onSuccess={() => { setEditItem(null); fetchData(); addToast('success', 'Shift updated successfully'); }} />}
+      {editItem && tab === 'holiday-lists' && <CreateHolidayGroupModal initialData={editItem} companies={companies} onClose={() => setEditItem(null)} onSuccess={() => { setEditItem(null); fetchData(); addToast('success', 'Holiday Calendar updated successfully'); }} />}
+      {editItem && tab === 'assets' && <CreateAssetModal initialData={editItem} onClose={() => setEditItem(null)} onSuccess={() => { setEditItem(null); fetchData(); addToast('success', 'Asset updated successfully'); }} />}
+
+      {/* Delete Confirmation */}
+      {deleteItem && (
+        <DeleteConfirmationModal 
+          title={`Delete ${tab.slice(0, -1).replace('-', ' ')}`}
+          message={`Are you sure you want to delete ${deleteItem.name}? This action cannot be undone.`}
+          onClose={() => setDeleteItem(null)}
+          onConfirm={async () => {
+            try {
+              let endpoint = `/org/${tab}`;
+              if (tab === 'shifts') endpoint = '/attendance/shifts';
+              if (tab === 'assets') endpoint = '/assets';
+              
+              await api.delete(`${endpoint}/${deleteItem.id}`);
+              addToast('success', `${deleteItem.name} deleted successfully`);
+              setDeleteItem(null);
+              fetchData();
+            } catch (err: any) {
+              addToast('error', err.response?.data?.message || 'Failed to delete');
+            }
+          }}
+        />
+      )}
 
       {/* Manage Holiday Dates Modal */}
       {managingGroup && <ManageHolidayDatesModal group={managingGroup} onClose={() => { setManagingGroup(null); fetchData(); }} />}
@@ -218,49 +285,58 @@ export default function OrganizationPage() {
 
 // ─── CREATE MODALS ───────────────────────────
 
-function CreateCompanyModal({ employees, onClose, onSuccess }: { employees: any[]; onClose: () => void; onSuccess: () => void }) {
-  const [form, setForm] = useState({ name: '', code: '', address: '', managerId: '' });
+function CreateCompanyModal({ initialData, onClose, onSuccess }: { initialData?: any; onClose: () => void; onSuccess: () => void }) {
+  const [form, setForm] = useState(initialData || { name: '', code: '', address: '' });
   const [loading, setLoading] = useState(false);
+  const { addToast } = useToast();
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault(); setLoading(true);
-    try { await api.post('/org/companies', form); onSuccess(); } catch (err: any) { alert(err.response?.data?.message || 'Failed'); }
+    try { 
+      const payload = stripNulls(form);
+      if (initialData) await api.put(`/org/companies/${initialData.id}`, payload);
+      else await api.post('/org/companies', payload); 
+      onSuccess(); 
+    } catch (err: any) { addToast('error', err.response?.data?.message || 'Failed'); }
     setLoading(false);
   };
   return (
     <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
       <div className="bg-surface-light border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <h2 className="text-lg font-bold text-text-primary mb-4">Create Company</h2>
+        <h2 className="text-lg font-bold text-text-primary mb-4">{initialData ? 'Edit' : 'Create'} Company</h2>
         <form onSubmit={handleSubmit} className="space-y-4">
           <InputField label="Name *" required value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
           <InputField label="Code" value={form.code} onChange={(v) => setForm({ ...form, code: v })} />
           <InputField label="Address" value={form.address} onChange={(v) => setForm({ ...form, address: v })} />
-          <div>
-            <label className="block text-sm text-text-secondary mb-1">Company Head</label>
-            <select value={form.managerId} onChange={(e) => setForm({ ...form, managerId: e.target.value })}
-              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
-              <option value="">No Manager</option>
-              {employees.map(e => <option key={e.id} value={e.id}>{e.firstName} {e.lastName}</option>)}
-            </select>
-          </div>
-          <ModalActions loading={loading} onClose={onClose} label="Create Company" />
+          <ModalActions loading={loading} onClose={onClose} label={initialData ? 'Save Changes' : 'Create Company'} />
         </form>
       </div>
     </div>
   );
 }
 
-function CreateOfficeModal({ companies, employees, onClose, onSuccess }: { companies: Company[]; employees: any[]; onClose: () => void; onSuccess: () => void }) {
-  const [form, setForm] = useState({ companyId: companies.length === 1 ? companies[0].id : '', name: '', code: '', city: '', state: '', managerId: '' });
+function CreateOfficeModal({ initialData, companies, onClose, onSuccess }: { initialData?: any; companies: Company[]; onClose: () => void; onSuccess: () => void }) {
+  const [form, setForm] = useState(initialData || { companyId: companies.length === 1 ? companies[0].id : '', name: '', code: '', city: '', state: '', latitude: '', longitude: '', geofenceRadius: 500 });
   const [loading, setLoading] = useState(false);
+  const { addToast } = useToast();
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault(); setLoading(true);
-    try { await api.post('/org/offices', form); onSuccess(); } catch (err: any) { alert(err.response?.data?.message || 'Failed'); }
+    try { 
+      const payload: any = stripNulls({
+        ...form,
+        latitude: form.latitude ? parseFloat(form.latitude) : undefined,
+        longitude: form.longitude ? parseFloat(form.longitude) : undefined,
+        geofenceRadius: form.geofenceRadius ? parseInt(form.geofenceRadius, 10) : 500,
+      });
+      if (initialData) await api.put(`/org/offices/${initialData.id}`, payload);
+      else await api.post('/org/offices', payload); 
+      onSuccess(); 
+    } catch (err: any) { addToast('error', err.response?.data?.message || 'Failed'); }
     setLoading(false);
   };
   return (
-    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <h2 className="text-lg font-bold text-text-primary mb-4">Create Office</h2>
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 overflow-y-auto" onClick={onClose}>
+      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 shadow-2xl relative" onClick={(e) => e.stopPropagation()}>
+        <h2 className="text-lg font-bold text-text-primary mb-4">{initialData ? 'Edit' : 'Create'} Office</h2>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-sm text-text-secondary mb-1">Company *</label>
@@ -276,40 +352,61 @@ function CreateOfficeModal({ companies, employees, onClose, onSuccess }: { compa
             <InputField label="City" value={form.city} onChange={(v) => setForm({ ...form, city: v })} />
             <InputField label="State" value={form.state} onChange={(v) => setForm({ ...form, state: v })} />
           </div>
-          <div>
-            <label className="block text-sm text-text-secondary mb-1">Office Head</label>
-            <select value={form.managerId} onChange={(e) => setForm({ ...form, managerId: e.target.value })}
-              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
-              <option value="">No Manager</option>
-              {employees.map(e => <option key={e.id} value={e.id}>{e.firstName} {e.lastName}</option>)}
-            </select>
+          
+          <div className="bg-surface border border-border p-4 rounded-xl space-y-4">
+            <div className="flex space-x-4">
+              <div className="flex-1">
+                <InputField label="Latitude" value={form.latitude?.toString() || ''} onChange={(v) => setForm({ ...form, latitude: v })} />
+              </div>
+              <div className="flex-1">
+                <InputField label="Longitude" value={form.longitude?.toString() || ''} onChange={(v) => setForm({ ...form, longitude: v })} />
+              </div>
+              <div className="w-1/3">
+                <label className="block text-sm text-text-secondary mb-1">Geofence (m)</label>
+                <input type="number" value={form.geofenceRadius} onChange={(e) => setForm({ ...form, geofenceRadius: e.target.value })}
+                  className="w-full px-3 py-2 bg-surface-light border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+              </div>
+            </div>
+            <div className="pt-2 border-t border-border">
+              <LocationPickerMap
+                latitude={form.latitude ? parseFloat(form.latitude) : undefined}
+                longitude={form.longitude ? parseFloat(form.longitude) : undefined}
+                radius={form.geofenceRadius ? parseInt(form.geofenceRadius, 10) : 500}
+                onChange={(lat, lng) => setForm({ ...form, latitude: lat.toFixed(6), longitude: lng.toFixed(6) })}
+              />
+            </div>
           </div>
-          <ModalActions loading={loading} onClose={onClose} label="Create Office" />
+          <div className="sticky bottom-0 bg-surface-light pt-4 mt-6 border-t border-border z-[2000]">
+            <ModalActions loading={loading} onClose={onClose} label={initialData ? 'Save Changes' : 'Create Office'} />
+          </div>
         </form>
       </div>
     </div>
   );
 }
 
-function CreateDepartmentModal({ companies, offices, employees, onClose, onSuccess }: { companies: Company[]; offices: Office[]; employees: any[]; onClose: () => void; onSuccess: () => void }) {
-  const [form, setForm] = useState({ companyId: '', officeId: '', name: '', code: '', managerId: '' });
+function CreateDepartmentModal({ initialData, companies, offices, onClose, onSuccess }: { initialData?: any; companies: Company[]; offices: Office[]; onClose: () => void; onSuccess: () => void }) {
+  const [form, setForm] = useState(initialData || { companyId: '', officeId: '', name: '', code: '' });
   const [loading, setLoading] = useState(false);
+  const { addToast } = useToast();
 
   const filteredOffices = offices.filter((o: any) => o.company?.id === form.companyId || o.companyId === form.companyId);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault(); setLoading(true);
     try {
-      await api.post('/org/departments', { ...form, officeId: form.officeId || undefined });
+      const payload = stripNulls({ ...form, officeId: form.officeId || undefined });
+      if (initialData) await api.put(`/org/departments/${initialData.id}`, payload);
+      else await api.post('/org/departments', payload);
       onSuccess();
-    } catch (err: any) { alert(err.response?.data?.message || 'Failed'); }
+    } catch (err: any) { addToast('error', err.response?.data?.message || 'Failed'); }
     setLoading(false);
   };
 
   return (
     <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
       <div className="bg-surface-light border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <h2 className="text-lg font-bold text-text-primary mb-4">Create Department</h2>
+        <h2 className="text-lg font-bold text-text-primary mb-4">{initialData ? 'Edit' : 'Create'} Department</h2>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-sm text-text-secondary mb-1">Company *</label>
@@ -334,33 +431,31 @@ function CreateDepartmentModal({ companies, offices, employees, onClose, onSucce
             <InputField label="Name *" required value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
             <InputField label="Code" value={form.code} onChange={(v) => setForm({ ...form, code: v })} />
           </div>
-          <div>
-            <label className="block text-sm text-text-secondary mb-1">Department Head</label>
-            <select value={form.managerId} onChange={(e) => setForm({ ...form, managerId: e.target.value })}
-              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
-              <option value="">No Manager</option>
-              {employees.map(e => <option key={e.id} value={e.id}>{e.firstName} {e.lastName}</option>)}
-            </select>
-          </div>
-          <ModalActions loading={loading} onClose={onClose} label="Create Department" />
+          <ModalActions loading={loading} onClose={onClose} label={initialData ? 'Save Changes' : 'Create Department'} />
         </form>
       </div>
     </div>
   );
 }
 
-function CreateDesignationModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
-  const [form, setForm] = useState({ name: '', level: 5 });
+function CreateDesignationModal({ initialData, onClose, onSuccess }: { initialData?: any; onClose: () => void; onSuccess: () => void }) {
+  const [form, setForm] = useState(initialData || { name: '', level: 5 });
   const [loading, setLoading] = useState(false);
+  const { addToast } = useToast();
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault(); setLoading(true);
-    try { await api.post('/org/designations', form); onSuccess(); } catch (err: any) { alert(err.response?.data?.message || 'Failed'); }
+    try { 
+      const payload = stripNulls(form);
+      if (initialData) await api.put(`/org/designations/${initialData.id}`, payload);
+      else await api.post('/org/designations', payload); 
+      onSuccess(); 
+    } catch (err: any) { addToast('error', err.response?.data?.message || 'Failed'); }
     setLoading(false);
   };
   return (
     <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
       <div className="bg-surface-light border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <h2 className="text-lg font-bold text-text-primary mb-4">Create Designation</h2>
+        <h2 className="text-lg font-bold text-text-primary mb-4">{initialData ? 'Edit' : 'Create'} Designation</h2>
         <form onSubmit={handleSubmit} className="space-y-4">
           <InputField label="Name *" required value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
           <div>
@@ -368,25 +463,31 @@ function CreateDesignationModal({ onClose, onSuccess }: { onClose: () => void; o
             <input type="number" min={1} max={20} value={form.level} onChange={(e) => setForm({ ...form, level: parseInt(e.target.value) || 5 })}
               className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
           </div>
-          <ModalActions loading={loading} onClose={onClose} label="Create Designation" />
+          <ModalActions loading={loading} onClose={onClose} label={initialData ? 'Save Changes' : 'Create Designation'} />
         </form>
       </div>
     </div>
   );
 }
 
-function CreateHolidayGroupModal({ companies, onClose, onSuccess }: { companies: Company[]; onClose: () => void; onSuccess: () => void }) {
-  const [form, setForm] = useState({ name: '', description: '', companyId: companies.length === 1 ? companies[0].id : '' });
+function CreateHolidayGroupModal({ initialData, companies, onClose, onSuccess }: { initialData?: any; companies: Company[]; onClose: () => void; onSuccess: () => void }) {
+  const [form, setForm] = useState(initialData || { name: '', description: '', companyId: companies.length === 1 ? companies[0].id : '' });
   const [loading, setLoading] = useState(false);
+  const { addToast } = useToast();
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault(); setLoading(true);
-    try { await api.post('/org/holiday-groups', form); onSuccess(); } catch (err: any) { alert(err.response?.data?.message || 'Failed'); }
+    try { 
+      const payload = stripNulls(form);
+      if (initialData) await api.put(`/org/holiday-groups/${initialData.id}`, payload);
+      else await api.post('/org/holiday-groups', payload); 
+      onSuccess(); 
+    } catch (err: any) { addToast('error', err.response?.data?.message || 'Failed'); }
     setLoading(false);
   };
   return (
     <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
       <div className="bg-surface-light border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <h2 className="text-lg font-bold text-text-primary mb-4">Create Holiday Calendar</h2>
+        <h2 className="text-lg font-bold text-text-primary mb-4">{initialData ? 'Edit' : 'Create'} Holiday Calendar</h2>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-sm text-text-secondary mb-1">Company *</label>
@@ -398,40 +499,46 @@ function CreateHolidayGroupModal({ companies, onClose, onSuccess }: { companies:
           </div>
           <InputField label="Calendar Name *" required value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
           <InputField label="Description" value={form.description} onChange={(v) => setForm({ ...form, description: v })} />
-          <ModalActions loading={loading} onClose={onClose} label="Create Calendar" />
+          <ModalActions loading={loading} onClose={onClose} label={initialData ? 'Save Changes' : 'Create Calendar'} />
         </form>
       </div>
     </div>
   );
 }
 
-function CreateShiftModal({ companies, onClose, onSuccess }: { companies: Company[]; onClose: () => void; onSuccess: () => void }) {
-  const [form, setForm] = useState({
+function CreateShiftModal({ initialData, companies, onClose, onSuccess }: { initialData?: any; companies: Company[]; onClose: () => void; onSuccess: () => void }) {
+  const [form, setForm] = useState(initialData || {
     name: '', startTime: '09:00', endTime: '18:00',
     companyId: companies.length === 1 ? companies[0].id : '',
     workingDays: [1, 2, 3, 4, 5] as number[],
   });
   const [loading, setLoading] = useState(false);
+  const { addToast } = useToast();
 
   const toggleDay = (dayIndex: number) => {
-    setForm(prev => ({
+    setForm((prev: any) => ({
       ...prev,
       workingDays: prev.workingDays.includes(dayIndex)
-        ? prev.workingDays.filter(d => d !== dayIndex)
+        ? prev.workingDays.filter((d: number) => d !== dayIndex)
         : [...prev.workingDays, dayIndex].sort()
     }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault(); setLoading(true);
-    try { await api.post('/attendance/shifts', form); onSuccess(); } catch (err: any) { alert(err.response?.data?.message || 'Failed'); }
+    try { 
+      const payload = stripNulls(form);
+      if (initialData) await api.put(`/attendance/shifts/${initialData.id}`, payload);
+      else await api.post('/attendance/shifts', payload); 
+      onSuccess(); 
+    } catch (err: any) { addToast('error', err.response?.data?.message || 'Failed'); }
     setLoading(false);
   };
 
   return (
     <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
       <div className="bg-surface-light border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <h2 className="text-lg font-bold text-text-primary mb-4">Create Shift</h2>
+        <h2 className="text-lg font-bold text-text-primary mb-4">{initialData ? 'Edit' : 'Create'} Shift</h2>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-sm text-text-secondary mb-1">Company *</label>
@@ -472,7 +579,7 @@ function CreateShiftModal({ companies, onClose, onSuccess }: { companies: Compan
               })}
             </div>
           </div>
-          <ModalActions loading={loading} onClose={onClose} label="Create Shift" />
+          <ModalActions loading={loading} onClose={onClose} label={initialData ? 'Save Changes' : 'Create Shift'} />
         </form>
       </div>
     </div>
@@ -604,18 +711,24 @@ function ManageHolidayDatesModal({ group, onClose }: { group: any; onClose: () =
   );
 }
 
-function CreateAssetModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
-  const [form, setForm] = useState({ name: '', category: 'LAPTOP', serialNumber: '', condition: 'NEW', isAvailable: true });
+function CreateAssetModal({ initialData, onClose, onSuccess }: { initialData?: any; onClose: () => void; onSuccess: () => void }) {
+  const [form, setForm] = useState(initialData || { name: '', category: 'LAPTOP', serialNumber: '', condition: 'NEW', isAvailable: true });
   const [loading, setLoading] = useState(false);
+  const { addToast } = useToast();
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault(); setLoading(true);
-    try { await api.post('/assets', form); onSuccess(); } catch (err: any) { alert(err.response?.data?.message || 'Failed'); }
+    try { 
+      const payload = stripNulls(form);
+      if (initialData) await api.put(`/assets/${initialData.id}`, payload);
+      else await api.post('/assets', payload); 
+      onSuccess(); 
+    } catch (err: any) { addToast('error', err.response?.data?.message || 'Failed'); }
     setLoading(false);
   };
   return (
     <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
       <div className="bg-surface-light border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <h2 className="text-lg font-bold text-text-primary mb-4">Create Asset</h2>
+        <h2 className="text-lg font-bold text-text-primary mb-4">{initialData ? 'Edit' : 'Create'} Asset</h2>
         <form onSubmit={handleSubmit} className="space-y-4">
           <InputField label="Name *" required value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
           <InputField label="Serial Number" value={form.serialNumber} onChange={(v) => setForm({ ...form, serialNumber: v })} />
@@ -642,7 +755,7 @@ function CreateAssetModal({ onClose, onSuccess }: { onClose: () => void; onSucce
               </select>
             </div>
           </div>
-          <ModalActions loading={loading} onClose={onClose} label="Create Asset" />
+          <ModalActions loading={loading} onClose={onClose} label={initialData ? 'Save Changes' : 'Create Asset'} />
         </form>
       </div>
     </div>
@@ -666,8 +779,53 @@ function ModalActions({ loading, onClose, label }: { loading: boolean; onClose: 
     <div className="flex justify-end gap-3 pt-2">
       <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-text-secondary border border-border rounded-lg hover:bg-surface-hover">Cancel</button>
       <button type="submit" disabled={loading} className="px-4 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-500 disabled:opacity-50">
-        {loading ? 'Creating...' : label}
+        {loading ? 'Saving...' : label}
       </button>
+    </div>
+  );
+}
+
+export function ActionMenu({ onEdit, onDelete }: { onEdit: () => void; onDelete: () => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative" onClick={(e) => e.stopPropagation()}>
+      <button onClick={() => setOpen(!open)} className="p-1 rounded-md text-text-muted hover:bg-surface-hover hover:text-text-primary transition-colors">
+        <MoreVertical size={16} />
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
+          <div className="absolute right-0 top-full mt-1 w-32 bg-surface border border-border rounded-lg shadow-xl z-20 py-1 overflow-hidden">
+            <button onClick={() => { setOpen(false); onEdit(); }} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-text-secondary hover:bg-surface-hover hover:text-text-primary text-left transition-colors">
+              <Edit2 size={14} /> Edit
+            </button>
+            <button onClick={() => { setOpen(false); onDelete(); }} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-red-400 hover:bg-red-500/10 text-left transition-colors">
+              <Trash2 size={14} /> Delete
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+export function DeleteConfirmationModal({ title, message, onConfirm, onClose }: { title: string; message: string; onConfirm: () => void; onClose: () => void }) {
+  const [loading, setLoading] = useState(false);
+  return (
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-sm p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center gap-3 mb-3 text-red-400">
+          <AlertTriangle size={24} />
+          <h2 className="text-lg font-bold text-text-primary">{title}</h2>
+        </div>
+        <p className="text-sm text-text-secondary mb-6">{message}</p>
+        <div className="flex justify-end gap-3">
+          <button onClick={onClose} className="px-4 py-2 text-sm text-text-secondary hover:text-text-primary hover:bg-surface-hover rounded-lg transition-colors">Cancel</button>
+          <button onClick={async () => { setLoading(true); await onConfirm(); setLoading(false); }} disabled={loading} className="px-4 py-2 text-sm bg-red-500/10 text-red-500 hover:bg-red-500/20 rounded-lg transition-colors disabled:opacity-50 font-medium">
+            {loading ? 'Deleting...' : 'Delete'}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

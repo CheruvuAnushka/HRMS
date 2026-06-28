@@ -51,6 +51,13 @@ export const orgService = {
   },
 
   async deleteCompany(tenantId: string, id: string) {
+    const offices = await prisma.office.count({ where: { companyId: id, isActive: true } });
+    const depts = await prisma.department.count({ where: { companyId: id, isActive: true } });
+    const emps = await prisma.employee.count({ where: { primaryCompanyId: id, isActive: true } });
+    
+    if (offices > 0 || depts > 0 || emps > 0) {
+      throw new ConflictError(`Cannot delete company. It has ${offices} active office(s), ${depts} active department(s), and ${emps} active employee(s) connected to it.`);
+    }
     return prisma.company.update({ where: { id }, data: { isActive: false } });
   },
 
@@ -101,6 +108,12 @@ export const orgService = {
   },
 
   async deleteOffice(tenantId: string, id: string) {
+    const depts = await prisma.department.count({ where: { officeId: id, isActive: true } });
+    const emps = await prisma.employee.count({ where: { officeId: id, isActive: true } });
+    
+    if (depts > 0 || emps > 0) {
+      throw new ConflictError(`Cannot delete office. It has ${depts} active department(s) and ${emps} active employee(s) connected to it.`);
+    }
     return prisma.office.update({ where: { id }, data: { isActive: false } });
   },
 
@@ -140,6 +153,11 @@ export const orgService = {
   },
 
   async deleteDepartment(tenantId: string, id: string) {
+    const emps = await prisma.employee.count({ where: { departmentId: id, isActive: true } });
+    
+    if (emps > 0) {
+      throw new ConflictError(`Cannot delete department. It has ${emps} active employee(s) connected to it.`);
+    }
     return prisma.department.update({ where: { id }, data: { isActive: false } });
   },
 
@@ -159,6 +177,11 @@ export const orgService = {
   },
 
   async deleteDesignation(tenantId: string, id: string) {
+    const emps = await prisma.employee.count({ where: { designationId: id, isActive: true } });
+    
+    if (emps > 0) {
+      throw new ConflictError(`Cannot delete designation. It has ${emps} active employee(s) connected to it.`);
+    }
     return prisma.designation.update({ where: { id }, data: { isActive: false } });
   },
 

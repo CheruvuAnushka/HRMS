@@ -53,6 +53,15 @@ router.put('/shifts/:id', requirePermission('attendance:manage'), async (req, re
   sendSuccess(res, shift);
 });
 
+router.delete('/shifts/:id', requirePermission('attendance:manage'), async (req, res) => {
+  const emps = await prisma.employee.count({ where: { currentShiftId: req.params.id, isActive: true } });
+  if (emps > 0) {
+    return res.status(409).json({ success: false, message: `Cannot delete shift. It is assigned to ${emps} active employee(s).` });
+  }
+  await prisma.shift.update({ where: { id: req.params.id }, data: { isActive: false } });
+  sendSuccess(res, null, 200, 'Shift deactivated');
+});
+
 // ─── SHIFT ASSIGNMENTS ──────────────────────
 
 router.post('/shift-assignments', requirePermission('attendance:manage'), async (req, res) => {

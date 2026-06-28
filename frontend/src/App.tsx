@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { useAuthStore } from './stores/authStore';
+import { ToastProvider } from './contexts/ToastContext';
 
 import AppLayout from './components/layout/AppLayout';
 import ProtectedRoute from './components/layout/ProtectedRoute';
@@ -82,7 +83,8 @@ function AuthLoader({
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
+      <ToastProvider>
+        <BrowserRouter>
         <AuthLoader>
           <Suspense fallback={
             <div className="min-h-screen flex items-center justify-center bg-surface">
@@ -220,6 +222,7 @@ export default function App() {
           </Suspense>
         </AuthLoader>
       </BrowserRouter>
+      </ToastProvider>
     </QueryClientProvider>
   );
 }

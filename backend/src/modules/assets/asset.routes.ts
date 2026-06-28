@@ -40,6 +40,11 @@ router.put('/:id', requirePermission('asset:manage'), async (req, res) => {
   sendSuccess(res, asset);
 });
 
+router.delete('/:id', requirePermission('asset:manage'), async (req, res) => {
+  await prisma.asset.delete({ where: { id: req.params.id } });
+  sendSuccess(res, null, 200, 'Asset deleted');
+});
+
 // ─── EMPLOYEE ASSETS ────────────────────────
 
 router.post('/assign', requirePermission('asset:manage'), async (req, res) => {

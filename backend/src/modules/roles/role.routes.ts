@@ -12,23 +12,22 @@ router.use(authenticate, loadPermissions);
 
 // All available permission strings
 const ALL_PERMISSIONS = [
-  'tenant:manage',
-  'company:create', 'company:edit', 'company:delete',
-  'office:create', 'office:edit', 'office:delete',
-  'department:create', 'department:edit', 'department:delete',
-  'designation:create', 'designation:edit', 'designation:delete',
-  'employee:create', 'employee:edit', 'employee:transfer', 'employee:exit',
-  'leave:manage', 'leave:approve',
-  'attendance:manage', 'attendance:approve',
-  'holiday:manage',
-  'recruitment:manage',
-  'payroll:manage', 'salary:view',
+  'asset:manage', 'attendance:approve', 'attendance:manage', 'audit:view',
+  'company:create', 'company:delete', 'company:edit',
+  'department:create', 'department:delete', 'department:edit',
+  'designation:create', 'designation:delete', 'designation:edit',
   'document:delete',
-  'asset:manage',
-  'travel:approve', 'expense:manage', 'expense:approve',
-  'performance:manage',
-  'audit:view',
+  'employee:create', 'employee:edit', 'employee:exit', 'employee:transfer', 'employee:view',
+  'expense:approve', 'expense:manage',
+  'holiday:manage',
+  'leave:approve', 'leave:manage',
+  'office:create', 'office:delete', 'office:edit',
   'onboarding:manage',
+  'payroll:manage', 'salary:manage_structure', 'salary:process', 'salary:view',
+  'performance:manage',
+  'recruitment:manage',
+  'tenant:manage',
+  'travel:approve'
 ];
 
 // ─── SCHEMAS ─────────────────────────────────
