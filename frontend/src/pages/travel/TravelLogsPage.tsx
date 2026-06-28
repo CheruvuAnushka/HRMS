@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Plane, Plus, Search, Check, X, MapPin, Navigation } from 'lucide-react';
+import { Plus, Check, X, MapPin, Navigation } from 'lucide-react';
 import api from "../../services/api";
 
 
@@ -7,11 +7,9 @@ export default function TravelLogsPage() {
   const [logs, setLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
-  const [currentUser, setCurrentUser] = useState<any>(null);
-
   useEffect(() => {
     fetchLogs();
-    api.get('/auth/me').then(res => setCurrentUser(res.data.data)).catch(() => {});
+    api.get('/auth/me').catch(() => {});
   }, []);
 
   const fetchLogs = async () => {

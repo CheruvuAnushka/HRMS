@@ -1,13 +1,13 @@
 import { useState, useEffect } from 'react';
 import api from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
-import { LogOut, Check, X } from 'lucide-react';
+import { Check, X } from 'lucide-react';
 
 export default function ExitRequestsPage() {
   const [requests, setRequests] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const { user } = useAuthStore();
-  const isHR = user?.role?.isSuperHR || false;
+  const isHR = user?.roles?.some(r => r.isSuperHR) || false;
 
   useEffect(() => {
     fetchRequests();
