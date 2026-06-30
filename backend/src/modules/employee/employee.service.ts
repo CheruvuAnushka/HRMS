@@ -395,13 +395,19 @@ export const employeeService = {
       }
     }
 
-    return prisma.exitRequest.findMany({
+    const requests = await prisma.exitRequest.findMany({
       where,
-      include: {
-        employee: { select: { id: true, firstName: true, lastName: true, employeeCode: true } }
-      },
       orderBy: { createdAt: 'desc' }
     });
+
+    for (const req of requests) {
+      const emp = await prisma.employee.findUnique({
+        where: { id: req.employeeId },
+        select: { id: true, firstName: true, lastName: true, employeeCode: true }
+      });
+      (req as any).employee = emp;
+    }
+    return requests;
   },
 
   async updateExitRequestStatus(tenantId: string, requestId: string, statusType: 'MANAGER' | 'HR', status: any, changedBy: string) {

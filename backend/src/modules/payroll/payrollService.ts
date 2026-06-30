@@ -64,7 +64,7 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
     const leaves = await prisma.leaveApplication.findMany({
       where: {
         employeeId: emp.id,
-        workflowStatus: 'APPROVED',
+        workflowStatus: { in: ['COMPLETED', 'HR_APPROVED'] },
         startDate: { lte: endDate },
         endDate: { gte: startDate }
       },
@@ -173,12 +173,12 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
     const travelLogs = await prisma.travelLog.findMany({
       where: {
         employeeId: emp.id,
-        status: 'APPROVED',
+        workflowStatus: 'COMPLETED',
         date: { gte: startDate, lte: endDate }
       }
     });
     let totalKm = 0;
-    for (const t of travelLogs) totalKm += (t.distanceKm || 0);
+    for (const t of travelLogs) totalKm += (t.totalKm || 0);
 
     const perKmRate = emp.perKmRate ? parseFloat(emp.perKmRate.toString()) : 0;
     if (totalKm > 0 && perKmRate > 0) {
