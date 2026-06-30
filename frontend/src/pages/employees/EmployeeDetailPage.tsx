@@ -21,7 +21,7 @@ export default function EmployeeDetailPage() {
   const [showEdit, setShowEdit] = useState(false);
   const [showLeave, setShowLeave] = useState(false);
   const [showSalary, setShowSalary] = useState(false);
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'profile_info' | 'documents' | 'assets' | 'history'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'profile_info' | 'documents' | 'assets' | 'history' | 'attendance_history'>('dashboard');
   
   const [showExitModal, setShowExitModal] = useState(false);
   const [exitReason, setExitReason] = useState('');
@@ -129,7 +129,8 @@ export default function EmployeeDetailPage() {
     { id: 'profile_info', label: 'Profile Info' },
     { id: 'documents', label: 'Documents' },
     { id: 'assets', label: 'Assets' },
-    { id: 'history', label: 'History' },
+    { id: 'attendance_history', label: 'Attendance History' },
+    { id: 'history', label: 'Change Log' },
   ];
 
   return (
@@ -722,6 +723,7 @@ export default function EmployeeDetailPage() {
 
         {activeTab === 'documents' && <EmployeeDocumentsTab employeeId={employee.id} />}
         {activeTab === 'assets' && <EmployeeAssetsTab employeeId={employee.id} />}
+        {activeTab === 'attendance_history' && <AttendanceHistoryTab employeeId={employee.id} />}
         {activeTab === 'history' && <EmployeeHistoryTab employeeId={employee.id} />}
       </div>
 
@@ -1425,6 +1427,159 @@ function AssignSalaryModal({ employeeId, onClose, onSuccess }: { employeeId: str
             </div>
           </form>
         )}
+      </div>
+    </div>
+  );
+}
+
+// ─── ATTENDANCE HISTORY TAB ─────────────────
+
+function AttendanceHistoryTab({ employeeId }: { employeeId: string }) {
+  const navigate = useNavigate();
+  const [records, setRecords] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [month, setMonth] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  });
+
+  useEffect(() => {
+    setLoading(true);
+    const [year, m] = month.split('-').map(Number);
+    const startDate = new Date(year, m - 1, 1).toISOString().split('T')[0];
+    const endDate = new Date(year, m, 0).toISOString().split('T')[0];
+    api.get('/attendance', {
+      params: { employeeId, startDate, endDate, pageSize: 100 }
+    })
+      .then(res => setRecords(res.data.data || []))
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, [employeeId, month]);
+
+  const present = records.filter(r => r.status === 'PRESENT').length;
+  const absent = records.filter(r => r.status === 'ABSENT').length;
+  const halfDay = records.filter(r => r.status === 'HALF_DAY').length;
+  const onLeave = records.filter(r => r.status === 'ON_LEAVE').length;
+
+  const statusColors: Record<string, string> = {
+    PRESENT: 'bg-green-500/20 text-green-400 border-green-500/30',
+    ABSENT: 'bg-red-500/20 text-red-400 border-red-500/30',
+    HALF_DAY: 'bg-yellow-500/20 text-yellow-400 border-yellow-500/30',
+    ON_LEAVE: 'bg-blue-500/20 text-blue-400 border-blue-500/30',
+    HOLIDAY: 'bg-purple-500/20 text-purple-400 border-purple-500/30',
+  };
+
+  const totalHours = records.reduce((sum, r) => sum + (r.workingHours || 0), 0);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <h3 className="text-lg font-bold text-text-primary flex items-center gap-2">
+          <Clock size={18} className="text-primary-500" /> Attendance History
+        </h3>
+        <input
+          type="month"
+          value={month}
+          onChange={e => setMonth(e.target.value)}
+          className="px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+        />
+      </div>
+
+      {/* Summary Stats */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        {[
+          { label: 'Present', count: present, color: 'text-green-400' },
+          { label: 'Absent', count: absent, color: 'text-red-400' },
+          { label: 'Half Day', count: halfDay, color: 'text-yellow-400' },
+          { label: 'On Leave', count: onLeave, color: 'text-blue-400' },
+        ].map(s => (
+          <div key={s.label} className="bg-surface-card border border-border rounded-xl p-4 text-center">
+            <p className={`text-2xl font-bold ${s.color}`}>{s.count}</p>
+            <p className="text-xs text-text-muted mt-1">{s.label}</p>
+          </div>
+        ))}
+      </div>
+
+      <div className="bg-surface-card border border-border rounded-xl p-3 flex items-center justify-between">
+        <span className="text-sm text-text-secondary">Total Working Hours This Month</span>
+        <span className="text-sm font-bold text-primary-400">{totalHours.toFixed(1)} hrs</span>
+      </div>
+
+      {/* Records Table */}
+      <div className="bg-surface-card border border-border rounded-xl overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full">
+            <thead>
+              <tr className="border-b border-border">
+                {['Date', 'Day', 'Status', 'Check In', 'Check Out', 'Hours', 'Late', 'Location'].map(h => (
+                  <th key={h} className="text-left px-4 py-3 text-xs font-medium text-text-muted uppercase whitespace-nowrap">{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                Array.from({ length: 5 }).map((_, i) => (
+                  <tr key={i} className="border-b border-border">
+                    {Array.from({ length: 8 }).map((_, j) => (
+                      <td key={j} className="px-4 py-3">
+                        <div className="h-4 bg-surface-lighter rounded animate-pulse w-16" />
+                      </td>
+                    ))}
+                  </tr>
+                ))
+              ) : records.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="text-center py-12 text-text-muted">
+                    No attendance records for this month
+                  </td>
+                </tr>
+              ) : records.map(att => (
+                <tr
+                  key={att.id}
+                  onClick={() => navigate(`/attendance/${att.id}`)}
+                  className="border-b border-border hover:bg-surface-hover transition-colors cursor-pointer"
+                >
+                  <td className="px-4 py-3 text-sm text-text-primary whitespace-nowrap">
+                    {new Date(att.date).toLocaleDateString('en', { day: '2-digit', month: 'short', year: 'numeric' })}
+                  </td>
+                  <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">
+                    {new Date(att.date).toLocaleDateString('en', { weekday: 'short' })}
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap">
+                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold border ${statusColors[att.status] || 'bg-surface text-text-muted border-border'}`}>
+                      {att.status?.replace('_', ' ')}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">
+                    {att.checkInTime ? new Date(att.checkInTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : '—'}
+                  </td>
+                  <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">
+                    {att.checkOutTime ? new Date(att.checkOutTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : '—'}
+                  </td>
+                  <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">
+                    {att.workingHours ? `${att.workingHours}h` : att.totalTimerSec ? `${(att.totalTimerSec / 3600).toFixed(1)}h` : '—'}
+                  </td>
+                  <td className="px-4 py-3 text-sm whitespace-nowrap">
+                    {att.lateMinutes && att.lateMinutes > 0 ? (
+                      <span className="text-yellow-400">{att.lateMinutes}m late</span>
+                    ) : (
+                      <span className="text-green-400 text-xs">On time</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-sm whitespace-nowrap">
+                    {att.checkInLat && att.checkInLng ? (
+                      <span className="flex items-center gap-1 text-primary-400 text-xs">
+                        <MapPin size={12} /> GPS
+                      </span>
+                    ) : (
+                      <span className="text-text-muted text-xs">—</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );
