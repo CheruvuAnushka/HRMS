@@ -1003,7 +1003,20 @@ function EditEmployeeModal({ employee, onClose, onSuccess }: { employee: any; on
                   </div>
                   <div className="col-span-2">
                     <label className="block text-xs text-text-muted mb-1">Resume Upload</label>
-                    <input type="file" className="w-full px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary-500 file:mr-2 file:py-0.5 file:px-2 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100" />
+                    <input type="file" onChange={async (e) => {
+                      if (!e.target.files || !e.target.files[0]) return;
+                      const file = e.target.files[0];
+                      const formData = new FormData();
+                      formData.append('file', file);
+                      formData.append('employeeId', employee.id);
+                      formData.append('documentType', 'OTHER');
+                      try {
+                        await api.post('/documents', formData, { headers: { 'Content-Type': 'multipart/form-data' }});
+                        alert('Document uploaded successfully. It is now visible in the Documents tab.');
+                      } catch (err) {
+                        alert('Document upload failed');
+                      }
+                    }} className="w-full px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary-500 file:mr-2 file:py-0.5 file:px-2 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100" />
                   </div>
                 </div>
               </section>
