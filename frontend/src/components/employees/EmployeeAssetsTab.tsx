@@ -31,8 +31,8 @@ export default function EmployeeAssetsTab({ employeeId }: { employeeId: string }
 
   const handleOpenAssign = () => {
     api.get('/assets?isAvailable=true&pageSize=1000').then(res => {
-      // Filter for GOOD condition
-      const goodAssets = (res.data.data || []).filter((a: any) => a.condition === 'GOOD');
+      // Filter for NEW, GOOD, FAIR condition
+      const goodAssets = (res.data.data || []).filter((a: any) => ['NEW', 'GOOD', 'FAIR'].includes(a.condition));
       setAvailableAssets(goodAssets);
       setShowAssignModal(true);
     });
@@ -123,7 +123,7 @@ export default function EmployeeAssetsTab({ employeeId }: { employeeId: string }
             <h3 className="text-lg font-bold mb-4">Assign Asset</h3>
             <div className="space-y-4">
               <div>
-                <label className="block text-sm text-text-secondary mb-1">Select Asset (Only GOOD condition)</label>
+                <label className="block text-sm text-text-secondary mb-1">Select Asset (Only NEW, GOOD, FAIR condition)</label>
                 <select value={selectedAssetId} onChange={e => setSelectedAssetId(e.target.value)} className="w-full px-3 py-2 border border-border rounded-lg bg-surface">
                   <option value="">-- Select Asset --</option>
                   {availableAssets.map(a => <option key={a.id} value={a.id}>{a.name} ({a.serialNumber})</option>)}

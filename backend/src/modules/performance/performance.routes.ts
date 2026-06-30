@@ -166,11 +166,19 @@ router.get('/goals', async (req, res) => {
   if (req.query.reviewId) where.reviewId = req.query.reviewId;
   if (req.query.status) where.status = req.query.status;
 
-  // Non-managers: only own goals
-  const isManager = (req as any).permissions?.isSuperHR || (req as any).permissions?.permissions?.includes('performance:manage');
+  // Non-managers: only own goals and direct reports' goals
+  const perms = (req as any).permissions;
+  const isManager = perms?.isSuperHR || perms?.permissions?.includes('performance:manage');
   if (!isManager) {
     const me = await prisma.employee.findUnique({ where: { userId: req.user!.userId } });
-    where.employeeId = me?.id;
+    if (me) {
+      where.OR = [
+        { employeeId: me.id },
+        { employee: { reportingManagerId: me.id } }
+      ];
+    } else {
+      where.employeeId = 'NO_ACCESS';
+    }
   }
 
   const goals = await prisma.goal.findMany({

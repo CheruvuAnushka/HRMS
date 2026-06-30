@@ -39,7 +39,7 @@ const createLogSchema = z.object({
   toLocation: z.string().min(1),
   startKm: z.number().min(0),
   endKm: z.number().min(0),
-  purpose: z.string().optional(),
+  purpose: z.string().nullable().optional().or(z.literal("")),
   startPhotoUrl: z.string().min(1, "Start photo is required"),
   endPhotoUrl: z.string().min(1, "End photo is required"),
 });

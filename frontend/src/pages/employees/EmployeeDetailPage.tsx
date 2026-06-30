@@ -865,7 +865,7 @@ function EditEmployeeModal({ employee, onClose, onSuccess }: { employee: any; on
     api.get('/org/designations?pageSize=100').then(res => setDesignations(res.data.data || []));
     api.get('/users?pageSize=1000').then(res => {
       const validUsers = (res.data.data || []).filter((u: any) => 
-        !u.userRoles?.some((ur: any) => ur.role?.isSuperHR || ur.role?.name === 'Super Admin' || ur.role?.name === 'SuperAdmin') &&
+        !u.userRoles?.some((ur: any) => ur.role?.name === 'Super Admin' || ur.role?.name === 'SuperAdmin') &&
         (!u.employee || u.id === employee.userId)
       );
       setUsers(validUsers);
