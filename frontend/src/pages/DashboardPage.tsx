@@ -222,14 +222,18 @@ export default function DashboardPage() {
             </div>
           )}
 
-          {/* Check In Widget (Only for employees) */}
+          {/* Employee-Specific Widgets */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6">
-             <div className="lg:col-span-1">
-               <CheckInWidget />
-             </div>
-             <div className="lg:col-span-1">
-               <PersonalStatsWidget />
-             </div>
+             {user?.employee && (
+               <>
+                 <div className="lg:col-span-1">
+                   <CheckInWidget />
+                 </div>
+                 <div className="lg:col-span-1">
+                   <PersonalStatsWidget />
+                 </div>
+               </>
+             )}
              <div className="lg:col-span-1">
                {stats?.upcomingHolidays && stats.upcomingHolidays.length > 0 && (
                  <div className="bg-surface-card border border-border rounded-xl p-6 h-full shadow-sm hover:shadow-md transition-all">
