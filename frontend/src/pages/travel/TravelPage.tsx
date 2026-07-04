@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
-import { Plane, FileText, Users, Plus, Clock, CheckCircle, XCircle, AlertCircle } from 'lucide-react';
+import { Plane, FileText, Users, Plus, Clock, CheckCircle, XCircle, AlertCircle, Paperclip, X } from 'lucide-react';
 
 type Tab = 'my-applications' | 'team-applications';
 
@@ -81,7 +81,7 @@ function MyApplicationsTab() {
       <table className="w-full">
         <thead>
           <tr className="border-b border-border">
-            {['Destination', 'Dates', 'Purpose', 'Mode', 'Estimated Cost', 'Advance', 'Status'].map(h => (
+            {['Destination', 'Dates', 'Purpose', 'Project / Lead', 'Mode', 'Est. Cost', 'Status'].map(h => (
               <th key={h} className="text-left px-4 py-3 text-xs font-medium text-text-muted uppercase">{h}</th>
             ))}
           </tr>
@@ -93,10 +93,10 @@ function MyApplicationsTab() {
               className="border-b border-border hover:bg-surface-hover transition-colors cursor-pointer">
               <td className="px-4 py-3 text-sm font-medium text-text-primary">{app.destination}</td>
               <td className="px-4 py-3 text-sm text-text-secondary">{new Date(app.travelStartDate).toLocaleDateString('en', { day: '2-digit', month: 'short' })} – {new Date(app.travelEndDate).toLocaleDateString('en', { day: '2-digit', month: 'short' })}</td>
-              <td className="px-4 py-3 text-sm text-text-secondary truncate max-w-[150px]">{app.purpose}</td>
+              <td className="px-4 py-3 text-sm text-text-secondary truncate max-w-[120px]">{app.purpose}</td>
+              <td className="px-4 py-3 text-sm text-text-secondary">{app.projectLead || '—'}</td>
               <td className="px-4 py-3 text-sm text-text-secondary">{app.travelMode}</td>
-              <td className="px-4 py-3 text-sm text-text-secondary">{app.estimatedCost ? `$${app.estimatedCost}` : '—'}</td>
-              <td className="px-4 py-3 text-sm text-text-secondary">{app.advanceRequested ? `$${app.advanceRequested}` : '—'}</td>
+              <td className="px-4 py-3 text-sm text-text-secondary">{app.estimatedCost ? `₹${Number(app.estimatedCost).toLocaleString('en-IN')}` : '—'}</td>
               <td className="px-4 py-3"><WorkflowBadge status={app.workflowStatus} /></td>
             </tr>
           ))}
@@ -138,12 +138,12 @@ function TeamApplicationsTab({ isHR }: { isHR: boolean }) {
   return (
     <div className="space-y-4">
       <div className="flex gap-2">
-        {['', 'SUBMITTED', 'MANAGER_APPROVED', 'HR_APPROVED', 'REJECTED'].map(s => (
+        {['', 'SUBMITTED', 'RM_APPROVED', 'HR_APPROVED', 'COMPLETED', 'REJECTED'].map(s => (
           <button key={s} onClick={() => setFilter(s)}
             className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
               filter === s ? 'bg-primary-600 text-white' : 'bg-surface border border-border text-text-secondary hover:bg-surface-hover'
             }`}>
-            {s ? s.replace('_', ' ') : 'All'}
+            {s ? s.replace(/_/g, ' ') : 'All'}
           </button>
         ))}
       </div>
@@ -160,7 +160,7 @@ function TeamApplicationsTab({ isHR }: { isHR: boolean }) {
           <table className="w-full">
             <thead>
               <tr className="border-b border-border">
-                {['Employee', 'Destination', 'Dates', 'Purpose', 'Status', 'Actions'].map(h => (
+                {['Employee', 'Destination', 'Purpose', 'Project / Lead', 'Status', 'Actions'].map(h => (
                   <th key={h} className="text-left px-4 py-3 text-xs font-medium text-text-muted uppercase">{h}</th>
                 ))}
               </tr>
@@ -176,15 +176,17 @@ function TeamApplicationsTab({ isHR }: { isHR: boolean }) {
                     onClick={() => navigate(`/travel-requests/${app.id}`)}>
                     {app.destination}
                   </td>
+                  <td className="px-4 py-3 text-sm text-text-secondary truncate max-w-[130px]">{app.purpose}</td>
                   <td className="px-4 py-3 text-sm text-text-secondary">
-                    {new Date(app.travelStartDate).toLocaleDateString('en', { day: '2-digit', month: 'short' })} – {new Date(app.travelEndDate).toLocaleDateString('en', { day: '2-digit', month: 'short' })}
+                    {app.projectLead ? (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs bg-primary-500/10 text-primary-400 border border-primary-500/20">{app.projectLead}</span>
+                    ) : '—'}
                   </td>
-                  <td className="px-4 py-3 text-sm text-text-secondary truncate max-w-[150px]">{app.purpose}</td>
                   <td className="px-4 py-3"><WorkflowBadge status={app.workflowStatus} /></td>
                   <td className="px-4 py-3">
-                    {((app.workflowStatus === 'SUBMITTED' && !isHR) || (app.workflowStatus === 'MANAGER_APPROVED' && isHR) || (app.workflowStatus === 'SUBMITTED' && isHR)) ? (
+                    {((app.workflowStatus === 'SUBMITTED' && !isHR) || (app.workflowStatus === 'RM_APPROVED' && isHR) || (app.workflowStatus === 'SUBMITTED' && isHR)) ? (
                       <div className="flex gap-1.5">
-                        <button onClick={() => handleAction(app.id, isHR ? 'HR_APPROVED' : 'MANAGER_APPROVED')}
+                        <button onClick={() => handleAction(app.id, isHR ? 'HR_APPROVED' : 'RM_APPROVED')}
                           className="p-1.5 rounded-lg bg-green-500/10 text-green-400 hover:bg-green-500/20" title="Approve">
                           <CheckCircle size={16} />
                         </button>
@@ -194,7 +196,7 @@ function TeamApplicationsTab({ isHR }: { isHR: boolean }) {
                         </button>
                       </div>
                     ) : null}
-                    {app.workflowStatus === 'HR_APPROVED' && <span className="text-xs text-green-400">Approved</span>}
+                    {(app.workflowStatus === 'HR_APPROVED' || app.workflowStatus === 'COMPLETED') && <span className="text-xs text-green-400">Approved</span>}
                     {app.workflowStatus === 'REJECTED' && <span className="text-xs text-red-400">Rejected</span>}
                   </td>
                 </tr>
@@ -213,6 +215,7 @@ function ApplyTravelModal({ onClose, onSuccess }: { onClose: () => void; onSucce
   const [form, setForm] = useState({
     purpose: '',
     destination: '',
+    projectLead: '',
     travelMode: 'Flight',
     travelStartDate: '',
     travelEndDate: '',
@@ -221,12 +224,30 @@ function ApplyTravelModal({ onClose, onSuccess }: { onClose: () => void; onSucce
     advanceRequested: '',
   });
   const [loading, setLoading] = useState(false);
+  const [attachmentUrls, setAttachmentUrls] = useState<string[]>([]);
+  const [uploadingAttachments, setUploadingAttachments] = useState(false);
+
+  const handleAttachmentUpload = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setUploadingAttachments(true);
+    const urls: string[] = [];
+    for (const file of Array.from(files)) {
+      const formData = new FormData();
+      formData.append('file', file);
+      try {
+        const res = await api.post('/travel-expense/upload', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
+        urls.push(res.data.data.url);
+      } catch { /* skip */ }
+    }
+    setAttachmentUrls(prev => [...prev, ...urls]);
+    setUploadingAttachments(false);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     try {
-      const payload: any = { ...form };
+      const payload: any = { ...form, attachmentUrls };
       if (payload.estimatedCost) payload.estimatedCost = parseFloat(payload.estimatedCost);
       if (payload.advanceRequested) payload.advanceRequested = parseFloat(payload.advanceRequested);
       await api.post('/travel-expense/travel-requests', payload);
@@ -265,6 +286,12 @@ function ApplyTravelModal({ onClose, onSuccess }: { onClose: () => void; onSucce
             <input required type="text" value={form.purpose} onChange={e => setForm({ ...form, purpose: e.target.value })}
               className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
           </div>
+          <div>
+            <label className="block text-xs text-text-muted mb-1">Project / Lead <span className="text-text-muted font-normal">(project name, enquiry no., or client name)</span></label>
+            <input type="text" value={form.projectLead} onChange={e => setForm({ ...form, projectLead: e.target.value })}
+              placeholder="e.g. Project Alpha, ENQ-2024-001, ABC Corp"
+              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+          </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-xs text-text-muted mb-1">Start Date *</label>
@@ -291,18 +318,26 @@ function ApplyTravelModal({ onClose, onSuccess }: { onClose: () => void; onSucce
                 className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
             </div>
           </div>
+          {/* Attachments */}
           <div>
-            <label className="block text-xs text-text-muted mb-1">Description</label>
-            <textarea value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} rows={2}
-              placeholder="Travel details..."
-              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none resize-none" />
+            <label className="block text-xs text-text-muted mb-1">Attachments (optional)</label>
+            <div className="flex flex-wrap gap-2 items-center">
+              {attachmentUrls.map((url, i) => (
+                <div key={i} className="flex items-center gap-1 bg-primary-600/10 border border-primary-500/30 rounded-lg px-2 py-1 text-xs text-primary-400">
+                  <Paperclip size={12} />
+                  <a href={url} target="_blank" rel="noopener noreferrer" className="underline max-w-[120px] truncate">{url.split('/').pop()}</a>
+                  <button type="button" onClick={() => setAttachmentUrls(u => u.filter((_, j) => j !== i))} className="text-red-400 hover:text-red-300 ml-1"><X size={10} /></button>
+                </div>
+              ))}
+              <label className={`cursor-pointer flex items-center gap-1 text-xs px-3 py-1 rounded-lg border border-dashed border-border text-text-muted hover:border-primary-500 hover:text-primary-400 transition-colors ${uploadingAttachments ? 'opacity-50 cursor-not-allowed' : ''}`}>
+                <Paperclip size={12} />
+                {uploadingAttachments ? 'Uploading...' : 'Attach Files'}
+                <input type="file" multiple accept="image/*,.pdf,.doc,.docx" className="hidden" disabled={uploadingAttachments}
+                  onChange={e => handleAttachmentUpload(e.target.files)} />
+              </label>
+            </div>
           </div>
-          <div className="flex justify-end gap-3 pt-2">
-            <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-text-secondary border border-border rounded-lg hover:bg-surface-hover">Cancel</button>
-            <button type="submit" disabled={loading} className="px-4 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-500 disabled:opacity-50 font-medium">
-              {loading ? 'Submitting...' : 'Submit Request'}
-            </button>
-          </div>
+          <div className="flex justify-end gap-3 pt-2"><button type="button" onClick={onClose} className="px-4 py-2 text-sm text-text-secondary border border-border rounded-lg hover:bg-surface-hover">Cancel</button><button type="submit" disabled={loading || uploadingAttachments} className="px-4 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-500 disabled:opacity-50 font-medium">{loading ? 'Submitting...' : 'Submit Request'}</button></div>
         </form>
       </div>
     </div>
@@ -314,8 +349,9 @@ function ApplyTravelModal({ onClose, onSuccess }: { onClose: () => void; onSucce
 const workflowConfig: Record<string, { bg: string; text: string; icon: any }> = {
   DRAFT: { bg: 'bg-gray-500/15', text: 'text-gray-400', icon: AlertCircle },
   SUBMITTED: { bg: 'bg-blue-500/15', text: 'text-blue-400', icon: Clock },
-  MANAGER_APPROVED: { bg: 'bg-yellow-500/15', text: 'text-yellow-400', icon: CheckCircle },
+  RM_APPROVED: { bg: 'bg-yellow-500/15', text: 'text-yellow-400', icon: CheckCircle },
   HR_APPROVED: { bg: 'bg-green-500/15', text: 'text-green-400', icon: CheckCircle },
+  COMPLETED: { bg: 'bg-green-500/15', text: 'text-green-400', icon: CheckCircle },
   REJECTED: { bg: 'bg-red-500/15', text: 'text-red-400', icon: XCircle },
 };
 
@@ -324,7 +360,7 @@ function WorkflowBadge({ status }: { status: string }) {
   const Icon = cfg.icon;
   return (
     <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium ${cfg.bg} ${cfg.text}`}>
-      <Icon size={12} /> {status?.replace('_', ' ')}
+      <Icon size={12} /> {status?.replace(/_/g, ' ')}
     </span>
   );
 }

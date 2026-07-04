@@ -1,0 +1,405 @@
+import { useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import api from '../../services/api';
+import { useAuthStore } from '../../stores/authStore';
+import { Wallet, FileText, Users, Plus, CheckCircle, XCircle, AlertCircle, Paperclip, X } from 'lucide-react';
+
+type Tab = 'my-claims' | 'team-claims';
+
+export default function ExpensePage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = (searchParams.get('tab') as Tab) || 'my-claims';
+  
+  const setTab = (newTab: Tab) => {
+    setSearchParams({ tab: newTab });
+  };
+
+  const { user } = useAuthStore();
+  const isHR = user?.roles?.some(r => r.isSuperHR || r.name === 'HR Manager');
+  const [showApply, setShowApply] = useState(false);
+
+  const tabs = [
+    { key: 'my-claims' as const, label: 'My Claims', icon: FileText },
+    { key: 'team-claims' as const, label: isHR ? 'All Claims' : 'Team Claims', icon: Users },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-text-primary">Expense Claims</h1>
+          <p className="text-sm text-text-muted mt-1">Manage and track your expense reimbursements</p>
+        </div>
+        {tab === 'my-claims' && (
+          <button onClick={() => setShowApply(true)}
+            className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-500 text-sm font-medium">
+            <Plus size={16} /> New Claim
+          </button>
+        )}
+      </div>
+
+      <div className="flex gap-1 bg-surface-card border border-border rounded-xl p-1">
+        {tabs.map(({ key, label, icon: Icon }) => (
+          <button key={key} onClick={() => setTab(key)}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+              tab === key ? 'bg-primary-600 text-white' : 'text-text-secondary hover:bg-surface-hover'
+            }`}>
+            <Icon size={16} /> {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'my-claims' && <MyClaimsTab />}
+      {tab === 'team-claims' && <TeamClaimsTab isHR={!!isHR} />}
+
+      {showApply && <ApplyExpenseModal onClose={() => setShowApply(false)} onSuccess={() => { setShowApply(false); setTab('my-claims'); }} />}
+    </div>
+  );
+}
+
+// ─── MY CLAIMS TAB ────────────────────
+
+function MyClaimsTab() {
+  const [apps, setApps] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const navigate = useNavigate();
+  const { user } = useAuthStore();
+
+  useEffect(() => {
+    // Pass employeeId so the backend correctly scopes to only this user's claims
+    // even for HR users who would otherwise see all claims
+    const params: any = { pageSize: 100 };
+    // employeeId is set after login; employee.id is set after /me profile load
+    const myEmpId = user?.employeeId || user?.employee?.id;
+    if (myEmpId) params.employeeId = myEmpId;
+    api.get('/travel-expense/expense-claims', { params })
+      .then(res => {
+        setApps(res.data.data || []);
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, []);
+
+  if (loading) return <div className="flex items-center justify-center py-20"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500" /></div>;
+
+  if (apps.length === 0) {
+    return (
+      <div className="text-center py-16 text-text-muted">
+        <Wallet size={40} className="mx-auto mb-3 opacity-40" />
+        <p className="text-sm">No expense claims yet. Click "New Claim" to submit one.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="bg-surface-card border border-border rounded-xl overflow-hidden">
+      <table className="w-full">
+        <thead>
+          <tr className="border-b border-border">
+            {['Title', 'Project / Lead', 'Date', 'Total Amount', 'Status'].map(h => (
+              <th key={h} className="text-left px-4 py-3 text-xs font-medium text-text-muted uppercase">{h}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {apps.map(app => (
+            <tr key={app.id}
+              onClick={() => navigate(`/expenses/${app.id}`)}
+              className="border-b border-border hover:bg-surface-hover transition-colors cursor-pointer">
+              <td className="px-4 py-3 text-sm font-medium text-text-primary">{app.title}</td>
+              <td className="px-4 py-3 text-sm text-text-secondary">
+                {app.projectLead ? (
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs bg-primary-500/10 text-primary-400 border border-primary-500/20">{app.projectLead}</span>
+                ) : '—'}
+              </td>
+              <td className="px-4 py-3 text-sm text-text-secondary">{new Date(app.createdAt).toLocaleDateString('en', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
+              <td className="px-4 py-3 text-sm text-text-secondary font-medium">₹{Number(app.totalAmount).toLocaleString('en-IN')}</td>
+              <td className="px-4 py-3"><WorkflowBadge status={app.workflowStatus} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// ─── TEAM CLAIMS TAB ──────────────────
+
+function TeamClaimsTab({ isHR }: { isHR: boolean }) {
+  const [apps, setApps] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState('');
+  const navigate = useNavigate();
+
+  const fetchApps = () => {
+    setLoading(true);
+    const params: any = {};
+    if (filter) params.status = filter;
+    api.get('/travel-expense/expense-claims', { params })
+      .then(res => setApps(res.data.data || []))
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => { fetchApps(); }, [filter]);
+
+  const handleAction = async (id: string, status: string) => {
+    try {
+      await api.put(`/travel-expense/expense-claims/${id}/status`, { status });
+      fetchApps();
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed');
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex gap-2">
+        {['', 'SUBMITTED', 'RM_APPROVED', 'HR_APPROVED', 'REJECTED'].map(s => (
+          <button key={s} onClick={() => setFilter(s)}
+            className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+              filter === s ? 'bg-primary-600 text-white' : 'bg-surface border border-border text-text-secondary hover:bg-surface-hover'
+            }`}>
+            {s ? s.replace(/_/g, ' ') : 'All'}
+          </button>
+        ))}
+      </div>
+
+      {loading ? (
+        <div className="flex items-center justify-center py-20"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500" /></div>
+      ) : apps.length === 0 ? (
+        <div className="text-center py-16 text-text-muted">
+          <Users size={40} className="mx-auto mb-3 opacity-40" />
+          <p className="text-sm">{isHR ? 'No expense claims from any employee.' : 'No expense claims from your reportees.'}</p>
+        </div>
+      ) : (
+        <div className="bg-surface-card border border-border rounded-xl overflow-hidden">
+          <table className="w-full">
+            <thead>
+              <tr className="border-b border-border">
+                {['Employee', 'Title', 'Project / Lead', 'Amount', 'Status', 'Actions'].map(h => (
+                  <th key={h} className="text-left px-4 py-3 text-xs font-medium text-text-muted uppercase">{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {apps.map(app => (
+                <tr key={app.id} className="border-b border-border hover:bg-surface-hover transition-colors">
+                  <td className="px-4 py-3">
+                    <p className="text-sm font-medium text-text-primary">{app.employee?.firstName} {app.employee?.lastName}</p>
+                  </td>
+                  <td className="px-4 py-3 text-sm text-text-secondary cursor-pointer hover:text-primary-400"
+                    onClick={() => navigate(`/expenses/${app.id}`)}>
+                    {app.title}
+                  </td>
+                  <td className="px-4 py-3 text-sm text-text-secondary">
+                    {app.projectLead ? (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs bg-primary-500/10 text-primary-400 border border-primary-500/20">{app.projectLead}</span>
+                    ) : '—'}
+                  </td>
+                  <td className="px-4 py-3 text-sm text-text-secondary">₹{Number(app.totalAmount).toLocaleString('en-IN')}</td>
+                  <td className="px-4 py-3"><WorkflowBadge status={app.workflowStatus} /></td>
+                  <td className="px-4 py-3">
+                    {((app.workflowStatus === 'SUBMITTED' && !isHR) || (app.workflowStatus === 'RM_APPROVED' && isHR) || (app.workflowStatus === 'SUBMITTED' && isHR)) ? (
+                      <div className="flex gap-1.5">
+                        <button onClick={() => handleAction(app.id, isHR ? 'HR_APPROVED' : 'RM_APPROVED')}
+                          className="p-1.5 rounded-lg bg-green-500/10 text-green-400 hover:bg-green-500/20" title="Approve">
+                          <CheckCircle size={16} />
+                        </button>
+                        <button onClick={() => handleAction(app.id, 'REJECTED')}
+                          className="p-1.5 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20" title="Reject">
+                          <XCircle size={16} />
+                        </button>
+                      </div>
+                    ) : null}
+                    {app.workflowStatus === 'HR_APPROVED' && <span className="text-xs text-green-400">Approved</span>}
+                    {app.workflowStatus === 'REJECTED' && <span className="text-xs text-red-400">Rejected</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── APPLY EXPENSE MODAL ──────────────────────
+
+function ApplyExpenseModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
+  const [form, setForm] = useState({
+    title: '',
+    projectLead: '',
+  });
+  const [items, setItems] = useState<{ expenseTypeId: string; amount: string; date: string; description: string; receiptUrls: string[]; uploading: boolean }[]>([{ expenseTypeId: '', amount: '', date: '', description: '', receiptUrls: [], uploading: false }]);
+  const [expenseTypes, setExpenseTypes] = useState<any[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    api.get('/travel-expense/expense-types')
+      .then(res => setExpenseTypes(res.data.data))
+      .catch(() => {});
+  }, []);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    try {
+      const payload: any = {
+        title: form.title,
+        projectLead: form.projectLead || undefined,
+        items: items.map(i => ({ expenseTypeId: i.expenseTypeId, amount: parseFloat(i.amount), date: i.date, description: i.description, receiptUrls: i.receiptUrls }))
+      };
+      await api.post('/travel-expense/expense-claims', payload);
+      onSuccess();
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed to submit claim');
+    }
+    setLoading(false);
+  };
+
+  const updateItem = (index: number, field: string, value: string) => {
+    const newItems = [...items];
+    newItems[index] = { ...newItems[index], [field]: value };
+    setItems(newItems);
+  };
+
+  const handleFileUpload = async (index: number, files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const newItems = [...items];
+    newItems[index] = { ...newItems[index], uploading: true };
+    setItems(newItems);
+    const uploadedUrls: string[] = [];
+    for (const file of Array.from(files)) {
+      const formData = new FormData();
+      formData.append('file', file);
+      try {
+        const res = await api.post('/travel-expense/upload', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
+        uploadedUrls.push(res.data.data.url);
+      } catch { /* skip failed uploads */ }
+    }
+    const updated = [...items];
+    updated[index] = { ...updated[index], receiptUrls: [...updated[index].receiptUrls, ...uploadedUrls], uploading: false };
+    setItems(updated);
+  };
+
+  const removeReceipt = (itemIndex: number, urlIndex: number) => {
+    const updated = [...items];
+    updated[itemIndex].receiptUrls = updated[itemIndex].receiptUrls.filter((_, i) => i !== urlIndex);
+    setItems(updated);
+  };
+
+  const addItem = () => setItems([...items, { expenseTypeId: '', amount: '', date: '', description: '', receiptUrls: [], uploading: false }]);
+  const removeItem = (index: number) => setItems(items.filter((_, i) => i !== index));
+
+  return (
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-2xl p-6 shadow-2xl overflow-y-auto max-h-[90vh]" onClick={e => e.stopPropagation()}>
+        <h2 className="text-lg font-bold text-text-primary mb-4 flex items-center gap-2">
+          <Wallet size={20} className="text-primary-500" /> New Expense Claim
+        </h2>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-xs text-text-muted mb-1">Claim Title *</label>
+            <input required type="text" value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} placeholder="E.g., Client meeting at Mumbai"
+              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+          </div>
+          <div>
+            <label className="block text-xs text-text-muted mb-1">Project / Lead <span className="text-text-muted font-normal">(project name, enquiry no., or client name)</span></label>
+            <input type="text" value={form.projectLead} onChange={e => setForm({ ...form, projectLead: e.target.value })}
+              placeholder="e.g. Project Alpha, ENQ-2024-001, ABC Corp"
+              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+          </div>
+
+          <div className="space-y-3">
+            <h3 className="text-sm font-semibold text-text-primary border-b border-border pb-2">Line Items</h3>
+            {items.map((item, index) => (
+              <div key={index} className="grid grid-cols-12 gap-3 items-end bg-surface-card p-3 rounded-lg border border-border">
+                <div className="col-span-3">
+                  <label className="block text-xs text-text-muted mb-1">Expense Type *</label>
+                  <select required value={item.expenseTypeId} onChange={e => updateItem(index, 'expenseTypeId', e.target.value)}
+                    className="w-full bg-surface border border-border rounded-lg px-2 py-2 text-sm text-text-primary focus:ring-1 focus:ring-primary-500 outline-none">
+                    <option value="">Select Type</option>
+                    {expenseTypes.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                  </select>
+                </div>
+                <div className="col-span-3">
+                  <label className="block text-xs text-text-muted mb-1">Date *</label>
+                  <input required type="date" value={item.date} onChange={e => updateItem(index, 'date', e.target.value)}
+                    className="w-full bg-surface border border-border rounded-lg px-2 py-2 text-sm text-text-primary focus:ring-1 focus:ring-primary-500 outline-none" />
+                </div>
+                <div className="col-span-4">
+                  <label className="block text-xs text-text-muted mb-1">Description</label>
+                  <input type="text" value={item.description} onChange={e => updateItem(index, 'description', e.target.value)} placeholder="Remarks"
+                    className="w-full bg-surface border border-border rounded-lg px-2 py-2 text-sm text-text-primary focus:ring-1 focus:ring-primary-500 outline-none" />
+                </div>
+                <div className="col-span-2 flex items-center gap-2">
+                  <div className="flex-1">
+                    <label className="block text-xs text-text-muted mb-1">Amount *</label>
+                    <input required type="number" step="0.01" value={item.amount} onChange={e => updateItem(index, 'amount', e.target.value)}
+                      className="w-full bg-surface border border-border rounded-lg px-2 py-2 text-sm text-text-primary focus:ring-1 focus:ring-primary-500 outline-none" />
+                  </div>
+                  {items.length > 1 && (
+                    <button type="button" onClick={() => removeItem(index)} className="p-2 text-red-500 hover:bg-red-500/10 rounded-lg mt-5">
+                      <XCircle size={16} />
+                    </button>
+                  )}
+                </div>
+                {/* Receipt Uploads */}
+                <div className="col-span-12">
+                  <label className="block text-xs text-text-muted mb-1">Receipts / Documents</label>
+                  <div className="flex flex-wrap gap-2 items-center">
+                    {item.receiptUrls.map((url, ui) => (
+                      <div key={ui} className="flex items-center gap-1 bg-primary-600/10 border border-primary-500/30 rounded-lg px-2 py-1 text-xs text-primary-400">
+                        <Paperclip size={12} />
+                        <a href={url} target="_blank" rel="noopener noreferrer" className="underline max-w-[120px] truncate">{url.split('/').pop()}</a>
+                        <button type="button" onClick={() => removeReceipt(index, ui)} className="text-red-400 hover:text-red-300 ml-1"><X size={10} /></button>
+                      </div>
+                    ))}
+                    <label className={`cursor-pointer flex items-center gap-1 text-xs px-3 py-1 rounded-lg border border-dashed border-border text-text-muted hover:border-primary-500 hover:text-primary-400 transition-colors ${item.uploading ? 'opacity-50 cursor-not-allowed' : ''}`}>
+                      <Paperclip size={12} />
+                      {item.uploading ? 'Uploading...' : 'Attach Files'}
+                      <input type="file" multiple accept="image/*,.pdf,.doc,.docx" className="hidden" disabled={item.uploading}
+                        onChange={e => handleFileUpload(index, e.target.files)} />
+                    </label>
+                  </div>
+                </div>
+              </div>
+            ))}
+            <button type="button" onClick={addItem} className="text-sm text-primary-500 hover:text-primary-400 font-medium flex items-center gap-1">
+              <Plus size={14} /> Add another item
+            </button>
+          </div>
+
+          <div className="flex justify-end gap-3 pt-4 border-t border-border mt-6">
+            <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-text-secondary border border-border rounded-lg hover:bg-surface-hover">Cancel</button>
+            <button type="submit" disabled={loading} className="px-4 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-500 disabled:opacity-50 font-medium">
+              {loading ? 'Submitting...' : 'Submit Claim'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+// ─── SHARED ─────────────────────────────────
+
+const workflowConfig: Record<string, { bg: string; text: string; icon: any }> = {
+  DRAFT: { bg: 'bg-gray-500/15', text: 'text-gray-400', icon: AlertCircle },
+  SUBMITTED: { bg: 'bg-blue-500/15', text: 'text-blue-400', icon: Wallet },
+  RM_APPROVED: { bg: 'bg-yellow-500/15', text: 'text-yellow-400', icon: CheckCircle },
+  HR_APPROVED: { bg: 'bg-green-500/15', text: 'text-green-400', icon: CheckCircle },
+  REJECTED: { bg: 'bg-red-500/15', text: 'text-red-400', icon: XCircle },
+};
+
+function WorkflowBadge({ status }: { status: string }) {
+  const cfg = workflowConfig[status] || { bg: 'bg-gray-500/15', text: 'text-gray-400', icon: AlertCircle };
+  const Icon = cfg.icon;
+  return (
+    <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium ${cfg.bg} ${cfg.text}`}>
+      <Icon size={12} /> {status?.replace('_', ' ')}
+    </span>
+  );
+}

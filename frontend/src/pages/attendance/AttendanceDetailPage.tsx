@@ -133,9 +133,7 @@ function InfoBox({ icon: Icon, label, value }: { icon: any; label: string; value
 
 function LocationMap({ lat, lng, label }: { lat: number; lng: number; label: string }) {
   const [loading, setLoading] = useState(true);
-  const offset = 0.005;
-  const bbox = `${lng - offset},${lat - offset},${lng + offset},${lat + offset}`;
-  const url = `https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${lat},${lng}`;
+  const url = `https://maps.google.com/maps?q=${lat},${lng}&hl=en&z=15&output=embed`;
 
   return (
     <div className="space-y-2">

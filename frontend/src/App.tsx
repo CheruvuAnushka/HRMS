@@ -2,44 +2,78 @@ import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { useAuthStore } from './stores/authStore';
+import { ToastProvider } from './contexts/ToastContext';
 
 import AppLayout from './components/layout/AppLayout';
 import ProtectedRoute from './components/layout/ProtectedRoute';
-import LoginPage from './pages/auth/LoginPage';
-import DashboardPage from './pages/DashboardPage';
-import EmployeeListPage from './pages/employees/EmployeeListPage';
-import EmployeeDetailPage from './pages/employees/EmployeeDetailPage';
-import OrganizationPage from './pages/organization/OrganizationPage';
-import AttendancePage from './pages/attendance/AttendancePage';
-import AttendanceDetailPage from './pages/attendance/AttendanceDetailPage';
-import AttendanceRequestDetailPage from './pages/attendance/AttendanceRequestDetailPage';
-import LeavePage from './pages/leave/LeavePage';
-import LeaveDetailPage from './pages/leave/LeaveDetailPage';
-import HolidaysPage from './pages/holidays/HolidaysPage';
-import SettingsPage from './pages/settings/SettingsPage';
-import TravelPage from './pages/travel/TravelPage';
-import TravelRequestDetailPage from './pages/travel/TravelRequestDetailPage';
-import NotificationsPage from './pages/notifications/NotificationsPage';
-import OrgChartPage from './pages/organization/OrgChartPage';
-import ReportsPage from './pages/reports/ReportsPage';
+
+import { lazy, Suspense } from 'react';
+
+const LoginPage = lazy(() => import('./pages/auth/LoginPage'));
+const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+
+const EmployeeListPage = lazy(() => import('./pages/employees/EmployeeListPage'));
+const EmployeeDetailPage = lazy(() => import('./pages/employees/EmployeeDetailPage'));
+const ExitRequestsPage = lazy(() => import('./pages/employees/ExitRequestsPage'));
+
+const OrganizationPage = lazy(() => import('./pages/organization/OrganizationPage'));
+const OrgChartPage = lazy(() => import('./pages/organization/OrgChartPage'));
+
+const AttendancePage = lazy(() => import('./pages/attendance/AttendancePage'));
+const AttendanceDetailPage = lazy(() => import('./pages/attendance/AttendanceDetailPage'));
+const AttendanceRequestDetailPage = lazy(() => import('./pages/attendance/AttendanceRequestDetailPage'));
+
+const LeavePage = lazy(() => import('./pages/leave/LeavePage'));
+const LeaveDetailPage = lazy(() => import('./pages/leave/LeaveDetailPage'));
+
+const HolidaysPage = lazy(() => import('./pages/holidays/HolidaysPage'));
+
+const TravelPage = lazy(() => import('./pages/travel/TravelPage'));
+const TravelRequestDetailPage = lazy(() => import('./pages/travel/TravelRequestDetailPage'));
+const TravelLogsPage = lazy(() => import('./pages/travel/TravelLogsPage'));
+
+const NotificationsPage = lazy(() => import('./pages/notifications/NotificationsPage'));
+
+const ReportsPage = lazy(() => import('./pages/reports/ReportsPage'));
+
+const SettingsPage = lazy(() => import('./pages/settings/SettingsPage'));
+
+const ExpensePage = lazy(() => import('./pages/expenses/ExpensePage'));
+const ExpenseDetailPage = lazy(() => import('./pages/expenses/ExpenseDetailPage'));
+const PerformancePage = lazy(() => import('./pages/performance/PerformancePage'));
+const SalaryPage = lazy(() => import('./pages/payroll/SalaryPage'));
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
+  defaultOptions: {
+    queries: {
+      retry: 1,
+      refetchOnWindowFocus: false,
+    },
+  },
 });
 
-function AuthLoader({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated, loadProfile, isLoading } = useAuthStore();
+function AuthLoader({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const { isAuthenticated, loadProfile, isLoading } =
+    useAuthStore();
 
   useEffect(() => {
-    if (isAuthenticated) loadProfile();
-  }, []);
+    if (isAuthenticated) {
+      loadProfile();
+    }
+  }, [isAuthenticated, loadProfile]);
 
   if (isAuthenticated && isLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-surface">
         <div className="flex flex-col items-center gap-3">
           <div className="w-10 h-10 border-4 border-primary-600 border-t-transparent rounded-full animate-spin" />
-          <p className="text-sm text-text-muted">Loading...</p>
+          <p className="text-sm text-text-muted">
+            Loading...
+          </p>
         </div>
       </div>
     );
@@ -51,33 +85,156 @@ function AuthLoader({ children }: { children: React.ReactNode }) {
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
+      <ToastProvider>
+        <BrowserRouter>
         <AuthLoader>
-          <Routes>
-            <Route path="/login" element={<LoginPage />} />
+          <Suspense fallback={
+            <div className="min-h-screen flex items-center justify-center bg-surface">
+              <div className="w-8 h-8 border-4 border-primary-600 border-t-transparent rounded-full animate-spin" />
+            </div>
+          }>
+            <Routes>
+
+            {/* Login */}
+            <Route
+              path="/login"
+              element={<LoginPage />}
+            />
+
+            {/* Protected Routes */}
             <Route element={<ProtectedRoute />}>
               <Route element={<AppLayout />}>
-                <Route path="/" element={<DashboardPage />} />
-                <Route path="/employees" element={<EmployeeListPage />} />
-                <Route path="/employees/:id" element={<EmployeeDetailPage />} />
-                <Route path="/organization" element={<OrganizationPage />} />
-                <Route path="/attendance" element={<AttendancePage />} />
-                <Route path="/attendance/requests/:id" element={<AttendanceRequestDetailPage />} />
-                <Route path="/attendance/:id" element={<AttendanceDetailPage />} />
-                <Route path="/leave" element={<LeavePage />} />
-                <Route path="/leave/:id" element={<LeaveDetailPage />} />
-                <Route path="/holidays" element={<HolidaysPage />} />
-                <Route path="/travel-expense" element={<TravelPage />} />
-                <Route path="/travel-requests/:id" element={<TravelRequestDetailPage />} />
-                <Route path="/settings" element={<SettingsPage />} />
-                <Route path="/notifications" element={<NotificationsPage />} />
-                <Route path="/organization-chart" element={<OrgChartPage />} />
-                <Route path="/reports" element={<ReportsPage />} />
+
+                {/* Dashboard */}
+                <Route
+                  path="/"
+                  element={<DashboardPage />}
+                />
+
+                {/* Employees */}
+                <Route
+                  path="/employees"
+                  element={<EmployeeListPage />}
+                />
+
+                <Route
+                  path="/employees/:id"
+                  element={<EmployeeDetailPage />}
+                />
+
+                <Route
+                  path="/exit-requests"
+                  element={<ExitRequestsPage />}
+                />
+
+                {/* Organization */}
+                <Route
+                  path="/organization"
+                  element={<OrganizationPage />}
+                />
+
+                <Route
+                  path="/organization-chart"
+                  element={<OrgChartPage />}
+                />
+
+                {/* Attendance */}
+                <Route
+                  path="/attendance"
+                  element={<AttendancePage />}
+                />
+
+                <Route
+                  path="/attendance/:id"
+                  element={<AttendanceDetailPage />}
+                />
+
+                <Route
+                  path="/attendance/requests/:id"
+                  element={<AttendanceRequestDetailPage />}
+                />
+
+                {/* Leave */}
+                <Route
+                  path="/leave"
+                  element={<LeavePage />}
+                />
+
+                <Route
+                  path="/leave/:id"
+                  element={<LeaveDetailPage />}
+                />
+
+                {/* Holidays */}
+                <Route
+                  path="/holidays"
+                  element={<HolidaysPage />}
+                />
+
+                {/* Travel */}
+                <Route
+                  path="/travel-expense"
+                  element={<TravelPage />}
+                />
+
+                <Route
+                  path="/travel-requests/:id"
+                  element={<TravelRequestDetailPage />}
+                />
+
+                <Route
+                  path="/travel-logs"
+                  element={<TravelLogsPage />}
+                />
+
+                {/* Salary */}
+                <Route
+                  path="/salary-management"
+                  element={<SalaryPage />}
+                />
+
+                {/* Expenses */}
+                <Route
+                  path="/expenses"
+                  element={<ExpensePage />}
+                />
+                <Route
+                  path="/expenses/:id"
+                  element={<ExpenseDetailPage />}
+                />
+
+                {/* Performance */}
+                <Route
+                  path="/performance"
+                  element={<PerformancePage />}
+                />
+
+                {/* Reports */}
+                <Route
+                  path="/reports"
+                  element={<ReportsPage />}
+                />
+
+                {/* Notifications */}
+                <Route
+                  path="/notifications"
+                  element={<NotificationsPage />}
+                />
+
+                {/* Settings */}
+                <Route
+                  path="/settings"
+                  element={<SettingsPage />}
+                />
+
               </Route>
             </Route>
-          </Routes>
+
+            </Routes>
+          </Suspense>
         </AuthLoader>
       </BrowserRouter>
+      </ToastProvider>
     </QueryClientProvider>
   );
 }

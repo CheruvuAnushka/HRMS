@@ -1,33 +1,58 @@
 import { useEffect, useState } from 'react';
 import { useAuthStore } from '../stores/authStore';
 import api from '../services/api';
-import { Users, Building2, AlertTriangle, UserPlus, Clock, CalendarDays } from 'lucide-react';
+import { CalendarDays, TrendingUp, Download, Wallet, CreditCard, UserCheck } from 'lucide-react';
 import CheckInWidget from '../components/attendance/CheckInWidget';
 import PersonalStatsWidget from '../components/dashboard/PersonalStatsWidget';
+import StatusCard from '../components/dashboard/StatusCard';
+import { useNavigate } from 'react-router-dom';
+
+// Format a number as Indian currency (e.g. 3564903.75 → ₹35,64,904)
+const formatINR = (value?: number) => {
+  if (value === undefined || value === null) return '₹0';
+  return '₹' + Number(value).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+};
 
 interface DashboardStats {
-  totalEmployees: number;
-  activeEmployees: number;
-  onNotice: number;
-  departments: number;
-  recentJoiners: Array<{ id: string; firstName: string; lastName: string; joiningDate: string; employeeCode: string }>;
+  employees: { total: number };
+  attendance: { 
+    total: number; present: number; absent: number; late: number; avgDailyAttendance: number;
+    today: { total: number; present: number; absent: number; late: number };
+  };
+  leaves: { total: number; pending: number; approved: number; rejected: number };
+  expenses: { total: number; pending: number; approved: number; totalPayout: number };
+  payroll: { runs: number; totalGross: number; totalNet: number; totalDeductions: number };
+  upcomingHolidays: { name: string; date: string }[];
+  userLeaveBalances?: {
+    id: string;
+    allocated: number;
+    used: number;
+    balance: number;
+    leaveType: { name: string; code: string; isCompOff: boolean };
+  }[];
 }
 
 export default function DashboardPage() {
   const user = useAuthStore((s) => s.user);
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const [timeFilter, setTimeFilter] = useState('all');
+  const [attendanceDate, setAttendanceDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [attendanceModal, setAttendanceModal] = useState<{ title: string; status: string } | null>(null);
+  const [leaveModal, setLeaveModal] = useState<{ title: string; type: string } | null>(null);
+  const [expenseModal, setExpenseModal] = useState<{ title: string; type: string } | null>(null);
+  const navigate = useNavigate();
 
   useEffect(() => {
-    api.get('/employees/dashboard')
+    setLoading(true);
+    api.get(`/dashboard/stats?timeFilter=${timeFilter}&attendanceDate=${attendanceDate}`)
       .then((res) => setStats(res.data.data))
       .catch(console.error)
       .finally(() => setLoading(false));
-  }, []);
+  }, [timeFilter, attendanceDate]);
 
-  // --- Scoped Dashboard Title Logic ---
+  // Scoped Dashboard Title Logic
   let dashboardTitle = 'Dashboard';
-  let subtitle = 'Overview of your organization';
 
   if (user) {
     const isSuper = user.roles?.some((r: any) => r.isSuperHR || r.scope === 'TENANT');
@@ -39,126 +64,415 @@ export default function DashboardPage() {
         dashboardTitle = user.employee?.office?.company?.name
           ? `${user.employee.office.company.name} Dashboard`
           : 'Company Dashboard';
-        subtitle = 'Overview of your company metrics';
       } else if (isOffice) {
         dashboardTitle = user.employee?.office?.name
           ? `${user.employee.office.name} Dashboard`
           : 'Office Dashboard';
-        subtitle = 'Overview of your office metrics';
       }
     } else {
       dashboardTitle = user.tenantName ? `${user.tenantName} Global Dashboard` : 'Global Dashboard';
-      subtitle = 'Overview of your entire tenant organization';
     }
   }
 
-  const statCards = stats ? [
-    { label: 'Total Employees', value: stats.totalEmployees, icon: Users, color: 'from-primary-500 to-primary-600', bg: 'bg-primary-500/10' },
-    { label: 'Active', value: stats.activeEmployees, icon: UserPlus, color: 'from-accent-500 to-accent-600', bg: 'bg-accent-500/10' },
-    { label: 'On Notice', value: stats.onNotice, icon: AlertTriangle, color: 'from-warning-500 to-warning-600', bg: 'bg-warning-500/10' },
-    { label: 'Departments', value: stats.departments, icon: Building2, color: 'from-primary-400 to-primary-500', bg: 'bg-primary-400/10' },
-  ] : [];
-
-  if (loading) {
-    return <div className="flex items-center justify-center h-full text-text-secondary">Loading dashboard...</div>;
-  }
+  const isHR = user?.roles?.some((r: any) => r.isSuperHR || r.name === 'HR Manager');
+  const isAdminLevel = user?.roles?.some((r: any) => r.isSuperHR || r.name === 'HR Manager' || r.name === 'Admin' || r.name === 'CEO' || r.scope === 'TENANT' || r.scope === 'COMPANY');
 
   return (
     <div className="space-y-6">
-      {/* Dynamic Scoped Header */}
-      <div>
-        <h1 className="text-2xl font-bold text-text-primary">{dashboardTitle}</h1>
-        <p className="text-sm text-text-muted">{subtitle}</p>
-      </div>
-      {/* Stat cards */}
-      {loading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="bg-surface-card border border-border rounded-xl p-5 animate-pulse">
-              <div className="h-4 bg-surface-lighter rounded w-20 mb-3" />
-              <div className="h-8 bg-surface-lighter rounded w-16" />
-            </div>
-          ))}
+      {/* Dynamic Scoped Header with Gradient */}
+      <div className="relative overflow-hidden bg-gradient-to-r from-primary-600 via-primary-700 to-indigo-700 rounded-2xl p-8 text-white shadow-2xl">
+        {/* Background Pattern */}
+        <div className="absolute inset-0 opacity-10">
+          <div className="absolute top-0 left-0 w-40 h-40 bg-white rounded-full -translate-x-20 -translate-y-20"></div>
+          <div className="absolute bottom-0 right-0 w-60 h-60 bg-white rounded-full translate-x-30 translate-y-30"></div>
         </div>
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {statCards.map((card) => (
-            <div key={card.label} className="bg-surface-card border border-border rounded-xl p-5 hover:border-border-light transition-colors group">
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-sm text-text-muted">{card.label}</span>
-                <div className={`p-2 rounded-lg ${card.bg}`}>
-                  <card.icon size={18} className="text-text-primary" />
-                </div>
+
+        <div className="relative">
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between mb-6">
+            <div className="flex items-center space-x-4 mb-4 lg:mb-0">
+              <div className="w-12 h-12 bg-gradient-to-r from-yellow-400 to-orange-500 rounded-xl flex items-center justify-center shadow-lg">
+                <TrendingUp className="w-7 h-7 text-white" />
               </div>
-              <p className="text-3xl font-bold text-text-primary">{card.value}</p>
+              <div>
+                <h1 className="text-3xl font-bold mb-1">{dashboardTitle}</h1>
+                <p className="text-primary-100 text-lg">
+                  Welcome back, {user?.firstName}
+                </p>
+              </div>
             </div>
-          ))}
-        </div>
-      )}
-      {/* Check In Widget (Only for employees) */}
-      {user?.roles?.some((r: any) => r.name === 'Employee' || r.name === 'HR Manager') && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-6">
-          <CheckInWidget />
-          <PersonalStatsWidget />
-        </div>
-      )}
 
+            <div className="flex items-center space-x-4">
+               <select
+                value={timeFilter}
+                onChange={(e) => setTimeFilter(e.target.value)}
+                className="bg-white/10 backdrop-blur-sm text-white border border-white/20 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-white/30 hover:bg-white/20 transition-all duration-200"
+              >
+                <option value="all" className="text-gray-900">All Time</option>
+                <option value="week" className="text-gray-900">Last 7 Days</option>
+                <option value="month" className="text-gray-900">Last 30 Days</option>
+                <option value="quarter" className="text-gray-900">Last 3 Months</option>
+              </select>
+              <button
+                className="bg-white/10 backdrop-blur-sm text-white border border-white/20 rounded-xl px-4 py-3 text-sm hover:bg-white/20 transition-all duration-200 flex items-center space-x-2"
+                onClick={() => {}}
+              >
+                <Download className="w-4 h-4" />
+                <span>Export</span>
+              </button>
+            </div>
+          </div>
 
-      {/* Recent joiners & quick actions */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Recent joiners */}
-        <div className="bg-surface-card border border-border rounded-xl p-5">
-          <h3 className="text-lg font-semibold text-text-primary mb-4 flex items-center gap-2">
-            <UserPlus size={18} className="text-primary-400" />
-            Recent Joiners
-          </h3>
-          {stats?.recentJoiners.length === 0 ? (
-            <p className="text-sm text-text-muted">No recent joiners</p>
-          ) : (
-            <div className="space-y-3">
-              {stats?.recentJoiners.map((emp) => (
-                <div key={emp.id} className="flex items-center justify-between py-2 border-b border-border last:border-0">
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-full bg-gradient-to-br from-primary-400 to-primary-600 flex items-center justify-center text-white text-xs font-bold">
-                      {emp.firstName[0]}{emp.lastName[0]}
-                    </div>
-                    <div>
-                      <p className="text-sm font-medium text-text-primary">{emp.firstName} {emp.lastName}</p>
-                      <p className="text-xs text-text-muted">{emp.employeeCode}</p>
-                    </div>
-                  </div>
-                  <span className="text-xs text-text-muted">
-                    {emp.joiningDate ? new Date(emp.joiningDate).toLocaleDateString() : '-'}
-                  </span>
+          {/* Quick Insights */}
+          {isAdminLevel && (
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-6">
+               <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20">
+                  <p className="text-primary-100 text-sm">Total Employees</p>
+                  <p className="text-2xl font-bold">{stats?.employees?.total || 0}</p>
                 </div>
-              ))}
+                <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20">
+                  <p className="text-primary-100 text-sm">Total Payouts (Expenses)</p>
+                  <p className="text-2xl font-bold">{formatINR(stats?.expenses?.totalPayout)}</p>
+                </div>
+                <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20">
+                  <p className="text-primary-100 text-sm">Total Payroll Run</p>
+                  <p className="text-2xl font-bold">{formatINR(stats?.payroll?.totalGross)}</p>
+                </div>
+                <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20">
+                  <p className="text-primary-100 text-sm">Avg Daily Attendance</p>
+                  <p className="text-2xl font-bold">{stats?.attendance?.avgDailyAttendance || 0}</p>
+                </div>
             </div>
           )}
         </div>
-
-        {/* Quick actions */}
-        <div className="bg-surface-card border border-border rounded-xl p-5">
-          <h3 className="text-lg font-semibold text-text-primary mb-4">Quick Actions</h3>
-          <div className="grid grid-cols-2 gap-3">
-            {[
-              { label: 'Add Employee', href: '/employees', icon: UserPlus, color: 'text-primary-400' },
-              { label: 'Mark Attendance', href: '/attendance', icon: Clock, color: 'text-accent-500' },
-              { label: 'Apply Leave', href: '/leave', icon: CalendarDays, color: 'text-warning-500' },
-              { label: 'View Reports', href: '/reports', icon: Building2, color: 'text-primary-300' },
-            ].map((action) => (
-              <a
-                key={action.label}
-                href={action.href}
-                className="flex flex-col items-center gap-2 p-4 rounded-xl border border-border hover:border-primary-500/50 hover:bg-surface-hover transition-all group"
-              >
-                <action.icon size={24} className={`${action.color} group-hover:scale-110 transition-transform`} />
-                <span className="text-xs text-text-secondary group-hover:text-text-primary">{action.label}</span>
-              </a>
-            ))}
-          </div>
-        </div>
       </div>
+
+      {loading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 animate-pulse">
+           {[1, 2, 3, 4].map((i) => (
+             <div key={i} className="h-40 bg-surface-card rounded-xl"></div>
+           ))}
+        </div>
+      ) : (
+        <>
+          {/* Main Stats Grid */}
+          {isHR && stats && (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+              <StatusCard
+                title={attendanceDate === new Date().toISOString().split('T')[0] ? "Today's Attendance" : "Daily Attendance"}
+                headerRight={
+                  <input
+                    type="date"
+                    value={attendanceDate}
+                    onChange={(e) => setAttendanceDate(e.target.value)}
+                    className="text-xs bg-surface border border-border rounded px-2 py-1 text-text-secondary focus:outline-none focus:ring-1 focus:ring-primary-500 w-[120px]"
+                    onClick={(e) => e.stopPropagation()}
+                  />
+                }
+                count={stats.attendance.today.present}
+                total={stats.employees.total}
+                color="blue"
+                icon={UserCheck}
+                onClick={() => navigate('/attendance')}
+                subLinks={[
+                  { label: "Present", count: stats.attendance.today.present, color: "green", onClick: () => setAttendanceModal({ title: `Present on ${attendanceDate}`, status: 'PRESENT' }) },
+                  { label: "Late", count: stats.attendance.today.late, color: "yellow", onClick: () => setAttendanceModal({ title: `Late on ${attendanceDate}`, status: 'PRESENT' /* Needs custom logic if backend doesn't support late filter, but PRESENT + lateMinutes > 0 is implied */ }) },
+                  { label: "Absent", count: stats.attendance.today.absent, color: "red", onClick: () => setAttendanceModal({ title: `Absent on ${attendanceDate}`, status: 'ABSENT' }) }
+                ]}
+              />
+              
+              <StatusCard
+                title="Leave Requests"
+                count={stats.leaves.total}
+                total={stats.leaves.total}
+                color="yellow"
+                icon={CalendarDays}
+                onClick={() => navigate('/leave')}
+                subLinks={[
+                  { label: "Pending", count: stats.leaves.pending, color: "yellow", onClick: () => setLeaveModal({ title: "Pending Leave Requests", type: "PENDING" }) },
+                  { label: "Approved", count: stats.leaves.approved, color: "green", onClick: () => setLeaveModal({ title: "Approved Leave Requests", type: "APPROVED" }) },
+                  { label: "Rejected", count: stats.leaves.rejected, color: "red", onClick: () => setLeaveModal({ title: "Rejected Leave Requests", type: "REJECTED" }) }
+                ]}
+              />
+
+              <StatusCard
+                title="Expenses & Claims"
+                count={stats.expenses.total}
+                total={stats.expenses.total}
+                color="purple"
+                icon={CreditCard}
+                onClick={() => navigate('/travel-expense')}
+                subLinks={[
+                  { label: "Pending", count: stats.expenses.pending, color: "yellow", onClick: () => setExpenseModal({ title: "Pending Expenses", type: "PENDING" }) },
+                  { label: "Approved", count: stats.expenses.approved, color: "green", onClick: () => setExpenseModal({ title: "Approved Expenses", type: "APPROVED" }) }
+                ]}
+              />
+
+              <StatusCard
+                title="Payroll Highlights"
+                count={`${stats.payroll.runs} Run${stats.payroll.runs !== 1 ? 's' : ''}`}
+                total={undefined}
+                color="indigo"
+                icon={Wallet}
+                subLinks={[
+                  { label: "Net Pay", count: formatINR(stats.payroll.totalNet), color: "green" },
+                  { label: "Deductions", count: formatINR(stats.payroll.totalDeductions), color: "red" },
+                  { label: "Gross Pay", count: formatINR(stats.payroll.totalGross), color: "blue" }
+                ]}
+              />
+            </div>
+          )}
+
+          {/* Check In Widget (Only for employees) */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6">
+             <div className="lg:col-span-1">
+               <CheckInWidget />
+             </div>
+             <div className="lg:col-span-1">
+               <PersonalStatsWidget />
+             </div>
+             <div className="lg:col-span-1">
+               {stats?.upcomingHolidays && stats.upcomingHolidays.length > 0 && (
+                 <div className="bg-surface-card border border-border rounded-xl p-6 h-full shadow-sm hover:shadow-md transition-all">
+                   <h3 className="font-bold text-text-primary mb-4 flex items-center gap-2">
+                     <CalendarDays size={18} className="text-primary-500" /> Upcoming Holidays
+                   </h3>
+                   <div className="space-y-4">
+                     {stats.upcomingHolidays.map((holiday, idx) => (
+                       <div key={idx} className="flex justify-between items-center bg-surface border border-border rounded-lg p-3">
+                         <div>
+                           <p className="text-sm font-semibold text-text-primary">{holiday.name}</p>
+                           <p className="text-xs text-text-secondary">{new Date(holiday.date).toLocaleDateString('en', { weekday: 'long' })}</p>
+                         </div>
+                         <div className="text-right">
+                           <p className="text-sm font-bold text-primary-500">{new Date(holiday.date).toLocaleDateString('en', { day: 'numeric', month: 'short' })}</p>
+                         </div>
+                       </div>
+                     ))}
+                   </div>
+                 </div>
+               )}
+             </div>
+          </div>
+        </>
+      )}
+      
+      {leaveModal && (
+        <DashboardLeaveModal
+          title={leaveModal.title}
+          type={leaveModal.type}
+          onClose={() => setLeaveModal(null)}
+          navigate={navigate}
+        />
+      )}
+      {expenseModal && (
+        <DashboardExpenseModal
+          title={expenseModal.title}
+          type={expenseModal.type}
+          onClose={() => setExpenseModal(null)}
+          navigate={navigate}
+        />
+      )}
+      {attendanceModal && (
+        <DashboardAttendanceModal
+          title={attendanceModal.title}
+          date={attendanceDate}
+          status={attendanceModal.status}
+          onClose={() => setAttendanceModal(null)}
+          navigate={navigate}
+        />
+      )}
     </div>
   );
 }
 
+function DashboardAttendanceModal({ title, date, status, onClose, navigate }: { title: string, date: string, status: string, onClose: () => void, navigate: any }) {
+  const [records, setRecords] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    setLoading(true);
+    api.get('/attendance', { params: { date, status, pageSize: 2000 } })
+      .then(res => {
+         let data = res.data.data || [];
+         if (title.startsWith('Late')) {
+           data = data.filter((r: any) => r.lateMinutes && r.lateMinutes > 0);
+         }
+         setRecords(data);
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, [date, status, title]);
+
+  return (
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
+       <div className="bg-surface-light border border-border rounded-2xl w-full max-w-lg p-6 shadow-2xl max-h-[80vh] flex flex-col" onClick={e => e.stopPropagation()}>
+          <div className="flex items-center justify-between mb-4">
+             <h2 className="text-lg font-bold text-text-primary">{title}</h2>
+             <button onClick={onClose} className="p-2 hover:bg-surface-hover rounded-full transition-colors">
+               <span className="text-gray-500 font-bold px-1">✕</span>
+             </button>
+          </div>
+          <div className="overflow-y-auto flex-1 border border-border rounded-xl">
+             <table className="w-full text-left">
+               <thead className="sticky top-0 bg-surface-card shadow-sm z-10">
+                 <tr className="border-b border-border">
+                   <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Employee</th>
+                   <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Code</th>
+                   <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Status</th>
+                 </tr>
+               </thead>
+               <tbody>
+                 {loading ? (
+                   <tr><td colSpan={3} className="px-4 py-8 text-center text-text-muted text-sm"><div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary-500 mx-auto" /></td></tr>
+                 ) : records.length === 0 ? (
+                   <tr><td colSpan={3} className="px-4 py-8 text-center text-text-muted text-sm">No employees found</td></tr>
+                 ) : records.map(r => (
+                   <tr key={r.id} className="border-b border-border hover:bg-surface-hover cursor-pointer transition-colors" onClick={() => navigate(`/attendance/${r.id}`)}>
+                     <td className="px-4 py-3 text-sm font-medium text-text-primary">{r.employee?.firstName} {r.employee?.lastName}</td>
+                     <td className="px-4 py-3 text-xs text-text-secondary">{r.employee?.employeeCode}</td>
+                     <td className="px-4 py-3 text-sm">
+                       <span className={`px-2 py-0.5 rounded text-xs font-semibold ${r.status === 'PRESENT' ? 'bg-green-500/20 text-green-700 dark:text-green-400' : 'bg-red-500/20 text-red-700 dark:text-red-400'}`}>
+                         {r.status}
+                       </span>
+                     </td>
+                   </tr>
+                 ))}
+               </tbody>
+             </table>
+          </div>
+       </div>
+    </div>
+  )
+}
+
+function DashboardLeaveModal({ title, type, onClose, navigate }: { title: string, type: string, onClose: () => void, navigate: any }) {
+  const [records, setRecords] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    setLoading(true);
+    api.get('/leave/applications', { params: { pageSize: 2000 } })
+      .then(res => {
+         let data = res.data.data || [];
+         if (type === 'PENDING') {
+           data = data.filter((r: any) => r.workflowStatus === 'SUBMITTED' || r.workflowStatus === 'RM_APPROVED');
+         } else if (type === 'APPROVED') {
+           data = data.filter((r: any) => r.workflowStatus === 'HR_APPROVED' || r.workflowStatus === 'COMPLETED');
+         } else if (type === 'REJECTED') {
+           data = data.filter((r: any) => r.workflowStatus === 'REJECTED');
+         }
+         setRecords(data);
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, [type]);
+
+  return (
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
+       <div className="bg-surface-light border border-border rounded-2xl w-full max-w-2xl p-6 shadow-2xl max-h-[80vh] flex flex-col" onClick={e => e.stopPropagation()}>
+          <div className="flex items-center justify-between mb-4">
+             <h2 className="text-lg font-bold text-text-primary">{title}</h2>
+             <button onClick={onClose} className="p-2 hover:bg-surface-hover rounded-full transition-colors">
+               <span className="text-gray-500 font-bold px-1">✕</span>
+             </button>
+          </div>
+          <div className="overflow-y-auto flex-1 border border-border rounded-xl">
+             <table className="w-full text-left">
+               <thead className="sticky top-0 bg-surface-card shadow-sm z-10">
+                 <tr className="border-b border-border">
+                   <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Employee</th>
+                   <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Dates</th>
+                   <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Status</th>
+                 </tr>
+               </thead>
+               <tbody>
+                 {loading ? (
+                   <tr><td colSpan={3} className="px-4 py-8 text-center text-text-muted text-sm"><div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary-500 mx-auto" /></td></tr>
+                 ) : records.length === 0 ? (
+                   <tr><td colSpan={3} className="px-4 py-8 text-center text-text-muted text-sm">No leaves found</td></tr>
+                 ) : records.map(r => (
+                   <tr key={r.id} className="border-b border-border hover:bg-surface-hover cursor-pointer transition-colors" onClick={() => navigate(`/leave`)}>
+                     <td className="px-4 py-3 text-sm font-medium text-text-primary">{r.employee?.firstName} {r.employee?.lastName}</td>
+                     <td className="px-4 py-3 text-xs text-text-secondary">
+                        {new Date(r.startDate).toLocaleDateString()} - {new Date(r.endDate).toLocaleDateString()}
+                     </td>
+                     <td className="px-4 py-3 text-sm">
+                       <span className={`px-2 py-0.5 rounded text-xs font-semibold ${r.workflowStatus === 'COMPLETED' || r.workflowStatus === 'HR_APPROVED' ? 'bg-green-500/20 text-green-700 dark:text-green-400' : r.workflowStatus === 'REJECTED' ? 'bg-red-500/20 text-red-700 dark:text-red-400' : 'bg-yellow-500/20 text-yellow-700 dark:text-yellow-400'}`}>
+                         {r.workflowStatus.replace('_', ' ')}
+                       </span>
+                     </td>
+                   </tr>
+                 ))}
+               </tbody>
+             </table>
+          </div>
+       </div>
+    </div>
+  )
+}
+
+function DashboardExpenseModal({ title, type, onClose, navigate }: { title: string, type: string, onClose: () => void, navigate: any }) {
+  const [records, setRecords] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    setLoading(true);
+    api.get('/travel-expense/expense-claims', { params: { pageSize: 2000 } })
+      .then(res => {
+         let data = res.data.data || [];
+         if (type === 'PENDING') {
+           data = data.filter((r: any) => r.workflowStatus !== 'COMPLETED' && r.workflowStatus !== 'REJECTED');
+         } else if (type === 'APPROVED') {
+           data = data.filter((r: any) => r.workflowStatus === 'COMPLETED');
+         } else if (type === 'REJECTED') {
+           data = data.filter((r: any) => r.workflowStatus === 'REJECTED');
+         }
+         setRecords(data);
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, [type]);
+
+  return (
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
+       <div className="bg-surface-light border border-border rounded-2xl w-full max-w-2xl p-6 shadow-2xl max-h-[80vh] flex flex-col" onClick={e => e.stopPropagation()}>
+          <div className="flex items-center justify-between mb-4">
+             <h2 className="text-lg font-bold text-text-primary">{title}</h2>
+             <button onClick={onClose} className="p-2 hover:bg-surface-hover rounded-full transition-colors">
+               <span className="text-gray-500 font-bold px-1">✕</span>
+             </button>
+          </div>
+          <div className="overflow-y-auto flex-1 border border-border rounded-xl">
+             <table className="w-full text-left">
+               <thead className="sticky top-0 bg-surface-card shadow-sm z-10">
+                 <tr className="border-b border-border">
+                   <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Employee</th>
+                   <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Amount</th>
+                   <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Status</th>
+                 </tr>
+               </thead>
+               <tbody>
+                 {loading ? (
+                   <tr><td colSpan={3} className="px-4 py-8 text-center text-text-muted text-sm"><div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary-500 mx-auto" /></td></tr>
+                 ) : records.length === 0 ? (
+                   <tr><td colSpan={3} className="px-4 py-8 text-center text-text-muted text-sm">No expenses found</td></tr>
+                 ) : records.map(r => (
+                   <tr key={r.id} className="border-b border-border hover:bg-surface-hover cursor-pointer transition-colors" onClick={() => navigate(`/travel-expense`)}>
+                     <td className="px-4 py-3 text-sm font-medium text-text-primary">{r.employee?.firstName} {r.employee?.lastName}</td>
+                     <td className="px-4 py-3 text-xs text-text-secondary">
+                        ₹{r.approvedAmount || r.totalAmount || 0}
+                     </td>
+                     <td className="px-4 py-3 text-sm">
+                       <span className={`px-2 py-0.5 rounded text-xs font-semibold ${r.workflowStatus === 'COMPLETED' ? 'bg-green-500/20 text-green-700 dark:text-green-400' : r.workflowStatus === 'REJECTED' ? 'bg-red-500/20 text-red-700 dark:text-red-400' : 'bg-yellow-500/20 text-yellow-700 dark:text-yellow-400'}`}>
+                         {r.workflowStatus.replace('_', ' ')}
+                       </span>
+                     </td>
+                   </tr>
+                 ))}
+               </tbody>
+             </table>
+          </div>
+       </div>
+    </div>
+  )
+}

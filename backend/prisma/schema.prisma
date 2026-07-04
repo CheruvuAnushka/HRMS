@@ -161,10 +161,12 @@ model Company {
   code      String?
   address   String?
   isActive  Boolean  @default(true)
+  managerId String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   tenant           Tenant            @relation(fields: [tenantId], references: [id])
+  manager          Employee?         @relation("CompanyManager", fields: [managerId], references: [id])
   offices          Office[]
   departments      Department[]
   employeeCompany  EmployeeCompany[]
@@ -175,6 +177,7 @@ model Company {
 
   @@unique([tenantId, code])
   @@index([tenantId])
+  @@index([managerId])
   @@map("companies")
 }
 
@@ -191,16 +194,19 @@ model Office {
   longitude      Float?
   geofenceRadius Int?     @default(500) // meters, configurable
   isActive       Boolean  @default(true)
+  managerId      String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
   company     Company      @relation(fields: [companyId], references: [id])
+  manager     Employee?    @relation("OfficeManager", fields: [managerId], references: [id])
   departments Department[]
   employees   Employee[]
   holidays    Holiday[]
   shifts      Shift[]
 
   @@index([companyId])
+  @@index([managerId])
   @@map("offices")
 }
 
@@ -211,16 +217,19 @@ model Department {
   name      String
   code      String?
   isActive  Boolean  @default(true)
+  managerId String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   company     Company      @relation(fields: [companyId], references: [id])
   office      Office?      @relation(fields: [officeId], references: [id])
+  manager     Employee?    @relation("DeptManager", fields: [managerId], references: [id])
   employees   Employee[]
   jobOpenings JobOpening[]
 
   @@index([companyId])
   @@index([officeId])
+  @@index([managerId])
   @@map("departments")
 }
 
@@ -365,9 +374,17 @@ model Employee {
   onboardings          Onboarding[]
   // Specific Demo Rules
   allowMultipleCheckIn Boolean                     @default(true)
+  allowRemoteCheckIn   Boolean                     @default(false)
+  perKmRate            Float?                      @default(0)
+
+  travelLogs TravelLog[]
 
   holidayGroupId String?
   holidayGroup   HolidayGroup? @relation(fields: [holidayGroupId], references: [id])
+
+  managedCompanies Company[] @relation("CompanyManager")
+  managedOffices   Office[]  @relation("OfficeManager")
+  managedDepts     Department[] @relation("DeptManager")
 
   @@unique([tenantId, employeeCode])
   @@index([tenantId])
@@ -674,6 +691,7 @@ model LeaveType {
   isCarryForward  Boolean  @default(false)
   maxCarryForward Int?
   isCompOff       Boolean  @default(false)
+  isPaid          Boolean  @default(true)
   isActive        Boolean  @default(true)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
@@ -788,6 +806,7 @@ model TravelRequest {
   employeeId          String
   purpose             String
   destination         String?
+  projectLead         String? // Project name, enquiry number, or lead name
   travelStartDate     DateTime       @db.Date
   travelEndDate       DateTime       @db.Date
   travelMode          String? // Flight, Train, Bus, Car
@@ -836,6 +855,7 @@ model ExpenseClaim {
   employeeId      String
   travelRequestId String?
   title           String
+  projectLead     String? // Project name, enquiry number, or lead name
   totalAmount     Float          @default(0)
   approvedAmount  Float?
   workflowStatus  WorkflowStatus @default(DRAFT)
@@ -861,7 +881,7 @@ model ExpenseClaimItem {
   expenseTypeId  String
   description    String?
   amount         Float
-  receiptUrl     String?
+  receiptUrls    String[]
   date           DateTime @db.Date
   createdAt      DateTime @default(now())
 
@@ -1167,4 +1187,54 @@ model AuditLog {
   @@index([createdAt])
   @@index([entity, entityId])
   @@map("audit_logs")
+}
+
+// ─── NEW MODULES (TRAVEL & EXIT) ────────────────────────
+
+model TravelLog {
+  id              String         @id @default(uuid())
+  tenantId        String
+  employeeId      String
+  date            DateTime       @db.Date
+  fromLocation    String
+  toLocation      String
+  startKm         Float
+  endKm           Float
+  totalKm         Float
+  purpose         String?
+  startPhotoUrl   String?
+  endPhotoUrl     String?
+  workflowStatus  WorkflowStatus @default(SUBMITTED) // We use existing WorkflowStatus
+  approvedBy      String?
+  approvedAt      DateTime?
+  rejectionReason String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  @@index([tenantId])
+  @@index([employeeId])
+  @@map("travel_logs")
+}
+
+model ExitRequest {
+  id                 String         @id @default(uuid())
+  tenantId           String
+  employeeId         String
+  initiatedById      String
+  reason             String?
+  lastWorkingDate    DateTime?      @db.Date
+  reportingManagerId String?
+  managerStatus      WorkflowStatus @default(SUBMITTED)
+  managerApprovedAt  DateTime?
+  hrManagerStatus    WorkflowStatus @default(SUBMITTED)
+  hrApprovedAt       DateTime?
+  status             String         @default("SUBMITTED") // SUBMITTED, APPROVED, REJECTED
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  @@index([tenantId])
+  @@index([employeeId])
+  @@map("exit_requests")
 }

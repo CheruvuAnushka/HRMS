@@ -1,0 +1,127 @@
+import { Router } from 'express';
+import { authenticate } from '../../middleware/auth';
+import { loadPermissions } from '../../middleware/rbac';
+import { sendSuccess } from '../../utils/response';
+import prisma from '../../config/database';
+
+const router = Router();
+router.use(authenticate, loadPermissions);
+
+router.get('/stats', async (req, res) => {
+  const tenantId = req.user!.tenantId;
+  const { timeFilter } = req.query; // 'all', 'week', 'month', 'quarter'
+
+  const now = new Date();
+  let startDate = new Date(0); // Epoch for 'all'
+
+  if (timeFilter === 'week') {
+    startDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+  } else if (timeFilter === 'month') {
+    startDate = new Date(now.getFullYear(), now.getMonth() - 1, now.getDate());
+  } else if (timeFilter === 'quarter') {
+    startDate = new Date(now.getFullYear(), now.getMonth() - 3, now.getDate());
+  }
+
+  try {
+    // Basic Counts
+    const totalEmployees = await prisma.employee.count({ where: { tenantId, isActive: true } });
+    
+    // Attendance Stats
+    const attendances = await prisma.attendance.findMany({
+      where: { tenantId, date: { gte: startDate } }
+    });
+    
+    // Unique days in the attendance dataset for average calculation
+    const uniqueDays = new Set(attendances.map(a => a.date.toISOString().split('T')[0])).size || 1;
+    const present = attendances.filter(a => (a.status as string) === 'PRESENT').length;
+    const absent = attendances.filter(a => (a.status as string) === 'ABSENT').length;
+    const late = attendances.filter(a => (a.status as string) === 'LATE').length;
+    const avgDailyAttendance = Math.round(present / uniqueDays);
+
+    // Target Date Attendance
+    const attendanceDateStr = req.query.attendanceDate as string;
+    const targetDateStr = attendanceDateStr || now.toISOString().split('T')[0];
+    const targetDate = new Date(targetDateStr);
+
+    const targetDateAttendances = await prisma.attendance.findMany({
+      where: { tenantId, date: targetDate }
+    });
+
+    const todayPresent = targetDateAttendances.filter(a => (a.status as string) === 'PRESENT').length;
+    const todayAbsent = targetDateAttendances.filter(a => (a.status as string) === 'ABSENT').length;
+    const todayLate = targetDateAttendances.filter(a => (a.status as string) === 'LATE').length;
+
+    // Leave Stats
+    const leaves = await prisma.leaveApplication.findMany({
+      where: { tenantId, createdAt: { gte: startDate } }
+    });
+    const pendingLeaves = leaves.filter(l => l.workflowStatus === 'SUBMITTED' || l.workflowStatus === 'RM_APPROVED').length;
+    const approvedLeaves = leaves.filter(l => l.workflowStatus === 'HR_APPROVED' || l.workflowStatus === 'COMPLETED').length;
+    const rejectedLeaves = leaves.filter(l => l.workflowStatus === 'REJECTED').length;
+
+    // Upcoming Holidays
+    const upcomingHolidays = await prisma.holiday.findMany({
+      where: { tenantId, date: { gte: now } },
+      orderBy: { date: 'asc' },
+      take: 3
+    });
+
+    // Expense Stats
+    const expenses = await prisma.expenseClaim.findMany({
+      where: { tenantId, createdAt: { gte: startDate } }
+    });
+    const pendingExpenses = expenses.filter(e => e.workflowStatus !== 'COMPLETED' && e.workflowStatus !== 'REJECTED').length;
+    const approvedExpenses = expenses.filter(e => e.workflowStatus === 'COMPLETED').length;
+    const totalExpensePayout = expenses
+      .filter(e => e.workflowStatus === 'COMPLETED')
+      .reduce((sum, e) => sum + (e.approvedAmount || e.totalAmount || 0), 0);
+
+    // Payroll Stats
+    const payrollRuns = await prisma.payrollRun.findMany({
+      where: { tenantId, createdAt: { gte: startDate } },
+      include: { salarySlips: true }
+    });
+    let totalGross = 0;
+    let totalNet = 0;
+    let totalDeductions = 0;
+    
+    payrollRuns.forEach(run => {
+      run.salarySlips.forEach(slip => {
+        totalGross += parseFloat(slip.grossSalary || '0');
+        totalNet += parseFloat(slip.netSalary || '0');
+        totalDeductions += parseFloat(slip.totalDeductions || '0');
+      });
+    });
+
+    // User Leave Balances
+    let userLeaveBalances: any[] = [];
+    const employee = await prisma.employee.findUnique({ where: { userId: req.user!.userId } });
+    if (employee) {
+      const currentYear = new Date().getFullYear();
+      userLeaveBalances = await prisma.leaveAllocation.findMany({
+        where: { employeeId: employee.id, year: currentYear },
+        include: { leaveType: { select: { name: true, code: true, isCompOff: true } } }
+      });
+    }
+
+    sendSuccess(res, {
+      employees: { total: totalEmployees },
+      attendance: { 
+        total: attendances.length, 
+        present, absent, late, avgDailyAttendance,
+        today: { total: targetDateAttendances.length, present: todayPresent, absent: todayAbsent, late: todayLate }
+      },
+      leaves: { total: leaves.length, pending: pendingLeaves, approved: approvedLeaves, rejected: rejectedLeaves },
+      expenses: { total: expenses.length, pending: pendingExpenses, approved: approvedExpenses, totalPayout: totalExpensePayout },
+      payroll: { runs: payrollRuns.length, totalGross, totalNet, totalDeductions },
+      upcomingHolidays,
+      userLeaveBalances
+    });
+
+  } catch (error) {
+    console.error('Error fetching dashboard stats:', error);
+    res.status(500).json({ success: false, error: 'Failed to fetch stats' });
+  }
+});
+
+export default router;

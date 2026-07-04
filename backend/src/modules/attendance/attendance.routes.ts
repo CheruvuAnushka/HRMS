@@ -53,6 +53,15 @@ router.put('/shifts/:id', requirePermission('attendance:manage'), async (req, re
   sendSuccess(res, shift);
 });
 
+router.delete('/shifts/:id', requirePermission('attendance:manage'), async (req, res) => {
+  const emps = await prisma.shiftAssignment.count({ where: { shiftId: req.params.id, employee: { isActive: true } } });
+  if (emps > 0) {
+    return res.status(409).json({ success: false, message: `Cannot delete shift. It is assigned to ${emps} active employee(s).` });
+  }
+  await prisma.shift.update({ where: { id: req.params.id }, data: { isActive: false } });
+  sendSuccess(res, null, 200, 'Shift deactivated');
+});
+
 // ─── SHIFT ASSIGNMENTS ──────────────────────
 
 router.post('/shift-assignments', requirePermission('attendance:manage'), async (req, res) => {
@@ -372,7 +381,7 @@ router.put('/requests/:id/status', requirePermission('attendance:approve'), asyn
   });
 
   // Automatically update Attendance record if approved
-  if (status === 'HR_APPROVED' || status === 'MANAGER_APPROVED') {
+  if (status === 'HR_APPROVED' || status === 'RM_APPROVED') {
     const updateData: any = {
       isManual: true,
       remarks: `Auto-updated via approved request: ${updatedRequest.requestType}`,
@@ -402,6 +411,37 @@ router.put('/requests/:id/status', requirePermission('attendance:approve'), asyn
       create: createData,
       update: updateData,
     });
+
+    if (updatedRequest.requestType === 'COMPENSATORY_OFF') {
+      const compOffType = await prisma.leaveType.findFirst({
+        where: { tenantId: updatedRequest.tenantId, isCompOff: true }
+      });
+      
+      if (compOffType) {
+        const currentYear = new Date().getFullYear();
+        await prisma.leaveAllocation.upsert({
+          where: {
+            employeeId_leaveTypeId_year: {
+              employeeId: updatedRequest.employeeId,
+              leaveTypeId: compOffType.id,
+              year: currentYear
+            }
+          },
+          update: {
+            allocated: { increment: 1 },
+            balance: { increment: 1 }
+          },
+          create: {
+            tenantId: updatedRequest.tenantId,
+            employeeId: updatedRequest.employeeId,
+            leaveTypeId: compOffType.id,
+            year: currentYear,
+            allocated: 1,
+            balance: 1
+          }
+        });
+      }
+    }
   }
 
   sendSuccess(res, updatedRequest);

@@ -23,6 +23,7 @@ import payrollRoutes from './modules/payroll/payroll.routes';
 import documentRoutes from './modules/documents/document.routes';
 import assetRoutes from './modules/assets/asset.routes';
 import travelExpenseRoutes from './modules/travel-expense/travel-expense.routes';
+import travelLogRoutes from './modules/travel-expense/travel-log.routes';
 import performanceRoutes from './modules/performance/performance.routes';
 import userRoutes from './modules/users/user.routes';
 import roleRoutes from './modules/roles/role.routes';
@@ -49,8 +50,11 @@ app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
+import dashboardRoutes from './modules/dashboard/dashboard.routes';
+
 // API Routes
 app.use('/api/auth', authRoutes);
+app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/org', orgRoutes);
 app.use('/api/employees', employeeRoutes);
 app.use('/api/leave', leaveRoutes);
@@ -63,6 +67,7 @@ app.use('/api/payroll', payrollRoutes);
 app.use('/api/documents', documentRoutes);
 app.use('/api/assets', assetRoutes);
 app.use('/api/travel-expense', travelExpenseRoutes);
+app.use('/api/travel-logs', travelLogRoutes);
 app.use('/api/performance', performanceRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/roles', roleRoutes);

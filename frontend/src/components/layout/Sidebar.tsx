@@ -10,6 +10,7 @@ import {
   Settings,
   Target,
   BarChart3,
+  Wallet,
 } from 'lucide-react';
 
 const navItems = [
@@ -19,9 +20,21 @@ const navItems = [
   { label: 'Organization', path: '/organization', icon: Building2 },
   { label: 'Leave', path: '/leave', icon: CalendarDays },
   { label: 'Holidays', path: '/holidays', icon: Calendar },
+  { label: 'Exit Requests', path: '/exit-requests', icon: Users },
   { label: 'Reports', path: '/reports', icon: BarChart3 },
-  { label: 'Travel Req', path: '/travel-expense', icon: Plane },
-  { label: 'Org Chart', path: '/organization-chart', icon: Target },
+
+  /* NEW */
+  {
+    label: 'Salary',
+    path: '/salary-management',
+    icon: Wallet,
+  },
+
+  { label: 'Travel Logs', path: '/travel-logs', icon: Plane },
+  { label: 'Travel & Exp', path: '/travel-expense', icon: Wallet },
+  { label: 'Expenses', path: '/expenses', icon: Wallet },
+  { label: 'Performance', path: '/performance', icon: Target },
+  { label: 'Org Chart', path: '/organization-chart', icon: Users },
   { label: 'Settings', path: '/settings', icon: Settings },
 ];
 
@@ -30,39 +43,48 @@ interface SidebarProps {
   onClose: () => void;
 }
 
-export default function Sidebar({ isOpen, onClose }: SidebarProps) {
+export default function Sidebar({
+  isOpen,
+  onClose,
+}: SidebarProps) {
   return (
     <>
       {isOpen && (
         <div
-          className="fixed inset-0 bg-black/50 z-40 lg:hidden"
+          className="fixed inset-0 bg-black/70 z-40 lg:hidden"
           onClick={onClose}
         />
       )}
 
       <aside
-        className={`fixed top-0 left-0 z-50 h-full w-64 bg-[#1E2A44] border-r border-[#2D3B58]
+        className={`fixed top-0 left-0 z-50 h-full w-64
+          bg-[#0B1120] border-r border-slate-700
           transform transition-transform duration-200 ease-in-out
           lg:translate-x-0 lg:static lg:z-auto
           ${isOpen ? 'translate-x-0' : '-translate-x-full'}`}
       >
-        <div className="h-16 flex items-center px-6 border-b border-[#2D3B58]">
+        {/* Logo Section */}
+        <div className="h-16 flex items-center px-6 border-b border-slate-700">
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-blue-700 flex items-center justify-center">
-              <span className="text-white font-bold text-sm">HR</span>
+            <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-blue-500 to-blue-700 flex items-center justify-center shadow-lg">
+              <span className="text-white font-bold text-sm">
+                HR
+              </span>
             </div>
 
             <div>
               <h1 className="text-sm font-bold text-white">
                 Cityscene HRMS
               </h1>
-              <p className="text-[10px] text-gray-300">
+
+              <p className="text-[10px] text-blue-400">
                 Platform
               </p>
             </div>
           </div>
         </div>
 
+        {/* Navigation */}
         <nav className="p-3 overflow-y-auto h-[calc(100%-4rem)]">
           <ul className="space-y-1">
             {navItems.map((item) => (
@@ -71,15 +93,16 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
                   to={item.path}
                   onClick={onClose}
                   className={({ isActive }) =>
-                    `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-all duration-150
+                    `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-all duration-200
                     ${
                       isActive
-                        ? 'bg-white text-[#1E2A44] font-semibold shadow-sm'
-                        : 'text-gray-300 hover:bg-[#24324F] hover:text-white'
+                        ? 'bg-blue-600 text-white font-semibold shadow-md'
+                        : 'text-gray-300 hover:bg-slate-800 hover:text-blue-300'
                     }`
                   }
                 >
                   <item.icon size={18} />
+
                   <span>{item.label}</span>
                 </NavLink>
               </li>

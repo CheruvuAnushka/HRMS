@@ -20,7 +20,10 @@ export const orgService = {
         skip: pagination.skip,
         take: pagination.take,
         orderBy: { name: 'asc' },
-        include: { _count: { select: { offices: true, departments: true } } },
+        include: { 
+          _count: { select: { offices: true, departments: true } },
+          manager: { select: { id: true, firstName: true, lastName: true } }
+        },
       }),
       prisma.company.count({ where }),
     ]);
@@ -31,8 +34,9 @@ export const orgService = {
     const company = await prisma.company.findFirst({
       where: { id, tenantId },
       include: {
-        offices: { where: { isActive: true }, orderBy: { name: 'asc' } },
-        departments: { where: { isActive: true, officeId: null }, orderBy: { name: 'asc' } },
+        manager: { select: { id: true, firstName: true, lastName: true } },
+        offices: { where: { isActive: true }, orderBy: { name: 'asc' }, include: { manager: { select: { id: true, firstName: true, lastName: true } } } },
+        departments: { where: { isActive: true, officeId: null }, orderBy: { name: 'asc' }, include: { manager: { select: { id: true, firstName: true, lastName: true } } } },
       },
     });
     if (!company) throw new NotFoundError('Company');
@@ -47,6 +51,13 @@ export const orgService = {
   },
 
   async deleteCompany(tenantId: string, id: string) {
+    const offices = await prisma.office.count({ where: { companyId: id, isActive: true } });
+    const depts = await prisma.department.count({ where: { companyId: id, isActive: true } });
+    const emps = await prisma.employee.count({ where: { primaryCompanyId: id, isActive: true } });
+    
+    if (offices > 0 || depts > 0 || emps > 0) {
+      throw new ConflictError(`Cannot delete company. It has ${offices} active office(s), ${depts} active department(s), and ${emps} active employee(s) connected to it.`);
+    }
     return prisma.company.update({ where: { id }, data: { isActive: false } });
   },
 
@@ -69,7 +80,10 @@ export const orgService = {
         skip: pagination.skip,
         take: pagination.take,
         orderBy: { name: 'asc' },
-        include: { company: { select: { id: true, name: true } } },
+        include: { 
+          company: { select: { id: true, name: true } },
+          manager: { select: { id: true, firstName: true, lastName: true } }
+        },
       }),
       prisma.office.count({ where }),
     ]);
@@ -81,7 +95,8 @@ export const orgService = {
       where: { id, company: { tenantId } },
       include: {
         company: true,
-        departments: { where: { isActive: true }, orderBy: { name: 'asc' } },
+        manager: { select: { id: true, firstName: true, lastName: true } },
+        departments: { where: { isActive: true }, orderBy: { name: 'asc' }, include: { manager: { select: { id: true, firstName: true, lastName: true } } } },
       },
     });
     if (!office) throw new NotFoundError('Office');
@@ -93,6 +108,12 @@ export const orgService = {
   },
 
   async deleteOffice(tenantId: string, id: string) {
+    const depts = await prisma.department.count({ where: { officeId: id, isActive: true } });
+    const emps = await prisma.employee.count({ where: { officeId: id, isActive: true } });
+    
+    if (depts > 0 || emps > 0) {
+      throw new ConflictError(`Cannot delete office. It has ${depts} active department(s) and ${emps} active employee(s) connected to it.`);
+    }
     return prisma.office.update({ where: { id }, data: { isActive: false } });
   },
 
@@ -118,6 +139,7 @@ export const orgService = {
         include: {
           company: { select: { id: true, name: true } },
           office: { select: { id: true, name: true } },
+          manager: { select: { id: true, firstName: true, lastName: true } },
           _count: { select: { employees: true } },
         },
       }),
@@ -131,6 +153,11 @@ export const orgService = {
   },
 
   async deleteDepartment(tenantId: string, id: string) {
+    const emps = await prisma.employee.count({ where: { departmentId: id, isActive: true } });
+    
+    if (emps > 0) {
+      throw new ConflictError(`Cannot delete department. It has ${emps} active employee(s) connected to it.`);
+    }
     return prisma.department.update({ where: { id }, data: { isActive: false } });
   },
 
@@ -150,6 +177,11 @@ export const orgService = {
   },
 
   async deleteDesignation(tenantId: string, id: string) {
+    const emps = await prisma.employee.count({ where: { designationId: id, isActive: true } });
+    
+    if (emps > 0) {
+      throw new ConflictError(`Cannot delete designation. It has ${emps} active employee(s) connected to it.`);
+    }
     return prisma.designation.update({ where: { id }, data: { isActive: false } });
   },
 

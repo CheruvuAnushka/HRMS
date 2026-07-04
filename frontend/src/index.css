@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @theme {
-  /* Primary Blue */
+  /* Primary */
   --color-primary-50: #eff6ff;
   --color-primary-100: #dbeafe;
   --color-primary-200: #bfdbfe;
@@ -27,21 +27,54 @@
   --color-warning-50: #fffbeb;
   --color-warning-500: #f59e0b;
 
-  /* MK Solar Style Theme */
+  /* LIGHT THEME */
   --color-surface: #f8fafc;
   --color-surface-light: #ffffff;
   --color-surface-lighter: #f1f5f9;
   --color-surface-card: #ffffff;
   --color-surface-hover: #eff6ff;
 
-  /* Text */
   --color-text-primary: #1f2937;
   --color-text-secondary: #4b5563;
   --color-text-muted: #6b7280;
 
-  /* Borders */
   --color-border: #e5e7eb;
   --color-border-light: #d1d5db;
+}
+
+/* DARK THEME */
+/* DARK THEME */
+/* DARK THEME */
+.dark {
+  /* Background */
+  --color-surface: #000000;
+  --color-surface-light: #0f172a;
+  --color-surface-lighter: #111827;
+
+  /* Cards */
+  --color-surface-card: #1e293b;
+  --color-surface-hover: #334155;
+
+  /* Text */
+  --color-text-primary: #ffffff;
+  --color-text-secondary: #cbd5e1;
+  --color-text-muted: #94a3b8;
+
+  /* Borders */
+  --color-border: #334155;
+  --color-border-light: #475569;
+
+  /* Blue Accent */
+  --color-primary-50: #eff6ff;
+  --color-primary-100: #dbeafe;
+  --color-primary-200: #bfdbfe;
+  --color-primary-300: #93c5fd;
+  --color-primary-400: #60a5fa;
+  --color-primary-500: #3b82f6;
+  --color-primary-600: #2563eb;
+  --color-primary-700: #1d4ed8;
+  --color-primary-800: #1e40af;
+  --color-primary-900: #1e3a8a;
 }
 
 @layer base {
@@ -64,6 +97,7 @@
       "Segoe UI",
       sans-serif;
     margin: 0;
+    transition: background-color 0.3s ease;
   }
 
   a {
@@ -87,15 +121,15 @@
   }
 
   ::-webkit-scrollbar-track {
-    background: #f1f5f9;
+    background: var(--color-surface-lighter);
   }
 
   ::-webkit-scrollbar-thumb {
-    background: #cbd5e1;
+    background: #64748b;
     border-radius: 999px;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: #94a3b8;
+    background: #475569;
   }
 }

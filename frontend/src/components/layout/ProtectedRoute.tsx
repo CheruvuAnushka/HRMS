@@ -1,8 +1,22 @@
-import { Navigate, Outlet } from 'react-router-dom';
+import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../../stores/authStore';
 
-export default function ProtectedRoute() {
-  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
-  if (!isAuthenticated) return <Navigate to="/login" replace />;
+interface ProtectedRouteProps {
+  requireSuperHR?: boolean;
+}
+
+export default function ProtectedRoute({ requireSuperHR = false }: ProtectedRouteProps) {
+  const { isAuthenticated, isSuperHR } = useAuthStore();
+  const location = useLocation();
+
+  if (!isAuthenticated) {
+    return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  if (requireSuperHR && !isSuperHR()) {
+    // If they don't have permission, send them to the default dashboard
+    return <Navigate to="/" replace />;
+  }
+
   return <Outlet />;
 }

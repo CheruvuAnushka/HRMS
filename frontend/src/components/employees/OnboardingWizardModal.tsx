@@ -1,0 +1,408 @@
+import { useState, useEffect } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
+import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
+import api from '../../services/api';
+
+const schema = z.object({
+  firstName: z.string().min(1, 'First name is required'),
+  lastName: z.string().min(1, 'Last name is required'),
+  email: z.string().email('Invalid email address').optional().or(z.literal('')),
+  phone: z.string().optional(),
+  employeeCode: z.string().optional(),
+  userId: z.string().min(1, 'User account is required'),
+  roleId: z.string().optional(),
+
+  primaryCompanyId: z.string().min(1, 'Company is required'),
+  officeId: z.string().min(1, 'Office is required'),
+  departmentId: z.string().optional(),
+  designationId: z.string().optional(),
+  shiftId: z.string().optional(),
+  holidayGroupId: z.string().optional(),
+  reportingManagerId: z.string().optional(),
+  allowMultipleCheckIn: z.boolean().default(true),
+  allowRemoteCheckIn: z.boolean().default(false),
+
+  aadharNumber: z.string().regex(/^\d{12}$/, 'Aadhar must be exactly 12 digits').optional().or(z.literal('')),
+  panNumber: z.string().regex(/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/, 'Invalid PAN format').optional().or(z.literal('')),
+  bankName: z.string().optional(),
+  bankAccountNumber: z.string().optional(),
+  bankIfsc: z.string().optional(),
+  perKmRate: z.string().optional(),
+});
+
+type FormData = z.infer<typeof schema>;
+
+const steps = [
+  { id: 'basic', title: 'Basic Info' },
+  { id: 'org', title: 'Organization' },
+  { id: 'finance', title: 'Identity & Finance' },
+  { id: 'docs', title: 'Documents (Optional)' }
+];
+
+export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
+  const [currentStep, setCurrentStep] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [documents, setDocuments] = useState<File[]>([]);
+
+  const [companies, setCompanies] = useState<any[]>([]);
+  const [offices, setOffices] = useState<any[]>([]);
+  const [departments, setDepartments] = useState<any[]>([]);
+  const [designations, setDesignations] = useState<any[]>([]);
+  const [shifts, setShifts] = useState<any[]>([]);
+  const [holidayGroups, setHolidayGroups] = useState<any[]>([]);
+  const [allUsers, setAllUsers] = useState<any[]>([]);
+  const [allEmployees, setAllEmployees] = useState<any[]>([]);
+  const [roles, setRoles] = useState<any[]>([]);
+
+  const { register, handleSubmit, watch, trigger, setValue, formState: { errors } } = useForm<FormData>({
+    resolver: zodResolver(schema) as any,
+    defaultValues: { allowMultipleCheckIn: true, allowRemoteCheckIn: false },
+    mode: 'onChange'
+  });
+
+  const companyId = watch('primaryCompanyId');
+  const officeId = watch('officeId');
+  const userId = watch('userId');
+  const roleId = watch('roleId');
+
+  useEffect(() => {
+    api.get('/org/companies').then(res => setCompanies(res.data.data));
+    api.get('/org/designations').then(res => setDesignations(res.data.data));
+    api.get('/users?pageSize=1000').then(res => {
+      const validUsers = (res.data.data || []).filter((u: any) => 
+        !u.userRoles?.some((ur: any) => ur.role?.isSuperHR || ur.role?.name === 'Super Admin' || ur.role?.name === 'SuperAdmin') &&
+        !u.employee
+      );
+      setAllUsers(validUsers);
+    });
+    api.get('/roles').then(res => setRoles(res.data.data));
+    api.get('/employees?pageSize=100').then(res => setAllEmployees(res.data.data || []));
+  }, []);
+
+  // Autofill role when user is selected
+  useEffect(() => {
+    if (userId && !roleId) {
+      const user = allUsers.find(u => u.id === userId);
+      if (user && user.userRoles && user.userRoles.length > 0) {
+        setValue('roleId', user.userRoles[0].roleId);
+      }
+    }
+  }, [userId, roleId, allUsers, setValue]);
+
+  // Filter users based on role selection
+  const displayedUsers = allUsers.filter(u => {
+    if (!roleId) return true;
+    return u.userRoles?.some((ur: any) => ur.roleId === roleId) || !u.userRoles || u.userRoles.length === 0;
+  });
+
+  useEffect(() => {
+    if (companyId) {
+      api.get(`/org/offices?companyId=${companyId}`).then(res => setOffices(res.data.data));
+      api.get(`/attendance/shifts?companyId=${companyId}`).then(res => setShifts(res.data.data));
+      api.get(`/org/holiday-groups?companyId=${companyId}`).then(res => setHolidayGroups(res.data.data));
+      api.get(`/org/departments?companyId=${companyId}`).then(res => setDepartments(res.data.data));
+    } else {
+      setOffices([]); setShifts([]); setHolidayGroups([]); setDepartments([]);
+    }
+  }, [companyId]);
+
+  useEffect(() => {
+    if (companyId) {
+      const params = new URLSearchParams({ companyId });
+      if (officeId) params.append('officeId', officeId);
+      api.get(`/org/departments?${params.toString()}`).then(res => setDepartments(res.data.data));
+    }
+  }, [officeId, companyId]);
+
+  const handleNext = async () => {
+    let fieldsToValidate: any[] = [];
+    if (currentStep === 0) fieldsToValidate = ['firstName', 'lastName', 'email', 'phone', 'employeeCode', 'userId'];
+    if (currentStep === 1) fieldsToValidate = ['primaryCompanyId', 'officeId'];
+
+    const isValid = await trigger(fieldsToValidate as any);
+    if (isValid) setCurrentStep(prev => prev + 1);
+  };
+
+  const handlePrev = () => setCurrentStep(prev => prev - 1);
+
+  const onSubmit = async (data: FormData) => {
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      const payload = {
+        ...data,
+        perKmRate: data.perKmRate ? parseFloat(data.perKmRate) : undefined,
+      };
+      const res = await api.post('/employees', payload);
+      const employeeId = res.data.data.id;
+
+      // Upload documents if any
+      if (documents.length > 0) {
+        for (const file of documents) {
+          const formData = new FormData();
+          formData.append('file', file);
+          formData.append('employeeId', employeeId);
+          formData.append('documentType', 'OTHER');
+          await api.post('/documents', formData, {
+            headers: { 'Content-Type': 'multipart/form-data' }
+          });
+        }
+      }
+
+      onSuccess();
+    } catch (err: any) {
+      setErrorMsg(err.response?.data?.message || 'Failed to create employee');
+    }
+    setLoading(false);
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-2xl flex flex-col shadow-2xl overflow-hidden" onClick={e => e.stopPropagation()}>
+        
+        {/* Wizard Header (Steps) */}
+        <div className="bg-surface border-b border-border p-6 flex justify-between items-center relative">
+           <div className="absolute top-1/2 left-10 right-10 h-0.5 bg-border -translate-y-1/2 z-0" />
+           {steps.map((step, idx) => {
+             const isCompleted = currentStep > idx;
+             const isActive = currentStep === idx;
+             return (
+               <div key={step.id} className="relative z-10 flex flex-col items-center">
+                 <div className={`w-8 h-8 rounded-full flex items-center justify-center border-2 text-sm font-bold transition-colors ${isCompleted ? 'bg-primary-600 border-primary-600 text-white' : isActive ? 'bg-surface border-primary-500 text-primary-500' : 'bg-surface border-border text-text-muted'}`}>
+                   {isCompleted ? <Check size={16} /> : idx + 1}
+                 </div>
+                 <p className={`mt-2 text-xs font-semibold ${isActive || isCompleted ? 'text-text-primary' : 'text-text-muted'}`}>{step.title}</p>
+               </div>
+             );
+           })}
+        </div>
+
+        {/* Content */}
+        <div className="p-6 flex-1 overflow-y-auto max-h-[60vh]">
+           {errorMsg && <div className="mb-6 text-sm text-error-500 bg-error-500/10 p-3 rounded-lg border border-error-500/20">{errorMsg}</div>}
+           
+           <form id="onboarding-form" onKeyDown={(e) => {
+             if (e.key === 'Enter') {
+               e.preventDefault();
+               if (currentStep < steps.length - 1) {
+                 handleNext();
+               } else {
+                 handleSubmit(onSubmit)();
+               }
+             }
+           }} className="space-y-5">
+             
+             {currentStep === 0 && (
+               <div className="space-y-4 animate-in fade-in slide-in-from-right-4 duration-300">
+                 <h3 className="text-lg font-bold text-text-primary">Basic Information</h3>
+                 <div className="grid grid-cols-2 gap-4">
+                   <div>
+                     <label className="block text-sm text-text-secondary mb-1">First Name *</label>
+                     <input {...register('firstName')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500" />
+                     {errors.firstName && <p className="text-xs text-error-500 mt-1">{errors.firstName.message}</p>}
+                   </div>
+                   <div>
+                     <label className="block text-sm text-text-secondary mb-1">Last Name *</label>
+                     <input {...register('lastName')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500" />
+                     {errors.lastName && <p className="text-xs text-error-500 mt-1">{errors.lastName.message}</p>}
+                   </div>
+                   <div>
+                     <label className="block text-sm text-text-secondary mb-1">Email</label>
+                     <input type="email" {...register('email')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500" />
+                     {errors.email && <p className="text-xs text-error-500 mt-1">{errors.email.message}</p>}
+                   </div>
+                   <div>
+                     <label className="block text-sm text-text-secondary mb-1">Phone</label>
+                     <input {...register('phone')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500" />
+                   </div>
+                   <div>
+                     <label className="block text-sm text-text-secondary mb-1">Employee Code</label>
+                     <input {...register('employeeCode')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500" />
+                   </div>
+                   <div>
+                     <label className="block text-sm text-text-secondary mb-1">Link User Account *</label>
+                     <select {...register('userId')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500">
+                        <option value="">Select User Account</option>
+                        {displayedUsers.map(u => <option key={u.id} value={u.id}>{u.firstName} {u.lastName}</option>)}
+                     </select>
+                     {errors.userId && <p className="text-xs text-error-500 mt-1">{errors.userId.message}</p>}
+                   </div>
+                   <div>
+                     <label className="block text-sm text-text-secondary mb-1">System Role (requires Account)</label>
+                     <select {...register('roleId')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500">
+                        <option value="">No Role</option>
+                        {roles.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+                     </select>
+                   </div>
+                 </div>
+               </div>
+             )}
+
+             {currentStep === 1 && (
+               <div className="space-y-4 animate-in fade-in slide-in-from-right-4 duration-300">
+                 <h3 className="text-lg font-bold text-text-primary">Organization Assignment</h3>
+                 <div className="grid grid-cols-2 gap-4">
+                   <div>
+                     <label className="block text-sm text-text-secondary mb-1">Company *</label>
+                     <select {...register('primaryCompanyId')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500">
+                        <option value="">Select Company</option>
+                        {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                     </select>
+                     {errors.primaryCompanyId && <p className="text-xs text-error-500 mt-1">{errors.primaryCompanyId.message}</p>}
+                   </div>
+                   <div>
+                     <label className="block text-sm text-text-secondary mb-1">Office *</label>
+                     <select {...register('officeId')} disabled={!companyId} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 disabled:opacity-50">
+                        <option value="">Select Office</option>
+                        {offices.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+                     </select>
+                     {errors.officeId && <p className="text-xs text-error-500 mt-1">{errors.officeId.message}</p>}
+                   </div>
+                   <div>
+                     <label className="block text-sm text-text-secondary mb-1">Department</label>
+                     <select {...register('departmentId')} disabled={!officeId} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 disabled:opacity-50">
+                        <option value="">Select Department</option>
+                        {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                     </select>
+                   </div>
+                   <div>
+                     <label className="block text-sm text-text-secondary mb-1">Designation</label>
+                     <select {...register('designationId')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500">
+                        <option value="">Select Designation</option>
+                        {designations.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                     </select>
+                   </div>
+                   <div>
+                     <label className="block text-sm text-text-secondary mb-1">Reporting Manager</label>
+                     <select {...register('reportingManagerId')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500">
+                        <option value="">No Manager</option>
+                        {allEmployees.map(emp => <option key={emp.id} value={emp.id}>{emp.firstName} {emp.lastName}</option>)}
+                     </select>
+                   </div>
+                   <div>
+                     <label className="block text-sm text-text-secondary mb-1">Shift</label>
+                     <select {...register('shiftId')} disabled={!companyId} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 disabled:opacity-50">
+                        <option value="">Default Shift</option>
+                        {shifts.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                     </select>
+                   </div>
+                   <div>
+                     <label className="block text-sm text-text-secondary mb-1">Holiday Group</label>
+                     <select {...register('holidayGroupId')} disabled={!companyId} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 disabled:opacity-50">
+                        <option value="">Default Calendar</option>
+                        {holidayGroups.map(hg => <option key={hg.id} value={hg.id}>{hg.name}</option>)}
+                     </select>
+                   </div>
+                   <div className="flex flex-col justify-center">
+                     <label className="flex items-center gap-2 cursor-pointer mt-5 text-sm text-text-primary">
+                        <input type="checkbox" {...register('allowMultipleCheckIn')} className="rounded border-border text-primary-600 focus:ring-primary-500" />
+                        <span className="text-sm text-text-primary font-medium">Allow Multiple Check-ins</span>
+                      </label>
+                      <label className="flex items-center gap-2">
+                        <input type="checkbox" {...register('allowRemoteCheckIn')} className="rounded border-border text-primary-600 focus:ring-primary-500" />
+                        <span className="text-sm text-text-primary font-medium">Allow Remote Check-in (Skip location/geofence)</span>
+                      </label>
+                    </div>
+                 </div>
+               </div>
+             )}
+
+             {currentStep === 2 && (
+               <div className="space-y-4 animate-in fade-in slide-in-from-right-4 duration-300">
+                 <h3 className="text-lg font-bold text-text-primary">Identity & Financials</h3>
+                 <div className="grid grid-cols-2 gap-4">
+                   <div>
+                     <label className="block text-sm text-text-secondary mb-1">Aadhar Number (12 digits)</label>
+                     <input {...register('aadharNumber')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500" placeholder="123412341234" />
+                     {errors.aadharNumber && <p className="text-xs text-error-500 mt-1">{errors.aadharNumber.message}</p>}
+                   </div>
+                   <div>
+                     <label className="block text-sm text-text-secondary mb-1">PAN Number</label>
+                     <input {...register('panNumber')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 uppercase" placeholder="ABCDE1234F" />
+                     {errors.panNumber && <p className="text-xs text-error-500 mt-1">{errors.panNumber.message}</p>}
+                   </div>
+                   <div className="col-span-2 mt-4">
+                      <h4 className="text-sm font-semibold text-text-primary border-b border-border pb-1 mb-3">Bank Details</h4>
+                   </div>
+                   <div>
+                     <label className="block text-sm text-text-secondary mb-1">Bank Name</label>
+                     <input {...register('bankName')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500" />
+                   </div>
+                   <div>
+                     <label className="block text-sm text-text-secondary mb-1">Account Number</label>
+                     <input {...register('bankAccountNumber')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500" />
+                   </div>
+                   <div>
+                     <label className="block text-sm text-text-secondary mb-1">IFSC Code</label>
+                     <input {...register('bankIfsc')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500" />
+                   </div>
+                   <div>
+                     <label className="block text-sm text-text-secondary mb-1">Per KM Travel Rate (₹)</label>
+                     <input type="number" step="0.5" {...register('perKmRate')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500" placeholder="e.g. 10.0" />
+                   </div>
+                 </div>
+               </div>
+             )}
+
+             {currentStep === 3 && (
+               <div className="space-y-4 animate-in fade-in slide-in-from-right-4 duration-300">
+                 <h3 className="text-lg font-bold text-text-primary mb-2">Upload Documents</h3>
+                 <p className="text-sm text-text-muted mb-4">You can upload ID proofs, certificates, or any other relevant documents for this employee now, or do it later from their profile.</p>
+                 
+                 <div className="bg-surface border-2 border-dashed border-border rounded-xl p-8 text-center hover:border-primary-500 hover:bg-primary-500/5 transition-colors cursor-pointer relative">
+                    <input type="file" multiple className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" onChange={(e) => {
+                      if (e.target.files) {
+                        setDocuments(prev => [...prev, ...Array.from(e.target.files!)]);
+                      }
+                    }} />
+                    <div className="w-12 h-12 bg-primary-500/10 text-primary-500 rounded-full flex items-center justify-center mx-auto mb-3">
+                      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+                    </div>
+                    <p className="text-sm font-medium text-text-primary">Click or drag files to upload</p>
+                    <p className="text-xs text-text-muted mt-1">PDF, JPG, PNG up to 10MB each</p>
+                 </div>
+
+                 {documents.length > 0 && (
+                   <div className="mt-4 space-y-2">
+                     <h4 className="text-sm font-medium text-text-secondary">Selected Files ({documents.length})</h4>
+                     <ul className="space-y-2">
+                       {documents.map((file, idx) => (
+                         <li key={idx} className="flex items-center justify-between p-3 bg-surface border border-border rounded-lg">
+                           <span className="text-sm text-text-primary truncate mr-4">{file.name}</span>
+                           <button type="button" onClick={() => setDocuments(docs => docs.filter((_, i) => i !== idx))} className="text-error-500 hover:bg-error-500/10 p-1 rounded-md shrink-0">
+                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                           </button>
+                         </li>
+                       ))}
+                     </ul>
+                   </div>
+                 )}
+               </div>
+             )}
+           </form>
+        </div>
+
+        {/* Footer Actions */}
+        <div className="p-6 bg-surface border-t border-border flex justify-between items-center">
+           <button type="button" onClick={currentStep === 0 ? onClose : handlePrev} className="px-4 py-2 text-sm text-text-secondary bg-surface border border-border rounded-lg hover:bg-surface-hover flex items-center gap-2 transition-colors">
+              {currentStep === 0 ? 'Cancel' : <><ChevronLeft size={16} /> Back</>}
+           </button>
+
+           {currentStep < steps.length - 1 ? (
+             <button type="button" onClick={handleNext} className="px-6 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-500 flex items-center gap-2 font-medium transition-colors">
+                Next <ChevronRight size={16} />
+             </button>
+           ) : (
+             <button type="button" onClick={handleSubmit(onSubmit)} disabled={loading} className="px-6 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-500 flex items-center gap-2 font-medium disabled:opacity-50 transition-colors shadow-lg shadow-primary-600/20">
+                {loading ? 'Saving...' : <><Check size={16} /> Complete Onboarding</>}
+             </button>
+           )}
+        </div>
+
+      </div>
+    </div>
+  );
+}

@@ -146,6 +146,17 @@ router.delete('/:id', requirePermission('tenant:manage'), async (req, res) => {
     where: { id: req.params.id },
     data: { isActive: false },
   });
+
+  const employee = await prisma.employee.findFirst({
+    where: { userId: req.params.id }
+  });
+  
+  if (employee) {
+    await prisma.employee.update({
+      where: { id: employee.id },
+      data: { isActive: false, status: 'EXITED' }
+    });
+  }
   sendSuccess(res, null, 200, 'User deactivated');
 });
 

@@ -42,7 +42,10 @@ export async function loadPermissions(req: Request, _res: Response, next: NextFu
   };
 
   for (const ur of userRoles) {
-    const rolePerms = (ur.role.permissions as string[]) || [];
+    let rolePerms: string[] = [];
+    if (Array.isArray(ur.role.permissions)) {
+      rolePerms = ur.role.permissions as string[];
+    }
     permissions.permissions.push(...rolePerms);
 
     permissions.roles.push({

@@ -36,19 +36,6 @@ router.get('/', async (req, res) => {
   sendPaginated(res, data, total, pagination.page, pagination.pageSize);
 });
 
-// GET /api/employees/dashboard - Dashboard stats
-router.get('/dashboard', async (req, res) => {
-  const perms = (req as any).permissions;
-
-  const stats = await employeeService.getDashboardStats(req.user!.tenantId, {
-    isSuperHR: perms.isSuperHR || perms.tenantScoped,
-    companyIds: perms.companyIds,
-    officeIds: perms.officeIds,
-    currentUserId: req.user!.userId,
-  });
-
-  sendSuccess(res, stats);
-});
 
 // POST /api/employees - Create employee
 router.post('/', requirePermission('employee:create'), validate(createEmployeeSchema), async (req, res) => {
@@ -67,6 +54,27 @@ router.post('/', requirePermission('employee:create'), validate(createEmployeeSc
 
   const employee = await employeeService.create(req.user!.tenantId, body);
   sendCreated(res, employee);
+});
+
+// GET /api/employees/exit-requests/all
+router.get('/exit-requests/all', async (req, res) => {
+  const perms = (req as any).permissions;
+  const requests = await employeeService.getExitRequests(req.user!.tenantId, req.user!.userId, perms.isSuperHR);
+  sendSuccess(res, requests);
+});
+
+// PUT /api/employees/exit-requests/:requestId/manager
+router.put('/exit-requests/:requestId/manager', async (req, res) => {
+  const { status } = req.body;
+  const request = await employeeService.updateExitRequestStatus(req.user!.tenantId, req.params.requestId, 'MANAGER', status, req.user!.userId);
+  sendSuccess(res, request, 200, 'Manager status updated');
+});
+
+// PUT /api/employees/exit-requests/:requestId/hr
+router.put('/exit-requests/:requestId/hr', requirePermission('employee:exit'), async (req, res) => {
+  const { status } = req.body;
+  const request = await employeeService.updateExitRequestStatus(req.user!.tenantId, req.params.requestId, 'HR', status, req.user!.userId);
+  sendSuccess(res, request, 200, 'HR status updated');
 });
 
 // GET /api/employees/:id - Get employee details

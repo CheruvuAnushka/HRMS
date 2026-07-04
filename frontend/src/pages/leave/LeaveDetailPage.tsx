@@ -41,7 +41,14 @@ export default function LeaveDetailPage() {
     REJECTED: 'bg-red-500/20 text-red-400',
   };
 
-  const canApprove = (app.workflowStatus === 'SUBMITTED' || app.workflowStatus === 'MANAGER_APPROVED') && isHR;
+  // Manager (non-HR) can approve SUBMITTED → MANAGER_APPROVED
+  // HR can approve SUBMITTED or MANAGER_APPROVED → HR_APPROVED
+  const isManager = !isHR; // simplified: any logged-in user who isn't HR is treated as a manager for their team
+  const canManagerApprove = isManager && app.workflowStatus === 'SUBMITTED';
+  const canHRApprove = isHR && (app.workflowStatus === 'SUBMITTED' || app.workflowStatus === 'MANAGER_APPROVED');
+  const canApprove = canManagerApprove || canHRApprove;
+  const approveStatus = isHR ? 'HR_APPROVED' : 'MANAGER_APPROVED';
+  const approveLabel = isHR ? (app.workflowStatus === 'SUBMITTED' ? 'Approve (Skip to HR)' : 'Final Approve (HR)') : 'Approve (Manager)';
 
   return (
     <div className="space-y-6 max-w-3xl mx-auto">
@@ -94,6 +101,25 @@ export default function LeaveDetailPage() {
           </div>
         )}
 
+        {/* Approval stage info */}
+        {(app.workflowStatus === 'SUBMITTED' || app.workflowStatus === 'MANAGER_APPROVED') && (
+          <div className="mt-4 p-3 bg-yellow-500/5 border border-yellow-500/20 rounded-xl flex items-center gap-3">
+            <div className="flex-1">
+              {app.workflowStatus === 'SUBMITTED' ? (
+                <>
+                  <p className="text-xs font-semibold text-yellow-400">Step 1 of 2 — Pending Manager Approval</p>
+                  <p className="text-xs text-text-muted mt-0.5">Manager must approve before it goes to HR for final approval.</p>
+                </>
+              ) : (
+                <>
+                  <p className="text-xs font-semibold text-yellow-400">Step 2 of 2 — Pending HR Final Approval</p>
+                  <p className="text-xs text-text-muted mt-0.5">Manager has approved. Awaiting HR final approval.</p>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
         <div className="mt-4 p-4 bg-surface border border-border rounded-xl">
           <p className="text-xs font-medium text-text-secondary mb-3">Timeline</p>
           <div className="space-y-2 text-xs text-text-muted">
@@ -105,9 +131,9 @@ export default function LeaveDetailPage() {
 
         {canApprove && (
           <div className="flex gap-3 mt-6 pt-4 border-t border-border">
-            <button onClick={() => handleAction(isHR ? 'HR_APPROVED' : 'MANAGER_APPROVED')}
+            <button onClick={() => handleAction(approveStatus)}
               className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-green-600 text-white rounded-lg hover:bg-green-500 text-sm font-medium transition-colors">
-              <CheckCircle size={16} /> Approve
+              <CheckCircle size={16} /> {approveLabel}
             </button>
             <button onClick={() => handleAction('REJECTED')}
               className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-red-600 text-white rounded-lg hover:bg-red-500 text-sm font-medium transition-colors">
