@@ -22,8 +22,8 @@ async function resetDB() {
     console.log('🏢 Creating new Tenant...');
     const tenant = await prisma.tenant.create({
       data: {
-        name: 'Shree Kalyan Solar PVT LTD',
-        domain: 'shreekalyansolar.com',
+        name: 'Esunscope Solar',
+        domain: 'esunscopesolar.com',
         settings: { probationPeriodDays: 90, geofenceRadiusMeters: 500 }
       }
     });
@@ -104,9 +104,9 @@ async function resetDB() {
 
 
     // 4. Create Company
-    const companyName = 'Shree Kalyan Solar PVT LTD';
+    const companyName = 'Esunscope Solar';
     const company = await prisma.company.create({
-      data: { tenantId: tenant.id, name: companyName, code: 'SKS' }
+      data: { tenantId: tenant.id, name: companyName, code: 'ESUN' }
     });
 
     // Create an Office
@@ -119,7 +119,7 @@ async function resetDB() {
     const adminUser = await prisma.user.create({
       data: {
         tenantId: tenant.id,
-        email: 'admin@shreekalyansolar.com',
+        email: 'admin@esunscopesolar.com',
         passwordHash: pwHash,
         firstName: 'Super',
         lastName: 'Admin'
@@ -139,7 +139,7 @@ async function resetDB() {
     console.log('✅ Database reset and initialized successfully!');
     console.log('Tenant:', tenant.name);
     console.log('Company:', company.name);
-    console.log('Admin Email: admin@shreekalyansolar.com');
+    console.log('Admin Email: admin@esunscopesolar.com');
     console.log('Admin Password: password123');
 
   } catch (error) {
