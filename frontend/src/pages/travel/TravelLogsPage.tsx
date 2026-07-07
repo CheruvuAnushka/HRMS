@@ -230,12 +230,12 @@ function AddTravelLogModal({ onClose, onSuccess }: { onClose: () => void, onSucc
 
             <div>
               <label className="block text-sm text-text-secondary mb-1">Start Odometer Photo *</label>
-              <input type="file" required accept="image/*" onChange={e => setStartPhoto(e.target.files?.[0] || null)} className="w-full text-sm text-text-secondary file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100 cursor-pointer" />
+              <input type="file" required accept="image/*" capture="environment" onChange={e => setStartPhoto(e.target.files?.[0] || null)} className="w-full text-sm text-text-secondary file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100 cursor-pointer" />
             </div>
 
             <div>
               <label className="block text-sm text-text-secondary mb-1">End Odometer Photo *</label>
-              <input type="file" required accept="image/*" onChange={e => setEndPhoto(e.target.files?.[0] || null)} className="w-full text-sm text-text-secondary file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100 cursor-pointer" />
+              <input type="file" required accept="image/*" capture="environment" onChange={e => setEndPhoto(e.target.files?.[0] || null)} className="w-full text-sm text-text-secondary file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100 cursor-pointer" />
             </div>
 
             <div className="col-span-2">

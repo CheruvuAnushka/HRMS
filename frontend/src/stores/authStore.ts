@@ -20,6 +20,7 @@ interface UserProfile {
   employeeId?: string;
   profileImageUrl?: string;
   roles: UserRole[];
+  permissions?: string[];
   employee?: {
     id: string;
     firstName: string;
@@ -82,11 +83,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
-  hasPermission: (_perm: string) => {
+  hasPermission: (perm: string) => {
     const user = get().user;
     if (!user) return false;
-    if (user.roles.some((r) => r.isSuperHR)) return true;
-    return false; // Simplified; full permission check would need permissions in user response
+    if (user.roles.some((r) => r.isSuperHR || r.scope === 'TENANT')) return true;
+    return user.permissions?.includes(perm) || false;
   },
 
   isSuperHR: () => {

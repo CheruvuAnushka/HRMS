@@ -4,9 +4,12 @@ import { useAuthStore } from '../../stores/authStore';
 import { Wallet, Settings, Play, History, Eye, Plus, Trash2, Edit2, Shield } from 'lucide-react';
 
 export default function SalaryPage() {
-  const { user } = useAuthStore();
-  const isHR = user?.roles?.some(r => r.isSuperHR || r.name === 'HR Manager');
-  const [tab, setTab] = useState<'runs' | 'assignments' | 'slips' | 'structures'>(isHR ? 'runs' : 'slips');
+  const { hasPermission } = useAuthStore();
+  const canManagePayroll = hasPermission('payroll:manage');
+  const canProcessSalary = hasPermission('salary:process');
+  const canManageStructure = hasPermission('salary:manage_structure');
+
+  const [tab, setTab] = useState<'runs' | 'assignments' | 'slips' | 'structures'>(canManagePayroll ? 'runs' : 'slips');
   const [selectedMonth, setSelectedMonth] = useState<string>('');
   const [loading, setLoading] = useState(false);
   const [processModalOpen, setProcessModalOpen] = useState(false);
@@ -22,13 +25,13 @@ export default function SalaryPage() {
   const fetchData = async () => {
     setLoading(true);
     try {
-      if (tab === 'runs' && isHR) {
+      if (tab === 'runs' && canManagePayroll) {
         const { data } = await api.get('/payroll/runs');
         setRuns(data.data);
-      } else if (tab === 'assignments' && isHR) {
+      } else if (tab === 'assignments' && canManagePayroll) {
         const { data } = await api.get('/payroll/assignments?pageSize=100');
         setAssignments(data.data);
-      } else if (tab === 'structures' && isHR) {
+      } else if (tab === 'structures' && canManageStructure) {
         const { data } = await api.get('/payroll/structures');
         setStructures(data.data);
       } else if (tab === 'slips') {
@@ -60,40 +63,42 @@ export default function SalaryPage() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="space-y-6 print:m-0 print:p-0 print:space-y-0">
+      <div className="flex items-center justify-between print:hidden">
         <div>
           <h1 className="text-2xl font-bold text-text-primary">Salary & Payroll</h1>
           <p className="text-sm text-text-muted mt-1">Manage employee salaries, payroll runs, and slips</p>
         </div>
-        {isHR && tab === 'runs' && (
+        {canProcessSalary && tab === 'runs' && (
           <button onClick={() => setProcessModalOpen(true)} className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-500 text-sm font-medium shadow-md">
             <Play size={16} /> Process Payroll
           </button>
         )}
       </div>
 
-      <div className="flex gap-1 bg-surface-card border border-border rounded-xl p-1">
-        {isHR && (
+      <div className="flex gap-1 bg-surface-card border border-border rounded-xl p-1 mt-6 print:hidden">
+        {canManagePayroll && (
           <>
             <TabBtn active={tab === 'runs'} onClick={() => setTab('runs')} icon={Play} label="Payroll Runs" />
             <TabBtn active={tab === 'assignments'} onClick={() => setTab('assignments')} icon={Settings} label="Employee Assignments" />
-            <TabBtn active={tab === 'structures'} onClick={() => setTab('structures')} icon={Shield} label="Rules & Structures" />
+            {canManageStructure && <TabBtn active={tab === 'structures'} onClick={() => setTab('structures')} icon={Shield} label="Rules & Structures" />}
           </>
         )}
-        <TabBtn active={tab === 'slips'} onClick={() => setTab('slips')} icon={History} label={isHR ? "All Salary Slips" : "My Salary Slips"} />
+        <TabBtn active={tab === 'slips'} onClick={() => setTab('slips')} icon={History} label={canManagePayroll ? "All Salary Slips" : "My Salary Slips"} />
       </div>
 
-      {loading ? (
-        <div className="flex justify-center py-20"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500" /></div>
-      ) : (
-        <>
-          {tab === 'runs' && <RunsView runs={runs} onViewSlips={(m) => { setSelectedMonth(m); setTab('slips'); }} />}
-          {tab === 'assignments' && <AssignmentsView assignments={assignments} />}
-          {tab === 'structures' && <StructuresView structures={structures} onRefresh={fetchData} />}
-          {tab === 'slips' && <SlipsView slips={slips} selectedMonth={selectedMonth} onMonthChange={setSelectedMonth} />}
-        </>
-      )}
+      <div className="mt-6 print:m-0">
+        {loading ? (
+          <div className="flex justify-center py-20 print:hidden"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500" /></div>
+        ) : (
+          <>
+            {tab === 'runs' && <div className="print:hidden"><RunsView runs={runs} onViewSlips={(m) => { setSelectedMonth(m); setTab('slips'); }} /></div>}
+            {tab === 'assignments' && <div className="print:hidden"><AssignmentsView assignments={assignments} /></div>}
+            {tab === 'structures' && <div className="print:hidden"><StructuresView structures={structures} onRefresh={fetchData} /></div>}
+            {tab === 'slips' && <SlipsView slips={slips} selectedMonth={selectedMonth} onMonthChange={setSelectedMonth} />}
+          </>
+        )}
+      </div>
 
       {processModalOpen && (
         <ProcessPayrollModal 
@@ -225,7 +230,7 @@ function SlipsView({ slips, selectedMonth, onMonthChange }: { slips: any[], sele
 
   return (
     <>
-      <div className="mb-4 flex justify-end">
+      <div className="mb-4 flex justify-end print:hidden">
         <div className="flex items-center gap-2">
            <label className="text-sm font-medium text-text-secondary">Filter Month:</label>
            <input type="month" value={selectedMonth} onChange={e => onMonthChange(e.target.value)}
@@ -234,8 +239,8 @@ function SlipsView({ slips, selectedMonth, onMonthChange }: { slips: any[], sele
         </div>
       </div>
 
-      {slips.length === 0 ? <EmptyState icon={History} text="No salary slips found." /> : (
-      <div className="bg-surface-card border border-border rounded-xl overflow-hidden">
+      {slips.length === 0 ? <div className="print:hidden"><EmptyState icon={History} text="No salary slips found." /></div> : (
+      <div className="bg-surface-card border border-border rounded-xl overflow-hidden print:hidden">
         <table className="w-full text-left">
           <thead className="bg-surface-light border-b border-border text-xs text-text-muted uppercase">
             <tr>
@@ -273,56 +278,143 @@ function SlipsView({ slips, selectedMonth, onMonthChange }: { slips: any[], sele
 }
 
 function SalarySlipModal({ slip, onClose }: { slip: any, onClose: () => void }) {
+  const metadata = slip.metadata ? JSON.parse(slip.metadata) : null;
+  const companyName = "Shree Kalyan Solar Energy Pvt. Ltd.";
+
+  // Format month to like "Jan-26"
+  const dateObj = new Date(slip.month + "-01");
+  const monthStr = dateObj.toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
+
   return (
-    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-2xl p-8 shadow-2xl" onClick={e => e.stopPropagation()}>
-        <div className="flex justify-between items-center border-b border-border pb-4 mb-4">
-          <div>
-            <h2 className="text-xl font-bold text-text-primary">Salary Slip</h2>
-            <p className="text-sm text-text-muted">Month: {slip.month}</p>
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 print:p-0 print:bg-white print:static print:block h-full print:h-auto overflow-y-auto" onClick={onClose}>
+      <div className="bg-white text-black w-full max-w-4xl p-6 shadow-2xl print:shadow-none print:w-full print:max-w-none print:p-0 mx-auto my-auto print:my-0" onClick={e => e.stopPropagation()}>
+        
+        {metadata && metadata.lopDays > 0 && (
+          <div className="bg-blue-50 text-blue-700 text-xs border border-blue-200 rounded p-3 mb-4 print:hidden">
+            <strong>Calculation Info:</strong> Out of {metadata.totalDays} calendar days in {slip.month}, the employee had {metadata.absentDays} absent/LOP days, resulting in {metadata.workingDays} paid days. Earnings have been pro-rated accordingly.
           </div>
-          <div className="text-right">
-            <h3 className="font-bold text-text-primary">{slip.employee?.firstName} {slip.employee?.lastName}</h3>
-            <p className="text-sm text-text-muted">ID: {slip.employee?.employeeCode}</p>
-          </div>
-        </div>
+        )}
 
-        <div className="grid grid-cols-2 gap-8">
-          <div>
-            <h4 className="font-semibold text-text-primary border-b border-border pb-2 mb-2">Earnings</h4>
-            {Object.entries(slip.earnings || {}).map(([key, val]: any) => (
-              <div key={key} className="flex justify-between text-sm py-1">
-                <span className="text-text-secondary">{key}</span>
-                <span className="font-medium">₹{val}</span>
+        <div className="border-[1.5px] border-black">
+          {/* Header */}
+          <div className="text-center font-bold text-xl py-3 border-b-[1.5px] border-black text-red-600 bg-[#e8f4d9]">
+            {companyName}
+          </div>
+
+          {/* Sub Header */}
+          <div className="flex border-b-[1.5px] border-black font-semibold text-sm bg-[#c3e6cb]">
+            <div className="flex-1 p-2 border-r border-black text-center">Salary Slip</div>
+            <div className="w-32 p-2 border-r border-black">Month</div>
+            <div className="w-32 p-2">{monthStr}</div>
+          </div>
+
+          {/* Employee Details */}
+          <div className="grid grid-cols-2 text-sm border-b-[1.5px] border-black">
+            <div className="border-r-[1.5px] border-black">
+              <div className="flex border-b border-black">
+                <div className="w-1/3 p-1.5 border-r border-black font-semibold">Employee Code</div>
+                <div className="w-2/3 p-1.5 font-bold">{slip.employee?.employeeCode}</div>
               </div>
-            ))}
-            <div className="flex justify-between text-sm py-2 mt-2 border-t border-border font-bold">
-              <span className="text-text-primary">Total Gross</span>
-              <span>₹{slip.grossSalary}</span>
+              <div className="flex border-b border-black">
+                <div className="w-1/3 p-1.5 border-r border-black font-semibold">Employee Name</div>
+                <div className="w-2/3 p-1.5 font-bold">{slip.employee?.firstName} {slip.employee?.lastName}</div>
+              </div>
+              <div className="flex">
+                <div className="w-1/3 p-1.5 border-r border-black font-semibold">Designation</div>
+                <div className="w-2/3 p-1.5 font-bold">{slip.employee?.designation?.name || '-'}</div>
+              </div>
+            </div>
+            <div>
+              <div className="flex border-b border-black">
+                <div className="w-2/3 p-1.5 border-r border-black font-semibold">Date of Joining</div>
+                <div className="w-1/3 p-1.5 font-bold">{slip.employee?.joiningDate ? new Date(slip.employee.joiningDate).toLocaleDateString('en-IN') : '-'}</div>
+              </div>
+              <div className="flex border-b border-black">
+                <div className="w-2/3 p-1.5 border-r border-black font-semibold">Total Working Days</div>
+                <div className="w-1/3 p-1.5 font-bold">{metadata?.totalDays || 0}</div>
+              </div>
+              <div className="flex">
+                <div className="w-2/3 p-1.5 border-r border-black font-semibold">Number of Working Days Attended</div>
+                <div className="w-1/3 p-1.5 font-bold">{metadata?.workingDays || 0}</div>
+              </div>
             </div>
           </div>
-          <div>
-            <h4 className="font-semibold text-text-primary border-b border-border pb-2 mb-2">Deductions</h4>
-            {Object.entries(slip.deductions || {}).map(([key, val]: any) => (
-              <div key={key} className="flex justify-between text-sm py-1">
-                <span className="text-text-secondary">{key}</span>
-                <span className="text-red-400">₹{val}</span>
-              </div>
-            ))}
-            <div className="flex justify-between text-sm py-2 mt-2 border-t border-border font-bold">
-              <span className="text-text-primary">Total Deductions</span>
-              <span className="text-red-400">₹{slip.totalDeductions}</span>
+
+          {/* Blank Spacer */}
+          <div className="h-6 border-b-[1.5px] border-black flex">
+            <div className="w-1/2 border-r-[1.5px] border-black"></div>
+            <div className="w-1/2"></div>
+          </div>
+
+          {/* Income / Deductions Header */}
+          <div className="flex border-b-[1.5px] border-black font-bold text-center text-sm bg-[#e2e3e5]">
+            <div className="w-1/2 border-r-[1.5px] border-black p-1.5">Income</div>
+            <div className="w-1/2 p-1.5">Deductions</div>
+          </div>
+          
+          <div className="flex border-b-[1.5px] border-black font-bold text-sm bg-[#e2e3e5]">
+            <div className="w-1/4 border-r border-black p-1.5">Particulars</div>
+            <div className="w-1/4 border-r-[1.5px] border-black p-1.5">Amount</div>
+            <div className="w-1/4 border-r border-black p-1.5">Particulars</div>
+            <div className="w-1/4 p-1.5">Amount</div>
+          </div>
+
+          {/* Components Body */}
+          <div className="flex text-sm min-h-[150px]">
+            {/* Earnings */}
+            <div className="w-1/2 border-r-[1.5px] border-black flex flex-col">
+              {Object.entries(slip.earnings || {}).map(([key, val]: any, i) => (
+                <div key={i} className="flex flex-1">
+                  <div className="w-1/2 border-r border-black p-1.5 border-b border-black/20">{key}</div>
+                  <div className="w-1/2 p-1.5 border-b border-black/20 text-right">{val.toLocaleString('en-IN')}</div>
+                </div>
+              ))}
+              <div className="flex-1 border-r border-black w-1/2 border-b border-black/20" />
             </div>
+            
+            {/* Deductions */}
+            <div className="w-1/2 flex flex-col">
+              {Object.entries(slip.deductions || {}).map(([key, val]: any, i) => (
+                <div key={i} className="flex flex-1">
+                  <div className="w-1/2 border-r border-black p-1.5 border-b border-black/20">{key}</div>
+                  <div className="w-1/2 p-1.5 border-b border-black/20 text-right">{val.toLocaleString('en-IN')}</div>
+                </div>
+              ))}
+              {/* LOP explicitly shown if any */}
+              {metadata?.lopDays > 0 && (
+                <div className="flex flex-1">
+                  <div className="w-1/2 border-r border-black p-1.5 border-b border-black/20">Leave deduction</div>
+                  <div className="w-1/2 p-1.5 border-b border-black/20 text-right">0</div> {/* LOP is deducted from basic, so explicit value is zero here based on structure, or we can leave it empty */}
+                </div>
+              )}
+              <div className="flex-1 border-r border-black w-1/2 border-b border-black/20" />
+            </div>
+          </div>
+
+          {/* Totals */}
+          <div className="flex border-t-[1.5px] border-black text-sm">
+            <div className="w-1/4 border-r border-black p-1.5 font-bold">Total</div>
+            <div className="w-1/4 border-r-[1.5px] border-black p-1.5 font-bold text-right">{Number(slip.grossSalary).toLocaleString('en-IN')}</div>
+            <div className="w-1/4 border-r border-black p-1.5 font-bold">Total</div>
+            <div className="w-1/4 p-1.5 font-bold text-right">{Number(slip.totalDeductions).toLocaleString('en-IN')}</div>
+          </div>
+
+          {/* Net Salary */}
+          <div className="flex border-t-[1.5px] border-black font-bold text-sm bg-[#ffe5cc]">
+            <div className="w-3/4 border-r border-black p-1.5 text-center text-red-700">Net Salary Transfer in Bank Account</div>
+            <div className="w-1/4 p-1.5 text-right">{Number(slip.netSalary).toLocaleString('en-IN')}</div>
+          </div>
+
+          {/* Signatures */}
+          <div className="flex border-t-[1.5px] border-black font-bold text-sm h-16 items-end bg-[#ffe5cc]">
+            <div className="w-1/2 border-r-[1.5px] border-black p-1.5 text-center">Employee Signature</div>
+            <div className="w-1/2 p-1.5 text-center">Employer Signature</div>
           </div>
         </div>
 
-        <div className="mt-8 bg-primary-500/10 border border-primary-500/20 rounded-xl p-4 flex justify-between items-center">
-          <span className="font-bold text-text-primary">Net Salary Payable</span>
-          <span className="text-2xl font-bold text-primary-500">₹{slip.netSalary}</span>
-        </div>
-
-        <div className="mt-6 text-center">
-          <button onClick={onClose} className="px-6 py-2 bg-surface border border-border text-text-secondary rounded-lg hover:bg-surface-hover font-medium">Close</button>
+        <div className="mt-6 text-center flex justify-center gap-4 print:hidden">
+          <button onClick={() => window.print()} className="px-6 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-500 font-medium shadow-md">Print PDF</button>
+          <button onClick={onClose} className="px-6 py-2 bg-gray-100 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-200 font-medium">Close</button>
         </div>
       </div>
     </div>
@@ -406,8 +498,12 @@ function StructureModal({ structure, onClose, onRefresh }: { structure: any, onC
   const [description, setDescription] = useState(structure?.description || '');
   const [isActive, setIsActive] = useState(structure ? structure.isActive : true);
   
-  // Format: { name, type: "earning"|"deduction", calcType: "fixed"|"percentage"|"conditional_percentage", value, conditionThreshold?, conditionComponent? }
-  const [components, setComponents] = useState<any[]>(structure?.components || []);
+  // Format: { name, type: "earning"|"deduction", calcType: "fixed"|"percentage"|"conditional_percentage", value, baseComponent?, isStatutory? }
+  const [components, setComponents] = useState<any[]>(structure?.components || [
+    { name: 'Basic', type: 'earning', calcType: 'percentage', value: 50, baseComponent: 'Gross', isStatutory: true },
+    { name: 'PF', type: 'deduction', calcType: 'percentage', value: 12, baseComponent: 'Basic', isStatutory: true },
+    { name: 'ESI', type: 'deduction', calcType: 'percentage', value: 0.75, baseComponent: 'Gross', isStatutory: true }
+  ]);
 
   const [saving, setSaving] = useState(false);
 
@@ -428,6 +524,15 @@ function StructureModal({ structure, onClose, onRefresh }: { structure: any, onC
   const handleSave = async () => {
     if (!name) return alert('Name is required');
     if (components.some(c => !c.name)) return alert('All components must have a name');
+    
+    // Validation: Total Earning % based on Gross MUST equal 100%
+    const totalEarningGrossPct = components
+      .filter(c => c.type === 'earning' && c.calcType === 'percentage' && (!c.baseComponent || c.baseComponent === 'Gross'))
+      .reduce((sum, c) => sum + Number(c.value || 0), 0);
+    
+    if (Math.abs(totalEarningGrossPct - 100) > 0.01) {
+      return alert(`Validation Error: The total percentage of Earnings calculated on Gross Salary must equal exactly 100%. Currently, it is ${totalEarningGrossPct}%.`);
+    }
     
     setSaving(true);
     try {
@@ -451,7 +556,10 @@ function StructureModal({ structure, onClose, onRefresh }: { structure: any, onC
         
         <div className="grid grid-cols-2 gap-4 mb-6">
           <div>
-            <label className="block text-xs font-semibold text-text-secondary mb-1">Structure Name *</label>
+            <label className="block text-xs font-semibold text-text-secondary mb-1 flex items-center gap-1">
+              Structure Name *
+              <span className="text-text-muted cursor-help" title="Enter a descriptive name for this tier, e.g. Tier 1 - FY2026">ⓘ</span>
+            </label>
             <input type="text" value={name} onChange={e => setName(e.target.value)} className="w-full px-3 py-2 bg-surface-light border border-border rounded-lg text-sm" placeholder="e.g. Standard FY 2026-27" />
           </div>
           <div>
@@ -478,49 +586,60 @@ function StructureModal({ structure, onClose, onRefresh }: { structure: any, onC
         <div className="space-y-3 mb-6 max-h-[50vh] overflow-y-auto pr-2">
           {components.length === 0 && <div className="text-center py-8 border border-dashed border-border rounded-xl text-text-muted text-sm">No components added yet.</div>}
           
+          <div className="bg-blue-500/10 border border-blue-500/20 text-blue-700 text-xs rounded-lg p-3 mb-2 flex items-start gap-2">
+            <span>ⓘ</span>
+            <p><strong>Note:</strong> Total Earnings calculated on "Gross" must equal exactly 100%. The "Base Salary" assigned to employees represents their Total Gross.</p>
+          </div>
+
           {components.map((comp, idx) => (
             <div key={idx} className="bg-surface-card border border-border rounded-lg p-3 relative">
-              <button onClick={() => removeComponent(idx)} className="absolute top-2 right-2 p-1 text-text-muted hover:text-red-500 rounded hover:bg-red-500/10">
-                <Trash2 size={14} />
-              </button>
+              {!comp.isStatutory && (
+                <button onClick={() => removeComponent(idx)} className="absolute top-2 right-2 p-1 text-text-muted hover:text-red-500 rounded hover:bg-red-500/10">
+                  <Trash2 size={14} />
+                </button>
+              )}
               
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-3 pr-8">
+              <div className="grid grid-cols-1 md:grid-cols-5 gap-3 pr-8">
                 <div>
                   <label className="block text-[10px] uppercase font-bold text-text-secondary mb-1">Name</label>
-                  <input type="text" value={comp.name} onChange={e => updateComponent(idx, 'name', e.target.value)} className="w-full px-2 py-1.5 bg-surface-light border border-border rounded text-sm" placeholder="e.g. PF, Basic" />
+                  <input type="text" disabled={comp.isStatutory} value={comp.name} onChange={e => updateComponent(idx, 'name', e.target.value)} className="w-full px-2 py-1.5 bg-surface-light border border-border rounded text-sm disabled:opacity-60" placeholder="e.g. PF, Basic" />
                 </div>
                 <div>
                   <label className="block text-[10px] uppercase font-bold text-text-secondary mb-1">Type</label>
-                  <select value={comp.type} onChange={e => updateComponent(idx, 'type', e.target.value)} className="w-full px-2 py-1.5 bg-surface-light border border-border rounded text-sm">
+                  <select disabled={comp.isStatutory} value={comp.type} onChange={e => updateComponent(idx, 'type', e.target.value)} className="w-full px-2 py-1.5 bg-surface-light border border-border rounded text-sm disabled:opacity-60">
                     <option value="earning">Earning</option>
                     <option value="deduction">Deduction</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[10px] uppercase font-bold text-text-secondary mb-1">Calculation Type</label>
+                  <label className="block text-[10px] uppercase font-bold text-text-secondary mb-1 flex items-center gap-1">
+                    Calc Type
+                    <span className="text-text-muted cursor-help" title="Is this a flat amount or a %?">ⓘ</span>
+                  </label>
                   <select value={comp.calcType} onChange={e => updateComponent(idx, 'calcType', e.target.value)} className="w-full px-2 py-1.5 bg-surface-light border border-border rounded text-sm">
-                    <option value="percentage">% of Base Salary</option>
-                    <option value="fixed">Fixed Amount</option>
-                    <option value="conditional_percentage">Conditional %</option>
+                    <option value="percentage">% Percentage</option>
+                    <option value="fixed">Fixed Amount (₹)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] uppercase font-bold text-text-secondary mb-1 flex items-center gap-1">
+                    Calculate On
+                    <span className="text-text-muted cursor-help" title="What is this % calculated from? Gross Salary or another component (like Basic)?">ⓘ</span>
+                  </label>
+                  <select 
+                    value={comp.baseComponent || 'Gross'} 
+                    onChange={e => updateComponent(idx, 'baseComponent', e.target.value)} 
+                    className="w-full px-2 py-1.5 bg-surface-light border border-border rounded text-sm"
+                    disabled={comp.calcType === 'fixed'}
+                  >
+                    <option value="Gross">Total Gross (CTC)</option>
+                    <option value="Basic">Basic Pay</option>
                   </select>
                 </div>
                 <div>
                   <label className="block text-[10px] uppercase font-bold text-text-secondary mb-1">Value ({comp.calcType === 'fixed' ? '₹' : '%'})</label>
                   <input type="number" step="0.01" value={comp.value} onChange={e => updateComponent(idx, 'value', parseFloat(e.target.value))} className="w-full px-2 py-1.5 bg-surface-light border border-border rounded text-sm" />
                 </div>
-
-                {comp.calcType === 'conditional_percentage' && (
-                  <>
-                    <div className="md:col-span-2">
-                      <label className="block text-[10px] uppercase font-bold text-text-secondary mb-1">Condition Target (e.g. Basic, Gross)</label>
-                      <input type="text" value={comp.conditionComponent || ''} onChange={e => updateComponent(idx, 'conditionComponent', e.target.value)} className="w-full px-2 py-1.5 bg-surface-light border border-border rounded text-sm" placeholder="Basic" />
-                    </div>
-                    <div className="md:col-span-2">
-                      <label className="block text-[10px] uppercase font-bold text-text-secondary mb-1">Apply only if Target is ≤ (Threshold)</label>
-                      <input type="number" value={comp.conditionThreshold || ''} onChange={e => updateComponent(idx, 'conditionThreshold', parseFloat(e.target.value))} className="w-full px-2 py-1.5 bg-surface-light border border-border rounded text-sm" placeholder="15000" />
-                    </div>
-                  </>
-                )}
               </div>
             </div>
           ))}

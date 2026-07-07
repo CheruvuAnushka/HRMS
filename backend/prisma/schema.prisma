@@ -382,6 +382,9 @@ model Employee {
   holidayGroupId String?
   holidayGroup   HolidayGroup? @relation(fields: [holidayGroupId], references: [id])
 
+  pfEligible     Boolean  @default(true)
+  esiEligible    Boolean  @default(true)
+
   managedCompanies Company[] @relation("CompanyManager")
   managedOffices   Office[]  @relation("OfficeManager")
   managedDepts     Department[] @relation("DeptManager")
@@ -983,6 +986,7 @@ model SalarySlip {
   month           String // "YYYY-MM"
   earnings        String // Encrypted JSON: { componentName: amount }
   deductions      String // Encrypted JSON: { componentName: amount }
+  metadata        String? // Encrypted JSON: { lopDays, absentDays, workingDays }
   grossSalary     String // Encrypted
   totalDeductions String // Encrypted
   netSalary       String // Encrypted

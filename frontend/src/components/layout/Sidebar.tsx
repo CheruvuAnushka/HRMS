@@ -33,7 +33,7 @@ const navItems = [
   { label: 'Travel Logs', path: '/travel-logs', icon: Plane },
   { label: 'Travel & Exp', path: '/travel-expense', icon: Wallet },
   { label: 'Expenses', path: '/expenses', icon: Wallet },
-  { label: 'Performance', path: '/performance', icon: Target },
+  // { label: 'Performance', path: '/performance', icon: Target },
   { label: 'Org Chart', path: '/organization-chart', icon: Users },
   { label: 'Settings', path: '/settings', icon: Settings },
 ];
@@ -43,10 +43,13 @@ interface SidebarProps {
   onClose: () => void;
 }
 
+import { useAuthStore } from '../../stores/authStore';
+
 export default function Sidebar({
   isOpen,
   onClose,
 }: SidebarProps) {
+  const { hasPermission } = useAuthStore();
   return (
     <>
       {isOpen && (
@@ -87,7 +90,14 @@ export default function Sidebar({
         {/* Navigation */}
         <nav className="p-3 overflow-y-auto h-[calc(100%-4rem)]">
           <ul className="space-y-1">
-            {navItems.map((item) => (
+            {navItems.filter(item => {
+              if (item.label === 'Organization') return hasPermission('company:edit');
+              if (item.label === 'Settings') return hasPermission('tenant:manage') || hasPermission('company:edit');
+              if (item.label === 'Employees') return hasPermission('employee:view');
+              if (item.label === 'Exit Requests') return hasPermission('employee:view'); // HR/Manager level
+              if (item.label === 'Reports') return hasPermission('report:view') || hasPermission('company:edit');
+              return true;
+            }).map((item) => (
               <li key={item.path}>
                 <NavLink
                   to={item.path}

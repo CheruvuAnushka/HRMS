@@ -4,6 +4,7 @@ import api from '../../services/api';
 import { Building2, MapPin, Users, Plus, Calendar, Clock, Trash2, Laptop, MoreVertical, Edit2, AlertTriangle } from 'lucide-react';
 import { useToast } from '../../contexts/ToastContext';
 import LocationPickerMap from '../../components/common/LocationPickerMap';
+import { useAuthStore } from '../../stores/authStore';
 
 interface Company { id: string; name: string; code: string; address?: string; manager?: { id: string; firstName: string; lastName: string; }; _count?: { offices: number; departments: number } }
 interface Office { id: string; name: string; code: string; city?: string; state?: string; geofenceRadius?: number; company?: { id: string; name: string }; manager?: { id: string; firstName: string; lastName: string; } }
@@ -37,6 +38,7 @@ export default function OrganizationPage() {
   const [deleteItem, setDeleteItem] = useState<any>(null);
   const [managingGroup, setManagingGroup] = useState<any>(null);
   const { addToast } = useToast();
+  const { hasPermission } = useAuthStore();
 
   const fetchData = async () => {
     setLoading(true);
@@ -93,10 +95,19 @@ export default function OrganizationPage() {
           <h1 className="text-2xl font-bold text-text-primary">Organization</h1>
           <p className="text-sm text-text-muted mt-1">Manage your organizational structure</p>
         </div>
-        <button onClick={() => setShowForm(true)} className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-500 text-sm font-medium">
-          <Plus size={18} />
-          Add {tab === 'companies' ? 'Company' : tab === 'holiday-lists' ? 'Holiday List' : tab === 'leave-types' ? 'Leave Type' : tab.charAt(0).toUpperCase() + tab.slice(1, -1)}
-        </button>
+        {((tab === 'companies' && hasPermission('company:create')) ||
+          (tab === 'offices' && hasPermission('office:create')) ||
+          (tab === 'departments' && hasPermission('department:create')) ||
+          (tab === 'designations' && hasPermission('designation:create')) ||
+          (tab === 'shifts' && hasPermission('shift:manage')) ||
+          (tab === 'holiday-lists' && hasPermission('holiday:manage')) ||
+          (tab === 'leave-types' && hasPermission('leave:manage_types')) ||
+          (tab === 'assets' && hasPermission('asset:manage'))) && (
+          <button onClick={() => setShowForm(true)} className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-500 text-sm font-medium">
+            <Plus size={18} />
+            Add {tab === 'companies' ? 'Company' : tab === 'holiday-lists' ? 'Holiday List' : tab === 'leave-types' ? 'Leave Type' : tab.charAt(0).toUpperCase() + tab.slice(1, -1)}
+          </button>
+        )}
       </div>
 
       <div className="flex gap-1 bg-surface-card border border-border rounded-xl p-1">
@@ -120,7 +131,7 @@ export default function OrganizationPage() {
                   <h3 className="font-semibold text-text-primary">{c.name}</h3>
                   <p className="text-xs text-text-muted">{c.code}{c.address ? ` · ${c.address}` : ''}</p>
                 </div>
-                <ActionMenu onEdit={() => setEditItem(c)} onDelete={() => setDeleteItem(c)} />
+                <ActionMenu show={hasPermission('company:edit')} onEdit={() => setEditItem(c)} onDelete={() => setDeleteItem(c)} />
               </div>
               <div className="flex gap-4 mt-3 text-xs text-text-muted">
                 <span>{c._count?.offices || 0} offices</span>
@@ -136,7 +147,7 @@ export default function OrganizationPage() {
                   <h3 className="font-semibold text-text-primary">{o.name}</h3>
                   <p className="text-xs text-text-muted">{o.company?.name} · {o.city}{o.state ? `, ${o.state}` : ''}</p>
                 </div>
-                <ActionMenu onEdit={() => setEditItem(o)} onDelete={() => setDeleteItem(o)} />
+                <ActionMenu show={hasPermission('office:edit')} onEdit={() => setEditItem(o)} onDelete={() => setDeleteItem(o)} />
               </div>
               {o.geofenceRadius && <p className="text-xs text-text-muted mt-2">Geofence: {o.geofenceRadius}m</p>}
             </div>
@@ -149,7 +160,7 @@ export default function OrganizationPage() {
                   <h3 className="font-semibold text-text-primary">{d.name}</h3>
                   <p className="text-xs text-text-muted">{d.company?.name}{d.office ? ` · ${d.office.name}` : ' · Company-wide'}</p>
                 </div>
-                <ActionMenu onEdit={() => setEditItem(d)} onDelete={() => setDeleteItem(d)} />
+                <ActionMenu show={hasPermission('department:edit')} onEdit={() => setEditItem(d)} onDelete={() => setDeleteItem(d)} />
               </div>
               <p className="text-xs text-text-muted mt-2">{d._count?.employees || 0} employees</p>
             </div>
@@ -158,7 +169,7 @@ export default function OrganizationPage() {
             <div key={d.id} className="bg-surface-card border border-border rounded-xl p-5 hover:border-primary-500/50 transition-colors">
               <div className="flex items-start justify-between">
                 <h3 className="font-semibold text-text-primary">{d.name}</h3>
-                <ActionMenu onEdit={() => setEditItem(d)} onDelete={() => setDeleteItem(d)} />
+                <ActionMenu show={hasPermission('designation:edit')} onEdit={() => setEditItem(d)} onDelete={() => setDeleteItem(d)} />
               </div>
               <p className="text-xs text-text-muted mt-2">Level: {d.level || 'N/A'}</p>
             </div>
@@ -171,7 +182,7 @@ export default function OrganizationPage() {
                   <h3 className="font-semibold text-text-primary">{s.name}</h3>
                   <p className="text-sm text-text-secondary">{s.startTime} – {s.endTime}</p>
                 </div>
-                <ActionMenu onEdit={() => setEditItem(s)} onDelete={() => setDeleteItem(s)} />
+                <ActionMenu show={hasPermission('shift:manage')} onEdit={() => setEditItem(s)} onDelete={() => setDeleteItem(s)} />
               </div>
               <div className="flex flex-wrap gap-1 mt-3">
                 {DAY_LABELS.map((day, i) => {
@@ -193,7 +204,7 @@ export default function OrganizationPage() {
                   <h3 className="font-semibold text-text-primary">{lt.name} <span className="text-xs px-2 py-0.5 ml-2 bg-surface border border-border rounded-full">{lt.code}</span></h3>
                   <p className="text-xs text-text-muted mt-1">{lt.maxDaysPerYear ? `${lt.maxDaysPerYear} days/year` : 'Unlimited'} · {lt.isCarryForward ? `Carry forward up to ${lt.maxCarryForward || 'unlimited'}` : 'No carry forward'}</p>
                 </div>
-                <ActionMenu onEdit={() => setEditItem(lt)} onDelete={() => setDeleteItem(lt)} />
+                <ActionMenu show={hasPermission('leave:manage_types')} onEdit={() => setEditItem(lt)} onDelete={() => setDeleteItem(lt)} />
               </div>
             </div>
           ))}
@@ -205,7 +216,7 @@ export default function OrganizationPage() {
                   <h3 className="font-semibold text-text-primary">{hg.name}</h3>
                   <p className="text-sm text-text-secondary">{hg.description || 'No description'}</p>
                 </div>
-                <ActionMenu onEdit={() => setEditItem(hg)} onDelete={() => setDeleteItem(hg)} />
+                <ActionMenu show={hasPermission('holiday:manage')} onEdit={() => setEditItem(hg)} onDelete={() => setDeleteItem(hg)} />
               </div>
               <div className="flex items-center justify-between mt-3">
                 <p className="text-xs text-text-muted">{hg._count?.holidays || 0} holidays configured</p>
@@ -213,7 +224,7 @@ export default function OrganizationPage() {
                   onClick={() => setManagingGroup(hg)}
                   className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-primary-400 bg-primary-500/10 rounded-lg hover:bg-primary-500/20 transition-colors"
                 >
-                  <Calendar size={14} /> Manage Dates
+                  <Calendar size={14} /> {hasPermission('holiday:manage') ? 'Manage Dates' : 'View Dates'}
                 </button>
               </div>
             </div>
@@ -232,7 +243,7 @@ export default function OrganizationPage() {
                   <span className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${a.isAvailable ? 'bg-green-500/20 text-green-400' : 'bg-red-500/20 text-red-400'}`}>
                     {a.isAvailable ? 'Available' : 'Assigned'}
                   </span>
-                  <ActionMenu onEdit={() => setEditItem(a)} onDelete={() => setDeleteItem(a)} />
+                  <ActionMenu show={hasPermission('asset:manage')} onEdit={() => setEditItem(a)} onDelete={() => setDeleteItem(a)} />
                 </div>
               </div>
               <div className="mt-3 text-xs text-text-secondary">
@@ -607,6 +618,8 @@ function ManageHolidayDatesModal({ group, onClose }: { group: any; onClose: () =
   const [loading, setLoading] = useState(true);
   const [addForm, setAddForm] = useState({ name: '', date: '', description: '' });
   const [adding, setAdding] = useState(false);
+  const { hasPermission } = useAuthStore();
+  const canManage = hasPermission('holiday:manage');
 
   const fetchHolidays = async () => {
     setLoading(true);
@@ -649,12 +662,13 @@ function ManageHolidayDatesModal({ group, onClose }: { group: any; onClose: () =
         <div className="flex items-center justify-between mb-4">
           <div>
             <h2 className="text-lg font-bold text-text-primary">{group.name}</h2>
-            <p className="text-xs text-text-muted">Manage holiday dates in this calendar</p>
+            <p className="text-xs text-text-muted">{canManage ? 'Manage holiday dates in this calendar' : 'View holiday dates in this calendar'}</p>
           </div>
           <button onClick={onClose} className="text-text-muted hover:text-text-primary text-xl leading-none">&times;</button>
         </div>
 
         {/* Quick Add Form */}
+        {canManage && (
         <form onSubmit={handleAdd} className="bg-surface border border-border rounded-xl p-4 mb-4 space-y-3">
           <p className="text-sm font-semibold text-text-secondary">Add Holiday Date</p>
           <div className="grid grid-cols-2 gap-3">
@@ -683,13 +697,14 @@ function ManageHolidayDatesModal({ group, onClose }: { group: any; onClose: () =
             </button>
           </div>
         </form>
+        )}
 
         {/* Holiday List */}
         <div className="flex-1 overflow-y-auto">
           {loading ? (
             <div className="flex items-center justify-center py-8"><div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary-500" /></div>
           ) : holidays.length === 0 ? (
-            <p className="text-center text-text-muted text-sm py-8">No holidays added yet. Use the form above to start adding dates.</p>
+            <p className="text-center text-text-muted text-sm py-8">No holidays added yet. {canManage ? 'Use the form above to start adding dates.' : ''}</p>
           ) : (
             <div className="space-y-2">
               {holidays.map((h: any) => (
@@ -711,10 +726,12 @@ function ManageHolidayDatesModal({ group, onClose }: { group: any; onClose: () =
                       </p>
                     </div>
                   </div>
-                  <button onClick={() => handleDelete(h.id)}
-                    className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg text-red-400 hover:bg-red-500/10 transition-all">
-                    <Trash2 size={14} />
-                  </button>
+                  {canManage && (
+                    <button onClick={() => handleDelete(h.id)}
+                      className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg text-red-400 hover:bg-red-500/10 transition-all">
+                      <Trash2 size={14} />
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
@@ -799,8 +816,9 @@ function ModalActions({ loading, onClose, label }: { loading: boolean; onClose: 
   );
 }
 
-export function ActionMenu({ onEdit, onDelete }: { onEdit: () => void; onDelete: () => void }) {
+export function ActionMenu({ onEdit, onDelete, show = true }: { onEdit: () => void; onDelete: () => void; show?: boolean }) {
   const [open, setOpen] = useState(false);
+  if (!show) return null;
   return (
     <div className="relative" onClick={(e) => e.stopPropagation()}>
       <button onClick={() => setOpen(!open)} className="p-1 rounded-md text-text-muted hover:bg-surface-hover hover:text-text-primary transition-colors">

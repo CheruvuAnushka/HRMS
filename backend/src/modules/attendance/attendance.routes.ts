@@ -267,6 +267,53 @@ router.get('/', async (req, res) => {
     }
   }
 
+  if (req.query.status === 'NOT_CHECKED_IN' || req.query.status === 'ON_LEAVE') {
+    const targetDateStr = req.query.date as string || new Date().toISOString().split('T')[0];
+    const targetDate = new Date(targetDateStr);
+    
+    const records = await prisma.attendance.findMany({ where: { tenantId: req.user!.tenantId, date: targetDate }, select: { employeeId: true } });
+    const employeesWithRecords = new Set(records.map(a => a.employeeId));
+    
+    const leaves = await prisma.leaveApplication.findMany({ 
+      where: { tenantId: req.user!.tenantId, workflowStatus: { in: ['HR_APPROVED', 'COMPLETED'] }, startDate: { lte: targetDate }, endDate: { gte: targetDate } },
+      include: { employee: { select: { id: true, firstName: true, lastName: true, employeeCode: true } } }
+    });
+    const employeesOnLeave = new Set(leaves.map(l => l.employeeId));
+    
+    if (req.query.status === 'ON_LEAVE') {
+      let data = leaves.map(leave => ({
+         id: `leave-${leave.id}`,
+         employeeId: leave.employeeId,
+         date: targetDate,
+         status: 'ON_LEAVE',
+         employee: leave.employee
+      }));
+      if (where.employee && where.employee.OR) {
+         const allowedIds = new Set(where.employee.OR.map((o: any) => o.id || o.reportingManagerId));
+         data = data.filter(d => allowedIds.has(d.employeeId)); // rough permission filter
+      }
+      return sendPaginated(res, data, data.length, pagination.page, pagination.pageSize);
+    }
+    
+    if (req.query.status === 'NOT_CHECKED_IN') {
+      const missingWhere: any = { tenantId: req.user!.tenantId, isActive: true };
+      if (where.employee) missingWhere.OR = where.employee.OR;
+      const missingEmployees = await prisma.employee.findMany({ 
+        where: missingWhere,
+        select: { id: true, firstName: true, lastName: true, employeeCode: true }
+      });
+      const actuallyMissing = missingEmployees.filter(emp => !employeesWithRecords.has(emp.id) && !employeesOnLeave.has(emp.id));
+      const data = actuallyMissing.map(emp => ({
+         id: `missing-${emp.id}`,
+         employeeId: emp.id,
+         date: targetDate,
+         status: 'NOT_CHECKED_IN',
+         employee: emp
+      }));
+      return sendPaginated(res, data, data.length, pagination.page, pagination.pageSize);
+    }
+  }
+
   const [data, total] = await Promise.all([
     prisma.attendance.findMany({
       where,
@@ -363,6 +410,19 @@ router.get('/requests', async (req, res) => {
 });
 
 router.put('/requests/:id/status', requirePermission('attendance:approve'), async (req, res) => {
+  const reqInfo = await prisma.attendanceRequest.findUnique({ where: { id: req.params.id } });
+  if (!reqInfo) return res.status(404).json({ success: false, message: 'Request not found' });
+
+  // Payroll Lock Check
+  const monthStr = reqInfo.date.getFullYear() + '-' + String(reqInfo.date.getMonth() + 1).padStart(2, '0');
+  const payrollLock = await prisma.payrollRun.findFirst({
+    where: { tenantId: req.user!.tenantId, month: monthStr, status: 'COMPLETED' }
+  });
+
+  if (payrollLock) {
+    return res.status(400).json({ success: false, message: 'Payroll for the requested period is already processed. Cannot modify request.' });
+  }
+
   const { status, rejectionReason } = req.body;
   const data: any = { workflowStatus: status };
   if (status === 'REJECTED') {
@@ -382,23 +442,83 @@ router.put('/requests/:id/status', requirePermission('attendance:approve'), asyn
 
   // Automatically update Attendance record if approved
   if (status === 'HR_APPROVED' || status === 'RM_APPROVED') {
+    const existingAtt = await prisma.attendance.findUnique({
+       where: { employeeId_date: { employeeId: updatedRequest.employeeId, date: updatedRequest.date } }
+    });
+    
+    const checkIn = updatedRequest.checkInTime || existingAtt?.checkInTime;
+    const checkOut = updatedRequest.checkOutTime || existingAtt?.checkOutTime;
+    
+    let finalStatus = updatedRequest.requestedStatus || 'PRESENT';
+    let workingHours = 0;
+    let lateMinutes = 0;
+    let earlyLeaveMin = 0;
+
+    if (checkIn && checkOut) {
+      const sessionSeconds = Math.floor((checkOut.getTime() - checkIn.getTime()) / 1000);
+      workingHours = sessionSeconds / 3600;
+      
+      const tenant = await prisma.tenant.findUnique({ where: { id: req.user!.tenantId }, select: { settings: true } });
+      const settings = (tenant?.settings || {}) as any;
+      const FULL_DAY_HOURS = settings.fullDayHours || 7;
+      const HALF_DAY_HOURS = settings.halfDayHours || 4;
+
+      if (workingHours >= FULL_DAY_HOURS) finalStatus = 'PRESENT';
+      else if (workingHours >= HALF_DAY_HOURS) finalStatus = 'HALF_DAY';
+      else finalStatus = 'ABSENT';
+
+      // Calculate early/late from shift
+      const emp = await prisma.employee.findUnique({
+        where: { id: updatedRequest.employeeId },
+        include: { shiftAssignments: { include: { shift: true } } }
+      });
+      const shift = emp?.shiftAssignments[0]?.shift;
+      
+      if (shift) {
+        const [sHr, sMin] = shift.startTime.split(':').map(Number);
+        const shiftStart = new Date(updatedRequest.date);
+        shiftStart.setHours(sHr, sMin, 0, 0);
+        
+        const lateThresholdMin = shift.lateThresholdMin || 0;
+        if (checkIn > new Date(shiftStart.getTime() + lateThresholdMin * 60000)) {
+           lateMinutes = Math.floor((checkIn.getTime() - shiftStart.getTime()) / 60000);
+        }
+        
+        const [eHr, eMin] = shift.endTime.split(':').map(Number);
+        const shiftEnd = new Date(updatedRequest.date);
+        shiftEnd.setHours(eHr, eMin, 0, 0);
+        
+        if (checkOut < shiftEnd) {
+           earlyLeaveMin = Math.floor((shiftEnd.getTime() - checkOut.getTime()) / 60000);
+        }
+      }
+    }
+
+    const remarksMsg = `Auto-updated via approved request: ${updatedRequest.requestType}`;
+
     const updateData: any = {
       isManual: true,
-      remarks: `Auto-updated via approved request: ${updatedRequest.requestType}`,
+      remarks: remarksMsg,
+      status: finalStatus as any,
+      workingHours: Math.round(workingHours * 100) / 100,
     };
-    if (updatedRequest.requestedStatus) updateData.status = updatedRequest.requestedStatus;
-    if (updatedRequest.checkInTime) updateData.checkInTime = updatedRequest.checkInTime;
-    if (updatedRequest.checkOutTime) updateData.checkOutTime = updatedRequest.checkOutTime;
+    if (lateMinutes > 0) updateData.lateMinutes = lateMinutes;
+    if (earlyLeaveMin > 0) updateData.earlyLeaveMin = earlyLeaveMin;
+    if (checkIn) updateData.checkInTime = checkIn;
+    if (checkOut) updateData.checkOutTime = checkOut;
 
     const createData = {
       tenantId: updatedRequest.tenantId,
       employeeId: updatedRequest.employeeId,
       date: updatedRequest.date,
-      status: updatedRequest.requestedStatus || 'PRESENT',
-      checkInTime: updatedRequest.checkInTime,
-      checkOutTime: updatedRequest.checkOutTime,
+      status: finalStatus as any,
+      checkInTime: checkIn,
+      checkOutTime: checkOut,
+      workingHours: Math.round(workingHours * 100) / 100,
+      lateMinutes: lateMinutes > 0 ? lateMinutes : undefined,
+      earlyLeaveMin: earlyLeaveMin > 0 ? earlyLeaveMin : undefined,
       isManual: true,
-      remarks: `Auto-updated via approved request: ${updatedRequest.requestType}`,
+      remarks: remarksMsg,
     };
 
     await prisma.attendance.upsert({

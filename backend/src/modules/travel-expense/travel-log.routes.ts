@@ -20,7 +20,7 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 
 router.post('/upload', upload.single('file'), async (req, res) => {
   if (!req.file) return res.status(400).json({ success: false, message: 'No file uploaded' });
   const tenantId = req.user!.tenantId;
-  const dir = path.resolve(__dirname, `../../uploads/${tenantId}/travel-logs`);
+  const dir = path.resolve(__dirname, `../../../uploads/${tenantId}/travel-logs`);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 
   const ext = path.extname(req.file.originalname) || '.png';

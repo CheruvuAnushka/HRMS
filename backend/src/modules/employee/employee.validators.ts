@@ -33,6 +33,9 @@ export const createEmployeeSchema = z.object({
   bankAccountNumber: z.string().optional(),
   bankName: z.string().optional(),
   bankIfsc: z.string().optional(),
+  perKmRate: z.number().optional(),
+  pfEligible: z.boolean().optional(),
+  esiEligible: z.boolean().optional(),
 });
 
 export const updateEmployeeSchema = createEmployeeSchema.partial();

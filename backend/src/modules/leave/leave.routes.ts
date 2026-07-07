@@ -187,6 +187,29 @@ router.post('/applications', validate(applyLeaveSchema), async (req, res) => {
 
 // Update leave application status (approve/reject)
 router.put('/applications/:id/status', requirePermission('leave:approve'), async (req, res) => {
+  const app = await prisma.leaveApplication.findUnique({ 
+    where: { id: req.params.id },
+    include: { leaveType: true }
+  });
+  
+  if (!app) return res.status(404).json({ success: false, message: 'Leave application not found' });
+
+  // Payroll Lock Check
+  const startMonth = app.startDate.getFullYear() + '-' + String(app.startDate.getMonth() + 1).padStart(2, '0');
+  const endMonth = app.endDate.getFullYear() + '-' + String(app.endDate.getMonth() + 1).padStart(2, '0');
+  
+  const payrollLock = await prisma.payrollRun.findFirst({
+    where: { 
+      tenantId: req.user!.tenantId, 
+      month: { in: [startMonth, endMonth] }, 
+      status: 'COMPLETED' 
+    }
+  });
+
+  if (payrollLock) {
+    return res.status(400).json({ success: false, message: 'Payroll for the requested period is already processed. Cannot modify leave status.' });
+  }
+
   const { status, rejectionReason } = req.body;
   const data: any = { workflowStatus: status };
 
@@ -201,18 +224,12 @@ router.put('/applications/:id/status', requirePermission('leave:approve'), async
 
   // Process balances on HR_APPROVED
   if (status === 'HR_APPROVED') {
-    const app = await prisma.leaveApplication.findUnique({ 
-        where: { id: req.params.id },
-        include: { leaveType: true }
-    });
-    
-    if (app && app.leaveType) {
+    if (app.leaveType) {
       const type = app.leaveType;
       const year = new Date(app.startDate).getFullYear();
       
       if (type.isCompOff) {
           // Compensatory Off INCREASES the balance of standard paid leave
-          // For the demo, we just find a paid leave allocation or standard leave and increase it
           const standardLeave = await prisma.leaveType.findFirst({
               where: { tenantId: req.user!.tenantId, isCompOff: false, code: { not: 'LWP' } }
           });
@@ -225,17 +242,32 @@ router.put('/applications/:id/status', requirePermission('leave:approve'), async
                 },
               });
           }
-      } else if (type.code !== 'LWP') {
-          // Paid Leave (Decrease balance)
-          await prisma.leaveAllocation.updateMany({
-            where: { employeeId: app.employeeId, leaveTypeId: app.leaveTypeId, year },
-            data: {
-              used: { increment: app.totalDays },
-              balance: { decrement: app.totalDays },
+      } else {
+          if (type.code !== 'LWP') {
+            // Paid Leave (Decrease balance)
+            await prisma.leaveAllocation.updateMany({
+              where: { employeeId: app.employeeId, leaveTypeId: app.leaveTypeId, year },
+              data: {
+                used: { increment: app.totalDays },
+                balance: { decrement: app.totalDays },
+              },
+            });
+          }
+          
+          // Retrospective Attendance Update (Only for non-CompOff leaves)
+          // Find any ABSENT attendances in the date range and update to ON_LEAVE
+          await prisma.attendance.updateMany({
+            where: {
+              employeeId: app.employeeId,
+              date: { gte: app.startDate, lte: app.endDate },
+              status: 'ABSENT'
             },
+            data: {
+              status: 'ON_LEAVE',
+              remarks: 'Auto-updated via approved leave'
+            }
           });
       }
-      // If code === 'LWP', do nothing (leave without pay)
     }
   }
 

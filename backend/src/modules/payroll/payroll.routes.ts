@@ -158,7 +158,7 @@ router.get('/slips', async (req, res) => {
       take: pagination.take,
       orderBy: [{ month: 'desc' }],
       include: {
-        employee: { select: { firstName: true, lastName: true, employeeCode: true } }
+        employee: { select: { firstName: true, lastName: true, employeeCode: true, designation: { select: { name: true } }, joiningDate: true } }
       }
     }),
     prisma.salarySlip.count({ where })

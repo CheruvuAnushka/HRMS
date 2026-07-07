@@ -142,32 +142,57 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
     let empEarnings = 0;
     let empDeductions = 0;
 
-    for (const comp of componentsList) {
+    const earningsComps = componentsList.filter(c => c.type === 'earning');
+    const deductionsComps = componentsList.filter(c => c.type === 'deduction');
+
+    // 5a. Calculate Earnings first
+    for (const comp of earningsComps) {
       let amount = 0;
       if (comp.calcType === 'percentage') {
-        amount = (adjustedBaseNum * parseFloat(comp.value)) / 100;
+        const baseForCalc = (!comp.baseComponent || comp.baseComponent === 'Gross') ? adjustedBaseNum : (earningsMap[comp.baseComponent] || 0);
+        amount = (baseForCalc * parseFloat(comp.value)) / 100;
       } else if (comp.calcType === 'fixed') {
-        amount = parseFloat(comp.value);
+        // Fixed amounts might also need pro-rating if they are part of regular salary, but usually we just give fixed.
+        // To be safe, pro-rate fixed allowances too based on (daysInMonth - lopDays) / daysInMonth
+        const proRateFactor = (daysInMonth - lopDays) / daysInMonth;
+        amount = parseFloat(comp.value) * proRateFactor;
       } else if (comp.calcType === 'conditional_percentage') {
-        if (adjustedBaseNum <= comp.conditionThreshold) {
-          amount = (adjustedBaseNum * parseFloat(comp.value)) / 100;
+        const baseForCalc = (!comp.baseComponent || comp.baseComponent === 'Gross') ? adjustedBaseNum : (earningsMap[comp.baseComponent] || 0);
+        if (baseForCalc <= (comp.conditionThreshold || Infinity)) {
+          amount = (baseForCalc * parseFloat(comp.value)) / 100;
         }
       }
 
-      if (comp.type === 'earning') {
-        earningsMap[comp.name] = amount;
-        empEarnings += amount;
-      } else {
-        deductionsMap[comp.name] = amount;
-        empDeductions += amount;
-      }
+      earningsMap[comp.name] = amount;
+      empEarnings += amount;
     }
 
-    // Log LOP Deduction
-    if (lopDays > 0) {
-      deductionsMap['Loss of Pay (LOP)'] = lopDeductionAmount;
-      empDeductions += lopDeductionAmount;
+    // 5b. Calculate Deductions
+    for (const comp of deductionsComps) {
+      // Respect Statutory Toggles
+      if (comp.name.toUpperCase() === 'PF' && emp.pfEligible === false) continue;
+      if (comp.name.toUpperCase() === 'ESI' && emp.esiEligible === false) continue;
+
+      let amount = 0;
+      if (comp.calcType === 'percentage') {
+        // Evaluate baseComponent (could be 'Gross' or 'Basic' or anything else in earningsMap)
+        const baseForCalc = (!comp.baseComponent || comp.baseComponent === 'Gross') ? adjustedBaseNum : (earningsMap[comp.baseComponent] || 0);
+        amount = (baseForCalc * parseFloat(comp.value)) / 100;
+      } else if (comp.calcType === 'fixed') {
+        amount = parseFloat(comp.value);
+      } else if (comp.calcType === 'conditional_percentage') {
+        const baseForCalc = (!comp.baseComponent || comp.baseComponent === 'Gross') ? adjustedBaseNum : (earningsMap[comp.baseComponent] || 0);
+        if (baseForCalc <= (comp.conditionThreshold || Infinity)) {
+          amount = (baseForCalc * parseFloat(comp.value)) / 100;
+        }
+      }
+
+      deductionsMap[comp.name] = amount;
+      empDeductions += amount;
     }
+
+    // We do NOT add LOP to deductionsMap because the earnings are already calculated on the adjustedBaseNum (pro-rated). 
+    // Doing so would double-penalize the employee. We just keep lopDays stored for the slip metadata.
 
     // 6. Travel Allowance
     const travelLogs = await prisma.travelLog.findMany({
@@ -193,6 +218,7 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
       update: {
         earnings: JSON.stringify(earningsMap),
         deductions: JSON.stringify(deductionsMap),
+        metadata: JSON.stringify({ lopDays, absentDays: lopDays, workingDays: daysInMonth - lopDays, totalDays: daysInMonth }),
         grossSalary: empEarnings.toFixed(2),
         totalDeductions: empDeductions.toFixed(2),
         netSalary: (empEarnings - empDeductions).toFixed(2),
@@ -204,6 +230,7 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
         month: monthStr,
         earnings: JSON.stringify(earningsMap),
         deductions: JSON.stringify(deductionsMap),
+        metadata: JSON.stringify({ lopDays, absentDays: lopDays, workingDays: daysInMonth - lopDays, totalDays: daysInMonth }),
         grossSalary: empEarnings.toFixed(2),
         totalDeductions: empDeductions.toFixed(2),
         netSalary: (empEarnings - empDeductions).toFixed(2),

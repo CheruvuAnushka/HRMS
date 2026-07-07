@@ -5,6 +5,8 @@ import { Plus, Search, ChevronLeft, ChevronRight, Download } from 'lucide-react'
 import { exportToCSV } from '../../utils/export';
 import OnboardingWizardModal from '../../components/employees/OnboardingWizardModal';
 
+import { useAuthStore } from '../../stores/authStore';
+
 interface Employee {
   id: string;
   firstName: string;
@@ -20,6 +22,8 @@ interface Employee {
 }
 
 export default function EmployeeListPage() {
+  const { hasPermission } = useAuthStore();
+  const canCreate = hasPermission('employee:create');
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -71,18 +75,22 @@ export default function EmployeeListPage() {
           <p className="text-sm text-text-muted">{total} total employees</p>
         </div>
         <div className="flex items-center gap-3">
-          <button
-            onClick={handleExport}
-            className="inline-flex items-center gap-2 px-4 py-2.5 bg-surface text-text-secondary border border-border rounded-lg text-sm font-medium hover:text-text-primary hover:border-text-muted transition-colors"
-          >
-            <Download size={16} /> Export CSV
-          </button>
-          <button
-            onClick={() => setShowForm(true)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-primary-600 to-primary-500 text-white rounded-lg text-sm font-medium hover:from-primary-500 hover:to-primary-400 transition-all shadow-lg shadow-primary-600/25"
-          >
-            <Plus size={16} /> Add Employee
-          </button>
+          {hasPermission('employee:view') && (
+            <button
+              onClick={handleExport}
+              className="inline-flex items-center gap-2 px-4 py-2.5 bg-surface text-text-secondary border border-border rounded-lg text-sm font-medium hover:text-text-primary hover:border-text-muted transition-colors"
+            >
+              <Download size={16} /> Export CSV
+            </button>
+          )}
+          {canCreate && (
+            <button
+              onClick={() => setShowForm(true)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-primary-600 to-primary-500 text-white rounded-lg text-sm font-medium hover:from-primary-500 hover:to-primary-400 transition-all shadow-lg shadow-primary-600/25"
+            >
+              <Plus size={16} /> Add Employee
+            </button>
+          )}
         </div>
       </div>
 

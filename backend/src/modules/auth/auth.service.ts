@@ -71,6 +71,7 @@ export const authService = {
           companyId: ur.companyId,
           officeId: ur.officeId,
         })),
+        permissions: [...new Set(user.userRoles.flatMap((ur) => Array.isArray(ur.role.permissions) ? (ur.role.permissions as string[]) : []))],
       },
     };
   },
@@ -165,6 +166,7 @@ export const authService = {
         companyId: ur.companyId,
         officeId: ur.officeId,
       })),
+      permissions: [...new Set(user.userRoles.flatMap((ur) => Array.isArray(ur.role.permissions) ? (ur.role.permissions as string[]) : []))],
     };
   },
 };

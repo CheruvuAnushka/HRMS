@@ -14,27 +14,40 @@ export const startAttendanceCron = () => {
         where: { isActive: true },
         include: {
           shiftAssignments: { include: { shift: true } },
-          attendances: { where: { date: today } }
+          attendances: { where: { date: today } },
+          leaveApplications: {
+            where: {
+              workflowStatus: { in: ['HR_APPROVED', 'COMPLETED'] },
+              startDate: { lte: today },
+              endDate: { gte: today },
+              leaveType: { isCompOff: false }
+            }
+          }
         }
       });
 
       for (const employee of employees) {
         const todaySession = employee.attendances.find(a => a.date.getTime() === today.getTime());
 
-        // 1. Missing Check-in -> Absent
+        const isOnLeave = employee.leaveApplications.length > 0;
+
+        // 1. Missing Check-in -> Absent or On Leave
         if (!todaySession || !todaySession.checkInTime) {
+          const status = isOnLeave ? 'ON_LEAVE' : 'ABSENT';
+          const remarks = isOnLeave ? 'Auto-marked: On Leave' : 'Auto-marked: Missing Check-in';
+
           await prisma.attendance.upsert({
             where: { employeeId_date: { employeeId: employee.id, date: today } },
             create: {
               tenantId: employee.tenantId,
               employeeId: employee.id,
               date: today,
-              status: 'ABSENT',
-              remarks: 'Auto-marked: Missing Check-in'
+              status: status,
+              remarks: remarks
             },
             update: {
-              status: 'ABSENT',
-              remarks: 'Auto-marked: Missing Check-in'
+              status: status,
+              remarks: remarks
             }
           });
         }

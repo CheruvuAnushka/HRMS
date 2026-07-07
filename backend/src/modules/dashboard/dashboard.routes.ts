@@ -47,9 +47,38 @@ router.get('/stats', async (req, res) => {
       where: { tenantId, date: targetDate }
     });
 
-    const todayPresent = targetDateAttendances.filter(a => (a.status as string) === 'PRESENT').length;
-    const todayAbsent = targetDateAttendances.filter(a => (a.status as string) === 'ABSENT').length;
-    const todayLate = targetDateAttendances.filter(a => (a.status as string) === 'LATE').length;
+    // Check if targetDate is a holiday
+    const targetHoliday = await prisma.holiday.findFirst({
+      where: { tenantId, date: targetDate }
+    });
+
+    // Check approved leaves for the target date
+    const leavesToday = await prisma.leaveApplication.findMany({
+      where: {
+        tenantId,
+        workflowStatus: { in: ['HR_APPROVED', 'COMPLETED'] },
+        startDate: { lte: targetDate },
+        endDate: { gte: targetDate }
+      }
+    });
+    const employeesOnLeaveIds = new Set(leavesToday.map(l => l.employeeId));
+    const todayOnLeave = employeesOnLeaveIds.size;
+
+    const todayPresent = targetDateAttendances.filter(a => (a.status as string) === 'PRESENT' || (a.status as string) === 'HALF_DAY').length;
+    const todayLate = targetDateAttendances.filter(a => (a.lateMinutes || 0) > 0).length;
+
+    const explicitAbsent = targetDateAttendances.filter(a => (a.status as string) === 'ABSENT').length;
+
+    // Dynamically calculate missing / not checked in
+    const activeEmployees = await prisma.employee.findMany({ where: { tenantId, isActive: true }, select: { id: true } });
+    const activeEmployeesCount = activeEmployees.length;
+    const employeesWithRecordsIds = new Set(targetDateAttendances.map(a => a.employeeId));
+    
+    let missingCount = 0;
+    if (!targetHoliday) {
+      missingCount = activeEmployees.filter(emp => !employeesWithRecordsIds.has(emp.id) && !employeesOnLeaveIds.has(emp.id)).length;
+    }
+    const todayAbsent = explicitAbsent + missingCount;
 
     // Leave Stats
     const leaves = await prisma.leaveApplication.findMany({
@@ -109,7 +138,15 @@ router.get('/stats', async (req, res) => {
       attendance: { 
         total: attendances.length, 
         present, absent, late, avgDailyAttendance,
-        today: { total: targetDateAttendances.length, present: todayPresent, absent: todayAbsent, late: todayLate }
+        today: { 
+          total: activeEmployeesCount, 
+          present: todayPresent, 
+          absent: todayAbsent, 
+          late: todayLate,
+          onLeave: todayOnLeave,
+          isHoliday: !!targetHoliday,
+          holidayName: targetHoliday?.name
+        }
       },
       leaves: { total: leaves.length, pending: pendingLeaves, approved: approvedLeaves, rejected: rejectedLeaves },
       expenses: { total: expenses.length, pending: pendingExpenses, approved: approvedExpenses, totalPayout: totalExpensePayout },

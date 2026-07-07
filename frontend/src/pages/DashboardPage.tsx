@@ -17,7 +17,7 @@ interface DashboardStats {
   employees: { total: number };
   attendance: { 
     total: number; present: number; absent: number; late: number; avgDailyAttendance: number;
-    today: { total: number; present: number; absent: number; late: number };
+    today: { total: number; present: number; absent: number; late: number; onLeave?: number; isHoliday?: boolean; holidayName?: string };
   };
   leaves: { total: number; pending: number; approved: number; rejected: number };
   expenses: { total: number; pending: number; approved: number; totalPayout: number };
@@ -156,29 +156,40 @@ export default function DashboardPage() {
         <>
           {/* Main Stats Grid */}
           {isHR && stats && (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-              <StatusCard
-                title={attendanceDate === new Date().toISOString().split('T')[0] ? "Today's Attendance" : "Daily Attendance"}
-                headerRight={
-                  <input
-                    type="date"
-                    value={attendanceDate}
-                    onChange={(e) => setAttendanceDate(e.target.value)}
-                    className="text-xs bg-surface border border-border rounded px-2 py-1 text-text-secondary focus:outline-none focus:ring-1 focus:ring-primary-500 w-[120px]"
-                    onClick={(e) => e.stopPropagation()}
-                  />
-                }
-                count={stats.attendance.today.present}
-                total={stats.employees.total}
-                color="blue"
-                icon={UserCheck}
-                onClick={() => navigate('/attendance')}
-                subLinks={[
-                  { label: "Present", count: stats.attendance.today.present, color: "green", onClick: () => setAttendanceModal({ title: `Present on ${attendanceDate}`, status: 'PRESENT' }) },
-                  { label: "Late", count: stats.attendance.today.late, color: "yellow", onClick: () => setAttendanceModal({ title: `Late on ${attendanceDate}`, status: 'PRESENT' /* Needs custom logic if backend doesn't support late filter, but PRESENT + lateMinutes > 0 is implied */ }) },
-                  { label: "Absent", count: stats.attendance.today.absent, color: "red", onClick: () => setAttendanceModal({ title: `Absent on ${attendanceDate}`, status: 'ABSENT' }) }
-                ]}
-              />
+            <div className="flex flex-col gap-6">
+              {stats.attendance.today.isHoliday && attendanceDate === new Date().toISOString().split('T')[0] && (
+                <div className="bg-gradient-to-r from-emerald-400 to-teal-500 rounded-xl p-6 text-white shadow-lg flex items-center justify-between animate-fade-in">
+                  <div>
+                    <h2 className="text-2xl font-bold mb-1 flex items-center gap-2">🎉 Today is a Holiday!</h2>
+                    <p className="opacity-90">{stats.attendance.today.holidayName} is being observed today. Enjoy the break!</p>
+                  </div>
+                  <CalendarDays size={48} className="opacity-80" />
+                </div>
+              )}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                <StatusCard
+                  title={attendanceDate === new Date().toISOString().split('T')[0] ? "Today's Attendance" : "Daily Attendance"}
+                  headerRight={
+                    <input
+                      type="date"
+                      value={attendanceDate}
+                      onChange={(e) => setAttendanceDate(e.target.value)}
+                      className="text-xs bg-surface border border-border rounded px-2 py-1 text-text-secondary focus:outline-none focus:ring-1 focus:ring-primary-500 w-[120px]"
+                      onClick={(e) => e.stopPropagation()}
+                    />
+                  }
+                  count={stats.attendance.today.present}
+                  total={stats.employees.total}
+                  color="blue"
+                  icon={UserCheck}
+                  onClick={() => navigate('/attendance')}
+                  subLinks={[
+                    { label: "Present", count: stats.attendance.today.present, color: "green", onClick: () => setAttendanceModal({ title: `Present on ${attendanceDate}`, status: 'PRESENT' }) },
+                    { label: "Late", count: stats.attendance.today.late, color: "yellow", onClick: () => setAttendanceModal({ title: `Late on ${attendanceDate}`, status: 'PRESENT' }) },
+                    { label: attendanceDate === new Date().toISOString().split('T')[0] ? "Not Checked In" : "Absent", count: stats.attendance.today.absent, color: "red", onClick: () => setAttendanceModal({ title: `${attendanceDate === new Date().toISOString().split('T')[0] ? 'Not Checked In' : 'Absent'} on ${attendanceDate}`, status: attendanceDate === new Date().toISOString().split('T')[0] ? 'NOT_CHECKED_IN' : 'ABSENT' }) },
+                    { label: "On Leave", count: stats.attendance.today.onLeave || 0, color: "indigo", onClick: () => setAttendanceModal({ title: `On Leave on ${attendanceDate}`, status: 'ON_LEAVE' }) }
+                  ]}
+                />
               
               <StatusCard
                 title="Leave Requests"
@@ -220,6 +231,7 @@ export default function DashboardPage() {
                 ]}
               />
             </div>
+          </div>
           )}
 
           {/* Employee-Specific Widgets */}

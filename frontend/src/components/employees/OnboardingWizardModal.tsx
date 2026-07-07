@@ -25,11 +25,13 @@ const schema = z.object({
   allowRemoteCheckIn: z.boolean().default(false),
 
   aadharNumber: z.string().regex(/^\d{12}$/, 'Aadhar must be exactly 12 digits').optional().or(z.literal('')),
-  panNumber: z.string().regex(/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/, 'Invalid PAN format').optional().or(z.literal('')),
+  panNumber: z.string().toUpperCase().regex(/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/, 'Invalid PAN format').optional().or(z.literal('')),
   bankName: z.string().optional(),
   bankAccountNumber: z.string().optional(),
   bankIfsc: z.string().optional(),
   perKmRate: z.string().optional(),
+  pfEligible: z.boolean().default(true),
+  esiEligible: z.boolean().default(true),
 });
 
 type FormData = z.infer<typeof schema>;
@@ -59,7 +61,7 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
 
   const { register, handleSubmit, watch, trigger, setValue, formState: { errors } } = useForm<FormData>({
     resolver: zodResolver(schema) as any,
-    defaultValues: { allowMultipleCheckIn: true, allowRemoteCheckIn: false },
+    defaultValues: { allowMultipleCheckIn: true, allowRemoteCheckIn: false, pfEligible: true, esiEligible: true },
     mode: 'onChange'
   });
 
@@ -342,6 +344,19 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
                    <div>
                      <label className="block text-sm text-text-secondary mb-1">Per KM Travel Rate (₹)</label>
                      <input type="number" step="0.5" {...register('perKmRate')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500" placeholder="e.g. 10.0" />
+                   </div>
+                   <div className="col-span-2 mt-4">
+                      <h4 className="text-sm font-semibold text-text-primary border-b border-border pb-1 mb-3">Statutory Setup</h4>
+                   </div>
+                   <div className="col-span-2 flex items-center gap-6">
+                     <label className="flex items-center gap-2 cursor-pointer">
+                       <input type="checkbox" {...register('pfEligible')} className="rounded border-border text-primary-600 focus:ring-primary-500" />
+                       <span className="text-sm text-text-primary font-medium">Eligible for PF</span>
+                     </label>
+                     <label className="flex items-center gap-2 cursor-pointer">
+                       <input type="checkbox" {...register('esiEligible')} className="rounded border-border text-primary-600 focus:ring-primary-500" />
+                       <span className="text-sm text-text-primary font-medium">Eligible for ESI</span>
+                     </label>
                    </div>
                  </div>
                </div>

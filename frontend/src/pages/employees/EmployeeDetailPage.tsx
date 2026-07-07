@@ -844,6 +844,8 @@ function EditEmployeeModal({ employee, onClose, onSuccess }: { employee: any; on
     bankName: employee.bankName || '',
     bankIfsc: employee.bankIfsc || '',
     perKmRate: employee.perKmRate || '',
+    pfEligible: employee.pfEligible ?? true,
+    esiEligible: employee.esiEligible ?? true,
   });
 
   const [loading, setLoading] = useState(false);
@@ -1131,6 +1133,35 @@ function EditEmployeeModal({ employee, onClose, onSuccess }: { employee: any; on
                   <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full transition-transform ${form.allowRemoteCheckIn ? 'translate-x-5' : ''}`} />
                 </button>
               </div>
+
+              {/* PF and ESI Toggles */}
+              <section className="mt-5">
+                <h3 className="text-sm font-semibold text-text-secondary mb-3 flex items-center gap-2">
+                  <div className="w-1 h-4 bg-orange-500 rounded-full" /> Statutory Setup
+                </h3>
+                <div className="flex flex-col gap-3">
+                  <div className="flex items-center justify-between py-3 px-4 bg-surface border border-border rounded-lg">
+                    <div>
+                      <p className="text-sm font-medium text-text-primary">Eligible for PF</p>
+                      <p className="text-xs text-text-muted">Include this employee in PF deductions</p>
+                    </div>
+                    <button type="button" onClick={() => setForm({ ...form, pfEligible: !form.pfEligible })}
+                      className={`relative w-11 h-6 rounded-full transition-colors ${form.pfEligible ? 'bg-primary-600' : 'bg-gray-600'}`}>
+                      <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full transition-transform ${form.pfEligible ? 'translate-x-5' : ''}`} />
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between py-3 px-4 bg-surface border border-border rounded-lg">
+                    <div>
+                      <p className="text-sm font-medium text-text-primary">Eligible for ESI</p>
+                      <p className="text-xs text-text-muted">Include this employee in ESI deductions</p>
+                    </div>
+                    <button type="button" onClick={() => setForm({ ...form, esiEligible: !form.esiEligible })}
+                      className={`relative w-11 h-6 rounded-full transition-colors ${form.esiEligible ? 'bg-primary-600' : 'bg-gray-600'}`}>
+                      <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full transition-transform ${form.esiEligible ? 'translate-x-5' : ''}`} />
+                    </button>
+                  </div>
+                </div>
+              </section>
             </div>
 
           </div>

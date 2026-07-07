@@ -40,7 +40,7 @@ const SettingsPage = lazy(() => import('./pages/settings/SettingsPage'));
 
 const ExpensePage = lazy(() => import('./pages/expenses/ExpensePage'));
 const ExpenseDetailPage = lazy(() => import('./pages/expenses/ExpenseDetailPage'));
-const PerformancePage = lazy(() => import('./pages/performance/PerformancePage'));
+// const PerformancePage = lazy(() => import('./pages/performance/PerformancePage'));
 const SalaryPage = lazy(() => import('./pages/payroll/SalaryPage'));
 
 const queryClient = new QueryClient({
@@ -201,12 +201,6 @@ export default function App() {
                 <Route
                   path="/expenses/:id"
                   element={<ExpenseDetailPage />}
-                />
-
-                {/* Performance */}
-                <Route
-                  path="/performance"
-                  element={<PerformancePage />}
                 />
 
                 {/* Reports */}
