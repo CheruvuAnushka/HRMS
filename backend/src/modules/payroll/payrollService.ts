@@ -170,8 +170,8 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
     // 5b. Calculate Deductions
     for (const comp of deductionsComps) {
       // Respect Statutory Toggles
-      if (comp.name.toUpperCase() === 'PF' && emp.pfEligible === false) continue;
-      if (comp.name.toUpperCase() === 'ESI' && emp.esiEligible === false) continue;
+      if (comp.name.toUpperCase() === 'PF' && (emp as any).pfEligible === false) continue;
+      if (comp.name.toUpperCase() === 'ESI' && (emp as any).esiEligible === false) continue;
 
       let amount = 0;
       if (comp.calcType === 'percentage') {
@@ -222,7 +222,7 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
         grossSalary: empEarnings.toFixed(2),
         totalDeductions: empDeductions.toFixed(2),
         netSalary: (empEarnings - empDeductions).toFixed(2),
-      },
+      } as any,
       create: {
         tenantId,
         payrollRunId: run.id,
@@ -234,7 +234,7 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
         grossSalary: empEarnings.toFixed(2),
         totalDeductions: empDeductions.toFixed(2),
         netSalary: (empEarnings - empDeductions).toFixed(2),
-      }
+      } as any
     });
 
     totalEarnings += empEarnings;
