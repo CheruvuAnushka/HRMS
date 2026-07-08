@@ -4,7 +4,7 @@ import api from '../../services/api';
 import { 
   ArrowLeft, Mail, Phone, Building2, MapPin, Users, Briefcase, Clock, 
   Shield, Edit3, Plus, CalendarDays, Wallet, CreditCard, Award, 
-  Activity, ChevronRight, Eye, Laptop, UserX
+  Activity, ChevronRight, Eye, Laptop, UserX, RefreshCw, Trash2
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 
@@ -121,6 +121,36 @@ export default function EmployeeDetailPage() {
     setExiting(false);
   };
 
+  const handleReactivate = async () => {
+    if (!confirm('Are you sure you want to reactivate/re-hire this employee and restore their login account?')) return;
+    try {
+      await api.post(`/employees/${id}/reactivate`);
+      alert('Employee reactivated successfully!');
+      fetchEmployee();
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed to reactivate employee');
+    }
+  };
+
+  const handleDelete = async (isPermanent = false) => {
+    const msg = isPermanent 
+      ? 'Warning: Are you sure you want to PERMANENTLY delete this employee and all their records? This cannot be undone!'
+      : 'Deactivate this employee and archive their credentials (so email and employee code can be re-used)?';
+    if (!confirm(msg)) return;
+    try {
+      await api.delete(`/employees/${id}${isPermanent ? '?permanent=true' : ''}`);
+      if (isPermanent) {
+        alert('Employee permanently deleted');
+        navigate('/employees');
+      } else {
+        alert('Employee deactivated and credentials archived');
+        fetchEmployee();
+      }
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed to delete/archive employee');
+    }
+  };
+
   const fullName = `${employee.firstName} ${employee.lastName}`;
   const initials = `${employee.firstName?.[0] || ''}${employee.lastName?.[0] || ''}`.toUpperCase();
 
@@ -141,9 +171,29 @@ export default function EmployeeDetailPage() {
         <ArrowLeft size={16} /> Back to Employees
       </button>
 
+      {/* Archived / Exited Notice */}
+      {(employee.status === 'EXITED' || employee.isActive === false) && (
+        <div className="bg-surface-card border border-amber-500/30 rounded-2xl p-4 flex items-center justify-between flex-wrap gap-4">
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-lg bg-amber-500/10 text-amber-500 shrink-0"><UserX size={20} /></div>
+            <div>
+              <h4 className="text-sm font-medium text-text-primary">Employee Account is Exited / Inactive</h4>
+              <p className="text-xs text-text-muted">
+                {(employee.email?.includes('#archived#') || employee.employeeCode?.includes('#archived#')) ?
+                  'Credentials have been archived so the email/employee code can be re-used for a new account.' :
+                  'You can reactivate this employee or permanently delete their record if no longer needed.'}
+              </p>
+            </div>
+          </div>
+          <button onClick={handleReactivate} className="px-4 py-2 text-xs font-semibold bg-green-500/20 text-green-400 hover:bg-green-500/30 rounded-xl transition-colors flex items-center gap-1.5 shrink-0">
+            <RefreshCw size={14} /> Reactivate & Re-hire
+          </button>
+        </div>
+      )}
+
       {/* Header Card */}
       <div className="bg-surface-card border border-border rounded-2xl p-6">
-        <div className="flex items-start gap-5">
+        <div className="flex items-start gap-5 flex-wrap">
           <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-primary-500 to-accent-500 flex items-center justify-center text-white text-xl font-bold shrink-0">
             {initials}
           </div>
@@ -157,14 +207,23 @@ export default function EmployeeDetailPage() {
               }`}>{employee.status}</span>
             </div>
             <p className="text-sm text-text-secondary mt-1">
-              {employee.designation?.name || 'No designation'} · {employee.employeeCode ? `EMP-${employee.employeeCode}` : 'No code'}
+              {employee.designation?.name || 'No designation'} · {employee.employeeCode ? `EMP-${employee.employeeCode.split('#archived#')[0]}` : 'No code'}
             </p>
             <div className="flex flex-wrap gap-4 mt-3 text-sm text-text-muted">
-              {employee.email && <span className="flex items-center gap-1.5"><Mail size={14} /> {employee.email}</span>}
+              {employee.email && (
+                <span className="flex items-center gap-1.5">
+                  <Mail size={14} /> 
+                  {employee.email.includes('#archived#') ? (
+                    <span className="text-amber-500 italic" title="Email archived">
+                      {employee.email.split('#archived#')[0]} (Archived)
+                    </span>
+                  ) : employee.email}
+                </span>
+              )}
               {employee.phone && <span className="flex items-center gap-1.5"><Phone size={14} /> {employee.phone}</span>}
             </div>
           </div>
-          <div className="flex gap-2">
+          <div className="flex gap-2 flex-wrap">
             <button onClick={() => setShowLeave(true)}
               className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-primary-400 bg-primary-500/10 rounded-lg hover:bg-primary-500/20 transition-colors">
               <Plus size={14} /> Leave Balance
@@ -173,7 +232,20 @@ export default function EmployeeDetailPage() {
               className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-accent-400 bg-accent-500/10 rounded-lg hover:bg-accent-500/20 transition-colors">
               <Wallet size={14} /> Assign Salary
             </button>
-            {employee.status !== 'EXITED' && (
+            {employee.status === 'EXITED' || employee.isActive === false ? (
+              <>
+                <button onClick={handleReactivate}
+                  className="flex items-center gap-2 px-4 py-2 text-sm font-medium bg-green-500/10 text-green-400 rounded-lg hover:bg-green-500/20 transition-colors"
+                  title="Reactivate/Re-hire Employee & Linked User Account">
+                  <RefreshCw size={14} /> Reactivate / Re-hire
+                </button>
+                <button onClick={() => handleDelete(true)}
+                  className="flex items-center gap-2 px-4 py-2 text-sm font-medium bg-error-600/10 text-error-600 rounded-lg hover:bg-error-600/20 transition-colors"
+                  title="Permanently Delete Employee Record">
+                  <Trash2 size={14} /> Permanent Delete
+                </button>
+              </>
+            ) : (
               <button onClick={() => setShowExitModal(true)}
                 className="flex items-center gap-2 px-4 py-2 text-sm font-medium bg-error-600/10 text-error-600 rounded-lg hover:bg-error-600/20 transition-colors">
                 <UserX size={14} /> Exit Employee

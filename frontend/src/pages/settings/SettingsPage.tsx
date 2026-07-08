@@ -348,7 +348,13 @@ function UsersTab() {
                   </div>
                   <div>
                     <h4 className="font-medium text-text-primary">{user.firstName} {user.lastName}</h4>
-                    <p className="text-xs text-text-muted">{user.email}</p>
+                    <p className="text-xs text-text-muted">
+                      {user.email?.includes('#archived#') ? (
+                        <span className="text-amber-500 italic" title="Email archived to allow credential re-use">
+                          {user.email.split('#archived#')[0]} (Archived)
+                        </span>
+                      ) : user.email}
+                    </p>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
@@ -364,18 +370,34 @@ function UsersTab() {
                     <button onClick={() => setResetPasswordUser(user)} className="p-1.5 rounded hover:bg-surface-hover text-text-muted hover:text-primary-500" title="Reset Password"><Shield size={16} /></button>
                     {user.isActive ? (
                       <button onClick={async () => {
-                        if (confirm('Deactivate this user? They will no longer be able to log in.')) {
+                        if (confirm('Deactivate this user? Their login credentials will be archived so the email can be re-used.')) {
                           await api.delete(`/users/${user.id}`);
                           fetchAll();
                         }
-                      }} className="p-1.5 rounded hover:bg-surface-hover text-text-muted hover:text-danger-500" title="Deactivate User"><Trash2 size={16} /></button>
+                      }} className="p-1.5 rounded hover:bg-surface-hover text-text-muted hover:text-danger-500" title="Deactivate & Archive Credentials"><Trash2 size={16} /></button>
                     ) : (
-                      <button onClick={async () => {
-                        if (confirm('Reactivate this user?')) {
-                          await api.put(`/users/${user.id}`, { isActive: true });
-                          fetchAll();
-                        }
-                      }} className="p-1.5 rounded hover:bg-surface-hover text-green-500 hover:text-green-400" title="Reactivate User"><RefreshCw size={16} /></button>
+                      <>
+                        <button onClick={async () => {
+                          if (confirm('Reactivate this user and restore their login credentials (and linked employee profile if any)?')) {
+                            try {
+                              await api.put(`/users/${user.id}`, { isActive: true });
+                              fetchAll();
+                            } catch (err: any) {
+                              alert(err.response?.data?.message || 'Failed to reactivate user');
+                            }
+                          }
+                        }} className="p-1.5 rounded hover:bg-surface-hover text-green-500 hover:text-green-400" title="Reactivate User & Linked Employee"><RefreshCw size={16} /></button>
+                        <button onClick={async () => {
+                          if (confirm('Permanently delete this user from the database? (Warning: This action cannot be undone!)')) {
+                            try {
+                              await api.delete(`/users/${user.id}?permanent=true`);
+                              fetchAll();
+                            } catch (err: any) {
+                              alert(err.response?.data?.message || 'Failed to permanently delete user');
+                            }
+                          }
+                        }} className="p-1.5 rounded hover:bg-surface-hover text-danger-500 hover:text-danger-400" title="Permanently Delete User"><Trash2 size={16} /></button>
+                      </>
                     )}
                   </div>
                 </div>

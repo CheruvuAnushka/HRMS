@@ -126,15 +126,58 @@ router.put('/:id', requirePermission('tenant:manage'), validate(updateUserSchema
   });
   if (!user) throw new NotFoundError('User');
 
+  const data: any = { ...req.body };
+
+  // Synchronize reactivation and restore archived credentials if reactivating
+  if (data.isActive === true && !user.isActive) {
+    if (user.email.includes('#archived#')) {
+      const originalEmail = user.email.split('#archived#')[0];
+      const taken = await prisma.user.findFirst({
+        where: { tenantId: req.user!.tenantId, email: originalEmail, id: { not: user.id } },
+      });
+      if (taken) {
+        return res.status(409).json({
+          success: false,
+          message: `Cannot reactivate: the original email (${originalEmail}) is already assigned to another user.`
+        });
+      }
+      data.email = originalEmail;
+    }
+
+    // Also sync reactivation with Employee profile if linked
+    const employee = await prisma.employee.findFirst({
+      where: { userId: user.id }
+    });
+    if (employee) {
+      const empData: any = { isActive: true, status: 'ACTIVE', exitDate: null, lastWorkingDay: null };
+      if (employee.employeeCode && employee.employeeCode.includes('#archived#')) {
+        const originalCode = employee.employeeCode.split('#archived#')[0];
+        const takenEmp = await prisma.employee.findFirst({
+          where: { tenantId: req.user!.tenantId, employeeCode: originalCode, id: { not: employee.id } }
+        });
+        if (!takenEmp) {
+          empData.employeeCode = originalCode;
+        }
+      }
+      if (employee.email && employee.email.includes('#archived#')) {
+        empData.email = employee.email.split('#archived#')[0];
+      }
+      await prisma.employee.update({
+        where: { id: employee.id },
+        data: empData
+      });
+    }
+  }
+
   const updated = await prisma.user.update({
     where: { id: req.params.id },
-    data: req.body,
+    data,
     select: { id: true, email: true, firstName: true, lastName: true, isActive: true },
   });
   sendSuccess(res, updated, 200, 'User updated');
 });
 
-// ─── DEACTIVATE USER ─────────────────────────
+// ─── DEACTIVATE / DELETE USER ────────────────
 
 router.delete('/:id', requirePermission('tenant:manage'), async (req, res) => {
   const user = await prisma.user.findFirst({
@@ -142,9 +185,49 @@ router.delete('/:id', requirePermission('tenant:manage'), async (req, res) => {
   });
   if (!user) throw new NotFoundError('User');
 
+  const isPermanent = req.query.permanent === 'true';
+
+  if (isPermanent) {
+    // Unlink from employee if linked
+    await prisma.employee.updateMany({
+      where: { userId: user.id },
+      data: { userId: null },
+    });
+
+    // Delete user roles
+    await prisma.userRole.deleteMany({
+      where: { userId: user.id },
+    });
+
+    // Delete audit logs & feedback if any
+    await prisma.auditLog.deleteMany({
+      where: { userId: user.id },
+    });
+    await prisma.interviewFeedback.deleteMany({
+      where: { interviewerId: user.id },
+    });
+
+    // Permanently delete the user record
+    await prisma.user.delete({
+      where: { id: user.id },
+    });
+
+    return sendSuccess(res, null, 200, 'User permanently deleted');
+  }
+
+  // Soft Deletion / Credential Archiving
+  const timestamp = Date.now();
+  let archivedEmail = user.email;
+  if (!user.email.includes('#archived#')) {
+    archivedEmail = `${user.email}#archived#${timestamp}`;
+  }
+
   await prisma.user.update({
     where: { id: req.params.id },
-    data: { isActive: false },
+    data: { 
+      isActive: false,
+      email: archivedEmail,
+    },
   });
 
   const employee = await prisma.employee.findFirst({
@@ -152,12 +235,26 @@ router.delete('/:id', requirePermission('tenant:manage'), async (req, res) => {
   });
   
   if (employee) {
+    let archivedCode = employee.employeeCode;
+    let archivedEmpEmail = employee.email;
+    if (archivedCode && !archivedCode.includes('#archived#')) {
+      archivedCode = `${archivedCode}#archived#${timestamp}`;
+    }
+    if (archivedEmpEmail && !archivedEmpEmail.includes('#archived#')) {
+      archivedEmpEmail = `${archivedEmpEmail}#archived#${timestamp}`;
+    }
     await prisma.employee.update({
       where: { id: employee.id },
-      data: { isActive: false, status: 'EXITED' }
+      data: { 
+        isActive: false, 
+        status: 'EXITED',
+        employeeCode: archivedCode,
+        email: archivedEmpEmail,
+      }
     });
   }
-  sendSuccess(res, null, 200, 'User deactivated');
+
+  sendSuccess(res, null, 200, 'User deactivated and credentials archived for reuse');
 });
 
 // ─── RESET PASSWORD ──────────────────────────

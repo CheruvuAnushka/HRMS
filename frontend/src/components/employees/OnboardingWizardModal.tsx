@@ -76,7 +76,8 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
     api.get('/users?pageSize=1000').then(res => {
       const validUsers = (res.data.data || []).filter((u: any) => 
         !u.userRoles?.some((ur: any) => ur.role?.isSuperHR || ur.role?.name === 'Super Admin' || ur.role?.name === 'SuperAdmin') &&
-        !u.employee
+        (!u.employee || u.employee.status === 'EXITED' || u.employee.isActive === false) &&
+        !u.email?.includes('#archived#')
       );
       setAllUsers(validUsers);
     });
@@ -84,15 +85,20 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
     api.get('/employees?pageSize=100').then(res => setAllEmployees(res.data.data || []));
   }, []);
 
-  // Autofill role when user is selected
+  // Autofill role and details when user is selected
   useEffect(() => {
-    if (userId && !roleId) {
+    if (userId) {
       const user = allUsers.find(u => u.id === userId);
-      if (user && user.userRoles && user.userRoles.length > 0) {
-        setValue('roleId', user.userRoles[0].roleId);
+      if (user) {
+        if (!roleId && user.userRoles && user.userRoles.length > 0) {
+          setValue('roleId', user.userRoles[0].roleId);
+        }
+        if (!watch('firstName') && user.firstName) setValue('firstName', user.firstName);
+        if (!watch('lastName') && user.lastName) setValue('lastName', user.lastName);
+        if (!watch('email') && user.email) setValue('email', user.email);
       }
     }
-  }, [userId, roleId, allUsers, setValue]);
+  }, [userId, roleId, allUsers, setValue, watch]);
 
   // Filter users based on role selection
   const displayedUsers = allUsers.filter(u => {
@@ -228,7 +234,11 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
                      <label className="block text-sm text-text-secondary mb-1">Link User Account *</label>
                      <select {...register('userId')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500">
                         <option value="">Select User Account</option>
-                        {displayedUsers.map(u => <option key={u.id} value={u.id}>{u.firstName} {u.lastName}</option>)}
+                        {displayedUsers.map(u => (
+                          <option key={u.id} value={u.id}>
+                            {u.firstName} {u.lastName} {u.employee ? '(Exited - Ready to Re-hire)' : ''}
+                          </option>
+                        ))}
                      </select>
                      {errors.userId && <p className="text-xs text-error-500 mt-1">{errors.userId.message}</p>}
                    </div>

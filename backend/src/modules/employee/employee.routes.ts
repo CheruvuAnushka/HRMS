@@ -119,4 +119,17 @@ router.get('/:id/direct-reports', async (req, res) => {
   sendSuccess(res, reports);
 });
 
+// POST /api/employees/:id/reactivate - Reactivate employee & linked user
+router.post('/:id/reactivate', requirePermission('employee:edit'), async (req, res) => {
+  const employee = await employeeService.reactivate(req.user!.tenantId, req.params.id, req.user!.userId);
+  sendSuccess(res, employee, 200, 'Employee reactivated successfully');
+});
+
+// DELETE /api/employees/:id - Delete or archive employee & linked user
+router.delete('/:id', requirePermission('employee:exit'), async (req, res) => {
+  const isPermanent = req.query.permanent === 'true';
+  const employee = await employeeService.delete(req.user!.tenantId, req.params.id, isPermanent, req.user!.userId);
+  sendSuccess(res, employee, 200, isPermanent ? 'Employee permanently deleted' : 'Employee deactivated and credentials archived');
+});
+
 export default router;

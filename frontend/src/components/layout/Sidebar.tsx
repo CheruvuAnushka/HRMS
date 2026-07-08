@@ -8,7 +8,6 @@ import {
   Plane,
   Calendar,
   Settings,
-  Target,
   BarChart3,
   Wallet,
 } from 'lucide-react';

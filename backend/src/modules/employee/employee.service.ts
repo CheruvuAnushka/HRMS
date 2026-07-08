@@ -355,17 +355,39 @@ export const employeeService = {
 
   async completeExit(tenantId: string, id: string, changedBy?: string) {
     const existing = await prisma.employee.findUnique({ where: { id } });
+    const timestamp = Date.now();
     
     if (existing?.userId) {
-      await prisma.user.update({
-        where: { id: existing.userId },
-        data: { isActive: false }
-      });
+      const user = await prisma.user.findUnique({ where: { id: existing.userId } });
+      if (user) {
+        let archivedEmail = user.email;
+        if (!user.email.includes('#archived#')) {
+          archivedEmail = `${user.email}#archived#${timestamp}`;
+        }
+        await prisma.user.update({
+          where: { id: existing.userId },
+          data: { isActive: false, email: archivedEmail }
+        });
+      }
+    }
+
+    let archivedCode = existing?.employeeCode;
+    let archivedEmpEmail = existing?.email;
+    if (archivedCode && !archivedCode.includes('#archived#')) {
+      archivedCode = `${archivedCode}#archived#${timestamp}`;
+    }
+    if (archivedEmpEmail && !archivedEmpEmail.includes('#archived#')) {
+      archivedEmpEmail = `${archivedEmpEmail}#archived#${timestamp}`;
     }
 
     const updated = await prisma.employee.update({
       where: { id },
-      data: { status: 'EXITED', isActive: false },
+      data: { 
+        status: 'EXITED', 
+        isActive: false,
+        employeeCode: archivedCode,
+        email: archivedEmpEmail,
+      },
       include: employeeIncludes,
     });
 
@@ -373,6 +395,135 @@ export const employeeService = {
       data: {
         employeeId: id,
         fieldChanged: 'EXIT_COMPLETED',
+        newValue: 'EXITED',
+        changedBy,
+      },
+    });
+
+    return updated;
+  },
+
+  async reactivate(tenantId: string, id: string, changedBy?: string) {
+    const existing = await prisma.employee.findFirst({ where: { id, tenantId } });
+    if (!existing) throw new NotFoundError('Employee');
+
+    const updateData: any = { status: 'ACTIVE', isActive: true, exitDate: null, lastWorkingDay: null };
+
+    if (existing.employeeCode && existing.employeeCode.includes('#archived#')) {
+      const originalCode = existing.employeeCode.split('#archived#')[0];
+      const taken = await prisma.employee.findFirst({
+        where: { tenantId, employeeCode: originalCode, id: { not: id } }
+      });
+      if (taken) {
+        throw new Error(`Cannot reactivate: Employee code (${originalCode}) is currently used by another active employee.`);
+      }
+      updateData.employeeCode = originalCode;
+    }
+
+    if (existing.email && existing.email.includes('#archived#')) {
+      updateData.email = existing.email.split('#archived#')[0];
+    }
+
+    if (existing.userId) {
+      const user = await prisma.user.findFirst({ where: { id: existing.userId } });
+      if (user) {
+        const userData: any = { isActive: true };
+        if (user.email.includes('#archived#')) {
+          const originalUserEmail = user.email.split('#archived#')[0];
+          const takenUser = await prisma.user.findFirst({
+            where: { tenantId, email: originalUserEmail, id: { not: user.id } }
+          });
+          if (takenUser) {
+            throw new Error(`Cannot reactivate linked user: Email (${originalUserEmail}) is already used by another user.`);
+          }
+          userData.email = originalUserEmail;
+        }
+        await prisma.user.update({
+          where: { id: user.id },
+          data: userData
+        });
+      }
+    }
+
+    const updated = await prisma.employee.update({
+      where: { id },
+      data: updateData,
+      include: employeeIncludes,
+    });
+
+    await prisma.employeeHistory.create({
+      data: {
+        employeeId: id,
+        fieldChanged: 'REACTIVATED',
+        newValue: 'ACTIVE',
+        changedBy,
+      },
+    });
+
+    return updated;
+  },
+
+  async delete(tenantId: string, id: string, isPermanent: boolean = false, changedBy?: string) {
+    const existing = await prisma.employee.findFirst({ where: { id, tenantId } });
+    if (!existing) throw new NotFoundError('Employee');
+
+    if (isPermanent) {
+      await prisma.employee.updateMany({
+        where: { reportingManagerId: id },
+        data: { reportingManagerId: null }
+      });
+
+      await prisma.employeeCompany.deleteMany({ where: { employeeId: id } });
+      await prisma.shiftAssignment.deleteMany({ where: { employeeId: id } });
+      await prisma.employeeHistory.deleteMany({ where: { employeeId: id } });
+      await prisma.exitRequest.deleteMany({ where: { employeeId: id } });
+      await prisma.attendance.deleteMany({ where: { employeeId: id } });
+      await prisma.attendanceRequest.deleteMany({ where: { employeeId: id } });
+      await prisma.leaveAllocation.deleteMany({ where: { employeeId: id } });
+      await prisma.leaveApplication.deleteMany({ where: { employeeId: id } });
+
+      return prisma.employee.delete({ where: { id } });
+    }
+
+    const timestamp = Date.now();
+    let archivedCode = existing.employeeCode;
+    let archivedEmpEmail = existing.email;
+    if (archivedCode && !archivedCode.includes('#archived#')) {
+      archivedCode = `${archivedCode}#archived#${timestamp}`;
+    }
+    if (archivedEmpEmail && !archivedEmpEmail.includes('#archived#')) {
+      archivedEmpEmail = `${archivedEmpEmail}#archived#${timestamp}`;
+    }
+
+    if (existing.userId) {
+      const user = await prisma.user.findFirst({ where: { id: existing.userId } });
+      if (user) {
+        let archivedUserEmail = user.email;
+        if (!user.email.includes('#archived#')) {
+          archivedUserEmail = `${user.email}#archived#${timestamp}`;
+        }
+        await prisma.user.update({
+          where: { id: user.id },
+          data: { isActive: false, email: archivedUserEmail }
+        });
+      }
+    }
+
+    const updated = await prisma.employee.update({
+      where: { id },
+      data: {
+        status: 'EXITED',
+        isActive: false,
+        employeeCode: archivedCode,
+        email: archivedEmpEmail,
+      },
+      include: employeeIncludes,
+    });
+
+    await prisma.employeeHistory.create({
+      data: {
+        employeeId: id,
+        fieldChanged: 'DEACTIVATED_AND_ARCHIVED',
         newValue: 'EXITED',
         changedBy,
       },

@@ -1,11 +1,8 @@
 import { useEffect, useState } from 'react';
 import api from '../../services/api';
-import { Calendar, Plus, Edit2, Trash2, X } from 'lucide-react';
-import { useAuthStore } from '../../stores/authStore';
+import { Calendar } from 'lucide-react';
 
 export default function HolidaysPage() {
-  const { hasPermission } = useAuthStore();
-  const canManage = hasPermission('holiday:manage');
   const [holidays, setHolidays] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
