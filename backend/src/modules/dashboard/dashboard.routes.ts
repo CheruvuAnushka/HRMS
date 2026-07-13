@@ -156,8 +156,49 @@ router.get('/stats', async (req, res) => {
     });
 
   } catch (error) {
-    console.error('Error fetching dashboard stats:', error);
-    res.status(500).json({ success: false, error: 'Failed to fetch stats' });
+    res.status(500).json({ success: false, message: 'Failed to fetch dashboard stats' });
+  }
+});
+
+router.get('/my-stats', async (req, res) => {
+  const tenantId = req.user!.tenantId;
+  const now = new Date();
+  // Start of current month
+  const startDate = new Date(now.getFullYear(), now.getMonth(), 1);
+
+  try {
+    const employee = await prisma.employee.findUnique({ where: { userId: req.user!.userId } });
+    if (!employee) {
+      return res.status(404).json({ success: false, message: 'Employee not found' });
+    }
+
+    // Attendance Stats
+    const attendances = await prisma.attendance.findMany({
+      where: { employeeId: employee.id, date: { gte: startDate } }
+    });
+    
+    const present = attendances.filter(a => (a.status as string) === 'PRESENT' || (a.status as string) === 'HALF_DAY').length;
+    const absent = attendances.filter(a => (a.status as string) === 'ABSENT').length;
+    const late = attendances.filter(a => (a.lateMinutes || 0) > 0).length;
+
+    // Leave Stats
+    const leaves = await prisma.leaveApplication.findMany({
+      where: { employeeId: employee.id, startDate: { gte: startDate } }
+    });
+    const approvedLeaves = leaves.filter(l => l.workflowStatus === 'HR_APPROVED' || l.workflowStatus === 'COMPLETED').length;
+
+    sendSuccess(res, {
+      attendance: {
+        present,
+        absent,
+        late
+      },
+      leaves: {
+        approved: approvedLeaves
+      }
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Failed to fetch personal stats' });
   }
 });
 
