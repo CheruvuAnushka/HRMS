@@ -40,8 +40,16 @@ router.get('/stats', async (req, res) => {
 
     // Target Date Attendance
     const attendanceDateStr = req.query.attendanceDate as string;
-    const targetDateStr = attendanceDateStr || now.toISOString().split('T')[0];
-    const targetDate = new Date(targetDateStr);
+    let targetDate = new Date();
+    targetDate.setHours(0, 0, 0, 0); // Match how attendance.routes.ts stores dates (local midnight)
+    
+    if (attendanceDateStr) {
+      const parts = attendanceDateStr.split('-');
+      if (parts.length === 3) {
+        targetDate = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+        targetDate.setHours(0, 0, 0, 0);
+      }
+    }
 
     const targetDateAttendances = await prisma.attendance.findMany({
       where: { tenantId, date: targetDate }

@@ -92,7 +92,7 @@ export default function Sidebar({
             {navItems.filter(item => {
               if (item.label === 'Organization') return hasPermission('company:edit');
               if (item.label === 'Settings') return hasPermission('tenant:manage') || hasPermission('company:edit');
-              if (item.label === 'Employees') return hasPermission('employee:view');
+              if (item.label === 'Employees') return true;
               if (item.label === 'Exit Requests') return hasPermission('employee:view'); // HR/Manager level
               if (item.label === 'Reports') return hasPermission('report:view') || hasPermission('company:edit');
               return true;

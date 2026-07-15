@@ -129,7 +129,7 @@ export const employeeService = {
         where,
         skip: pagination.skip,
         take: pagination.take,
-        orderBy: { firstName: 'asc' },
+        orderBy: { createdAt: 'desc' },
         include: employeeIncludes,
       }),
       prisma.employee.count({ where }),

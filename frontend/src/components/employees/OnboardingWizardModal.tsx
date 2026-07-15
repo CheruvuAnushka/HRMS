@@ -4,6 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import api from '../../services/api';
+import SearchableDropdown from '../common/SearchableDropdown';
 
 const schema = z.object({
   firstName: z.string().min(1, 'First name is required'),
@@ -61,7 +62,13 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
 
   const { register, handleSubmit, watch, trigger, setValue, formState: { errors } } = useForm<FormData>({
     resolver: zodResolver(schema) as any,
-    defaultValues: { allowMultipleCheckIn: true, allowRemoteCheckIn: false, pfEligible: true, esiEligible: true },
+    defaultValues: (() => {
+      try {
+        const saved = localStorage.getItem('hrms_employee_onboarding_draft');
+        if (saved) return JSON.parse(saved);
+      } catch (e) {}
+      return { allowMultipleCheckIn: true, allowRemoteCheckIn: false, pfEligible: true, esiEligible: true };
+    })(),
     mode: 'onChange'
   });
 
@@ -69,6 +76,14 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
   const officeId = watch('officeId');
   const userId = watch('userId');
   const roleId = watch('roleId');
+  const allValues = watch();
+
+  useEffect(() => {
+    const timeout = setTimeout(() => {
+      localStorage.setItem('hrms_employee_onboarding_draft', JSON.stringify(allValues));
+    }, 500);
+    return () => clearTimeout(timeout);
+  }, [allValues]);
 
   useEffect(() => {
     api.get('/org/companies').then(res => setCompanies(res.data.data));
@@ -149,17 +164,22 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
 
       // Upload documents if any
       if (documents.length > 0) {
-        for (const file of documents) {
-          const formData = new FormData();
-          formData.append('file', file);
-          formData.append('employeeId', employeeId);
-          formData.append('documentType', 'OTHER');
-          await api.post('/documents', formData, {
-            headers: { 'Content-Type': 'multipart/form-data' }
-          });
+        try {
+          for (const file of documents) {
+            const formData = new FormData();
+            formData.append('file', file);
+            formData.append('employeeId', employeeId);
+            formData.append('documentType', 'OTHER');
+            await api.post('/documents', formData, {
+              headers: { 'Content-Type': 'multipart/form-data' }
+            });
+          }
+        } catch (docErr) {
+          console.error('Document upload failed', docErr);
         }
       }
 
+      localStorage.removeItem('hrms_employee_onboarding_draft');
       onSuccess();
     } catch (err: any) {
       setErrorMsg(err.response?.data?.message || 'Failed to create employee');
@@ -231,16 +251,24 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
                      <input {...register('employeeCode')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500" />
                    </div>
                    <div>
-                     <label className="block text-sm text-text-secondary mb-1">Link User Account *</label>
-                     <select {...register('userId')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500">
-                        <option value="">Select User Account</option>
-                        {displayedUsers.map(u => (
-                          <option key={u.id} value={u.id}>
-                            {u.firstName} {u.lastName} {u.employee ? '(Exited - Ready to Re-hire)' : ''}
-                          </option>
-                        ))}
-                     </select>
-                     {errors.userId && <p className="text-xs text-error-500 mt-1">{errors.userId.message}</p>}
+                      <label className="block text-sm text-text-secondary mb-1">Link User Account *</label>
+                      <SearchableDropdown
+                        options={displayedUsers.map(u => ({
+                          value: u.id,
+                          label: `${u.firstName} ${u.lastName} ${u.employee ? '(Exited - Ready to Re-hire)' : ''}`
+                        }))}
+                        value={userId || ''}
+                        onChange={(val) => {
+                          setValue('userId', val, { shouldValidate: true, shouldDirty: true });
+                          const selectedUser = displayedUsers.find(u => u.id === val);
+                          if (selectedUser?.userRoles && selectedUser.userRoles.length > 0) {
+                            setValue('roleId', selectedUser.userRoles[0].roleId, { shouldDirty: true });
+                          }
+                        }}
+                        placeholder="Select User Account"
+                        error={errors.userId?.message}
+                      />
+                      {errors.userId && <p className="text-xs text-error-500 mt-1">{errors.userId.message}</p>}
                    </div>
                    <div>
                      <label className="block text-sm text-text-secondary mb-1">System Role (requires Account)</label>

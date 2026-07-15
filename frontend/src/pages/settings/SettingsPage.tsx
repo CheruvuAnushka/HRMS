@@ -305,17 +305,20 @@ function UsersTab() {
   const [editingUser, setEditingUser] = useState<any>(null);
   const [resetPasswordUser, setResetPasswordUser] = useState<any>(null);
   const [assigningRole, setAssigningRole] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
 
   const fetchAll = async () => {
     setLoading(true);
     try {
       const [usersRes, rolesRes, companiesRes, officesRes] = await Promise.all([
-        api.get('/users'),
+        api.get(`/users?page=${page}&pageSize=20`),
         api.get('/roles'),
         api.get('/org/companies'),
         api.get('/org/offices'),
       ]);
       setUsers(usersRes.data.data);
+      setTotalPages(usersRes.data.meta?.totalPages || 1);
       setRoles(rolesRes.data.data);
       setCompanies(companiesRes.data.data || []);
       setOffices(officesRes.data.data || []);
@@ -323,7 +326,7 @@ function UsersTab() {
     setLoading(false);
   };
 
-  useEffect(() => { fetchAll(); }, []);
+  useEffect(() => { fetchAll(); }, [page]);
 
   return (
     <div className="space-y-4">
@@ -423,6 +426,28 @@ function UsersTab() {
               )}
             </div>
           ))}
+        </div>
+      )}
+
+      {totalPages > 1 && (
+        <div className="flex justify-between items-center mt-4 p-4 bg-surface-card border border-border rounded-xl">
+          <p className="text-sm text-text-muted">Page {page} of {totalPages}</p>
+          <div className="flex gap-2">
+            <button
+              disabled={page === 1}
+              onClick={() => setPage(p => Math.max(1, p - 1))}
+              className="px-3 py-1.5 border border-border rounded-lg text-sm text-text-secondary hover:bg-surface-hover disabled:opacity-50"
+            >
+              Previous
+            </button>
+            <button
+              disabled={page >= totalPages}
+              onClick={() => setPage(p => p + 1)}
+              className="px-3 py-1.5 border border-border rounded-lg text-sm text-text-secondary hover:bg-surface-hover disabled:opacity-50"
+            >
+              Next
+            </button>
+          </div>
         </div>
       )}
 

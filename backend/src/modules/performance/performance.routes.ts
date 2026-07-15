@@ -11,12 +11,27 @@ router.use(authenticate, loadPermissions);
 // ─── PERFORMANCE REVIEWS ────────────────────────────────────
 
 // GET all reviews (HR/Manager)
-router.get('/reviews', requirePermission('performance:manage'), async (req, res) => {
+router.get('/reviews', async (req, res) => {
   const pagination = parsePagination(req.query as any);
   const where: any = { tenantId: req.user!.tenantId };
   if (req.query.employeeId) where.employeeId = req.query.employeeId;
   if (req.query.status) where.status = req.query.status;
   if (req.query.cycle) where.cycle = req.query.cycle;
+
+  // RBAC Security Fencing
+  const perms = (req as any).permissions;
+  const isManager = perms?.isSuperHR || perms?.permissions?.includes('performance:manage');
+  if (!isManager) {
+    const me = await prisma.employee.findUnique({ where: { userId: req.user!.userId } });
+    if (me) {
+      where.OR = [
+        { employeeId: me.id },
+        { employee: { reportingManagerId: me.id } }
+      ];
+    } else {
+      where.employeeId = 'NO_ACCESS';
+    }
+  }
 
   const [data, total] = await Promise.all([
     prisma.performanceReview.findMany({

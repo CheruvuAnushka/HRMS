@@ -7,6 +7,7 @@ import {
   Activity, ChevronRight, Eye, Laptop, UserX, RefreshCw, Trash2
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
+import { useAuthStore } from '../../stores/authStore';
 
 import EmployeeDocumentsTab from '../../components/employees/EmployeeDocumentsTab';
 import EmployeeAssetsTab from '../../components/employees/EmployeeAssetsTab';
@@ -16,6 +17,7 @@ import StatusCard from '../../components/dashboard/StatusCard';
 export default function EmployeeDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { hasPermission, user } = useAuthStore();
   const [employee, setEmployee] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [showEdit, setShowEdit] = useState(false);
@@ -224,14 +226,18 @@ export default function EmployeeDetailPage() {
             </div>
           </div>
           <div className="flex gap-2 flex-wrap">
-            <button onClick={() => setShowLeave(true)}
-              className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-primary-400 bg-primary-500/10 rounded-lg hover:bg-primary-500/20 transition-colors">
-              <Plus size={14} /> Leave Balance
-            </button>
-            <button onClick={() => setShowSalary(true)}
-              className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-accent-400 bg-accent-500/10 rounded-lg hover:bg-accent-500/20 transition-colors">
-              <Wallet size={14} /> Assign Salary
-            </button>
+            {user?.roles?.some(r => r.isSuperHR || r.scope === 'TENANT') && (
+              <>
+                <button onClick={() => setShowLeave(true)}
+                  className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-primary-400 bg-primary-500/10 rounded-lg hover:bg-primary-500/20 transition-colors">
+                  <Plus size={14} /> Leave Balance
+                </button>
+                <button onClick={() => setShowSalary(true)}
+                  className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-accent-400 bg-accent-500/10 rounded-lg hover:bg-accent-500/20 transition-colors">
+                  <Wallet size={14} /> Assign Salary
+                </button>
+              </>
+            )}
             {employee.status === 'EXITED' || employee.isActive === false ? (
               <>
                 <button onClick={handleReactivate}
@@ -246,15 +252,20 @@ export default function EmployeeDetailPage() {
                 </button>
               </>
             ) : (
-              <button onClick={() => setShowExitModal(true)}
-                className="flex items-center gap-2 px-4 py-2 text-sm font-medium bg-error-600/10 text-error-600 rounded-lg hover:bg-error-600/20 transition-colors">
-                <UserX size={14} /> Exit Employee
+              hasPermission('employee:exit') && employee.status === 'ACTIVE' && (
+                <button onClick={() => setShowExitModal(true)}
+                  className="flex items-center gap-2 px-4 py-2 text-sm font-medium border border-border rounded-lg text-text-secondary hover:error-500 hover:border-error-500 transition-colors">
+                  <UserX size={14} /> Exit Employee
+                </button>
+              )
+            )}
+            {hasPermission('employee:edit') && (
+              <button onClick={() => setShowEdit(true)} 
+                className="flex items-center gap-2 px-4 py-2 bg-primary-600 hover:bg-primary-500 text-white rounded-lg text-sm font-medium transition-colors shadow-sm"
+              >
+                <Edit3 size={14} /> Edit
               </button>
             )}
-            <button onClick={() => setShowEdit(true)}
-              className="flex items-center gap-2 px-4 py-2 text-sm font-medium bg-primary-600 text-white rounded-lg hover:bg-primary-500 transition-colors">
-              <Edit3 size={14} /> Edit
-            </button>
           </div>
         </div>
 

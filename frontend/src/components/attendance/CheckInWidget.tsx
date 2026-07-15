@@ -289,7 +289,7 @@ export default function CheckInWidget() {
                    <button 
                       onClick={() => startCamera('check-out')} 
                       disabled={loading}
-                      className="w-full sm:w-auto bg-error-600 hover:bg-error-500 text-white font-medium px-8 py-3 rounded-xl flex items-center justify-center gap-2 transition-all shadow-lg hover:shadow-error-500/25 disabled:opacity-50"
+                      className="w-full sm:w-auto bg-danger-600 hover:bg-danger-500 text-white font-medium px-8 py-3 rounded-xl flex items-center justify-center gap-2 transition-all shadow-lg hover:shadow-danger-500/25 disabled:opacity-50"
                    >
                       <LogOut size={20} />
                       Check Out
@@ -338,7 +338,7 @@ export default function CheckInWidget() {
                     <button 
                       onClick={submitAction}
                       disabled={loading}
-                      className={`flex-1 text-white py-2.5 rounded-lg transition-colors shadow flex items-center justify-center gap-2 text-sm font-medium disabled:opacity-50 ${actionType === 'check-in' ? 'bg-primary-600 hover:bg-primary-500' : 'bg-error-600 hover:bg-error-500'}`}
+                      className={`flex-1 text-white py-2.5 rounded-lg transition-colors shadow flex items-center justify-center gap-2 text-sm font-medium disabled:opacity-50 ${actionType === 'check-in' ? 'bg-primary-600 hover:bg-primary-500' : 'bg-danger-600 hover:bg-danger-500'}`}
                     >
                       {loading ? <Clock className="animate-spin" size={16} /> : <CheckCircle size={16} />}
                       Submit {actionType === 'check-in' ? 'Check In' : 'Check Out'}

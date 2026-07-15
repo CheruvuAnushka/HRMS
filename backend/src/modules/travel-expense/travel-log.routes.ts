@@ -139,6 +139,15 @@ router.put('/:id/status', validate(approveLogSchema), async (req, res) => {
   });
 
   const isManager = currentUserEmployee && log.employee.reportingManagerId === currentUserEmployee.id;
+  
+  if (currentUserEmployee && log.employeeId === currentUserEmployee.id) {
+    const hasNoManager = !log.employee.reportingManagerId;
+    const isHR = perms.isSuperHR || perms.tenantScoped;
+    if (!(hasNoManager && isHR)) {
+      return res.status(403).json({ success: false, message: 'You cannot approve your own travel log.' });
+    }
+  }
+
   if (!perms.isSuperHR && !perms.tenantScoped && !isManager) {
     return res.status(403).json({ success: false, message: 'Insufficient permissions to approve this log' });
   }
