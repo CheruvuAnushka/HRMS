@@ -164,11 +164,12 @@ import prisma from '../../config/database';
 router.get('/holiday-groups', async (req, res) => {
   const { companyId } = req.query;
   const filter: any = { tenantId: req.user!.tenantId, isActive: true };
-  if (companyId) filter.companyId = companyId;
+  if (companyId) filter.companies = { some: { id: companyId } };
 
   const groups = await prisma.holidayGroup.findMany({
     where: filter,
     include: {
+      companies: { select: { id: true, name: true } },
       _count: { select: { holidays: true } },
     },
     orderBy: { name: 'asc' },
@@ -177,27 +178,37 @@ router.get('/holiday-groups', async (req, res) => {
 });
 
 router.post('/holiday-groups', async (req, res) => {
-  const { name, companyId, description } = req.body;
-  if (!name || !companyId) return res.status(400).json({ success: false, message: 'Name and companyId are required' });
+  const { name, companyIds, description } = req.body;
+  if (!name || !companyIds || !Array.isArray(companyIds) || companyIds.length === 0) {
+    return res.status(400).json({ success: false, message: 'Name and companyIds (array) are required' });
+  }
   
   const group = await prisma.holidayGroup.create({
     data: {
       tenantId: req.user!.tenantId,
       name,
-      companyId,
-      description
-    }
+      description,
+      companies: { connect: companyIds.map(id => ({ id })) }
+    },
+    include: { companies: { select: { id: true, name: true } } }
   });
   sendSuccess(res, group, 201, 'Holiday Group created');
 });
 
 router.put('/holiday-groups/:id', requirePermission('holiday:manage'), async (req, res) => {
-  const { name, companyId, description } = req.body;
-  if (!name || !companyId) return res.status(400).json({ success: false, message: 'Name and companyId are required' });
+  const { name, companyIds, description } = req.body;
+  if (!name || !companyIds || !Array.isArray(companyIds) || companyIds.length === 0) {
+    return res.status(400).json({ success: false, message: 'Name and companyIds (array) are required' });
+  }
   
   const group = await prisma.holidayGroup.update({
     where: { id: req.params.id },
-    data: { name, companyId, description }
+    data: { 
+      name, 
+      description,
+      companies: { set: companyIds.map(id => ({ id })) }
+    },
+    include: { companies: { select: { id: true, name: true } } }
   });
   sendSuccess(res, group, 200, 'Holiday Group updated');
 });

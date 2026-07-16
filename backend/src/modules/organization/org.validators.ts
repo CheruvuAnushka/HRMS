@@ -9,6 +9,14 @@ export const createCompanySchema = z.object({
 
 export const updateCompanySchema = createCompanySchema.partial();
 
+const officeLocationSchema = z.object({
+  id: z.string().uuid().optional(),
+  name: z.string().min(1),
+  latitude: z.number(),
+  longitude: z.number(),
+  geofenceRadius: z.number().int().positive().optional(),
+});
+
 export const createOfficeSchema = z.object({
   companyId: z.string().uuid(),
   name: z.string().min(1).max(200),
@@ -17,9 +25,7 @@ export const createOfficeSchema = z.object({
   city: z.string().optional(),
   state: z.string().optional(),
   country: z.string().optional(),
-  latitude: z.number().optional(),
-  longitude: z.number().optional(),
-  geofenceRadius: z.number().int().positive().optional(),
+  locations: z.array(officeLocationSchema).optional(),
   managerId: z.string().uuid().optional(),
 });
 

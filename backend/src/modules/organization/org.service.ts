@@ -66,7 +66,15 @@ export const orgService = {
     // Verify company belongs to tenant
     const company = await prisma.company.findFirst({ where: { id: data.companyId, tenantId } });
     if (!company) throw new NotFoundError('Company');
-    return prisma.office.create({ data });
+    
+    const { locations, ...officeData } = data;
+    return prisma.office.create({ 
+      data: {
+        ...officeData,
+        locations: locations ? { create: locations } : undefined
+      },
+      include: { locations: true }
+    });
   },
 
   async getOffices(tenantId: string, companyId: string | undefined, pagination: PaginationParams, search?: string) {
@@ -82,7 +90,8 @@ export const orgService = {
         orderBy: { name: 'asc' },
         include: { 
           company: { select: { id: true, name: true } },
-          manager: { select: { id: true, firstName: true, lastName: true } }
+          manager: { select: { id: true, firstName: true, lastName: true } },
+          locations: true
         },
       }),
       prisma.office.count({ where }),
@@ -97,6 +106,7 @@ export const orgService = {
         company: true,
         manager: { select: { id: true, firstName: true, lastName: true } },
         departments: { where: { isActive: true }, orderBy: { name: 'asc' }, include: { manager: { select: { id: true, firstName: true, lastName: true } } } },
+        locations: true,
       },
     });
     if (!office) throw new NotFoundError('Office');
@@ -104,7 +114,26 @@ export const orgService = {
   },
 
   async updateOffice(tenantId: string, id: string, data: any) {
-    return prisma.office.update({ where: { id }, data });
+    const { locations, ...officeData } = data;
+    
+    return prisma.$transaction(async (tx) => {
+      if (locations) {
+        // Simple strategy: delete existing and recreate
+        await tx.officeLocation.deleteMany({ where: { officeId: id } });
+        if (locations.length > 0) {
+          await tx.officeLocation.createMany({
+            data: locations.map((loc: any) => ({
+              officeId: id,
+              name: loc.name,
+              latitude: loc.latitude,
+              longitude: loc.longitude,
+              geofenceRadius: loc.geofenceRadius
+            }))
+          });
+        }
+      }
+      return tx.office.update({ where: { id }, data: officeData, include: { locations: true } });
+    });
   },
 
   async deleteOffice(tenantId: string, id: string) {

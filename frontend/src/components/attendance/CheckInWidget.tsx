@@ -202,16 +202,30 @@ export default function CheckInWidget() {
        // Geofence check: only enforce if we HAVE a position AND the employee
        // is NOT remote AND the office has geofence coordinates configured.
        if (position && user?.employee) {
-          if (!user.employee.allowRemoteCheckIn && user.employee.office?.latitude && user.employee.office?.longitude) {
-            const distance = getDistance(
-              position.coords.latitude,
-              position.coords.longitude,
-              user.employee.office.latitude,
-              user.employee.office.longitude
-            );
-            const radius = user.employee.office.geofenceRadius || 500;
-            if (distance > radius) {
-              setError(`You are ${Math.round(distance - radius)}m outside the permitted office zone.`);
+          if (!user.employee.allowRemoteCheckIn && (user.employee.office?.locations?.length || 0) > 0) {
+            let isWithinAnyLocation = false;
+            let closestDistance = Infinity;
+
+            for (const loc of user.employee.office?.locations || []) {
+              const distance = getDistance(
+                position.coords.latitude,
+                position.coords.longitude,
+                loc.latitude,
+                loc.longitude
+              );
+              const radius = loc.geofenceRadius || 500;
+              
+              if (distance <= radius) {
+                isWithinAnyLocation = true;
+                break;
+              }
+              if (distance - radius < closestDistance) {
+                closestDistance = distance - radius;
+              }
+            }
+
+            if (!isWithinAnyLocation) {
+              setError(`You are ${Math.round(closestDistance)}m outside the closest permitted office zone.`);
               setLoading(false);
               return;
             }

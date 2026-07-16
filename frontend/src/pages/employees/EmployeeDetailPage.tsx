@@ -1077,7 +1077,7 @@ function EditEmployeeModal({ employee, onClose, onSuccess }: { employee: any; on
                 </h3>
                 <div className="grid grid-cols-2 gap-3">
                   <Field label="Aadhar Number" value={form.aadharNumber} onChange={v => setForm({ ...form, aadharNumber: v })} />
-                  <Field label="PAN Number" value={form.panNumber} onChange={v => setForm({ ...form, panNumber: v })} />
+                  <Field label="PAN Number" value={form.panNumber} onChange={v => setForm({ ...form, panNumber: v.toUpperCase() })} />
                   <Field label="Bank Name" value={form.bankName} onChange={v => setForm({ ...form, bankName: v })} />
                   <Field label="Bank Account" value={form.bankAccountNumber} onChange={v => setForm({ ...form, bankAccountNumber: v })} />
                   <div className="col-span-2">

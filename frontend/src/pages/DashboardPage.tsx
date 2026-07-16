@@ -125,19 +125,31 @@ export default function DashboardPage() {
           {/* Quick Insights */}
           {isAdminLevel && (
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-6">
-               <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20">
+               <div 
+                  onClick={() => navigate('/employees')}
+                  className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20 cursor-pointer hover:bg-white/20 transition-all duration-200"
+                >
                   <p className="text-primary-100 text-sm">Total Employees</p>
                   <p className="text-2xl font-bold">{stats?.employees?.total || 0}</p>
                 </div>
-                <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20">
+                <div 
+                  onClick={() => navigate('/travel-expense')}
+                  className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20 cursor-pointer hover:bg-white/20 transition-all duration-200"
+                >
                   <p className="text-primary-100 text-sm">Total Payouts (Expenses)</p>
                   <p className="text-2xl font-bold">{formatINR(stats?.expenses?.totalPayout)}</p>
                 </div>
-                <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20">
+                <div 
+                  onClick={() => navigate('/salary')}
+                  className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20 cursor-pointer hover:bg-white/20 transition-all duration-200"
+                >
                   <p className="text-primary-100 text-sm">Total Payroll Run</p>
                   <p className="text-2xl font-bold">{formatINR(stats?.payroll?.totalGross)}</p>
                 </div>
-                <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20">
+                <div 
+                  onClick={() => navigate('/attendance')}
+                  className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20 cursor-pointer hover:bg-white/20 transition-all duration-200"
+                >
                   <p className="text-primary-100 text-sm">Avg Daily Attendance</p>
                   <p className="text-2xl font-bold">{stats?.attendance?.avgDailyAttendance || 0}</p>
                 </div>

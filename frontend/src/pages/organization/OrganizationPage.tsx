@@ -340,7 +340,7 @@ function CreateCompanyModal({ initialData, onClose, onSuccess }: { initialData?:
 }
 
 function CreateOfficeModal({ initialData, companies, onClose, onSuccess }: { initialData?: any; companies: Company[]; onClose: () => void; onSuccess: () => void }) {
-  const [form, setForm] = useState(initialData || { companyId: companies.length === 1 ? companies[0].id : '', name: '', code: '', city: '', state: '', latitude: '', longitude: '', geofenceRadius: 500 });
+  const [form, setForm] = useState(initialData ? { ...initialData, locations: initialData.locations || [] } : { companyId: companies.length === 1 ? companies[0].id : '', name: '', code: '', city: '', state: '', locations: [] });
   const [loading, setLoading] = useState(false);
   const { addToast } = useToast();
   const handleSubmit = async (e: React.FormEvent) => {
@@ -348,9 +348,12 @@ function CreateOfficeModal({ initialData, companies, onClose, onSuccess }: { ini
     try { 
       const payload: any = stripNulls({
         ...form,
-        latitude: form.latitude ? parseFloat(form.latitude) : undefined,
-        longitude: form.longitude ? parseFloat(form.longitude) : undefined,
-        geofenceRadius: form.geofenceRadius ? parseInt(form.geofenceRadius, 10) : 500,
+        locations: form.locations.map((loc: any) => ({
+          name: loc.name,
+          latitude: typeof loc.latitude === 'string' ? parseFloat(loc.latitude) : loc.latitude,
+          longitude: typeof loc.longitude === 'string' ? parseFloat(loc.longitude) : loc.longitude,
+          geofenceRadius: typeof loc.geofenceRadius === 'string' ? parseInt(loc.geofenceRadius, 10) : (loc.geofenceRadius || 500),
+        }))
       });
       if (initialData) await api.put(`/org/offices/${initialData.id}`, payload);
       else await api.post('/org/offices', payload); 
@@ -378,28 +381,69 @@ function CreateOfficeModal({ initialData, companies, onClose, onSuccess }: { ini
             <InputField label="State" value={form.state} onChange={(v) => setForm({ ...form, state: v })} />
           </div>
           
-          <div className="bg-surface border border-border p-4 rounded-xl space-y-4">
-            <div className="flex space-x-4">
-              <div className="flex-1">
-                <InputField label="Latitude" value={form.latitude?.toString() || ''} onChange={(v) => setForm({ ...form, latitude: v })} />
-              </div>
-              <div className="flex-1">
-                <InputField label="Longitude" value={form.longitude?.toString() || ''} onChange={(v) => setForm({ ...form, longitude: v })} />
-              </div>
-              <div className="w-1/3">
-                <label className="block text-sm text-text-secondary mb-1">Geofence (m)</label>
-                <input type="number" value={form.geofenceRadius} onChange={(e) => setForm({ ...form, geofenceRadius: e.target.value })}
-                  className="w-full px-3 py-2 bg-surface-light border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
-              </div>
+          <div className="space-y-4">
+            <div className="flex justify-between items-center">
+              <h3 className="text-sm font-semibold text-text-primary">Locations</h3>
+              <button type="button" onClick={() => setForm({ ...form, locations: [...form.locations, { name: '', latitude: '', longitude: '', geofenceRadius: 500 }] })} className="text-xs text-primary-600 hover:text-primary-700 font-medium bg-primary-50 px-2 py-1 rounded">
+                + Add Location
+              </button>
             </div>
-            <div className="pt-2 border-t border-border">
-              <LocationPickerMap
-                latitude={form.latitude ? parseFloat(form.latitude) : undefined}
-                longitude={form.longitude ? parseFloat(form.longitude) : undefined}
-                radius={form.geofenceRadius ? parseInt(form.geofenceRadius, 10) : 500}
-                onChange={(lat, lng) => setForm({ ...form, latitude: lat.toFixed(6), longitude: lng.toFixed(6) })}
-              />
-            </div>
+            {form.locations.map((loc: any, index: number) => (
+              <div key={index} className="bg-surface border border-border p-4 rounded-xl space-y-4 relative">
+                <button type="button" onClick={() => {
+                  const newLocs = [...form.locations];
+                  newLocs.splice(index, 1);
+                  setForm({ ...form, locations: newLocs });
+                }} className="absolute top-2 right-2 text-text-secondary hover:text-danger-500">
+                  <Trash2 size={16} />
+                </button>
+                <div className="pr-6">
+                  <InputField label="Location Name *" required value={loc.name} onChange={(v) => {
+                    const newLocs = [...form.locations];
+                    newLocs[index].name = v;
+                    setForm({ ...form, locations: newLocs });
+                  }} />
+                </div>
+                <div className="flex space-x-4">
+                  <div className="flex-1">
+                    <InputField label="Latitude *" required value={loc.latitude?.toString() || ''} onChange={(v) => {
+                      const newLocs = [...form.locations];
+                      newLocs[index].latitude = v;
+                      setForm({ ...form, locations: newLocs });
+                    }} />
+                  </div>
+                  <div className="flex-1">
+                    <InputField label="Longitude *" required value={loc.longitude?.toString() || ''} onChange={(v) => {
+                      const newLocs = [...form.locations];
+                      newLocs[index].longitude = v;
+                      setForm({ ...form, locations: newLocs });
+                    }} />
+                  </div>
+                  <div className="w-1/3">
+                    <label className="block text-sm text-text-secondary mb-1">Geofence (m)</label>
+                    <input type="number" value={loc.geofenceRadius} onChange={(e) => {
+                      const newLocs = [...form.locations];
+                      newLocs[index].geofenceRadius = e.target.value;
+                      setForm({ ...form, locations: newLocs });
+                    }}
+                      className="w-full px-3 py-2 bg-surface-light border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+                  </div>
+                </div>
+                <div className="pt-2 border-t border-border">
+                  <LocationPickerMap
+                    latitude={loc.latitude ? parseFloat(loc.latitude) : undefined}
+                    longitude={loc.longitude ? parseFloat(loc.longitude) : undefined}
+                    radius={loc.geofenceRadius ? parseInt(loc.geofenceRadius, 10) : 500}
+                    onChange={(lat, lng) => {
+                      const newLocs = [...form.locations];
+                      newLocs[index].latitude = lat.toFixed(6);
+                      newLocs[index].longitude = lng.toFixed(6);
+                      setForm({ ...form, locations: newLocs });
+                    }}
+                  />
+                </div>
+              </div>
+            ))}
           </div>
           <div className="sticky bottom-0 bg-surface-light pt-4 mt-6 border-t border-border z-[2000]">
             <ModalActions loading={loading} onClose={onClose} label={initialData ? 'Save Changes' : 'Create Office'} />
@@ -496,7 +540,7 @@ function CreateDesignationModal({ initialData, onClose, onSuccess }: { initialDa
 }
 
 function CreateHolidayGroupModal({ initialData, companies, onClose, onSuccess }: { initialData?: any; companies: Company[]; onClose: () => void; onSuccess: () => void }) {
-  const [form, setForm] = useState(initialData || { name: '', description: '', companyId: companies.length === 1 ? companies[0].id : '' });
+  const [form, setForm] = useState(initialData ? { ...initialData, companyIds: initialData.companies?.map((c: any) => c.id) || [] } : { name: '', description: '', companyIds: companies.length === 1 ? [companies[0].id] : [] });
   const [loading, setLoading] = useState(false);
   const { addToast } = useToast();
   const handleSubmit = async (e: React.FormEvent) => {
@@ -515,12 +559,15 @@ function CreateHolidayGroupModal({ initialData, companies, onClose, onSuccess }:
         <h2 className="text-lg font-bold text-text-primary mb-4">{initialData ? 'Edit' : 'Create'} Holiday Calendar</h2>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-sm text-text-secondary mb-1">Company *</label>
-            <select required value={form.companyId} onChange={(e) => setForm({ ...form, companyId: e.target.value })}
-              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
-              <option value="">Select company...</option>
+            <label className="block text-sm text-text-secondary mb-1">Companies *</label>
+            <select multiple required value={form.companyIds} onChange={(e) => {
+                const selectedOptions = Array.from(e.target.selectedOptions, option => option.value);
+                setForm({ ...form, companyIds: selectedOptions });
+              }}
+              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none min-h-[100px]">
               {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
+            <p className="text-xs text-text-tertiary mt-1">Hold Ctrl (Windows) or Command (Mac) to select multiple.</p>
           </div>
           <InputField label="Calendar Name *" required value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
           <InputField label="Description" value={form.description} onChange={(v) => setForm({ ...form, description: v })} />

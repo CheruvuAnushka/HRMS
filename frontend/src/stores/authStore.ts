@@ -30,9 +30,12 @@ interface UserProfile {
     office?: { 
       id: string; 
       name: string; 
-      latitude?: number | null;
-      longitude?: number | null;
-      geofenceRadius?: number | null;
+      locations?: {
+        id: string;
+        latitude: number;
+        longitude: number;
+        geofenceRadius: number;
+      }[];
       company?: { id: string; name: string };
     };
     department?: { id: string; name: string };

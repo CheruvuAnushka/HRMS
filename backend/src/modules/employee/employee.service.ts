@@ -1,5 +1,5 @@
 import prisma from '../../config/database';
-import { NotFoundError } from '../../utils/errors';
+import { NotFoundError, ConflictError } from '../../utils/errors';
 import { PaginationParams } from '../../utils/pagination';
 import { EmployeeStatus } from '@prisma/client';
 
@@ -14,8 +14,9 @@ export const employeeService = {
   async create(tenantId: string, data: any) {
     const { shiftId, roleId, ...employeeData } = data;
 
-    const employee = await prisma.employee.create({
-      data: {
+    try {
+      const employee = await prisma.employee.create({
+        data: {
         tenantId,
         ...employeeData,
         joiningDate: employeeData.joiningDate ? new Date(employeeData.joiningDate) : undefined,
@@ -68,6 +69,22 @@ export const employeeService = {
     }
 
     return employee;
+  } catch (error: any) {
+    if (error.code === 'P2002') {
+      const target = error.meta?.target || [];
+      if (target.includes('userId')) {
+        throw new ConflictError('This user account is already linked to an employee profile.');
+      }
+      if (target.includes('employeeCode')) {
+        throw new ConflictError('This Employee Code is already in use.');
+      }
+      if (target.includes('email')) {
+        throw new ConflictError('This Email is already in use by another employee.');
+      }
+      throw new ConflictError('A record with these details already exists.');
+    }
+    throw error;
+  }
   },
 
   async getAll(
@@ -171,15 +188,27 @@ export const employeeService = {
       }
     }
 
-    const updated = await prisma.employee.update({
-      where: { id },
-      data: {
-        ...validData,
-        joiningDate: validData.joiningDate ? new Date(validData.joiningDate) : undefined,
-        dateOfBirth: validData.dateOfBirth ? new Date(validData.dateOfBirth) : undefined,
-      },
-      include: employeeIncludes,
-    });
+    let updated;
+    try {
+      updated = await prisma.employee.update({
+        where: { id },
+        data: {
+          ...validData,
+          joiningDate: validData.joiningDate ? new Date(validData.joiningDate) : undefined,
+          dateOfBirth: validData.dateOfBirth ? new Date(validData.dateOfBirth) : undefined,
+        },
+        include: employeeIncludes,
+      });
+    } catch (error: any) {
+      if (error.code === 'P2002') {
+        const target = error.meta?.target || [];
+        if (target.includes('userId')) throw new ConflictError('This user account is already linked to an employee profile.');
+        if (target.includes('employeeCode')) throw new ConflictError('This Employee Code is already in use.');
+        if (target.includes('email')) throw new ConflictError('This Email is already in use by another employee.');
+        throw new ConflictError('A record with these details already exists.');
+      }
+      throw error;
+    }
 
     // Handle shift assignment update
     if (shiftId) {

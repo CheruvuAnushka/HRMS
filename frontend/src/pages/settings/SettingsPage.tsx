@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import api from '../../services/api';
-import { Settings, Users, Shield, Plus, Edit2, Trash2, X, Eye, EyeOff, RefreshCw } from 'lucide-react';
+import { Settings, Users, Shield, Plus, Edit2, Trash2, X, Eye, EyeOff, RefreshCw, Search } from 'lucide-react';
 import { useToast } from '../../contexts/ToastContext';
 
 //
@@ -307,12 +307,13 @@ function UsersTab() {
   const [assigningRole, setAssigningRole] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
+  const [search, setSearch] = useState('');
 
   const fetchAll = async () => {
     setLoading(true);
     try {
       const [usersRes, rolesRes, companiesRes, officesRes] = await Promise.all([
-        api.get(`/users?page=${page}&pageSize=20`),
+        api.get(`/users`, { params: { page, pageSize: 20, search: search || undefined } }),
         api.get('/roles'),
         api.get('/org/companies'),
         api.get('/org/offices'),
@@ -326,16 +327,28 @@ function UsersTab() {
     setLoading(false);
   };
 
-  useEffect(() => { fetchAll(); }, [page]);
+  useEffect(() => { fetchAll(); }, [page, search]);
 
   return (
     <div className="space-y-4">
       <div className="flex justify-between items-center">
         <h3 className="text-lg font-semibold text-text-primary">{users.length} Users</h3>
-        <button onClick={() => setShowCreateForm(true)}
-          className="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg text-sm hover:bg-primary-500 transition-colors">
-          <Plus size={16} /> Create User
-        </button>
+        <div className="flex items-center gap-3">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" size={18} />
+            <input
+              type="text"
+              placeholder="Search users..."
+              value={search}
+              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+              className="pl-10 pr-4 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary-500 w-64"
+            />
+          </div>
+          <button onClick={() => setShowCreateForm(true)}
+            className="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg text-sm hover:bg-primary-500 transition-colors">
+            <Plus size={16} /> Create User
+          </button>
+        </div>
       </div>
 
       {loading ? (
@@ -413,7 +426,11 @@ function UsersTab() {
                     <div key={ur.id} className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface text-xs border border-border">
                       <Shield size={12} className="text-primary-400" />
                       <span className="text-text-primary font-medium">{ur.role.name}</span>
-                      {ur.role.scope !== 'TENANT' && <span className="text-text-muted">({ur.role.scope})</span>}
+                      {ur.role.scope !== 'TENANT' && (
+                        <span className="text-text-muted">
+                          ({ur.role.scope === 'COMPANY' ? companies.find(c => c.id === ur.companyId)?.name || 'Unknown Company' : ur.role.scope === 'OFFICE' ? offices.find(o => o.id === ur.officeId)?.name || 'Unknown Office' : ur.role.scope})
+                        </span>
+                      )}
                       <button onClick={async () => {
                         if (confirm('Remove this role?')) {
                           await api.delete(`/users/${user.id}/roles/${ur.id}`);

@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import api from '../../services/api';
-import { Users, ChevronDown, ChevronUp } from 'lucide-react';
+import { Users, ChevronDown, ChevronUp, Download } from 'lucide-react';
+import html2canvas from 'html2canvas';
+import jsPDF from 'jspdf';
 
 interface Employee {
   id: string;
@@ -17,6 +19,39 @@ interface Employee {
 export default function OrgChartPage() {
   const [rootNodes, setRootNodes] = useState<Employee[]>([]);
   const [loading, setLoading] = useState(true);
+  const [forceExpand, setForceExpand] = useState(false);
+  const chartRef = useRef<HTMLDivElement>(null);
+
+  const exportAsImage = () => {
+    if (!chartRef.current) return;
+    setForceExpand(true);
+    setTimeout(async () => {
+      const canvas = await html2canvas(chartRef.current!, { backgroundColor: '#ffffff' });
+      const image = canvas.toDataURL('image/png');
+      const link = document.createElement('a');
+      link.href = image;
+      link.download = 'org_chart.png';
+      link.click();
+      setForceExpand(false);
+    }, 300);
+  };
+
+  const exportAsPDF = () => {
+    if (!chartRef.current) return;
+    setForceExpand(true);
+    setTimeout(async () => {
+      const canvas = await html2canvas(chartRef.current!, { backgroundColor: '#ffffff' });
+      const imgData = canvas.toDataURL('image/png');
+      const pdf = new jsPDF({
+        orientation: 'landscape',
+        unit: 'px',
+        format: [canvas.width, canvas.height]
+      });
+      pdf.addImage(imgData, 'PNG', 0, 0, canvas.width, canvas.height);
+      pdf.save('org_chart.pdf');
+      setForceExpand(false);
+    }, 300);
+  };
 
   useEffect(() => {
     api
@@ -71,9 +106,10 @@ export default function OrgChartPage() {
     </div>
   );
 
-  const OrgNode = ({ node, isRoot = false }: { node: Employee; isRoot?: boolean }) => {
+  const OrgNode = ({ node, isRoot = false, forceExpand = false }: { node: Employee; isRoot?: boolean; forceExpand?: boolean }) => {
     const hasChildren = node.children && node.children.length > 0;
     const [isExpanded, setIsExpanded] = useState(isRoot);
+    const showChildren = hasChildren && (isExpanded || forceExpand);
     
     return (
       <div className="flex flex-col items-center">
@@ -89,7 +125,7 @@ export default function OrgChartPage() {
           )}
         </div>
         
-        {hasChildren && isExpanded && (
+        {showChildren && (
           <>
             {/* Vertical line down from current node */}
             <div className="w-[2px] h-8 bg-border"></div>
@@ -110,7 +146,7 @@ export default function OrgChartPage() {
                   <div key={child.id} className="relative flex flex-col items-center">
                     {/* Vertical line down to child */}
                     <div className="w-[2px] h-8 bg-border"></div>
-                    <OrgNode node={child} />
+                    <OrgNode node={child} forceExpand={forceExpand} />
                   </div>
                 ))}
               </div>
@@ -123,15 +159,25 @@ export default function OrgChartPage() {
 
   return (
     <div className="space-y-6 h-[calc(100vh-8rem)] flex flex-col">
-      <div className="flex items-center gap-3">
-        <div className="p-2 bg-primary-500/10 rounded-lg text-primary-500">
-          <Users size={24} />
+      <div className="flex justify-between items-center">
+        <div className="flex items-center gap-3">
+          <div className="p-2 bg-primary-500/10 rounded-lg text-primary-500">
+            <Users size={24} />
+          </div>
+          <div>
+            <h1 className="text-2xl font-bold text-text-primary">
+              Organization Hierarchy
+            </h1>
+            <p className="text-sm text-text-muted">Visual representation of reporting lines</p>
+          </div>
         </div>
-        <div>
-          <h1 className="text-2xl font-bold text-text-primary">
-            Organization Hierarchy
-          </h1>
-          <p className="text-sm text-text-muted">Visual representation of reporting lines</p>
+        <div className="flex gap-2">
+          <button onClick={exportAsImage} className="flex items-center gap-2 px-3 py-1.5 text-sm bg-surface border border-border rounded-lg hover:bg-surface-hover text-text-secondary transition-colors">
+            <Download size={16} /> PNG
+          </button>
+          <button onClick={exportAsPDF} className="flex items-center gap-2 px-3 py-1.5 text-sm bg-surface border border-border rounded-lg hover:bg-surface-hover text-text-secondary transition-colors">
+            <Download size={16} /> PDF
+          </button>
         </div>
       </div>
 
@@ -141,11 +187,11 @@ export default function OrgChartPage() {
         </div>
       ) : (
         <div className="flex-1 bg-surface-light border border-border rounded-xl p-10 overflow-auto">
-          <div className="min-w-max flex justify-center pb-20">
+          <div ref={chartRef} className="min-w-max flex justify-center pb-20 pt-10 px-10 bg-surface-light">
             {rootNodes.length > 0 ? (
               <div className="flex gap-16">
                 {rootNodes.map(root => (
-                  <OrgNode key={root.id} node={root} isRoot={true} />
+                  <OrgNode key={root.id} node={root} isRoot={true} forceExpand={forceExpand} />
                 ))}
               </div>
             ) : (

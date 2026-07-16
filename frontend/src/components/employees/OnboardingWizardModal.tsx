@@ -361,7 +361,7 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
                    </div>
                    <div>
                      <label className="block text-sm text-text-secondary mb-1">PAN Number</label>
-                     <input {...register('panNumber')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 uppercase" placeholder="ABCDE1234F" />
+                     <input {...register('panNumber', { onChange: (e) => e.target.value = e.target.value.toUpperCase() })} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 uppercase" placeholder="ABCDE1234F" />
                      {errors.panNumber && <p className="text-xs text-error-500 mt-1">{errors.panNumber.message}</p>}
                    </div>
                    <div className="col-span-2 mt-4">

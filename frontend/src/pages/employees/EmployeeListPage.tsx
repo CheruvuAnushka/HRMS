@@ -179,7 +179,7 @@ export default function EmployeeListPage() {
       </div>
 
       {/* Add Employee Modal */}
-      {showForm && <OnboardingWizardModal onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchEmployees(); }} />}
+      {showForm && <OnboardingWizardModal onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); setPage(1); fetchEmployees(); }} />}
     </div>
   );
 }

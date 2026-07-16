@@ -199,6 +199,7 @@ model Office {
   updatedAt      DateTime @updatedAt
 
   company     Company      @relation(fields: [companyId], references: [id])
+  locations   OfficeLocation[]
   manager     Employee?    @relation("OfficeManager", fields: [managerId], references: [id])
   departments Department[]
   employees   Employee[]
@@ -208,6 +209,22 @@ model Office {
   @@index([companyId])
   @@index([managerId])
   @@map("offices")
+}
+
+model OfficeLocation {
+  id             String   @id @default(uuid())
+  officeId       String
+  name           String
+  latitude       Float
+  longitude      Float
+  geofenceRadius Int      @default(500)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  office Office @relation(fields: [officeId], references: [id], onDelete: Cascade)
+
+  @@index([officeId])
+  @@map("office_locations")
 }
 
 model Department {
@@ -762,19 +779,17 @@ model LeaveApplication {
 model HolidayGroup {
   id          String   @id @default(uuid())
   tenantId    String
-  companyId   String
   name        String
   description String?
   isActive    Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  company   Company    @relation(fields: [companyId], references: [id])
+  companies Company[]
   holidays  Holiday[]
   employees Employee[]
 
   @@index([tenantId])
-  @@index([companyId])
   @@map("holiday_groups")
 }
 
