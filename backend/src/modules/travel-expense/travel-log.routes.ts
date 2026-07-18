@@ -4,6 +4,7 @@ import { loadPermissions, requirePermission } from '../../middleware/rbac';
 import { validate } from '../../middleware/validate';
 import { sendSuccess, sendCreated, sendPaginated } from '../../utils/response';
 import { parsePagination } from '../../utils/pagination';
+import { validateApprovalPermissions } from '../../utils/approval';
 import prisma from '../../config/database';
 import { z } from 'zod';
 import multer from 'multer';
@@ -51,10 +52,35 @@ const approveLogSchema = z.object({
 
 // ─── GET TRAVEL LOGS ─────────────────────────
 
-router.get('/', async (req, res) => {
+// ─── GET MY TRAVEL LOGS ──────────────────────
+router.get('/my', async (req, res) => {
+  const pagination = parsePagination(req.query as any);
+  
+  const employee = await prisma.employee.findUnique({
+    where: { userId: req.user!.userId }
+  });
+  if (!employee) return sendPaginated(res, [], 0, pagination.page, pagination.pageSize);
+
+  const where: any = { tenantId: req.user!.tenantId, employeeId: employee.id };
+  if (req.query.status) where.workflowStatus = req.query.status;
+
+  const [data, total] = await Promise.all([
+    prisma.travelLog.findMany({
+      where,
+      skip: pagination.skip,
+      take: pagination.take,
+      orderBy: { date: 'desc' },
+      include: { employee: { select: { id: true, firstName: true, lastName: true, employeeCode: true, perKmRate: true } } }
+    }),
+    prisma.travelLog.count({ where })
+  ]);
+  sendPaginated(res, data, total, pagination.page, pagination.pageSize);
+});
+
+// ─── GET TEAM TRAVEL LOGS ────────────────────
+router.get('/team', async (req, res) => {
   const pagination = parsePagination(req.query as any);
   const where: any = { tenantId: req.user!.tenantId };
-  
   if (req.query.employeeId) where.employeeId = req.query.employeeId;
   if (req.query.status) where.workflowStatus = req.query.status;
 
@@ -64,10 +90,10 @@ router.get('/', async (req, res) => {
     select: { id: true }
   });
 
-   if (!perms.isSuperHR && !perms.tenantScoped) {
+  if (!perms.isSuperHR && !perms.tenantScoped) {
     if (currentUserEmployee) {
-       // Regular employee sees their own and their direct reports' logs
-       where.OR = [{ employeeId: currentUserEmployee.id }, { employee: { reportingManagerId: currentUserEmployee.id } }];
+       // Regular employee sees their direct reports' logs
+       where.employee = { reportingManagerId: currentUserEmployee.id };
     } else {
        where.employeeId = 'NO_ACCESS';
     }
@@ -79,9 +105,7 @@ router.get('/', async (req, res) => {
       skip: pagination.skip,
       take: pagination.take,
       orderBy: { date: 'desc' },
-      include: {
-        employee: { select: { id: true, firstName: true, lastName: true, employeeCode: true, perKmRate: true } }
-      }
+      include: { employee: { select: { id: true, firstName: true, lastName: true, employeeCode: true, perKmRate: true } } }
     }),
     prisma.travelLog.count({ where })
   ]);
@@ -132,25 +156,19 @@ router.put('/:id/status', validate(approveLogSchema), async (req, res) => {
   });
   if (!log) return res.status(404).json({ success: false, message: 'Travel log not found' });
 
-  const perms = (req as any).permissions;
   const currentUserEmployee = await prisma.employee.findUnique({
     where: { userId: req.user!.userId },
     select: { id: true }
   });
 
-  const isManager = currentUserEmployee && log.employee.reportingManagerId === currentUserEmployee.id;
+  const perms = (req as any).permissions;
   
-  if (currentUserEmployee && log.employeeId === currentUserEmployee.id) {
-    const hasNoManager = !log.employee.reportingManagerId;
-    const isHR = perms.isSuperHR || perms.tenantScoped;
-    if (!(hasNoManager && isHR)) {
-      return res.status(403).json({ success: false, message: 'You cannot approve your own travel log.' });
-    }
-  }
-
-  if (!perms.isSuperHR && !perms.tenantScoped && !isManager) {
-    return res.status(403).json({ success: false, message: 'Insufficient permissions to approve this log' });
-  }
+  validateApprovalPermissions(
+    perms,
+    currentUserEmployee,
+    log.employeeId,
+    log.employee.reportingManagerId
+  );
 
   const updatedLog = await prisma.travelLog.update({
     where: { id: log.id },

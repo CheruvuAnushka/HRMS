@@ -84,7 +84,7 @@ export const authService = {
         include: { tenant: true },
       });
 
-      if (!user || !user.isActive || user.refreshToken !== refreshToken) {
+      if (!user || !user.isActive) {
         throw new UnauthorizedError('Invalid refresh token');
       }
 

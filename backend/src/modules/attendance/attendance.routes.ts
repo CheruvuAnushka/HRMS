@@ -8,6 +8,7 @@ import prisma from '../../config/database';
 import { z } from 'zod';
 import multer from 'multer';
 import { fileStorage } from '../../services/fileStorage';
+import { validateApprovalPermissions } from '../../utils/approval';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 const router = Router();
@@ -78,8 +79,9 @@ router.post('/check-in', upload.single('selfie'), async (req, res) => {
   });
   if (!employee) return res.status(400).json({ success: false, message: 'No employee record found' });
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const today = new Date(todayStr); // Forces midnight UTC so Prisma saves the correct date
 
   // Removed strict pre-shift check-in boundaries to allow flexible 24-hour checkins
 
@@ -155,8 +157,9 @@ router.post('/check-out', upload.single('selfie'), async (req, res) => {
   });
   if (!employee) return res.status(400).json({ success: false, message: 'No employee record found' });
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const today = new Date(todayStr); // Forces midnight UTC so Prisma saves the correct date
 
   // To support overnight checkouts, find the latest active session across dates
   const existing = await prisma.attendance.findFirst({
@@ -359,11 +362,26 @@ router.post('/requests', async (req, res) => {
   });
   if (!employee) return res.status(400).json({ success: false, message: 'No employee record found' });
 
+  const targetDate = new Date(req.body.date);
+  
+  // Check for existing pending/approved request
+  const existingRequest = await prisma.attendanceRequest.findFirst({
+    where: {
+      employeeId: employee.id,
+      date: targetDate,
+      workflowStatus: { in: ['SUBMITTED', 'HR_APPROVED', 'RM_APPROVED'] }
+    }
+  });
+
+  if (existingRequest) {
+    return res.status(400).json({ success: false, message: 'You already have an active request for this date.' });
+  }
+
   const request = await prisma.attendanceRequest.create({
     data: {
       tenantId: req.user!.tenantId,
       employeeId: employee.id,
-      date: new Date(req.body.date),
+      date: targetDate,
       requestType: req.body.requestType,
       requestedStatus: req.body.requestedStatus,
       checkInTime: req.body.checkInTime ? new Date(req.body.checkInTime) : undefined,
@@ -409,9 +427,28 @@ router.get('/requests', async (req, res) => {
   sendPaginated(res, data, total, pagination.page, pagination.pageSize);
 });
 
-router.put('/requests/:id/status', requirePermission('attendance:approve'), async (req, res) => {
-  const reqInfo = await prisma.attendanceRequest.findUnique({ where: { id: req.params.id } });
+router.put('/requests/:id/status', async (req, res) => {
+  const reqInfo = await prisma.attendanceRequest.findUnique({ 
+    where: { id: req.params.id },
+    include: { employee: true }
+  });
   if (!reqInfo) return res.status(404).json({ success: false, message: 'Request not found' });
+
+  // Load current user employee
+  const currentUserEmployee = await prisma.employee.findUnique({
+    where: { userId: req.user!.userId },
+    select: { id: true }
+  });
+
+  // Validate approval permissions
+  const perms = (req as any).permissions;
+  const { isHR } = validateApprovalPermissions(
+    perms,
+    currentUserEmployee,
+    reqInfo.employeeId,
+    reqInfo.employee.reportingManagerId,
+    'attendance:approve'
+  );
 
   // Payroll Lock Check
   const monthStr = reqInfo.date.getFullYear() + '-' + String(reqInfo.date.getMonth() + 1).padStart(2, '0');
@@ -423,15 +460,27 @@ router.put('/requests/:id/status', requirePermission('attendance:approve'), asyn
     return res.status(400).json({ success: false, message: 'Payroll for the requested period is already processed. Cannot modify request.' });
   }
 
-  const { status, rejectionReason } = req.body;
-  const data: any = { workflowStatus: status };
+  const status = req.body.status || req.body.workflowStatus;
+  const rejectionReason = req.body.rejectionReason;
+  const data: any = {};
+  
   if (status === 'REJECTED') {
+    data.workflowStatus = 'REJECTED';
     data.rejectedBy = req.user!.userId;
     data.rejectedAt = new Date();
     data.rejectionReason = rejectionReason;
+  } else if (status === 'APPROVED' || status === 'HR_APPROVED' || status === 'RM_APPROVED') {
+    if (isHR) {
+      data.workflowStatus = 'HR_APPROVED';
+      data.approvedBy = req.user!.userId;
+      data.approvedAt = new Date();
+    } else {
+      data.workflowStatus = 'RM_APPROVED';
+      data.approvedBy = req.user!.userId;
+      data.approvedAt = new Date();
+    }
   } else {
-    data.approvedBy = req.user!.userId;
-    data.approvedAt = new Date();
+    data.workflowStatus = status;
   }
 
   const updatedRequest = await prisma.attendanceRequest.update({

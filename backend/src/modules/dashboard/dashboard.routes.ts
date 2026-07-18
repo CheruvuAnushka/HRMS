@@ -170,9 +170,19 @@ router.get('/stats', async (req, res) => {
 
 router.get('/my-stats', async (req, res) => {
   const tenantId = req.user!.tenantId;
+  const { timeFilter } = req.query; // 'week', 'month', 'year'
   const now = new Date();
-  // Start of current month
-  const startDate = new Date(now.getFullYear(), now.getMonth(), 1);
+  
+  let startDate = new Date(now.getFullYear(), now.getMonth(), 1); // default month
+  let endDate = new Date(now.getFullYear(), now.getMonth() + 1, 0); // default end of month
+  
+  if (timeFilter === 'week') {
+    startDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    endDate = now; // up to now
+  } else if (timeFilter === 'year') {
+    startDate = new Date(now.getFullYear(), 0, 1);
+    endDate = new Date(now.getFullYear(), 11, 31);
+  }
 
   try {
     const employee = await prisma.employee.findUnique({ where: { userId: req.user!.userId } });
@@ -182,7 +192,7 @@ router.get('/my-stats', async (req, res) => {
 
     // Attendance Stats
     const attendances = await prisma.attendance.findMany({
-      where: { employeeId: employee.id, date: { gte: startDate } }
+      where: { employeeId: employee.id, date: { gte: startDate, lte: endDate } }
     });
     
     const present = attendances.filter(a => (a.status as string) === 'PRESENT' || (a.status as string) === 'HALF_DAY').length;
@@ -191,9 +201,15 @@ router.get('/my-stats', async (req, res) => {
 
     // Leave Stats
     const leaves = await prisma.leaveApplication.findMany({
-      where: { employeeId: employee.id, startDate: { gte: startDate } }
+      where: { employeeId: employee.id, startDate: { gte: startDate, lte: endDate } }
     });
     const approvedLeaves = leaves.filter(l => l.workflowStatus === 'HR_APPROVED' || l.workflowStatus === 'COMPLETED').length;
+
+    // Upcoming Holidays for the selected timeframe
+    const upcomingHolidays = await prisma.holiday.findMany({
+      where: { tenantId, date: { gte: now, lte: endDate } },
+      orderBy: { date: 'asc' }
+    });
 
     sendSuccess(res, {
       attendance: {
@@ -203,7 +219,8 @@ router.get('/my-stats', async (req, res) => {
       },
       leaves: {
         approved: approvedLeaves
-      }
+      },
+      upcomingHolidays
     });
   } catch (error) {
     res.status(500).json({ success: false, message: 'Failed to fetch personal stats' });

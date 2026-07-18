@@ -5,6 +5,7 @@ import { sendSuccess, sendCreated, sendPaginated } from '../../utils/response';
 import { parsePagination } from '../../utils/pagination';
 import prisma from '../../config/database';
 import { processPayrollForMonth } from './payrollService';
+import { decrypt, decryptJson } from '../../utils/encryption';
 
 const router = Router();
 router.use(authenticate, loadPermissions);
@@ -165,11 +166,18 @@ router.get('/slips', async (req, res) => {
   ]);
 
   // Parse JSONs
-  const parsed = data.map(s => ({
-    ...s,
-    earnings: JSON.parse(s.earnings),
-    deductions: JSON.parse(s.deductions)
-  }));
+  const parsed = data.map(s => {
+    let earnings = {};
+    let deductions = {};
+    try { earnings = JSON.parse(s.earnings || '{}'); } catch(e) {}
+    try { deductions = JSON.parse(s.deductions || '{}'); } catch(e) {}
+
+    return {
+      ...s,
+      earnings,
+      deductions
+    };
+  });
 
   sendPaginated(res, parsed, total, pagination.page, pagination.pageSize);
 });

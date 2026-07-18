@@ -6,6 +6,8 @@ import { authenticate } from '../../middleware/auth';
 import { loadPermissions, requirePermission } from '../../middleware/rbac';
 import { sendSuccess, sendCreated, sendPaginated } from '../../utils/response';
 import { parsePagination } from '../../utils/pagination';
+import { z } from 'zod';
+import { validateApprovalPermissions } from '../../utils/approval';
 import prisma from '../../config/database';
 
 const router = Router();
@@ -55,7 +57,10 @@ router.get('/travel-requests', async (req, res) => {
     }),
     prisma.travelRequest.count({ where }),
   ]);
-  sendPaginated(res, data, total, pagination.page, pagination.pageSize);
+
+  const parsedData = data.map(r => ({ ...r, attachmentUrl: parseAttachmentUrl(r.attachmentUrl) }));
+
+  sendPaginated(res, parsedData, total, pagination.page, pagination.pageSize);
 });
 
 router.post('/travel-requests', async (req, res) => {
@@ -84,6 +89,16 @@ router.post('/travel-requests', async (req, res) => {
   sendCreated(res, request);
 });
 
+const parseAttachmentUrl = (url: string | null) => {
+  if (url && url.startsWith('[')) {
+    try {
+      const arr = JSON.parse(url);
+      return arr.length > 0 ? arr[0] : null;
+    } catch (e) {}
+  }
+  return url;
+};
+
 router.get('/travel-requests/my', async (req, res) => {
   const employee = await prisma.employee.findFirst({
     where: { userId: req.user!.userId, tenantId: req.user!.tenantId },
@@ -94,7 +109,9 @@ router.get('/travel-requests/my', async (req, res) => {
     where: { employeeId: employee.id },
     orderBy: { createdAt: 'desc' },
   });
-  sendSuccess(res, data);
+  
+  const parsedData = data.map(r => ({ ...r, attachmentUrl: parseAttachmentUrl(r.attachmentUrl) }));
+  sendSuccess(res, parsedData);
 });
 
 router.get('/travel-requests/team', async (req, res) => {
@@ -121,7 +138,8 @@ router.get('/travel-requests/team', async (req, res) => {
       employee: { select: { id: true, firstName: true, lastName: true, employeeCode: true, department: { select: { name: true } } } },
     },
   });
-  sendSuccess(res, data);
+  const parsedData = data.map(r => ({ ...r, attachmentUrl: parseAttachmentUrl(r.attachmentUrl) }));
+  sendSuccess(res, parsedData);
 });
 
 router.get('/travel-requests/:id', async (req, res) => {
@@ -139,18 +157,37 @@ router.get('/travel-requests/:id', async (req, res) => {
     },
   });
   if (!request) return res.status(404).json({ success: false, message: 'Request not found' });
-  sendSuccess(res, request);
+  
+  const parsedRequest = { ...request, attachmentUrl: parseAttachmentUrl(request.attachmentUrl) };
+  sendSuccess(res, parsedRequest);
 });
 
-router.put('/travel-requests/:id/status', requirePermission('travel:approve'), async (req, res) => {
-  const { status, approvedAmount, rejectionReason } = req.body;
-
-  // Determine who is acting
-  const userRoles = await prisma.userRole.findMany({
-    where: { userId: req.user!.userId },
-    include: { role: true },
+router.put('/travel-requests/:id/status', async (req, res) => {
+  const reqInfo = await prisma.travelRequest.findUnique({ 
+    where: { id: req.params.id },
+    include: { employee: true }
   });
-  const isHR = userRoles.some(ur => ur.role.isSuperHR || ur.role.name === 'HR Manager');
+  if (!reqInfo) return res.status(404).json({ success: false, message: 'Request not found' });
+
+  // Load current user employee
+  const currentUserEmployee = await prisma.employee.findUnique({
+    where: { userId: req.user!.userId },
+    select: { id: true }
+  });
+
+  // Validate approval permissions
+  const perms = (req as any).permissions;
+  const { isHR } = validateApprovalPermissions(
+    perms,
+    currentUserEmployee,
+    reqInfo.employeeId,
+    reqInfo.employee.reportingManagerId,
+    'travel:approve'
+  );
+
+  const status = req.body.status || req.body.workflowStatus;
+  const approvedAmount = req.body.approvedAmount;
+  const rejectionReason = req.body.rejectionReason;
 
   // Build update payload
   const data: any = {};
@@ -160,7 +197,7 @@ router.put('/travel-requests/:id/status', requirePermission('travel:approve'), a
     data.workflowStatus = 'REJECTED';
     data.rejectedBy = req.user!.userId;
     data.rejectionReason = rejectionReason || null;
-  } else if (status === 'APPROVED' || status === 'HR_APPROVED') {
+  } else if (status === 'APPROVED' || status === 'HR_APPROVED' || status === 'RM_APPROVED') {
     if (isHR) {
       // HR approves → final approval, mark COMPLETED
       data.workflowStatus = 'COMPLETED';
@@ -200,20 +237,48 @@ router.post('/expense-types', requirePermission('expense:manage'), async (req, r
 
 // ─── EXPENSE CLAIMS ─────────────────────────
 
+// ─── GET MY EXPENSE CLAIMS ─────────────────────────
 router.get('/expense-claims', async (req, res) => {
+  const pagination = parsePagination(req.query as any);
+  
+  const currentUserEmployee = await prisma.employee.findUnique({
+    where: { userId: req.user!.userId }
+  });
+  if (!currentUserEmployee) return sendPaginated(res, [], 0, pagination.page, pagination.pageSize);
+
+  const where: any = { tenantId: req.user!.tenantId, employeeId: currentUserEmployee.id };
+  if (req.query.status) where.workflowStatus = req.query.status;
+
+  const [data, total] = await Promise.all([
+    prisma.expenseClaim.findMany({
+      where, skip: pagination.skip, take: pagination.take,
+      orderBy: { createdAt: 'desc' },
+      include: {
+        employee: { select: { id: true, firstName: true, lastName: true } },
+        items: { include: { expenseType: true } },
+      },
+    }),
+    prisma.expenseClaim.count({ where }),
+  ]);
+  sendPaginated(res, data, total, pagination.page, pagination.pageSize);
+});
+
+// ─── GET TEAM EXPENSE CLAIMS ────────────────────────
+router.get('/expense-claims/team', async (req, res) => {
   const pagination = parsePagination(req.query as any);
   const where: any = { tenantId: req.user!.tenantId };
   if (req.query.employeeId) where.employeeId = req.query.employeeId;
   if (req.query.status) where.workflowStatus = req.query.status;
 
   const perms = (req as any).permissions;
+  const currentUserEmployee = await prisma.employee.findUnique({
+    where: { userId: req.user!.userId },
+    select: { id: true }
+  });
+
   if (!perms.isSuperHR && !perms.tenantScoped) {
-    const currentUserEmployee = await prisma.employee.findUnique({
-      where: { userId: req.user!.userId },
-      select: { id: true }
-    });
     if (currentUserEmployee) {
-       where.employee = { OR: [{ id: currentUserEmployee.id }, { reportingManagerId: currentUserEmployee.id }] };
+       where.employee = { reportingManagerId: currentUserEmployee.id };
     } else {
        where.employeeId = 'NO_ACCESS';
     }
@@ -225,7 +290,7 @@ router.get('/expense-claims', async (req, res) => {
       orderBy: { createdAt: 'desc' },
       include: {
         employee: { select: { id: true, firstName: true, lastName: true } },
-        items: { include: { expenseType: { select: { name: true } } } },
+        items: { include: { expenseType: true } },
       },
     }),
     prisma.expenseClaim.count({ where }),
@@ -273,7 +338,7 @@ router.get('/expense-claims/:id', async (req, res) => {
           department: { select: { name: true } },
         },
       },
-      items: { include: { expenseType: { select: { name: true } } } },
+      items: { include: { expenseType: true } },
       travelRequest: { select: { id: true, purpose: true, destination: true } },
     },
   });
@@ -283,16 +348,32 @@ router.get('/expense-claims/:id', async (req, res) => {
 
 // ─── APPROVE / REJECT EXPENSE CLAIM ─────────
 
-router.put('/expense-claims/:id/status', requirePermission('expense:approve'), async (req, res) => {
-  const { status, approvedAmount, rejectionReason } = req.body;
-
-  // Determine who is acting
-  const userRoles = await prisma.userRole.findMany({
-    where: { userId: req.user!.userId },
-    include: { role: true },
+router.put('/expense-claims/:id/status', async (req, res) => {
+  const reqInfo = await prisma.expenseClaim.findUnique({ 
+    where: { id: req.params.id },
+    include: { employee: true }
   });
-  const isHR = userRoles.some(ur => ur.role.isSuperHR || ur.role.name === 'HR Manager');
+  if (!reqInfo) return res.status(404).json({ success: false, message: 'Expense claim not found' });
 
+  // Load current user employee
+  const currentUserEmployee = await prisma.employee.findUnique({
+    where: { userId: req.user!.userId },
+    select: { id: true }
+  });
+
+  // Validate approval permissions
+  const perms = (req as any).permissions;
+  const { isHR } = validateApprovalPermissions(
+    perms,
+    currentUserEmployee,
+    reqInfo.employeeId,
+    reqInfo.employee.reportingManagerId,
+    'expense:approve'
+  );
+
+  const status = req.body.status || req.body.workflowStatus;
+  const approvedAmount = req.body.approvedAmount;
+  const rejectionReason = req.body.rejectionReason;
   const data: any = {};
 
   if (status === 'REJECTED') {

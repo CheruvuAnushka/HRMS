@@ -6,6 +6,7 @@ import { sendSuccess, sendCreated, sendPaginated } from '../../utils/response';
 import { parsePagination } from '../../utils/pagination';
 import prisma from '../../config/database';
 import { z } from 'zod';
+import { validateApprovalPermissions } from '../../utils/approval';
 
 const router = Router();
 router.use(authenticate, loadPermissions);
@@ -186,13 +187,29 @@ router.post('/applications', validate(applyLeaveSchema), async (req, res) => {
 });
 
 // Update leave application status (approve/reject)
-router.put('/applications/:id/status', requirePermission('leave:approve'), async (req, res) => {
+router.put('/applications/:id/status', async (req, res) => {
   const app = await prisma.leaveApplication.findUnique({ 
     where: { id: req.params.id },
-    include: { leaveType: true }
+    include: { leaveType: true, employee: true }
   });
   
   if (!app) return res.status(404).json({ success: false, message: 'Leave application not found' });
+
+  // Load current user employee
+  const currentUserEmployee = await prisma.employee.findUnique({
+    where: { userId: req.user!.userId },
+    select: { id: true }
+  });
+
+  // Validate approval permissions
+  const perms = (req as any).permissions;
+  const { isHR } = validateApprovalPermissions(
+    perms,
+    currentUserEmployee,
+    app.employeeId,
+    app.employee.reportingManagerId,
+    'leave:approve'
+  );
 
   // Payroll Lock Check
   const startMonth = app.startDate.getFullYear() + '-' + String(app.startDate.getMonth() + 1).padStart(2, '0');
@@ -210,20 +227,31 @@ router.put('/applications/:id/status', requirePermission('leave:approve'), async
     return res.status(400).json({ success: false, message: 'Payroll for the requested period is already processed. Cannot modify leave status.' });
   }
 
-  const { status, rejectionReason } = req.body;
-  const data: any = { workflowStatus: status };
+  const status = req.body.status || req.body.workflowStatus;
+  const rejectionReason = req.body.rejectionReason;
+  const data: any = {};
 
   if (status === 'REJECTED') {
+    data.workflowStatus = 'REJECTED';
     data.rejectedBy = req.user!.userId;
     data.rejectedAt = new Date();
     data.rejectionReason = rejectionReason;
+  } else if (status === 'APPROVED' || status === 'HR_APPROVED' || status === 'RM_APPROVED') {
+    if (isHR) {
+      data.workflowStatus = 'HR_APPROVED';
+      data.approvedBy = req.user!.userId;
+      data.approvedAt = new Date();
+    } else {
+      data.workflowStatus = 'RM_APPROVED';
+      data.approvedBy = req.user!.userId;
+      data.approvedAt = new Date();
+    }
   } else {
-    data.approvedBy = req.user!.userId;
-    data.approvedAt = new Date();
+    data.workflowStatus = status;
   }
 
   // Process balances on HR_APPROVED
-  if (status === 'HR_APPROVED') {
+  if (data.workflowStatus === 'HR_APPROVED') {
     if (app.leaveType) {
       const type = app.leaveType;
       const year = new Date(app.startDate).getFullYear();
