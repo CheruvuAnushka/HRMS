@@ -75,7 +75,7 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
   const officeId = watch('officeId');
   const userId = watch('userId');
   const roleId = watch('roleId');
-  const allValues = watch();
+
 
   // No longer persisting draft to localStorage — it caused "Already Exists" on re-open
 
