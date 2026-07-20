@@ -61,8 +61,10 @@ export default function CheckInWidget() {
     try {
       const startOfDay = new Date();
       startOfDay.setHours(0, 0, 0, 0);
+      const endOfDay = new Date();
+      endOfDay.setHours(23, 59, 59, 999);
       const res = await api.get(`/attendance/my-attendance`, {
-        params: { startDate: startOfDay.toISOString(), endDate: new Date().toISOString() }
+        params: { startDate: startOfDay.toISOString(), endDate: endOfDay.toISOString() }
       });
       const todayRecord = res.data.data?.[0];
       
@@ -71,10 +73,16 @@ export default function CheckInWidget() {
            setIsCheckedIn(true);
            setSessionActive(true);
            
-           // Calculate elapsed seconds today since checkin + accumulated
-           const checkInTime = new Date(todayRecord.checkInTime).getTime();
+           // Calculate elapsed seconds today since the active session's checkin + accumulated
+           let activeCheckInTime = new Date(todayRecord.checkInTime).getTime();
+           if (todayRecord.sessions && todayRecord.sessions.length > 0) {
+             const activeSession = todayRecord.sessions.find((s: any) => !s.checkOutTime);
+             if (activeSession && activeSession.checkInTime) {
+               activeCheckInTime = new Date(activeSession.checkInTime).getTime();
+             }
+           }
            const now = new Date().getTime();
-           const currentSessionSec = Math.floor((now - checkInTime) / 1000);
+           const currentSessionSec = Math.floor((now - activeCheckInTime) / 1000);
            setTimerSec((todayRecord.totalTimerSec || 0) + currentSessionSec);
         } else if (todayRecord.checkOutTime) {
            // Checked out, but multiple checkins might be allowed. Show current accumlated time.
@@ -103,7 +111,7 @@ export default function CheckInWidget() {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         throw new Error('Camera access requires HTTPS or localhost context.');
       }
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
         videoRef.current.play();

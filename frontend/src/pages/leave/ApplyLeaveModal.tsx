@@ -16,6 +16,8 @@ export function ApplyLeaveModal({ onClose, onSuccess }: { onClose: () => void; o
   const [dateConfigs, setDateConfigs] = useState<Record<string, string>>({});
   const [totalDays, setTotalDays] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [attachment, setAttachment] = useState<File | null>(null);
 
   useEffect(() => {
     api.get('/leave/types').then(res => {
@@ -88,19 +90,32 @@ export function ApplyLeaveModal({ onClose, onSuccess }: { onClose: () => void; o
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
+    setError(null);
     try {
-      // Send as FULL_DAY overall, but override totalDays
+      let attachmentUrl = undefined;
+      if (attachment) {
+        const formData = new FormData();
+        formData.append('file', attachment);
+        const uploadRes = await api.post('/travel-expense/upload', formData, {
+          headers: { 'Content-Type': 'multipart/form-data' }
+        });
+        attachmentUrl = uploadRes.data.data.url;
+      }
+
       const payload = {
         ...form,
         totalDays,
-        leaveUnit: 'FULL_DAY' // using default since standard model doesn't support array
+        leaveUnit: 'FULL_DAY',
+        attachmentUrl
       };
       await api.post('/leave/applications', payload);
       onSuccess();
     } catch (err: any) {
-      alert(err.response?.data?.message || 'Failed to apply');
+      const msg = err.response?.data?.message || 'Failed to submit leave application. Please try again.';
+      setError(msg);
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   return (
@@ -173,8 +188,21 @@ export function ApplyLeaveModal({ onClose, onSuccess }: { onClose: () => void; o
               <textarea value={form.reason} onChange={e => setForm({ ...form, reason: e.target.value })} rows={2}
                 placeholder="Optional reason..." className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm resize-none" />
             </div>
+
+            <div>
+              <label className="block text-xs text-text-muted mb-1">Attachment (Optional)</label>
+              <input type="file" onChange={e => setAttachment(e.target.files ? e.target.files[0] : null)}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary file:mr-4 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-primary-500/10 file:text-primary-600 hover:file:bg-primary-500/20" />
+            </div>
           </div>
           
+          {error && (
+            <div className="mt-3 p-3 rounded-xl bg-red-500/10 border border-red-500/30 flex items-start gap-2">
+              <span className="text-red-400 mt-0.5 shrink-0">⚠</span>
+              <p className="text-xs text-red-300 leading-relaxed">{error}</p>
+            </div>
+          )}
+
           <div className="flex justify-end gap-3 pt-4 border-t border-border mt-auto">
             <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-text-secondary border border-border rounded-lg hover:bg-surface-hover">Cancel</button>
             <button type="submit" disabled={loading || totalDays === 0} className="px-4 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-500 disabled:opacity-50 font-medium">

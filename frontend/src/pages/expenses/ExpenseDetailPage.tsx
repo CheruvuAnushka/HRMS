@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
-import { Wallet, ArrowLeft, Calendar, CheckCircle, XCircle, User, AlertCircle } from 'lucide-react';
+import { Wallet, ArrowLeft, Calendar, CheckCircle, XCircle, User, AlertCircle, Paperclip } from 'lucide-react';
 
 export default function ExpenseDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -166,6 +166,7 @@ export default function ExpenseDetailPage() {
                 <th className="px-4 py-3">Date</th>
                 <th className="px-4 py-3">Category</th>
                 <th className="px-4 py-3">Description</th>
+                <th className="px-4 py-3">Attachments</th>
                 <th className="px-4 py-3 text-right">Amount</th>
               </tr>
             </thead>
@@ -175,13 +176,22 @@ export default function ExpenseDetailPage() {
                   <td className="px-4 py-3 text-text-secondary">{new Date(item.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
                   <td className="px-4 py-3 font-medium text-text-primary">{item.expenseType?.name}</td>
                   <td className="px-4 py-3 text-text-secondary">{item.description || '—'}</td>
+                  <td className="px-4 py-3 text-text-secondary">
+                    {item.receiptUrl ? (
+                      <a href={item.receiptUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 px-2 py-1 bg-primary-500/10 text-primary-500 hover:bg-primary-500/20 rounded text-xs transition-colors">
+                        <Paperclip size={12} /> View
+                      </a>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
                   <td className="px-4 py-3 font-bold text-text-primary text-right">₹{item.amount?.toLocaleString('en-IN')}</td>
                 </tr>
               ))}
             </tbody>
             <tfoot className="border-t-2 border-border bg-surface-light">
               <tr>
-                <td colSpan={3} className="px-4 py-3 text-sm font-semibold text-text-secondary text-right">Total</td>
+                <td colSpan={4} className="px-4 py-3 text-sm font-semibold text-text-secondary text-right">Total</td>
                 <td className="px-4 py-3 text-base font-bold text-text-primary text-right">₹{claim.totalAmount?.toLocaleString('en-IN')}</td>
               </tr>
             </tfoot>

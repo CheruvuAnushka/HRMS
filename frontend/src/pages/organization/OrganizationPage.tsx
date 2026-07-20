@@ -8,7 +8,7 @@ import { useAuthStore } from '../../stores/authStore';
 
 interface Company { id: string; name: string; code: string; address?: string; manager?: { id: string; firstName: string; lastName: string; }; _count?: { offices: number; departments: number } }
 interface Office { id: string; name: string; code: string; city?: string; state?: string; geofenceRadius?: number; company?: { id: string; name: string }; manager?: { id: string; firstName: string; lastName: string; } }
-interface Department { id: string; name: string; code: string; company?: { id: string; name: string }; office?: { id: string; name: string }; manager?: { id: string; firstName: string; lastName: string; }; _count?: { employees: number } }
+interface Department { id: string; name: string; code: string; companies?: { id: string; name: string }[]; company?: { id: string; name: string }; office?: { id: string; name: string }; manager?: { id: string; firstName: string; lastName: string; }; _count?: { employees: number } }
 
 const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -158,7 +158,15 @@ export default function OrganizationPage() {
                 <div className="p-2 rounded-lg bg-warning-500/10"><Users size={20} className="text-warning-500" /></div>
                 <div className="flex-1">
                   <h3 className="font-semibold text-text-primary">{d.name}</h3>
-                  <p className="text-xs text-text-muted">{d.company?.name}{d.office ? ` · ${d.office.name}` : ' · Company-wide'}</p>
+                  <div className="flex flex-wrap gap-1 mt-1">
+                    {(d.companies && d.companies.length > 0)
+                      ? d.companies.map((c: any) => (
+                          <span key={c.id} className="px-2 py-0.5 text-[10px] font-medium bg-primary-500/10 text-primary-400 border border-primary-500/20 rounded-full">{c.name}</span>
+                        ))
+                      : d.company && <span className="px-2 py-0.5 text-[10px] font-medium bg-primary-500/10 text-primary-400 border border-primary-500/20 rounded-full">{d.company.name}</span>
+                    }
+                    {d.office && <span className="px-2 py-0.5 text-[10px] text-text-muted bg-surface border border-border rounded-full">{d.office.name}</span>}
+                  </div>
                 </div>
                 <ActionMenu show={hasPermission('department:edit')} onEdit={() => setEditItem(d)} onDelete={() => setDeleteItem(d)} />
               </div>
@@ -181,6 +189,13 @@ export default function OrganizationPage() {
                 <div className="flex-1">
                   <h3 className="font-semibold text-text-primary">{s.name}</h3>
                   <p className="text-sm text-text-secondary">{s.startTime} – {s.endTime}</p>
+                  {s.companies && s.companies.length > 0 && (
+                    <div className="flex flex-wrap gap-1 mt-1">
+                      {s.companies.map((c: any) => (
+                        <span key={c.id} className="px-2 py-0.5 text-[10px] font-medium bg-primary-500/10 text-primary-400 border border-primary-500/20 rounded-full">{c.name}</span>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 <ActionMenu show={hasPermission('shift:manage')} onEdit={() => setEditItem(s)} onDelete={() => setDeleteItem(s)} />
               </div>
@@ -340,7 +355,7 @@ function CreateCompanyModal({ initialData, onClose, onSuccess }: { initialData?:
 }
 
 function CreateOfficeModal({ initialData, companies, onClose, onSuccess }: { initialData?: any; companies: Company[]; onClose: () => void; onSuccess: () => void }) {
-  const [form, setForm] = useState(initialData ? { ...initialData, locations: initialData.locations || [] } : { companyId: companies.length === 1 ? companies[0].id : '', name: '', code: '', city: '', state: '', locations: [] });
+  const [form, setForm] = useState(initialData ? { ...initialData, locations: (initialData.locations || []).map((l: any) => ({ ...l, _id: l.id || Math.random().toString() })) } : { companyId: companies.length === 1 ? companies[0].id : '', name: '', code: '', city: '', state: '', locations: [] });
   const [loading, setLoading] = useState(false);
   const { addToast } = useToast();
   const handleSubmit = async (e: React.FormEvent) => {
@@ -384,19 +399,26 @@ function CreateOfficeModal({ initialData, companies, onClose, onSuccess }: { ini
           <div className="space-y-4">
             <div className="flex justify-between items-center">
               <h3 className="text-sm font-semibold text-text-primary">Locations</h3>
-              <button type="button" onClick={() => setForm({ ...form, locations: [...form.locations, { name: '', latitude: '', longitude: '', geofenceRadius: 500 }] })} className="text-xs text-primary-600 hover:text-primary-700 font-medium bg-primary-50 px-2 py-1 rounded">
+              <button type="button" onClick={() => setForm({ ...form, locations: [...form.locations, { _id: Math.random().toString(), name: '', latitude: '', longitude: '', geofenceRadius: 500 }] })} className="text-xs text-primary-600 hover:text-primary-700 font-medium bg-primary-50 px-2 py-1 rounded">
                 + Add Location
               </button>
             </div>
             {form.locations.map((loc: any, index: number) => (
-              <div key={index} className="bg-surface border border-border p-4 rounded-xl space-y-4 relative">
-                <button type="button" onClick={() => {
-                  const newLocs = [...form.locations];
-                  newLocs.splice(index, 1);
-                  setForm({ ...form, locations: newLocs });
-                }} className="absolute top-2 right-2 text-text-secondary hover:text-danger-500">
-                  <Trash2 size={16} />
-                </button>
+              <div key={loc._id || index} className="bg-surface border border-border p-4 rounded-xl space-y-4 relative">
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-xs font-semibold text-text-muted uppercase tracking-wide">Location {index + 1}</span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setForm((prev: any) => ({ ...prev, locations: prev.locations.filter((_: any, i: number) => i !== index) }));
+                    }}
+                    className="relative z-10 flex items-center gap-1 px-2 py-1 text-xs text-danger-500 hover:bg-danger-500/10 rounded-md transition-colors"
+                  >
+                    <Trash2 size={14} /> Remove
+                  </button>
+                </div>
                 <div className="pr-6">
                   <InputField label="Location Name *" required value={loc.name} onChange={(v) => {
                     const newLocs = [...form.locations];
@@ -455,16 +477,27 @@ function CreateOfficeModal({ initialData, companies, onClose, onSuccess }: { ini
 }
 
 function CreateDepartmentModal({ initialData, companies, offices, onClose, onSuccess }: { initialData?: any; companies: Company[]; offices: Office[]; onClose: () => void; onSuccess: () => void }) {
-  const [form, setForm] = useState(initialData || { companyId: '', officeId: '', name: '', code: '' });
+  // Support editing: pre-select companies from the companies[] array on the initialData
+  const initialCompanyIds = initialData?.companies?.map((c: any) => c.id) ||
+    (initialData?.companyId ? [initialData.companyId] : []);
+  const [form, setForm] = useState({
+    companyIds: initialCompanyIds as string[],
+    officeId: initialData?.officeId || '',
+    name: initialData?.name || '',
+    code: initialData?.code || '',
+  });
   const [loading, setLoading] = useState(false);
   const { addToast } = useToast();
 
-  const filteredOffices = offices.filter((o: any) => o.company?.id === form.companyId || o.companyId === form.companyId);
+  // Filter offices based on selected companies
+  const filteredOffices = offices.filter((o: any) => form.companyIds.includes(o.company?.id) || form.companyIds.includes(o.companyId));
 
   const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault(); setLoading(true);
+    e.preventDefault();
+    if (form.companyIds.length === 0) { addToast('error', 'Please select at least one company'); return; }
+    setLoading(true);
     try {
-      const payload = stripNulls({ ...form, officeId: form.officeId || undefined });
+      const payload = { ...stripNulls(form), officeId: form.officeId || null };
       if (initialData) await api.put(`/org/departments/${initialData.id}`, payload);
       else await api.post('/org/departments', payload);
       onSuccess();
@@ -478,10 +511,16 @@ function CreateDepartmentModal({ initialData, companies, offices, onClose, onSuc
         <h2 className="text-lg font-bold text-text-primary mb-4">{initialData ? 'Edit' : 'Create'} Department</h2>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-sm text-text-secondary mb-1">Company *</label>
-            <select required value={form.companyId} onChange={(e) => setForm({ ...form, companyId: e.target.value, officeId: '' })}
-              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
-              <option value="">Select company...</option>
+            <label className="block text-sm text-text-secondary mb-1">Companies * <span className="text-text-muted text-xs">(hold Ctrl/⌘ to select multiple)</span></label>
+            <select
+              multiple
+              required
+              value={form.companyIds}
+              onChange={(e) => {
+                const selected = Array.from(e.target.selectedOptions, o => o.value);
+                setForm({ ...form, companyIds: selected, officeId: '' });
+              }}
+              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none min-h-[90px]">
               {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </div>
@@ -490,9 +529,9 @@ function CreateDepartmentModal({ initialData, companies, offices, onClose, onSuc
             <select
               value={form.officeId}
               onChange={(e) => setForm({ ...form, officeId: e.target.value })}
-              disabled={!form.companyId}
+              disabled={form.companyIds.length === 0}
               className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed">
-              <option value="">{form.companyId ? 'Company-wide (no specific office)' : 'Select a company first'}</option>
+              <option value="">{form.companyIds.length > 0 ? 'Company-wide (no specific office)' : 'Select a company first'}</option>
               {filteredOffices.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
             </select>
           </div>
@@ -579,10 +618,15 @@ function CreateHolidayGroupModal({ initialData, companies, onClose, onSuccess }:
 }
 
 function CreateShiftModal({ initialData, companies, onClose, onSuccess }: { initialData?: any; companies: Company[]; onClose: () => void; onSuccess: () => void }) {
-  const [form, setForm] = useState(initialData || {
-    name: '', startTime: '09:00', endTime: '18:00',
-    companyId: companies.length === 1 ? companies[0].id : '',
-    workingDays: [1, 2, 3, 4, 5] as number[],
+  const initialCompanyIds = initialData?.companies?.map((c: any) => c.id) ||
+    (initialData?.companyId ? [initialData.companyId] : companies.length === 1 ? [companies[0].id] : []);
+  const [form, setForm] = useState({
+    companyIds: initialCompanyIds as string[],
+    name: initialData?.name || '',
+    startTime: initialData?.startTime || '09:00',
+    endTime: initialData?.endTime || '18:00',
+    workingDays: initialData?.workingDays || [1, 2, 3, 4, 5] as number[],
+    isDefault: initialData?.isDefault || false,
   });
   const [loading, setLoading] = useState(false);
   const { addToast } = useToast();
@@ -613,10 +657,15 @@ function CreateShiftModal({ initialData, companies, onClose, onSuccess }: { init
         <h2 className="text-lg font-bold text-text-primary mb-4">{initialData ? 'Edit' : 'Create'} Shift</h2>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-sm text-text-secondary mb-1">Company *</label>
-            <select required value={form.companyId} onChange={(e) => setForm({ ...form, companyId: e.target.value })}
-              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
-              <option value="">Select company...</option>
+            <label className="block text-sm text-text-secondary mb-1">Companies * <span className="text-text-muted text-xs">(hold Ctrl/⌘ for multiple)</span></label>
+            <select
+              multiple
+              value={form.companyIds}
+              onChange={(e) => {
+                const selected = Array.from(e.target.selectedOptions, o => o.value);
+                setForm({ ...form, companyIds: selected });
+              }}
+              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none min-h-[90px]">
               {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </div>
@@ -916,19 +965,34 @@ function CreateLeaveTypeModal({ initialData, onClose, onSuccess }: { initialData
   const [isCarryForward, setIsCarryForward] = useState(initialData?.isCarryForward || false);
   const [maxCarryForward, setMaxCarryForward] = useState(initialData?.maxCarryForward || '');
   const [isCompOff, setIsCompOff] = useState(initialData?.isCompOff || false);
+  const [isPaid, setIsPaid] = useState(initialData?.isPaid !== undefined ? initialData.isPaid : true);
+  const [requiresAllocation, setRequiresAllocation] = useState(initialData?.requiresAllocation !== undefined ? initialData.requiresAllocation : true);
+  const [linkedLeaveTypeId, setLinkedLeaveTypeId] = useState(initialData?.linkedLeaveTypeId || '');
+  const [leaveTypes, setLeaveTypes] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  const { addToast } = useToast();
+
+  useEffect(() => {
+    if (isCompOff) {
+      api.get('/leave/types').then(r => {
+        setLeaveTypes((r.data.data || []).filter((lt: any) => !lt.isCompOff && lt.id !== initialData?.id));
+      }).catch(() => {});
+    }
+  }, [isCompOff]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     try {
-      const payload = { 
-        name, 
-        code, 
+      const payload: any = { 
+        name, code, 
         maxDaysPerYear: maxDaysPerYear ? parseInt(maxDaysPerYear) : undefined, 
         isCarryForward, 
         maxCarryForward: maxCarryForward ? parseInt(maxCarryForward) : undefined, 
-        isCompOff 
+        isCompOff,
+        isPaid,
+        requiresAllocation,
+        linkedLeaveTypeId: isCompOff && linkedLeaveTypeId ? linkedLeaveTypeId : null,
       };
       if (initialData) {
         await api.put(`/leave/types/${initialData.id}`, stripNulls(payload));
@@ -937,7 +1001,7 @@ function CreateLeaveTypeModal({ initialData, onClose, onSuccess }: { initialData
       }
       onSuccess();
     } catch (err: any) {
-      alert(err.response?.data?.message || 'Failed to save leave type');
+      addToast('error', err.response?.data?.message || 'Failed to save leave type');
     }
     setLoading(false);
   };
@@ -962,23 +1026,57 @@ function CreateLeaveTypeModal({ initialData, onClose, onSuccess }: { initialData
             <input type="number" value={maxDaysPerYear} onChange={e => setMaxDaysPerYear(e.target.value)}
               className="w-full bg-surface border border-border rounded-lg px-4 py-2 text-text-primary focus:outline-none focus:border-primary-500" placeholder="E.g., 20" />
           </div>
-          <div className="flex items-center gap-2 mt-4">
-            <input type="checkbox" id="isCarryForward" checked={isCarryForward} onChange={e => setIsCarryForward(e.target.checked)}
-              className="rounded border-border text-primary-600 focus:ring-primary-500 bg-surface" />
-            <label htmlFor="isCarryForward" className="text-sm font-medium text-text-secondary">Allow Carry Forward</label>
+
+          {/* Flags */}
+          <div className="space-y-2 pt-1">
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" checked={isPaid} onChange={e => { setIsPaid(e.target.checked); if (!e.target.checked) setRequiresAllocation(false); }}
+                className="rounded border-border text-primary-600 focus:ring-primary-500 bg-surface" />
+              <span className="text-sm font-medium text-text-secondary">Paid Leave</span>
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" checked={requiresAllocation} onChange={e => setRequiresAllocation(e.target.checked)}
+                className="rounded border-border text-primary-600 focus:ring-primary-500 bg-surface" />
+              <span className="text-sm font-medium text-text-secondary">Requires Allocation <span className="text-xs text-text-muted">(uncheck for unpaid/LWP)</span></span>
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" id="isCarryForward" checked={isCarryForward} onChange={e => setIsCarryForward(e.target.checked)}
+                className="rounded border-border text-primary-600 focus:ring-primary-500 bg-surface" />
+              <span className="text-sm font-medium text-text-secondary">Allow Carry Forward</span>
+            </label>
+            {isCarryForward && (
+              <div className="ml-6">
+                <label className="block text-sm font-medium text-text-secondary mb-1">Max Carry Forward (Optional)</label>
+                <input type="number" value={maxCarryForward} onChange={e => setMaxCarryForward(e.target.value)}
+                  className="w-full bg-surface border border-border rounded-lg px-4 py-2 text-text-primary focus:outline-none focus:border-primary-500" placeholder="E.g., 5" />
+              </div>
+            )}
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" id="isCompOff" checked={isCompOff} onChange={e => setIsCompOff(e.target.checked)}
+                className="rounded border-border text-primary-600 focus:ring-primary-500 bg-surface" />
+              <span className="text-sm font-medium text-text-secondary">Is Compensatory Off (Comp-Off)</span>
+            </label>
           </div>
-          {isCarryForward && (
-            <div className="mt-4">
-              <label className="block text-sm font-medium text-text-secondary mb-1">Max Carry Forward (Optional)</label>
-              <input type="number" value={maxCarryForward} onChange={e => setMaxCarryForward(e.target.value)}
-                className="w-full bg-surface border border-border rounded-lg px-4 py-2 text-text-primary focus:outline-none focus:border-primary-500" placeholder="E.g., 5" />
+
+          {/* Comp-off credit target */}
+          {isCompOff && (
+            <div className="p-3 bg-amber-500/5 border border-amber-500/20 rounded-lg">
+              <label className="block text-sm font-medium text-amber-400 mb-1">
+                Credits to Leave Type (on HR approval)
+              </label>
+              <select
+                value={linkedLeaveTypeId}
+                onChange={e => setLinkedLeaveTypeId(e.target.value)}
+                className="w-full bg-surface border border-border rounded-lg px-3 py-2 text-sm text-text-primary focus:outline-none focus:border-primary-500">
+                <option value="">— No credit (informational only) —</option>
+                {leaveTypes.map((lt: any) => (
+                  <option key={lt.id} value={lt.id}>{lt.name} ({lt.code})</option>
+                ))}
+              </select>
+              <p className="text-xs text-text-muted mt-1">When HR approves a comp-off request, the selected leave type balance will be incremented.</p>
             </div>
           )}
-          <div className="flex items-center gap-2 mt-4">
-            <input type="checkbox" id="isCompOff" checked={isCompOff} onChange={e => setIsCompOff(e.target.checked)}
-              className="rounded border-border text-primary-600 focus:ring-primary-500 bg-surface" />
-            <label htmlFor="isCompOff" className="text-sm font-medium text-text-secondary">Is Compensatory Off (Comp Off)</label>
-          </div>
+
           <ModalActions loading={loading} onClose={onClose} label={initialData ? "Update" : "Create"} />
         </form>
       </div>

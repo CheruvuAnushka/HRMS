@@ -62,15 +62,14 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
 
   const { register, handleSubmit, watch, trigger, setValue, formState: { errors } } = useForm<FormData>({
     resolver: zodResolver(schema) as any,
-    defaultValues: (() => {
-      try {
-        const saved = localStorage.getItem('hrms_employee_onboarding_draft');
-        if (saved) return JSON.parse(saved);
-      } catch (e) {}
-      return { allowMultipleCheckIn: true, allowRemoteCheckIn: false, pfEligible: true, esiEligible: true };
-    })(),
+    defaultValues: { allowMultipleCheckIn: true, allowRemoteCheckIn: false, pfEligible: true, esiEligible: true },
     mode: 'onChange'
   });
+
+  // Clear any stale draft immediately on mount so previous failed attempts don't cause "Already Exists"
+  useEffect(() => {
+    localStorage.removeItem('hrms_employee_onboarding_draft');
+  }, []);
 
   const companyId = watch('primaryCompanyId');
   const officeId = watch('officeId');
@@ -78,12 +77,7 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
   const roleId = watch('roleId');
   const allValues = watch();
 
-  useEffect(() => {
-    const timeout = setTimeout(() => {
-      localStorage.setItem('hrms_employee_onboarding_draft', JSON.stringify(allValues));
-    }, 500);
-    return () => clearTimeout(timeout);
-  }, [allValues]);
+  // No longer persisting draft to localStorage — it caused "Already Exists" on re-open
 
   useEffect(() => {
     api.get('/org/companies').then(res => setCompanies(res.data.data));
@@ -144,6 +138,7 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
     let fieldsToValidate: any[] = [];
     if (currentStep === 0) fieldsToValidate = ['firstName', 'lastName', 'email', 'phone', 'employeeCode', 'userId'];
     if (currentStep === 1) fieldsToValidate = ['primaryCompanyId', 'officeId'];
+    if (currentStep === 2) fieldsToValidate = ['aadharNumber', 'panNumber', 'bankName', 'bankAccountNumber', 'bankIfsc'];
 
     const isValid = await trigger(fieldsToValidate as any);
     if (isValid) setCurrentStep(prev => prev + 1);
@@ -176,15 +171,17 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
           }
         } catch (docErr) {
           console.error('Document upload failed', docErr);
+          // Don't block onboarding success if doc upload fails
         }
       }
 
       localStorage.removeItem('hrms_employee_onboarding_draft');
       onSuccess();
     } catch (err: any) {
-      setErrorMsg(err.response?.data?.message || 'Failed to create employee');
+      setErrorMsg(err.response?.data?.message || 'Failed to create employee. Please check all fields and try again.');
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   return (
@@ -210,7 +207,6 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
 
         {/* Content */}
         <div className="p-6 flex-1 overflow-y-auto max-h-[60vh]">
-           {errorMsg && <div className="mb-6 text-sm text-error-500 bg-error-500/10 p-3 rounded-lg border border-error-500/20">{errorMsg}</div>}
            
            <form id="onboarding-form" onKeyDown={(e) => {
              if (e.key === 'Enter') {
@@ -439,20 +435,28 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
         </div>
 
         {/* Footer Actions */}
-        <div className="p-6 bg-surface border-t border-border flex justify-between items-center">
-           <button type="button" onClick={currentStep === 0 ? onClose : handlePrev} className="px-4 py-2 text-sm text-text-secondary bg-surface border border-border rounded-lg hover:bg-surface-hover flex items-center gap-2 transition-colors">
-              {currentStep === 0 ? 'Cancel' : <><ChevronLeft size={16} /> Back</>}
-           </button>
-
-           {currentStep < steps.length - 1 ? (
-             <button type="button" onClick={handleNext} className="px-6 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-500 flex items-center gap-2 font-medium transition-colors">
-                Next <ChevronRight size={16} />
-             </button>
-           ) : (
-             <button type="button" onClick={handleSubmit(onSubmit)} disabled={loading} className="px-6 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-500 flex items-center gap-2 font-medium disabled:opacity-50 transition-colors shadow-lg shadow-primary-600/20">
-                {loading ? 'Saving...' : <><Check size={16} /> Complete Onboarding</>}
-             </button>
+        <div className="p-6 bg-surface border-t border-border flex flex-col gap-3">
+           {errorMsg && (
+             <div className="text-sm text-error-500 bg-error-500/10 px-4 py-3 rounded-lg border border-error-500/20 flex items-start gap-2">
+               <span className="font-semibold shrink-0">Error:</span>
+               <span>{errorMsg}</span>
+             </div>
            )}
+           <div className="flex justify-between items-center">
+             <button type="button" onClick={currentStep === 0 ? onClose : handlePrev} className="px-4 py-2 text-sm text-text-secondary bg-surface border border-border rounded-lg hover:bg-surface-hover flex items-center gap-2 transition-colors">
+               {currentStep === 0 ? 'Cancel' : <><ChevronLeft size={16} /> Back</>}
+             </button>
+
+             {currentStep < steps.length - 1 ? (
+               <button type="button" onClick={handleNext} className="px-6 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-500 flex items-center gap-2 font-medium transition-colors">
+                  Next <ChevronRight size={16} />
+               </button>
+             ) : (
+               <button type="button" onClick={handleSubmit(onSubmit)} disabled={loading} className="px-6 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-500 flex items-center gap-2 font-medium disabled:opacity-50 transition-colors shadow-lg shadow-primary-600/20">
+                  {loading ? 'Saving...' : <><Check size={16} /> Complete Onboarding</>}
+               </button>
+             )}
+           </div>
         </div>
 
       </div>

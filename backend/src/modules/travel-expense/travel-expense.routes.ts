@@ -126,8 +126,12 @@ router.get('/travel-requests/team', async (req, res) => {
   const isHR = userRoles.some(ur => ur.role.isSuperHR || ur.role.name === 'HR Manager');
 
   const where: any = { tenantId: req.user!.tenantId };
-  if (!isHR && employee) {
-    where.employee = { reportingManagerId: employee.id };
+  if (employee) {
+    if (!isHR) {
+      where.employee = { reportingManagerId: employee.id, id: { not: employee.id } };
+    } else {
+      where.employee = { id: { not: employee.id } };
+    }
   }
   if (req.query.status) where.workflowStatus = req.query.status;
 
@@ -193,6 +197,9 @@ router.put('/travel-requests/:id/status', async (req, res) => {
   const data: any = {};
 
   if (status === 'REJECTED') {
+    if (!isHR && reqInfo.workflowStatus !== 'SUBMITTED') {
+      return res.status(400).json({ success: false, message: 'Managers can only reject SUBMITTED requests' });
+    }
     // RM or HR reject → immediately REJECTED
     data.workflowStatus = 'REJECTED';
     data.rejectedBy = req.user!.userId;
@@ -278,10 +285,12 @@ router.get('/expense-claims/team', async (req, res) => {
 
   if (!perms.isSuperHR && !perms.tenantScoped) {
     if (currentUserEmployee) {
-       where.employee = { reportingManagerId: currentUserEmployee.id };
+       where.employee = { reportingManagerId: currentUserEmployee.id, id: { not: currentUserEmployee.id } };
     } else {
        where.employeeId = 'NO_ACCESS';
     }
+  } else if (currentUserEmployee) {
+    where.employee = { id: { not: currentUserEmployee.id } };
   }
 
   const [data, total] = await Promise.all([
@@ -377,6 +386,9 @@ router.put('/expense-claims/:id/status', async (req, res) => {
   const data: any = {};
 
   if (status === 'REJECTED') {
+    if (!isHR && reqInfo.workflowStatus !== 'SUBMITTED') {
+      return res.status(400).json({ success: false, message: 'Managers can only reject SUBMITTED requests' });
+    }
     // RM or HR reject → immediately REJECTED
     data.workflowStatus = 'REJECTED';
     data.rejectedBy = req.user!.userId;

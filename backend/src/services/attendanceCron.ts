@@ -6,8 +6,8 @@ export const startAttendanceCron = () => {
   cron.schedule('59 59 23 * * *', async () => {
     try {
       console.log('Running End of Day Attendance Cron Task...');
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
+      const now = new Date();
+      const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
 
       // Get all active employees with their current shift
       const employees = await prisma.employee.findMany({

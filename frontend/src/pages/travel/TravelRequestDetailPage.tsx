@@ -48,7 +48,8 @@ export default function TravelRequestDetailPage() {
     (isRM && request.workflowStatus === 'SUBMITTED') ||
     (isHR && (request.workflowStatus === 'SUBMITTED' || request.workflowStatus === 'RM_APPROVED'));
   const canReject =
-    request.workflowStatus === 'SUBMITTED' || request.workflowStatus === 'RM_APPROVED';
+    (isRM && request.workflowStatus === 'SUBMITTED') ||
+    (isHR && (request.workflowStatus === 'SUBMITTED' || request.workflowStatus === 'RM_APPROVED'));
 
   return (
     <div className="space-y-6 max-w-3xl mx-auto">

@@ -40,14 +40,12 @@ router.get('/stats', async (req, res) => {
 
     // Target Date Attendance
     const attendanceDateStr = req.query.attendanceDate as string;
-    let targetDate = new Date();
-    targetDate.setHours(0, 0, 0, 0); // Match how attendance.routes.ts stores dates (local midnight)
+    let targetDate = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
     
     if (attendanceDateStr) {
       const parts = attendanceDateStr.split('-');
       if (parts.length === 3) {
-        targetDate = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-        targetDate.setHours(0, 0, 0, 0);
+        targetDate = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])));
       }
     }
 

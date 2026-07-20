@@ -52,7 +52,7 @@ export const orgService = {
 
   async deleteCompany(tenantId: string, id: string) {
     const offices = await prisma.office.count({ where: { companyId: id, isActive: true } });
-    const depts = await prisma.department.count({ where: { companyId: id, isActive: true } });
+    const depts = await prisma.department.count({ where: { companies: { some: { id } }, isActive: true } });
     const emps = await prisma.employee.count({ where: { primaryCompanyId: id, isActive: true } });
     
     if (offices > 0 || depts > 0 || emps > 0) {
@@ -148,14 +148,25 @@ export const orgService = {
 
   // ─── DEPARTMENT ────────────────────────────
   async createDepartment(tenantId: string, data: any) {
-    const company = await prisma.company.findFirst({ where: { id: data.companyId, tenantId } });
-    if (!company) throw new NotFoundError('Company');
-    return prisma.department.create({ data });
+    const { companyIds, companyId, ...rest } = data;
+    // Support both single companyId and array companyIds
+    const ids: string[] = companyIds ?? (companyId ? [companyId] : []);
+    if (ids.length === 0) throw new Error('At least one company is required for a department');
+    // Verify all companies belong to tenant
+    const validCount = await prisma.company.count({ where: { id: { in: ids }, tenantId } });
+    if (validCount !== ids.length) throw new Error('One or more companies not found');
+    return prisma.department.create({
+      data: {
+        ...rest,
+        companies: { connect: ids.map(id => ({ id })) },
+      },
+      include: { companies: { select: { id: true, name: true } } },
+    });
   },
 
   async getDepartments(tenantId: string, companyId?: string, officeId?: string, pagination?: PaginationParams, search?: string) {
-    const where: any = { company: { tenantId }, isActive: true };
-    if (companyId) where.companyId = companyId;
+    const where: any = { companies: { some: { tenantId } }, isActive: true };
+    if (companyId) where.companies = { some: { id: companyId, tenantId } };
     if (officeId) where.OR = [{ officeId }, { officeId: null }];
     if (search) where.name = { contains: search, mode: 'insensitive' };
 
@@ -166,7 +177,7 @@ export const orgService = {
         take: pagination?.take,
         orderBy: { name: 'asc' },
         include: {
-          company: { select: { id: true, name: true } },
+          companies: { select: { id: true, name: true } },
           office: { select: { id: true, name: true } },
           manager: { select: { id: true, firstName: true, lastName: true } },
           _count: { select: { employees: true } },
@@ -178,7 +189,16 @@ export const orgService = {
   },
 
   async updateDepartment(tenantId: string, id: string, data: any) {
-    return prisma.department.update({ where: { id }, data });
+    const { companyIds, companyId, ...rest } = data;
+    const ids: string[] | undefined = companyIds ?? (companyId ? [companyId] : undefined);
+    return prisma.department.update({
+      where: { id },
+      data: {
+        ...rest,
+        ...(ids ? { companies: { set: ids.map(cid => ({ id: cid })) } } : {}),
+      },
+      include: { companies: { select: { id: true, name: true } } },
+    });
   },
 
   async deleteDepartment(tenantId: string, id: string) {

@@ -7,6 +7,7 @@ import { parsePagination } from '../../utils/pagination';
 import prisma from '../../config/database';
 import { z } from 'zod';
 import { validateApprovalPermissions } from '../../utils/approval';
+import { BadRequestError, ConflictError } from '../../utils/errors';
 
 const router = Router();
 router.use(authenticate, loadPermissions);
@@ -20,11 +21,15 @@ const createLeaveTypeSchema = z.object({
   isCarryForward: z.boolean().optional(),
   maxCarryForward: z.number().int().optional(),
   isCompOff: z.boolean().optional(),
+  isPaid: z.boolean().optional(),
+  requiresAllocation: z.boolean().optional(),
+  linkedLeaveTypeId: z.string().optional().nullable(),
 });
 
 router.get('/types', async (req, res) => {
   const types = await prisma.leaveType.findMany({
     where: { tenantId: req.user!.tenantId, isActive: true },
+    include: { linkedLeaveType: { select: { id: true, name: true, code: true } } },
     orderBy: { name: 'asc' },
   });
   sendSuccess(res, types);
@@ -33,6 +38,7 @@ router.get('/types', async (req, res) => {
 router.post('/types', requirePermission('leave:manage'), validate(createLeaveTypeSchema), async (req, res) => {
   const type = await prisma.leaveType.create({
     data: { tenantId: req.user!.tenantId, ...req.body },
+    include: { linkedLeaveType: { select: { id: true, name: true, code: true } } },
   });
   sendCreated(res, type);
 });
@@ -41,6 +47,7 @@ router.put('/types/:id', requirePermission('leave:manage'), async (req, res) => 
   const type = await prisma.leaveType.update({
     where: { id: req.params.id },
     data: req.body,
+    include: { linkedLeaveType: { select: { id: true, name: true, code: true } } },
   });
   sendSuccess(res, type);
 });
@@ -120,6 +127,7 @@ const applyLeaveSchema = z.object({
   totalDays: z.number().positive(),
   leaveUnit: z.enum(['FULL_DAY', 'FIRST_HALF', 'SECOND_HALF']).optional(),
   reason: z.string().optional(),
+  attachmentUrl: z.string().optional(),
 });
 
 router.get('/applications', async (req, res) => {
@@ -158,32 +166,115 @@ router.get('/applications', async (req, res) => {
 });
 
 router.post('/applications', validate(applyLeaveSchema), async (req, res) => {
-  // Get employee for the current user
-  const employee = await prisma.employee.findFirst({
-    where: { userId: req.user!.userId, tenantId: req.user!.tenantId },
+  const result = await prisma.$transaction(async (tx) => {
+    // 1. Get employee
+    const employee = await tx.employee.findFirst({
+      where: { userId: req.user!.userId, tenantId: req.user!.tenantId },
+    });
+    if (!employee) throw Object.assign(new Error('No employee record found for this user'), { statusCode: 400 });
+
+    // 2. Load leave type
+    const leaveType = await tx.leaveType.findFirst({
+      where: { id: req.body.leaveTypeId, tenantId: req.user!.tenantId, isActive: true },
+    });
+    if (!leaveType) throw Object.assign(new Error('Leave type not found'), { statusCode: 400 });
+
+    const startDate = new Date(req.body.startDate);
+    const endDate = new Date(req.body.endDate);
+    const leaveUnit: string = req.body.leaveUnit || 'FULL_DAY';
+
+    // 3. Compensatory leave extra validation
+    if (leaveType.isCompOff) {
+      const now = new Date();
+      const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+      if (startDate > today) {
+        throw new BadRequestError('Compensatory leave cannot be applied for future dates');
+      }
+      // Check attendance exists with check-in AND check-out for each requested date
+      for (let d = new Date(startDate); d <= endDate; d.setDate(d.getDate() + 1)) {
+        const dateOnly = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+        const att = await tx.attendance.findFirst({
+          where: { employeeId: employee.id, date: dateOnly },
+        });
+        if (!att || !att.checkInTime || !att.checkOutTime) {
+          throw new BadRequestError(`No complete attendance (check-in + check-out) found for ${dateOnly.toDateString()}. Compensatory leave requires verified attendance.`);
+        }
+        // Check that date was a holiday
+        const holiday = await tx.holiday.findFirst({
+          where: { tenantId: req.user!.tenantId, date: dateOnly },
+        });
+        if (!holiday) {
+          throw new BadRequestError(`${dateOnly.toDateString()} is not a recognized company holiday. Compensatory leave is only for working on declared holidays.`);
+        }
+      }
+    }
+
+    // 4. Overlap check — prevent duplicate leave on same date
+    // Exception: FIRST_HALF + SECOND_HALF on same day is allowed
+    const existingDays = await tx.leaveApplication.findMany({
+      where: {
+        employeeId: employee.id,
+        workflowStatus: { in: ['SUBMITTED', 'RM_APPROVED', 'HR_APPROVED'] },
+        startDate: { lte: endDate },
+        endDate: { gte: startDate },
+      },
+      select: { startDate: true, endDate: true, leaveUnit: true },
+    });
+
+    if (existingDays.length > 0) {
+      // Check for actual conflict considering half-day logic
+      for (const existing of existingDays) {
+        const bothHalfDay = leaveUnit !== 'FULL_DAY' && existing.leaveUnit !== 'FULL_DAY';
+        const complementary = bothHalfDay && (
+          (leaveUnit === 'FIRST_HALF' && existing.leaveUnit === 'SECOND_HALF') ||
+          (leaveUnit === 'SECOND_HALF' && existing.leaveUnit === 'FIRST_HALF')
+        );
+        if (!complementary) {
+          const conflictDate = new Date(Math.max(startDate.getTime(), existing.startDate.getTime()));
+          throw new ConflictError(`You already have a pending/approved leave that overlaps with ${conflictDate.toDateString()}. Please check your existing leave applications.`);
+        }
+      }
+    }
+
+    // 5. Allocation check — skip for unpaid/no-allocation leave types
+    const isUnpaidType = !leaveType.isPaid || !leaveType.requiresAllocation;
+
+    if (isUnpaidType) {
+      // Unpaid leaves or leaves that don't require allocation don't need a balance check.
+      // Anyone can apply for them, subject to approval workflow.
+    } else {
+      // It's a paid/allocated leave type, verify balance
+      const year = startDate.getFullYear();
+      const allocation = await tx.leaveAllocation.findUnique({
+        where: { employeeId_leaveTypeId_year: { employeeId: employee.id, leaveTypeId: leaveType.id, year } },
+      });
+      if (!allocation) {
+        throw new BadRequestError(`You have not been assigned any ${leaveType.name} for ${year}. Please contact HR to get your leave allocated.`);
+      }
+      if (allocation.balance < req.body.totalDays) {
+        throw new BadRequestError(`Insufficient ${leaveType.name} balance. Available: ${allocation.balance} day(s), Requested: ${req.body.totalDays} day(s).`);
+      }
+    }
+
+    // 6. Create application
+    return tx.leaveApplication.create({
+      data: {
+        tenantId: req.user!.tenantId,
+        employeeId: employee.id,
+        leaveTypeId: req.body.leaveTypeId,
+        startDate,
+        endDate,
+        totalDays: req.body.totalDays,
+        leaveUnit: leaveUnit as any,
+        reason: req.body.reason,
+        attachmentUrl: req.body.attachmentUrl,
+        workflowStatus: 'SUBMITTED',
+      },
+      include: { leaveType: true },
+    });
   });
 
-  if (!employee) {
-    return res.status(400).json({ success: false, message: 'No employee record found for this user' });
-  }
-
-  const application = await prisma.leaveApplication.create({
-    data: {
-      tenantId: req.user!.tenantId,
-      employeeId: employee.id,
-      leaveTypeId: req.body.leaveTypeId,
-      startDate: new Date(req.body.startDate),
-      endDate: new Date(req.body.endDate),
-      totalDays: req.body.totalDays,
-      leaveUnit: req.body.leaveUnit || 'FULL_DAY',
-      reason: req.body.reason,
-      workflowStatus: 'SUBMITTED',
-    },
-    include: {
-      leaveType: true,
-    },
-  });
-  sendCreated(res, application);
+  sendCreated(res, result);
 });
 
 // Update leave application status (approve/reject)
@@ -253,23 +344,39 @@ router.put('/applications/:id/status', async (req, res) => {
   // Process balances on HR_APPROVED
   if (data.workflowStatus === 'HR_APPROVED') {
     if (app.leaveType) {
-      const type = app.leaveType;
+      const type = app.leaveType as any;
       const year = new Date(app.startDate).getFullYear();
       
       if (type.isCompOff) {
-          // Compensatory Off INCREASES the balance of standard paid leave
-          const standardLeave = await prisma.leaveType.findFirst({
-              where: { tenantId: req.user!.tenantId, isCompOff: false, code: { not: 'LWP' } }
+        // Compensatory Off: INCREASES balance of the linked leave type (configured in LeaveType.linkedLeaveTypeId)
+        const targetLeaveTypeId = type.linkedLeaveTypeId;
+        if (targetLeaveTypeId) {
+          // Try to update existing allocation, if none exists create one
+          const existing = await prisma.leaveAllocation.findUnique({
+            where: { employeeId_leaveTypeId_year: { employeeId: app.employeeId, leaveTypeId: targetLeaveTypeId, year } },
           });
-          if (standardLeave) {
-              await prisma.leaveAllocation.updateMany({
-                where: { employeeId: app.employeeId, leaveTypeId: standardLeave.id, year },
-                data: {
-                  allocated: { increment: app.totalDays },
-                  balance: { increment: app.totalDays },
-                },
-              });
+          if (existing) {
+            await prisma.leaveAllocation.update({
+              where: { id: existing.id },
+              data: {
+                allocated: { increment: app.totalDays },
+                balance: { increment: app.totalDays },
+              },
+            });
+          } else {
+            await prisma.leaveAllocation.create({
+              data: {
+                tenantId: req.user!.tenantId,
+                employeeId: app.employeeId,
+                leaveTypeId: targetLeaveTypeId,
+                year,
+                allocated: app.totalDays,
+                balance: app.totalDays,
+              },
+            });
           }
+        }
+        // If no linkedLeaveTypeId configured, comp leave is approved but no balance is credited
       } else {
           if (type.code !== 'LWP') {
             // Paid Leave (Decrease balance)
@@ -355,8 +462,12 @@ router.get('/applications/team', async (req, res) => {
   const isHR = userRoles.some(ur => ur.role.isSuperHR || ur.role.name === 'HR Manager');
 
   const where: any = { tenantId: req.user!.tenantId };
-  if (!isHR && employee) {
-    where.employee = { reportingManagerId: employee.id };
+  if (employee) {
+    if (!isHR) {
+      where.employee = { reportingManagerId: employee.id, id: { not: employee.id } };
+    } else {
+      where.employee = { id: { not: employee.id } };
+    }
   }
   if (req.query.status) where.workflowStatus = req.query.status;
 

@@ -564,14 +564,17 @@ export const employeeService = {
   async getExitRequests(tenantId: string, currentUserId: string, isSuperHR: boolean) {
     const where: any = { tenantId };
 
-    if (!isSuperHR) {
-      // Find current user's employee record
-      const currentUserEmployee = await prisma.employee.findUnique({
-        where: { userId: currentUserId },
-        select: { id: true }
-      });
-      if (currentUserEmployee) {
+    const currentUserEmployee = await prisma.employee.findUnique({
+      where: { userId: currentUserId },
+      select: { id: true }
+    });
+    
+    if (currentUserEmployee) {
+      if (!isSuperHR) {
         where.reportingManagerId = currentUserEmployee.id;
+        where.employeeId = { not: currentUserEmployee.id };
+      } else {
+        where.employeeId = { not: currentUserEmployee.id };
       }
     }
 

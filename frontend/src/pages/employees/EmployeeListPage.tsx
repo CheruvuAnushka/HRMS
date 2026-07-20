@@ -4,7 +4,7 @@ import api from '../../services/api';
 import { Plus, Search, ChevronLeft, ChevronRight, Download } from 'lucide-react';
 import { exportToCSV } from '../../utils/export';
 import OnboardingWizardModal from '../../components/employees/OnboardingWizardModal';
-
+import { useToast } from '../../contexts/ToastContext';
 import { useAuthStore } from '../../stores/authStore';
 
 interface Employee {
@@ -23,6 +23,7 @@ interface Employee {
 
 export default function EmployeeListPage() {
   const { hasPermission } = useAuthStore();
+  const { addToast } = useToast();
   const canCreate = hasPermission('employee:create');
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [total, setTotal] = useState(0);
@@ -30,6 +31,7 @@ export default function EmployeeListPage() {
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
   const navigate = useNavigate();
 
   const fetchEmployees = async () => {
@@ -42,7 +44,7 @@ export default function EmployeeListPage() {
     setLoading(false);
   };
 
-  useEffect(() => { fetchEmployees(); }, [page, search]);
+  useEffect(() => { fetchEmployees(); }, [page, search, refreshKey]);
 
   const statusColors: Record<string, string> = {
     ACTIVE: 'bg-accent-500/20 text-accent-500',
@@ -179,7 +181,7 @@ export default function EmployeeListPage() {
       </div>
 
       {/* Add Employee Modal */}
-      {showForm && <OnboardingWizardModal onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); setPage(1); fetchEmployees(); }} />}
+      {showForm && <OnboardingWizardModal onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); setPage(1); setRefreshKey(k => k + 1); addToast('success', 'Employee onboarded successfully! They will now appear in the list.'); }} />}
     </div>
   );
 }

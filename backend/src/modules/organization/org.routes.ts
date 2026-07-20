@@ -112,20 +112,21 @@ router.get('/departments', async (req, res) => {
   sendPaginated(res, data, total, pagination.page, pagination.pageSize);
 });
 
-router.post('/departments', requirePermission('department:create'), validate(createDepartmentSchema), async (req, res) => {
+router.post('/departments', requirePermission('department:create'), async (req, res) => {
   const perms = (req as any).permissions;
   const body = req.body;
   
   if (!perms.isSuperHR && !perms.tenantScoped) {
      if (perms.officeIds.length > 0) body.officeId = perms.officeIds[0];
-     if (perms.companyIds.length > 0) body.companyId = perms.companyIds[0];
+     // Enforce scope: override companyIds with the allowed company
+     if (perms.companyIds.length > 0) body.companyIds = [perms.companyIds[0]];
   }
 
   const dept = await orgService.createDepartment(req.user!.tenantId, body);
   sendCreated(res, dept);
 });
 
-router.put('/departments/:id', requirePermission('department:edit'), validate(updateDepartmentSchema), async (req, res) => {
+router.put('/departments/:id', requirePermission('department:edit'), async (req, res) => {
   const dept = await orgService.updateDepartment(req.user!.tenantId, req.params.id, req.body);
   sendSuccess(res, dept, 200, 'Department updated');
 });

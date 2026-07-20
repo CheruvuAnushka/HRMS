@@ -198,9 +198,9 @@ model Office {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  company     Company      @relation(fields: [companyId], references: [id])
+  company     Company          @relation(fields: [companyId], references: [id])
   locations   OfficeLocation[]
-  manager     Employee?    @relation("OfficeManager", fields: [managerId], references: [id])
+  manager     Employee?        @relation("OfficeManager", fields: [managerId], references: [id])
   departments Department[]
   employees   Employee[]
   holidays    Holiday[]
@@ -229,7 +229,6 @@ model OfficeLocation {
 
 model Department {
   id        String   @id @default(uuid())
-  companyId String
   officeId  String? // null = company-level department
   name      String
   code      String?
@@ -238,13 +237,12 @@ model Department {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  company     Company      @relation(fields: [companyId], references: [id])
+  companies   Company[] // many-to-many: implicit join table _CompanyToDepartment
   office      Office?      @relation(fields: [officeId], references: [id])
   manager     Employee?    @relation("DeptManager", fields: [managerId], references: [id])
   employees   Employee[]
   jobOpenings JobOpening[]
 
-  @@index([companyId])
   @@index([officeId])
   @@index([managerId])
   @@map("departments")
@@ -399,11 +397,11 @@ model Employee {
   holidayGroupId String?
   holidayGroup   HolidayGroup? @relation(fields: [holidayGroupId], references: [id])
 
-  pfEligible     Boolean  @default(true)
-  esiEligible    Boolean  @default(true)
+  pfEligible  Boolean @default(true)
+  esiEligible Boolean @default(true)
 
-  managedCompanies Company[] @relation("CompanyManager")
-  managedOffices   Office[]  @relation("OfficeManager")
+  managedCompanies Company[]    @relation("CompanyManager")
+  managedOffices   Office[]     @relation("OfficeManager")
   managedDepts     Department[] @relation("DeptManager")
 
   @@unique([tenantId, employeeCode])
@@ -605,7 +603,6 @@ model Onboarding {
 model Shift {
   id                String   @id @default(uuid())
   tenantId          String
-  companyId         String?
   officeId          String?
   name              String
   startTime         String // "HH:mm" format
@@ -619,7 +616,7 @@ model Shift {
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
-  company          Company?          @relation(fields: [companyId], references: [id])
+  companies        Company[] // many-to-many: implicit join table _CompanyToShift
   office           Office?           @relation(fields: [officeId], references: [id])
   shiftAssignments ShiftAssignment[]
 
@@ -666,12 +663,31 @@ model Attendance {
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
 
-  employee Employee @relation(fields: [employeeId], references: [id])
+  employee Employee            @relation(fields: [employeeId], references: [id])
+  sessions AttendanceSession[]
 
   @@unique([employeeId, date])
   @@index([tenantId])
   @@index([employeeId, date])
   @@map("attendances")
+}
+
+model AttendanceSession {
+  id            String    @id @default(uuid())
+  attendanceId  String
+  checkInTime   DateTime
+  checkOutTime  DateTime?
+  checkInLat    Float?
+  checkInLng    Float?
+  checkOutLat   Float?
+  checkOutLng   Float?
+  checkInImage  String? // File path
+  checkOutImage String?
+
+  attendance Attendance @relation(fields: [attendanceId], references: [id], onDelete: Cascade)
+
+  @@index([attendanceId])
+  @@map("attendance_sessions")
 }
 
 model AttendanceRequest {
@@ -684,6 +700,7 @@ model AttendanceRequest {
   checkInTime     DateTime?
   checkOutTime    DateTime?
   reason          String
+  attachmentUrl   String?
   workflowStatus  WorkflowStatus    @default(DRAFT)
   approvedBy      String?
   approvedAt      DateTime?
@@ -703,22 +720,26 @@ model AttendanceRequest {
 // ─── LEAVE ──────────────────────────────────────────────
 
 model LeaveType {
-  id              String   @id @default(uuid())
-  tenantId        String
-  name            String
-  code            String
-  maxDaysPerYear  Int?
-  isCarryForward  Boolean  @default(false)
-  maxCarryForward Int?
-  isCompOff       Boolean  @default(false)
-  isPaid          Boolean  @default(true)
-  isActive        Boolean  @default(true)
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id                 String   @id @default(uuid())
+  tenantId           String
+  name               String
+  code               String
+  maxDaysPerYear     Int?
+  isCarryForward     Boolean  @default(false)
+  maxCarryForward    Int?
+  isCompOff          Boolean  @default(false)
+  isPaid             Boolean  @default(true)
+  requiresAllocation Boolean  @default(true) // false = unpaid-style, skip balance check
+  linkedLeaveTypeId  String? // For comp-off: credits this leave type on HR approval
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 
-  tenant       Tenant             @relation(fields: [tenantId], references: [id])
-  allocations  LeaveAllocation[]
-  applications LeaveApplication[]
+  tenant          Tenant             @relation(fields: [tenantId], references: [id])
+  allocations     LeaveAllocation[]
+  applications    LeaveApplication[]
+  linkedLeaveType LeaveType?         @relation("CompOffCreditTarget", fields: [linkedLeaveTypeId], references: [id])
+  compOffSources  LeaveType[]        @relation("CompOffCreditTarget")
 
   @@unique([tenantId, code])
   @@index([tenantId])
@@ -757,6 +778,7 @@ model LeaveApplication {
   totalDays       Float
   leaveUnit       LeaveUnit      @default(FULL_DAY)
   reason          String?
+  attachmentUrl   String?
   workflowStatus  WorkflowStatus @default(DRAFT)
   approvedBy      String?
   approvedAt      DateTime?
