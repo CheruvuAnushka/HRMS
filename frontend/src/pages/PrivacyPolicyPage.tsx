@@ -2,163 +2,354 @@ import { useNavigate } from 'react-router-dom';
 
 const sections = [
   {
-    id: 'introduction',
-    title: '1. Introduction',
-    content: `Cityscene Global Pvt. Ltd. ("Cityscene", "we", "our", or "us") is committed to protecting the privacy and security of the personal information of our employees and users of our Human Resource Management System ("HRMS"). This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use our HRMS platform.
+    id: 'intro',
+    title: 'Introduction',
+    content: `This Privacy Policy explains how S K Solar ("we," "us," or "our") collects, uses, processes, stores, and handles information when authorized users access or use the S K Solar mobile application (the "App").
 
-By accessing or using our HRMS platform, you acknowledge that you have read, understood, and agree to be bound by this Privacy Policy. If you do not agree with the terms of this policy, please discontinue use of the platform immediately and contact your HR administrator.`,
+S K Solar is an employee and workforce management application designed to help authorized employees perform workplace and human resource-related activities. Depending on the features enabled by the organization, the App may provide functionality related to attendance, leave management, employee profiles, business travel, expense claims, approvals, payroll information, and access to workplace documents.
+
+By using the App, users acknowledge the data practices described in this Privacy Policy. Where consent or device permission is required by applicable law or platform requirements, the App will request such permission separately.`,
   },
   {
     id: 'information-collected',
-    title: '2. Information We Collect',
-    content: `We collect several categories of personal information to operate and manage the HRMS platform effectively:`,
+    title: '1. Information We Collect and Process',
+    content:
+      'Depending on the features available to you and the permissions granted on your device, we may collect or process the following categories of information.',
     subsections: [
       {
-        title: '2.1 Personal Identification Information',
+        title: 'A. Personal and Employee Information',
+        intro:
+          'We may process personal and employment-related information provided by you or maintained by the organization, including:',
         items: [
-          'Full name, date of birth, gender, and nationality',
-          'National ID / Aadhaar number, PAN card, or passport details',
-          'Photograph and biometric data (where applicable)',
-          'Emergency contact information',
+          'Name',
+          'Employee ID or user ID',
+          'Email address',
+          'Phone number',
+          'Employee profile information',
+          'Job title',
+          'Department or team',
+          'Attendance records',
+          'Leave information and leave balances',
+          'Travel request information',
+          'Expense claim information',
+          'Payroll and salary-related information',
+          'Workplace requests and approval records',
+          'Other employment-related information required to provide App functionality',
         ],
+        outro:
+          'This information is used to identify authorized users, maintain employee records, provide employee self-service features, and enable workplace and HR management functions.',
       },
       {
-        title: '2.2 Employment Information',
+        title: 'B. Location Information',
+        intro:
+          'The App may collect or process precise and/or approximate location information when users access location-dependent features. Location information may be used for:',
         items: [
-          'Employee ID, designation, department, and reporting structure',
-          'Date of joining, employment type, and work location',
-          'Educational qualifications and professional certifications',
-          'Previous employment history and references',
-          'Performance reviews and appraisal records',
+          'Attendance verification',
+          'Recording employee check-in or check-out',
+          'Confirming presence at an authorized workplace or designated work location',
+          'Supporting location-based attendance functionality',
+          'Geofencing, where enabled by the organization',
         ],
+        outro:
+          'Location access is used only in connection with relevant App features and according to the permissions granted by the user. Users can manage or revoke location permissions through their device settings. Disabling location access may prevent certain attendance or location-dependent features from functioning correctly.',
       },
       {
-        title: '2.3 Compensation & Financial Information',
+        title: 'C. Camera Access',
+        intro: 'The App may request permission to access the device camera. Camera functionality may be used to:',
         items: [
-          'Salary structure, CTC, and payroll details',
-          'Bank account details for salary disbursement',
-          'Tax declarations, Form 16, and investment proofs',
-          'Expense claims and reimbursement records',
+          'Capture attendance selfies for attendance or identity verification',
+          'Take photographs of receipts or bills',
+          'Capture supporting documents',
+          'Take photographs related to authorized business travel or workplace activities',
+          'Provide visual evidence required for supported employee requests',
         ],
+        outro:
+          'Images captured using the App may be securely transmitted to the organization\'s workforce management system and made accessible to authorized personnel where required for the relevant business process. The App does not use camera access for unauthorized surveillance or monitoring.',
       },
       {
-        title: '2.4 Attendance & Leave Information',
+        title: 'D. Photos, Images, Documents, and Files',
+        intro:
+          'The App may allow users to select and upload photos, images, receipts, documents, or other supported files from their devices. Such content may be used for:',
         items: [
-          'Daily attendance logs, check-in and check-out times',
-          'Leave applications, approvals, and balance records',
-          'Travel requests and travel logs',
-          'Remote work records',
+          'Expense and reimbursement claims',
+          'Travel-related requests',
+          'Uploading receipts and bills',
+          'Providing supporting documents for employee requests',
+          'Other authorized workplace processes',
         ],
+        outro:
+          'The App may also allow users to access, view, or download HR and workplace-related documents made available by the organization. Where supported, system-provided photo or document selection mechanisms may be used to allow users to select specific content from their devices.',
       },
       {
-        title: '2.5 Technical Information',
+        title: 'E. Attendance Information',
+        intro:
+          'When employees use attendance functionality, the App may process information such as:',
         items: [
-          'IP address, browser type, and device identifiers',
-          'Login activity and session logs',
-          'Platform usage patterns and audit trails',
+          'Employee or user identifier',
+          'Attendance date',
+          'Check-in time',
+          'Check-out time',
+          'Attendance status',
+          'Location information where required',
+          'Attendance selfie or photograph where required',
         ],
+        outro:
+          'This information is used to maintain attendance records and provide attendance management functionality to the organization and its authorized employees.',
+      },
+      {
+        title: 'F. Leave Information',
+        intro:
+          'When users access leave management features, the App may process information including:',
+        items: [
+          'Leave type',
+          'Leave dates',
+          'Leave balance',
+          'Reason for leave',
+          'Leave application status',
+          'Approval or rejection information',
+          'Supporting documents, where applicable',
+        ],
+        outro: 'This information is used to process and manage employee leave requests.',
+      },
+      {
+        title: 'G. Travel and Expense Information',
+        intro:
+          'If travel and expense management features are enabled, the App may process information related to:',
+        items: [
+          'Business travel requests',
+          'Travel dates and destinations',
+          'Travel-related details',
+          'Expense amounts',
+          'Expense categories',
+          'Receipts, bills, or supporting documents',
+          'Approval status',
+        ],
+        outro:
+          'This information is used to manage authorized workplace travel and expense processes.',
+      },
+      {
+        title: 'H. Device and Technical Information',
+        intro:
+          'We may process limited device and technical information necessary to operate, maintain, secure, and troubleshoot the App. This may include:',
+        items: [
+          'Device type or model',
+          'Operating system and version',
+          'App version',
+          'IP address',
+          'Network information',
+          'Technical logs',
+          'Crash reports',
+          'Diagnostic information',
+          'Device or application identifiers where necessary',
+        ],
+        outro:
+          'This information may be used to maintain App functionality, troubleshoot technical issues, improve reliability, and protect the security of the App.',
       },
     ],
   },
   {
     id: 'how-we-use',
-    title: '3. How We Use Your Information',
-    content: 'We use the personal information collected for the following purposes:',
+    title: '2. How We Use Information',
+    content:
+      'Information collected or processed through the S K Solar App may be used to:',
     list: [
-      'Managing employee records and maintaining accurate HR databases',
-      'Processing payroll, reimbursements, and statutory deductions (PF, ESI, TDS)',
-      'Administering leave, attendance, and time-management policies',
-      'Facilitating performance management, appraisals, and training programs',
-      'Ensuring compliance with applicable labour laws and regulatory requirements',
-      'Communicating important organisational updates, policies, and announcements',
-      'Managing onboarding and offboarding processes',
-      'Generating reports and analytics to support organisational decision-making',
-      'Maintaining system security, detecting fraud, and preventing unauthorised access',
+      'Authenticate and identify authorized users',
+      'Provide employee and workforce management functionality',
+      'Maintain employee profiles',
+      'Record and manage attendance',
+      'Verify attendance using authorized location-based functionality',
+      'Process attendance selfies where enabled',
+      'Manage employee leave requests',
+      'Display leave balances and request status',
+      'Manage workplace travel requests',
+      'Process expense and reimbursement claims',
+      'Enable document and receipt uploads',
+      'Facilitate workplace approval workflows',
+      'Provide available payroll and salary-related information',
+      'Provide access to workplace and HR documents',
+      'Synchronize information with the organization\'s systems',
+      'Maintain App security and reliability',
+      'Diagnose technical issues',
+      'Prevent unauthorized access or misuse',
+      'Comply with applicable legal and regulatory requirements',
+    ],
+    outro:
+      'We use personal and sensitive information only for legitimate purposes related to providing and operating the App and its supported workplace functionality.',
+  },
+  {
+    id: 'how-we-share',
+    title: '3. How We Share Information',
+    content:
+      'We do not sell or rent users\' personal information. Information may be disclosed or made accessible in the following circumstances.',
+    subsections: [
+      {
+        title: 'A. Within the Organization',
+        intro:
+          'Information submitted, generated, or processed through the App may be accessible to authorized personnel within the organization. Depending on assigned roles and permissions, this may include:',
+        items: [
+          'Human resources personnel',
+          'Managers and supervisors',
+          'Administrators',
+          'Finance or payroll personnel',
+          'Other personnel authorized to manage relevant workplace processes',
+        ],
+        outro:
+          'Access to information may vary according to the user\'s role and the organization\'s internal access controls.',
+      },
+      {
+        title: 'B. Service Providers',
+        intro: null,
+        items: [],
+        outro:
+          'We may use trusted third-party service providers to support the technical operation of the App, such as cloud hosting, data storage, infrastructure, notifications, security, analytics, crash reporting, or diagnostic services. Such providers may process information only as necessary to provide their services and are expected to handle information in accordance with applicable contractual, confidentiality, and data protection requirements.',
+      },
+      {
+        title: 'C. Legal Requirements',
+        intro: null,
+        items: [],
+        outro:
+          'We may disclose information where required by applicable law, regulation, court order, legal process, or a valid request from a government or public authority. Information may also be disclosed where reasonably necessary to protect the rights, security, safety, and integrity of the organization, the App, its users, or others.',
+      },
     ],
   },
   {
-    id: 'data-sharing',
-    title: '4. Data Sharing and Disclosure',
-    content: 'We do not sell, trade, or rent your personal information to third parties. We may share your data only in the following circumstances:',
+    id: 'data-security',
+    title: '4. Data Security',
+    content:
+      'We take reasonable technical and organizational measures designed to protect information processed through the App against unauthorized access, alteration, loss, misuse, disclosure, or destruction. Security measures may include:',
     list: [
-      'With authorised HR, finance, and management personnel on a need-to-know basis',
-      'With third-party payroll processors, insurance providers, and benefits administrators under strict confidentiality agreements',
-      'With government authorities and regulatory bodies as required by applicable law (e.g., Provident Fund, ESIC, Income Tax Department)',
-      'With auditors or legal advisors bound by professional confidentiality obligations',
-      'In the event of a merger, acquisition, or restructuring, subject to appropriate safeguards',
-      'With your explicit written consent for any other purpose',
+      'Encryption of data during transmission using HTTPS/TLS',
+      'Authentication and authorization controls',
+      'Role-based access controls',
+      'Restricted access to administrative functionality',
+      'Secure server and storage practices',
+      'Other appropriate technical and organizational safeguards',
     ],
+    outro:
+      'Users are responsible for maintaining the confidentiality of their login credentials and should promptly report suspected unauthorized access to the appropriate administrator. No electronic transmission or storage system can be guaranteed to be completely secure. We continuously aim to use reasonable safeguards appropriate to the nature of the information being processed.',
   },
   {
     id: 'data-retention',
     title: '5. Data Retention',
-    content: `We retain your personal information for as long as required to fulfil the purposes described in this policy and to comply with applicable legal, regulatory, and contractual obligations.
-
-Active employee records are maintained throughout the duration of employment. Following separation, we retain records for a period of seven (7) years or as otherwise required by applicable law. Specific data categories may have different retention periods based on statutory requirements.
-
-After the applicable retention period expires, your data will be securely deleted or anonymised in accordance with our data disposal procedures.`,
-  },
-  {
-    id: 'data-security',
-    title: '6. Data Security',
-    content: `We implement appropriate technical and organisational measures to protect your personal information against unauthorised access, alteration, disclosure, or destruction. These measures include:`,
+    content:
+      'Information may be retained for as long as reasonably necessary to provide the App\'s workforce management services and fulfill organizational requirements. Retention periods may depend on:',
     list: [
-      'Encrypted data transmission using industry-standard TLS/SSL protocols',
-      'Role-based access controls (RBAC) to limit data access to authorised personnel only',
-      'Secure server infrastructure hosted in certified data centres',
-      'Regular security audits, vulnerability assessments, and penetration testing',
-      'Multi-factor authentication for administrative access',
-      'Comprehensive audit logs for all data access and modification events',
+      'Employment requirements',
+      'Attendance record requirements',
+      'Payroll and accounting requirements',
+      'Taxation requirements',
+      'Legal and regulatory obligations',
+      'Organizational policies',
+      'Contractual obligations',
+      'Dispute resolution requirements',
     ],
+    outro:
+      'When information is no longer required, it may be deleted or anonymized in accordance with applicable requirements and organizational policies.',
   },
   {
-    id: 'your-rights',
-    title: '7. Your Rights',
-    content: 'As an employee and data subject, you have the following rights regarding your personal information:',
-    list: [
-      'Right of Access: Request a copy of the personal information we hold about you',
-      'Right to Rectification: Request correction of inaccurate or incomplete data',
-      'Right to Erasure: Request deletion of your data where legally permissible',
-      'Right to Restrict Processing: Request limitation of how we process your data',
-      'Right to Data Portability: Receive your data in a structured, machine-readable format',
-      'Right to Object: Object to processing based on legitimate interests',
-      'Right to Withdraw Consent: Withdraw consent at any time where processing is consent-based',
-    ],
-  },
-  {
-    id: 'cookies',
-    title: '8. Cookies and Tracking Technologies',
-    content: `The HRMS platform uses session cookies and local storage mechanisms solely to maintain your authenticated session and remember your preferences. We do not use third-party advertising cookies or tracking technologies.
+    id: 'account-deletion',
+    title: '6. Account and Data Deletion',
+    content: `Users may request deletion of eligible personal information associated with their use of the App, subject to applicable legal, regulatory, employment, contractual, and organizational record-retention requirements.
 
-Session cookies are deleted automatically when you log out or close your browser. You may configure your browser to decline cookies; however, this may affect the functionality of the platform.`,
+Because S K Solar is an employee and workforce management application, certain user accounts and employment-related records may be created, controlled, or administered by the organization.
+
+Users who wish to request deletion of their account or personal information should contact their HR department or authorized system administrator. Users may also contact us using the information provided in the Contact Us section of this Privacy Policy.
+
+Certain information may need to be retained where required by applicable employment, payroll, taxation, accounting, financial, or other legal requirements. Eligible information that is not required to be retained will be deleted or anonymized after a valid deletion request has been verified and processed.`,
+  },
+  {
+    id: 'device-permissions',
+    title: '7. Device Permissions',
+    content:
+      'Depending on the features enabled and the Android version being used, the App may request the following device permissions:',
+    permissionList: [
+      {
+        name: 'Location',
+        description:
+          'Location permission may be requested to verify attendance, validate check-in or check-out, and provide authorized location-based attendance functionality.',
+      },
+      {
+        name: 'Camera',
+        description:
+          'Camera permission may be requested to capture attendance selfies, receipts, supporting documents, and authorized workplace-related photographs.',
+      },
+      {
+        name: 'Photos and Media',
+        description:
+          'Where applicable, photo or media access may be used to allow users to select and upload images required for expense claims, travel requests, or other supported workplace processes.',
+      },
+      {
+        name: 'Files and Storage',
+        description:
+          'Where applicable and supported by the device\'s operating system, file or storage access may be used to select, upload, view, or save documents related to supported workplace functionality.',
+      },
+      {
+        name: 'Internet and Network Access',
+        description:
+          'Internet connectivity is required to communicate with the App\'s servers, authenticate users, synchronize information, upload authorized content, and retrieve workplace-related information.',
+      },
+    ],
+    outro:
+      'Users may manage applicable permissions through their device settings. Revoking certain permissions may cause related features to become unavailable or function incorrectly.',
+  },
+  {
+    id: 'user-rights',
+    title: '8. User Choices and Privacy Rights',
+    content:
+      'Depending on applicable laws and regulations, users may have certain rights regarding their personal information, including the right to:',
+    list: [
+      'Request access to eligible personal information',
+      'Request correction of inaccurate information',
+      'Request deletion of eligible personal information',
+      'Request restriction of certain processing',
+      'Object to certain processing where legally applicable',
+      'Withdraw consent where processing is based on consent',
+    ],
+    outro:
+      'Because certain information is maintained as part of the organization\'s employment and workforce records, requests may need to be submitted to the organization\'s HR department or authorized administrator. Users may also contact us regarding privacy-related questions using the contact details provided below.',
+  },
+  {
+    id: 'childrens-privacy',
+    title: '9. Children\'s Privacy',
+    content: `The S K Solar App is designed for authorized employees and workplace users. It is not directed toward children under the age of 13 or the applicable minimum age required by law in the user's jurisdiction.
+
+We do not knowingly collect personal information from children through the App for consumer purposes. If we become aware that personal information from a child has been collected inappropriately, reasonable steps will be taken to address or delete the information as required by applicable law.`,
   },
   {
     id: 'third-party',
-    title: '9. Third-Party Integrations',
-    content: `The HRMS platform may integrate with third-party services such as accounting software, biometric attendance systems, communication platforms, or cloud storage providers. Each third-party integration is governed by its own privacy policy, and we ensure that all integrations comply with our data protection standards through contractual obligations.
+    title: '10. Third-Party Services',
+    content: `The App may use third-party technology or service providers to support certain technical functions, including cloud infrastructure, hosting, notifications, security, analytics, crash reporting, or diagnostics.
 
-We are not responsible for the privacy practices of third-party services and encourage you to review their respective privacy policies.`,
+Where third-party service providers process information on our behalf, such processing is limited to purposes necessary to operate, maintain, secure, and improve the relevant App functionality. The data practices of third-party services used by the App will be considered when making applicable disclosures regarding data collection and sharing.`,
+  },
+  {
+    id: 'international',
+    title: '11. International Data Processing',
+    content: `Depending on the technical infrastructure and service providers used to operate the App, information may be processed or stored on servers located outside the user's state, country, or region.
+
+Where required by applicable law, reasonable safeguards will be implemented for the transfer and processing of personal information.`,
   },
   {
     id: 'policy-changes',
-    title: '10. Changes to This Policy',
-    content: `We reserve the right to update this Privacy Policy from time to time to reflect changes in our practices, technology, legal requirements, or other factors. When we make material changes, we will:`,
-    list: [
-      'Update the "Last Updated" date at the top of this page',
-      'Notify employees via the HRMS notification system or email',
-      'Where required by law, seek fresh consent before implementing changes',
-    ],
+    title: '12. Changes to This Privacy Policy',
+    content: `We may update this Privacy Policy periodically to reflect changes to the App, its functionality, our data practices, legal requirements, or regulatory obligations.
+
+When changes are made, the "Last Updated" date at the beginning of this Privacy Policy will be revised. Users are encouraged to review this Privacy Policy periodically to remain informed about how information is handled.`,
   },
   {
     id: 'contact',
-    title: '11. Contact Us',
-    content: `If you have any questions, concerns, or requests regarding this Privacy Policy or the handling of your personal data, please contact our Data Protection Officer or HR department:`,
+    title: '13. Contact Us',
+    content:
+      'If you have questions, concerns, or requests regarding this Privacy Policy or the handling of information through the S K Solar App, please contact us:',
     contact: {
-      company: 'Cityscene Global Pvt. Ltd.',
-      department: 'Human Resources Department',
-      email: 'hr@citysceneglobal.com',
-      address: 'Mumbai, Maharashtra, India',
+      appName: 'S K Solar',
+      entity: 'Shree Kalyan Solar',
+      email: 'info@shreekalyansolar.com',
+      website: 'shreekalyansolar.com',
+      address: 'Jaipur',
     },
+    outro:
+      'For questions specifically related to employment information, attendance records, leave information, payroll information, expense records, or other organization-managed data, users should contact their HR department or authorized system administrator.',
   },
 ];
 
@@ -171,16 +362,16 @@ export default function PrivacyPolicyPage() {
       <header className="bg-white border-b border-gray-200 sticky top-0 z-10 shadow-sm">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-amber-500 flex items-center justify-center">
               <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 6.343l-.707-.707m12.728 12.728l-.707-.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
               </svg>
             </div>
-            <span className="font-semibold text-gray-900 text-base">Cityscene HRMS</span>
+            <span className="font-semibold text-gray-900 text-base">S K Solar</span>
           </div>
           <button
             onClick={() => navigate(-1)}
-            className="flex items-center gap-2 text-sm text-gray-500 hover:text-indigo-600 transition-colors"
+            className="flex items-center gap-2 text-sm text-gray-500 hover:text-amber-600 transition-colors"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
@@ -191,7 +382,7 @@ export default function PrivacyPolicyPage() {
       </header>
 
       {/* Hero */}
-      <div className="bg-gradient-to-br from-indigo-600 to-indigo-800 text-white">
+      <div className="bg-gradient-to-br from-amber-500 to-orange-600 text-white">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
           <div className="flex items-center gap-3 mb-4">
             <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center">
@@ -199,13 +390,13 @@ export default function PrivacyPolicyPage() {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
               </svg>
             </div>
-            <span className="text-indigo-200 text-sm font-medium uppercase tracking-wider">Legal Document</span>
+            <span className="text-orange-100 text-sm font-medium uppercase tracking-wider">Legal Document</span>
           </div>
           <h1 className="text-3xl sm:text-4xl font-bold mb-3">Privacy Policy</h1>
-          <p className="text-indigo-200 text-base max-w-2xl">
-            This policy describes how Cityscene Global Pvt. Ltd. collects, uses, and protects your personal information within the HRMS platform.
+          <p className="text-orange-100 text-base max-w-2xl">
+            This policy describes how S K Solar collects, uses, and protects your information when you access or use the S K Solar App.
           </p>
-          <div className="mt-6 flex flex-wrap gap-4 text-sm text-indigo-200">
+          <div className="mt-6 flex flex-wrap gap-5 text-sm text-orange-100">
             <span className="flex items-center gap-1.5">
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
@@ -218,26 +409,20 @@ export default function PrivacyPolicyPage() {
               </svg>
               Last Updated: July 20, 2026
             </span>
-            <span className="flex items-center gap-1.5">
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 21v-4m0 0V5a2 2 0 012-2h6.5l1 1H21l-3 6 3 6h-8.5l-1-1H5a2 2 0 00-2 2zm9-13.5V9" />
-              </svg>
-              Version 1.0
-            </span>
           </div>
         </div>
       </div>
 
-      {/* Table of Contents */}
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="bg-indigo-50 border border-indigo-100 rounded-xl p-6 mb-8">
-          <h2 className="text-sm font-semibold text-indigo-700 uppercase tracking-wider mb-4">Table of Contents</h2>
+        {/* Table of Contents */}
+        <div className="bg-amber-50 border border-amber-100 rounded-xl p-6 mb-8">
+          <h2 className="text-sm font-semibold text-amber-700 uppercase tracking-wider mb-4">Table of Contents</h2>
           <ol className="grid sm:grid-cols-2 gap-1.5">
             {sections.map((s) => (
               <li key={s.id}>
                 <a
                   href={`#${s.id}`}
-                  className="text-sm text-indigo-700 hover:text-indigo-900 hover:underline transition-colors"
+                  className="text-sm text-amber-700 hover:text-amber-900 hover:underline transition-colors"
                 >
                   {s.title}
                 </a>
@@ -247,7 +432,7 @@ export default function PrivacyPolicyPage() {
         </div>
 
         {/* Sections */}
-        <div className="space-y-10">
+        <div className="space-y-8">
           {sections.map((section) => (
             <section
               key={section.id}
@@ -257,68 +442,95 @@ export default function PrivacyPolicyPage() {
               <div className="bg-gray-50 border-b border-gray-200 px-6 py-4">
                 <h2 className="text-lg font-semibold text-gray-900">{section.title}</h2>
               </div>
-              <div className="px-6 py-5 space-y-4">
-                {section.content && (
-                  <p className="text-gray-600 text-sm leading-relaxed whitespace-pre-line">{section.content}</p>
-                )}
 
-                {/* Subsections with bullet lists */}
-                {section.subsections && (
-                  <div className="space-y-4 mt-2">
-                    {section.subsections.map((sub) => (
-                      <div key={sub.title}>
-                        <h3 className="text-sm font-semibold text-gray-800 mb-2">{sub.title}</h3>
-                        <ul className="space-y-1.5 pl-4">
-                          {sub.items.map((item, idx) => (
-                            <li key={idx} className="flex items-start gap-2 text-sm text-gray-600">
-                              <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-indigo-400 flex-shrink-0" />
-                              {item}
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    ))}
-                  </div>
+              <div className="px-6 py-5 space-y-4 text-sm text-gray-600 leading-relaxed">
+                {/* Main content */}
+                {section.content && (
+                  <p className="whitespace-pre-line">{section.content}</p>
                 )}
 
                 {/* Plain bullet list */}
                 {section.list && (
-                  <ul className="space-y-2 mt-1">
+                  <ul className="space-y-2">
                     {section.list.map((item, idx) => (
-                      <li key={idx} className="flex items-start gap-2.5 text-sm text-gray-600">
-                        <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-indigo-400 flex-shrink-0" />
+                      <li key={idx} className="flex items-start gap-2.5">
+                        <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-amber-400 flex-shrink-0" />
                         {item}
                       </li>
                     ))}
                   </ul>
                 )}
 
+                {/* Outro after plain list */}
+                {section.outro && (
+                  <p className="text-gray-600 mt-2">{section.outro}</p>
+                )}
+
+                {/* Subsections */}
+                {section.subsections && (
+                  <div className="space-y-5 mt-1">
+                    {section.subsections.map((sub) => (
+                      <div key={sub.title} className="bg-gray-50 rounded-lg p-4 border border-gray-100">
+                        <h3 className="text-sm font-semibold text-gray-800 mb-2">{sub.title}</h3>
+                        {sub.intro && <p className="text-gray-600 mb-2">{sub.intro}</p>}
+                        {sub.items.length > 0 && (
+                          <ul className="space-y-1.5 mb-2">
+                            {sub.items.map((item, idx) => (
+                              <li key={idx} className="flex items-start gap-2 text-gray-600">
+                                <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-amber-400 flex-shrink-0" />
+                                {item}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {sub.outro && <p className="text-gray-600 mt-2">{sub.outro}</p>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Permission list */}
+                {section.permissionList && (
+                  <div className="space-y-3 mt-1">
+                    {section.permissionList.map((perm) => (
+                      <div key={perm.name} className="flex gap-3 bg-gray-50 rounded-lg p-4 border border-gray-100">
+                        <div className="w-7 h-7 rounded-full bg-amber-100 flex items-center justify-center flex-shrink-0 mt-0.5">
+                          <svg className="w-3.5 h-3.5 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+                          </svg>
+                        </div>
+                        <div>
+                          <p className="font-semibold text-gray-800 mb-0.5">{perm.name}</p>
+                          <p className="text-gray-600">{perm.description}</p>
+                        </div>
+                      </div>
+                    ))}
+                    {section.outro && <p className="text-gray-600 mt-1">{section.outro}</p>}
+                  </div>
+                )}
+
                 {/* Contact block */}
                 {section.contact && (
-                  <div className="mt-3 bg-indigo-50 rounded-lg p-4 border border-indigo-100">
-                    <div className="grid sm:grid-cols-2 gap-3 text-sm">
-                      <div>
-                        <span className="font-medium text-gray-700">Company: </span>
-                        <span className="text-gray-600">{section.contact.company}</span>
-                      </div>
-                      <div>
-                        <span className="font-medium text-gray-700">Department: </span>
-                        <span className="text-gray-600">{section.contact.department}</span>
-                      </div>
-                      <div>
-                        <span className="font-medium text-gray-700">Email: </span>
-                        <a
-                          href={`mailto:${section.contact.email}`}
-                          className="text-indigo-600 hover:underline"
-                        >
-                          {section.contact.email}
-                        </a>
-                      </div>
-                      <div>
-                        <span className="font-medium text-gray-700">Address: </span>
-                        <span className="text-gray-600">{section.contact.address}</span>
-                      </div>
+                  <div className="bg-amber-50 rounded-lg p-5 border border-amber-100 mt-2">
+                    <div className="grid sm:grid-cols-2 gap-3">
+                      {[
+                        { label: 'App Name', value: section.contact.appName },
+                        { label: 'Organization / Legal Entity', value: section.contact.entity },
+                        { label: 'Email', value: section.contact.email },
+                        { label: 'Website', value: section.contact.website },
+                        { label: 'Address', value: section.contact.address },
+                      ].map(({ label, value }) => (
+                        <div key={label}>
+                          <span className="font-medium text-gray-700">{label}: </span>
+                          <span className="text-gray-600">{value}</span>
+                        </div>
+                      ))}
                     </div>
+                    {section.outro && (
+                      <p className="mt-4 pt-4 border-t border-amber-100 text-gray-600">
+                        {section.outro}
+                      </p>
+                    )}
                   </div>
                 )}
               </div>
@@ -326,16 +538,11 @@ export default function PrivacyPolicyPage() {
           ))}
         </div>
 
-        {/* Footer note */}
+        {/* Footer */}
         <div className="mt-10 mb-12 text-center">
-          <div className="inline-flex items-center gap-2 bg-amber-50 border border-amber-200 text-amber-700 rounded-full px-5 py-2.5 text-sm">
-            <svg className="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
-            This is an internal policy document. For questions, contact HR at{' '}
-            <a href="mailto:hr@citysceneglobal.com" className="underline font-medium">hr@citysceneglobal.com</a>
-          </div>
-          <p className="mt-4 text-xs text-gray-400">© {new Date().getFullYear()} Cityscene Global Pvt. Ltd. All rights reserved.</p>
+          <p className="text-xs text-gray-400">
+            © {new Date().getFullYear()} S K Solar — eSunScope Solar. All rights reserved.
+          </p>
         </div>
       </div>
     </div>
