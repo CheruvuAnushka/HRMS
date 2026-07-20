@@ -307,6 +307,7 @@ function UsersTab() {
   const [assigningRole, setAssigningRole] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
+  const [totalUsers, setTotalUsers] = useState(0);
   const [search, setSearch] = useState('');
 
   const fetchAll = async () => {
@@ -320,6 +321,7 @@ function UsersTab() {
       ]);
       setUsers(usersRes.data.data);
       setTotalPages(usersRes.data.meta?.totalPages || 1);
+      setTotalUsers(usersRes.data.meta?.totalItems || usersRes.data.meta?.total || usersRes.data.data.length);
       setRoles(rolesRes.data.data);
       setCompanies(companiesRes.data.data || []);
       setOffices(officesRes.data.data || []);
@@ -332,7 +334,7 @@ function UsersTab() {
   return (
     <div className="space-y-4">
       <div className="flex justify-between items-center">
-        <h3 className="text-lg font-semibold text-text-primary">{users.length} Users</h3>
+        <h3 className="text-lg font-semibold text-text-primary">{totalUsers} Users</h3>
         <div className="flex items-center gap-3">
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" size={18} />

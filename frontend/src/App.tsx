@@ -10,6 +10,7 @@ import ProtectedRoute from './components/layout/ProtectedRoute';
 import { lazy, Suspense } from 'react';
 
 const LoginPage = lazy(() => import('./pages/auth/LoginPage'));
+const PrivacyPolicyPage = lazy(() => import('./pages/PrivacyPolicyPage'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 
 const EmployeeListPage = lazy(() => import('./pages/employees/EmployeeListPage'));
@@ -99,6 +100,12 @@ export default function App() {
             <Route
               path="/login"
               element={<LoginPage />}
+            />
+
+            {/* Public Pages */}
+            <Route
+              path="/privacy"
+              element={<PrivacyPolicyPage />}
             />
 
             {/* Protected Routes */}

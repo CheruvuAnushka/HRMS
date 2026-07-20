@@ -146,6 +146,13 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
 
   const handlePrev = () => setCurrentStep(prev => prev - 1);
 
+  const onError = (errors: any) => {
+    console.error('Validation errors:', errors);
+    // Find the first error message to display
+    const firstError = Object.values(errors)[0] as any;
+    setErrorMsg(firstError?.message || 'Please fill all required fields correctly across all steps.');
+  };
+
   const onSubmit = async (data: FormData) => {
     setLoading(true);
     setErrorMsg('');
@@ -214,7 +221,7 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
                if (currentStep < steps.length - 1) {
                  handleNext();
                } else {
-                 handleSubmit(onSubmit)();
+                 handleSubmit(onSubmit, onError)();
                }
              }
            }} className="space-y-5">
@@ -313,10 +320,18 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
                    </div>
                    <div>
                      <label className="block text-sm text-text-secondary mb-1">Reporting Manager</label>
-                     <select {...register('reportingManagerId')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500">
-                        <option value="">No Manager</option>
-                        {allEmployees.map(emp => <option key={emp.id} value={emp.id}>{emp.firstName} {emp.lastName}</option>)}
-                     </select>
+                     <SearchableDropdown
+                       options={allEmployees.map(emp => ({
+                         value: emp.id,
+                         label: `${emp.firstName} ${emp.lastName}`
+                       }))}
+                       value={watch('reportingManagerId') || ''}
+                       onChange={(val) => {
+                         setValue('reportingManagerId', val, { shouldValidate: true, shouldDirty: true });
+                       }}
+                       placeholder="No Manager"
+                       error={errors.reportingManagerId?.message}
+                     />
                    </div>
                    <div>
                      <label className="block text-sm text-text-secondary mb-1">Shift</label>
@@ -452,7 +467,7 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
                   Next <ChevronRight size={16} />
                </button>
              ) : (
-               <button type="button" onClick={handleSubmit(onSubmit)} disabled={loading} className="px-6 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-500 flex items-center gap-2 font-medium disabled:opacity-50 transition-colors shadow-lg shadow-primary-600/20">
+               <button type="button" onClick={handleSubmit(onSubmit, onError)} disabled={loading} className="px-6 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-500 flex items-center gap-2 font-medium disabled:opacity-50 transition-colors shadow-lg shadow-primary-600/20">
                   {loading ? 'Saving...' : <><Check size={16} /> Complete Onboarding</>}
                </button>
              )}
