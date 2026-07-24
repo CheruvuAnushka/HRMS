@@ -35,8 +35,8 @@ async function main() {
     const attRequests = await prisma.attendanceRequest.findMany({ select: { attachmentUrl: true } });
     attRequests.forEach(r => { if(r.attachmentUrl) filesToDelete.push(r.attachmentUrl); });
 
-    const leaves = await prisma.leaveApplication.findMany({ select: { attachment: true } });
-    leaves.forEach(l => { if(l.attachment) filesToDelete.push(l.attachment); });
+    const leaves = await prisma.leaveApplication.findMany({ select: { attachmentUrl: true } });
+    leaves.forEach(l => { if(l.attachmentUrl) filesToDelete.push(l.attachmentUrl); });
 
     const travels = await prisma.travelRequest.findMany({ select: { attachmentUrl: true } });
     travels.forEach(t => { if(t.attachmentUrl) filesToDelete.push(t.attachmentUrl); });
