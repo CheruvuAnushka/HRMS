@@ -216,13 +216,19 @@ router.post('/check-out', upload.single('selfie'), async (req, res) => {
     imagePath = result.filePath;
   }
 
-  const openSession = await prisma.attendanceSession.findFirst({
+  let openSession = await prisma.attendanceSession.findFirst({
     where: { attendanceId: existing.id, checkOutTime: null },
     orderBy: { checkInTime: 'desc' }
   });
 
   if (!openSession) {
-    return res.status(400).json({ success: false, message: 'No open check-in session found' });
+    // Graceful fallback: If we have an active attendance record but no session (due to HR manual override or similar), create a fallback session.
+    openSession = await prisma.attendanceSession.create({
+      data: {
+        attendanceId: existing.id,
+        checkInTime: existing.checkInTime || new Date(),
+      }
+    });
   }
 
   // Calculate working hours and add to total time

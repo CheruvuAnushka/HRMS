@@ -53,24 +53,64 @@ export const startAttendanceCron = () => {
         }
       }
 
-      // 2. Clean up abandoned sessions (checked in > 24 hours ago, never checked out)
-      const abandonedCutoff = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      // 2. Clean up abandoned sessions (checked in > 14 hours ago, never checked out)
+      const abandonedCutoff = new Date(Date.now() - 14 * 60 * 60 * 1000);
       const abandonedSessions = await prisma.attendance.findMany({
         where: {
           checkOutTime: null,
           checkInTime: { lt: abandonedCutoff },
+        },
+        include: {
+          employee: { include: { shiftAssignments: { include: { shift: true } } } },
+          tenant: { select: { settings: true } }
         }
       });
 
       for (const session of abandonedSessions) {
+        const assignment = session.employee?.shiftAssignments?.[0];
+        let expectedHours = 9; // default 9 hours if no shift found
+        
+        if (assignment?.shift) {
+          const startParts = assignment.shift.startTime.split(':').map(Number);
+          const endParts = assignment.shift.endTime.split(':').map(Number);
+          
+          let startMin = startParts[0] * 60 + startParts[1];
+          let endMin = endParts[0] * 60 + endParts[1];
+          if (endMin < startMin) { // overnight shift
+             endMin += 24 * 60;
+          }
+          expectedHours = (endMin - startMin) / 60;
+        }
+
+        const calculatedCheckOutTime = new Date(session.checkInTime!.getTime() + expectedHours * 60 * 60 * 1000);
+        
+        const settings = (session.tenant?.settings || {}) as any;
+        const FULL_DAY_HOURS = settings.fullDayHours || 7;
+        const HALF_DAY_HOURS = settings.halfDayHours || 4;
+
+        let newStatus = 'ABSENT';
+        if (expectedHours >= FULL_DAY_HOURS) {
+          newStatus = 'PRESENT';
+        } else if (expectedHours >= HALF_DAY_HOURS) {
+          newStatus = 'HALF_DAY';
+        }
+
         await prisma.attendance.update({
           where: { id: session.id },
           data: {
-             status: 'ABSENT',
-             checkOutTime: new Date(session.checkInTime!.getTime() + 10 * 60 * 60 * 1000), // Force close 10 hours later
-             remarks: (session.remarks || '') + ' Auto-checkout. Abandoned session.',
+             status: newStatus as any,
+             checkOutTime: calculatedCheckOutTime,
+             workingHours: expectedHours,
+             totalTimerSec: expectedHours * 3600,
+             remarks: ((session.remarks ? session.remarks + ' ' : '') + 'System Auto-checkout due to missing manual checkout.').trim(),
              isManual: true 
           }
+        });
+
+        // Ensure underlying active session is closed
+        await prisma.attendanceSession.updateMany({
+           where: { attendanceId: session.id, checkOutTime: null },
+           data: { checkOutTime: calculatedCheckOutTime }
         });
       }
       

@@ -1638,7 +1638,7 @@ function AttendanceHistoryTab({ employeeId }: { employeeId: string }) {
           <table className="w-full">
             <thead>
               <tr className="border-b border-border">
-                {['Date', 'Day', 'Status', 'Check In', 'Check Out', 'Hours', 'Late', 'Location'].map(h => (
+                {['Date', 'Day', 'Status', 'Check In', 'Check Out', 'Hours', 'Late', 'Location', 'Remarks'].map(h => (
                   <th key={h} className="text-left px-4 py-3 text-xs font-medium text-text-muted uppercase whitespace-nowrap">{h}</th>
                 ))}
               </tr>
@@ -1647,7 +1647,7 @@ function AttendanceHistoryTab({ employeeId }: { employeeId: string }) {
               {loading ? (
                 Array.from({ length: 5 }).map((_, i) => (
                   <tr key={i} className="border-b border-border">
-                    {Array.from({ length: 8 }).map((_, j) => (
+                    {Array.from({ length: 9 }).map((_, j) => (
                       <td key={j} className="px-4 py-3">
                         <div className="h-4 bg-surface-lighter rounded animate-pulse w-16" />
                       </td>
@@ -1656,7 +1656,7 @@ function AttendanceHistoryTab({ employeeId }: { employeeId: string }) {
                 ))
               ) : records.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="text-center py-12 text-text-muted">
+                  <td colSpan={9} className="text-center py-12 text-text-muted">
                     No attendance records for this month
                   </td>
                 </tr>
@@ -1673,9 +1673,16 @@ function AttendanceHistoryTab({ employeeId }: { employeeId: string }) {
                     {new Date(att.date).toLocaleDateString('en', { weekday: 'short' })}
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap">
-                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold border ${statusColors[att.status] || 'bg-surface text-text-muted border-border'}`}>
-                      {att.status?.replace('_', ' ')}
-                    </span>
+                    <div className="flex flex-col items-start gap-1">
+                      <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold border ${statusColors[att.status] || 'bg-surface text-text-muted border-border'}`}>
+                        {att.status?.replace('_', ' ')}
+                      </span>
+                      {att.isManual && (
+                        <span className="text-[10px] bg-primary-500/10 text-primary-400 px-1.5 rounded" title="Manually Edited / System Override">
+                          Manual / System
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">
                     {att.checkInTime ? new Date(att.checkInTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : '—'}
@@ -1701,6 +1708,9 @@ function AttendanceHistoryTab({ employeeId }: { employeeId: string }) {
                     ) : (
                       <span className="text-text-muted text-xs">—</span>
                     )}
+                  </td>
+                  <td className="px-4 py-3 text-xs text-text-secondary max-w-[200px] truncate" title={att.remarks}>
+                    {att.remarks || '—'}
                   </td>
                 </tr>
               ))}
