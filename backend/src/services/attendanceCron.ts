@@ -61,8 +61,12 @@ export const startAttendanceCron = () => {
           checkInTime: { lt: abandonedCutoff },
         },
         include: {
-          employee: { include: { shiftAssignments: { include: { shift: true } } } },
-          tenant: { select: { settings: true } }
+          employee: { 
+            include: { 
+              shiftAssignments: { include: { shift: true } },
+              tenant: { select: { settings: true } }
+            } 
+          }
         }
       });
 
@@ -84,7 +88,7 @@ export const startAttendanceCron = () => {
 
         const calculatedCheckOutTime = new Date(session.checkInTime!.getTime() + expectedHours * 60 * 60 * 1000);
         
-        const settings = (session.tenant?.settings || {}) as any;
+        const settings = (session.employee?.tenant?.settings || {}) as any;
         const FULL_DAY_HOURS = settings.fullDayHours || 7;
         const HALF_DAY_HOURS = settings.halfDayHours || 4;
 
