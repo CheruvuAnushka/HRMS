@@ -30,6 +30,26 @@ async function main() {
   const tenantId = tenant.id;
   console.log(`Using Tenant ID: ${tenantId} (${tenant.name})`);
 
+  let defaultStructure = await prisma.salaryStructure.findFirst({
+    where: { tenantId: tenant.id, name: 'Standard Salary Structure' }
+  });
+  if (!defaultStructure) {
+    defaultStructure = await prisma.salaryStructure.create({
+      data: {
+        tenantId: tenant.id,
+        name: 'Standard Salary Structure',
+        description: 'Basic 50%, HRA 35%, Conveyance 15%',
+        components: [
+          { name: 'Basic', type: 'earning', calcType: 'percentage', value: 50 },
+          { name: 'HRA', type: 'earning', calcType: 'percentage', value: 35 },
+          { name: 'Conveyance', type: 'earning', calcType: 'percentage', value: 15 },
+          { name: 'PF', type: 'deduction', calcType: 'fixed', value: 0 },
+          { name: 'ESI', type: 'deduction', calcType: 'fixed', value: 0 }
+        ]
+      }
+    });
+  }
+
   for (const filePath of FILES) {
     const fullPath = path.resolve(__dirname, filePath);
     console.log(`\nProcessing file: ${fullPath}`);
@@ -137,6 +157,9 @@ async function main() {
     if (netSalaryIdx === -1) netSalaryIdx = getIdx('Gross Total For Payment');
 
     let count = 0;
+    let runTotalEarnings = 0;
+    let runTotalDeductions = 0;
+    let runTotalNetPay = 0;
 
     for (let i = subHeaderRowIdx + 1; i < rows.length; i++) {
       const row = rows[i];
@@ -189,6 +212,25 @@ async function main() {
         } else {
           console.log(`[SERVER] Skipping unknown employee ${empCode} - ${empName}`);
           continue;
+        }
+      }
+
+      const grossAmtRaw = parseFloat(row[grossIdx]) || 0;
+      
+      if (employee) {
+        const assignmentExists = await prisma.salaryStructureAssignment.findFirst({
+          where: { employeeId: employee.id, isActive: true }
+        });
+        if (!assignmentExists) {
+          await prisma.salaryStructureAssignment.create({
+            data: {
+              employeeId: employee.id,
+              salaryStructureId: defaultStructure.id,
+              baseSalary: encrypt(String(grossAmtRaw || 0)),
+              effectiveFrom: new Date(`${monthStr}-01`),
+              isActive: true
+            }
+          });
         }
       }
 
@@ -269,8 +311,22 @@ async function main() {
         });
       }
       count++;
+      runTotalEarnings += grossAmt;
+      runTotalDeductions += totDed;
+      runTotalNetPay += netAmt;
     }
     
+    // Update PayrollRun totals
+    await prisma.payrollRun.update({
+      where: { id: payrollRun.id },
+      data: {
+        employeeCount: count,
+        totalEarnings: encrypt(String(runTotalEarnings)),
+        totalDeductions: encrypt(String(runTotalDeductions)),
+        totalNetPay: encrypt(String(runTotalNetPay))
+      }
+    });
+
     console.log(`Processed ${count} salary slips for ${sheetName}`);
   }
 }
