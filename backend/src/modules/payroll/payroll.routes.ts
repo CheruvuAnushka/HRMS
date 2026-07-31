@@ -10,19 +10,11 @@ import { decrypt, decryptJson } from '../../utils/encryption';
 const router = Router();
 router.use(authenticate, loadPermissions);
 
-const safeDecrypt = (val: string | null) => {
-  if (!val) return '0';
-  try {
-    return decrypt(val);
-  } catch (e) {
-    return val;
-  }
-};
-
 // ─── SALARY STRUCTURES ────────────────────────────────────
 
 router.get('/structures', async (req, res) => {
   const pagination = parsePagination(req.query as any);
+  const isSuperHR = (req as any).permissions?.isSuperHR;
   const [structures, total] = await Promise.all([
     prisma.salaryStructure.findMany({
       where: { tenantId: req.user!.tenantId },
@@ -32,7 +24,12 @@ router.get('/structures', async (req, res) => {
     }),
     prisma.salaryStructure.count({ where: { tenantId: req.user!.tenantId } })
   ]);
-  sendPaginated(res, structures, total, pagination.page, pagination.pageSize);
+  
+  const parsedStructures = structures.map(s => {
+    return isSuperHR ? s : { ...s, components: [] };
+  });
+
+  sendPaginated(res, parsedStructures, total, pagination.page, pagination.pageSize);
 });
 
 router.post('/structures', requirePermission('salary:manage_structure'), async (req, res) => {
@@ -80,17 +77,24 @@ router.delete('/structures/:id', requirePermission('salary:manage_structure'), a
 
 // ─── SALARY ASSIGNMENTS (Employee Salaries) ───────────────
 
-router.get('/assignments', requirePermission('salary:view'), async (req, res) => {
+router.get('/assignments', async (req, res) => {
   const pagination = parsePagination(req.query as any);
   const where: any = { employee: { tenantId: req.user!.tenantId } };
 
   if (req.query.employeeId) where.employeeId = req.query.employeeId;
   
-  // If not HR/Admin, only view own salary
-  const isHR = (req as any).permissions?.isSuperHR || (req as any).permissions?.permissions?.includes('payroll:manage');
-  if (!isHR) {
-    const me = await prisma.employee.findUnique({ where: { userId: req.user!.userId } });
-    where.employeeId = me?.id;
+  // If not Super HR, only view own salary and reportees
+  const isSuperHR = (req as any).permissions?.isSuperHR;
+  let myEmployeeId: string | undefined;
+  let myReporteeIds: string[] = [];
+  
+  const me = await prisma.employee.findUnique({ 
+    where: { userId: req.user!.userId },
+    include: { directReports: { select: { id: true } } }
+  });
+  if (me) {
+    myEmployeeId = me.id;
+    myReporteeIds = me.directReports.map((r: any) => r.id);
   }
 
   const [data, total] = await Promise.all([
@@ -106,12 +110,25 @@ router.get('/assignments', requirePermission('salary:view'), async (req, res) =>
     }),
     prisma.salaryStructureAssignment.count({ where })
   ]);
-  const decryptedData = data.map(d => ({
-    ...d,
-    baseSalary: safeDecrypt(d.baseSalary)
-  }));
   
-  sendPaginated(res, decryptedData, total, pagination.page, pagination.pageSize);
+  const parsedData = data.map(assignment => {
+    let baseSalary = '0';
+    const canSee = isSuperHR || assignment.employeeId === myEmployeeId || myReporteeIds.includes(assignment.employeeId);
+
+    if (canSee) {
+      try {
+        baseSalary = decrypt(assignment.baseSalary || '');
+      } catch(e) {}
+    }
+    
+    return {
+      ...assignment,
+      baseSalary,
+      salaryStructure: canSee ? assignment.salaryStructure : { ...assignment.salaryStructure, components: [] }
+    };
+  });
+  
+  sendPaginated(res, parsedData, total, pagination.page, pagination.pageSize);
 });
 
 router.post('/assignments', requirePermission('payroll:manage'), async (req, res) => {
@@ -152,9 +169,9 @@ router.get('/runs', requirePermission('payroll:manage'), async (req, res) => {
 
   const decryptedRuns = runs.map(r => ({
     ...r,
-    totalEarnings: safeDecrypt(r.totalEarnings),
-    totalDeductions: safeDecrypt(r.totalDeductions),
-    totalNetPay: safeDecrypt(r.totalNetPay),
+    totalEarnings: r.totalEarnings ? decrypt(r.totalEarnings) : '0',
+    totalDeductions: r.totalDeductions ? decrypt(r.totalDeductions) : '0',
+    totalNetPay: r.totalNetPay ? decrypt(r.totalNetPay) : '0',
   }));
 
   sendPaginated(res, decryptedRuns, total, pagination.page, pagination.pageSize);
@@ -179,11 +196,18 @@ router.get('/slips', async (req, res) => {
   if (req.query.employeeId) where.employeeId = req.query.employeeId;
   if (req.query.month) where.month = req.query.month;
 
-  // Filter for employee if not HR
-  const isHR = (req as any).permissions?.isSuperHR || (req as any).permissions?.permissions?.includes('payroll:manage');
-  if (!isHR) {
-    const me = await prisma.employee.findUnique({ where: { userId: req.user!.userId } });
-    where.employeeId = me?.id;
+  // Filter for employee if not Super HR
+  const isSuperHR = (req as any).permissions?.isSuperHR;
+  let myEmployeeId: string | undefined;
+  let myReporteeIds: string[] = [];
+  
+  const me = await prisma.employee.findUnique({ 
+    where: { userId: req.user!.userId },
+    include: { directReports: { select: { id: true } } }
+  });
+  if (me) {
+    myEmployeeId = me.id;
+    myReporteeIds = me.directReports.map((r: any) => r.id);
   }
 
   const [data, total] = await Promise.all([
@@ -199,20 +223,35 @@ router.get('/slips', async (req, res) => {
     prisma.salarySlip.count({ where })
   ]);
 
-  // Parse JSONs
+  // Parse JSONs and Decrypt
   const parsed = data.map(s => {
     let earnings = {};
     let deductions = {};
-    try { earnings = JSON.parse(safeDecrypt(s.earnings)); } catch(e) {}
-    try { deductions = JSON.parse(safeDecrypt(s.deductions)); } catch(e) {}
+    let metadata = {};
+    let grossSalary = '0';
+    let netSalary = '0';
+    let totalDeductions = '0';
+    
+    const canSee = isSuperHR || s.employeeId === myEmployeeId || myReporteeIds.includes(s.employeeId);
+
+    try { metadata = s.metadata ? decryptJson(s.metadata) : {}; } catch(e) {}
+    
+    if (canSee) {
+      try { earnings = decryptJson(s.earnings || ''); } catch(e) {}
+      try { deductions = decryptJson(s.deductions || ''); } catch(e) {}
+      try { grossSalary = decrypt(s.grossSalary || ''); } catch(e) {}
+      try { netSalary = decrypt(s.netSalary || ''); } catch(e) {}
+      try { totalDeductions = decrypt(s.totalDeductions || ''); } catch(e) {}
+    }
 
     return {
       ...s,
       earnings,
       deductions,
-      grossSalary: safeDecrypt(s.grossSalary),
-      totalDeductions: safeDecrypt(s.totalDeductions),
-      netSalary: safeDecrypt(s.netSalary),
+      metadata,
+      grossSalary,
+      netSalary,
+      totalDeductions
     };
   });
 
