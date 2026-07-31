@@ -6,7 +6,11 @@ const IV_LENGTH = 16;
 const AUTH_TAG_LENGTH = 16;
 
 function getKey(): Buffer {
-  return Buffer.from(env.ENCRYPTION_KEY, 'hex');
+  let buf = Buffer.from(env.ENCRYPTION_KEY, 'hex');
+  if (buf.length !== 32) {
+    buf = Buffer.from(env.ENCRYPTION_KEY, 'utf8');
+  }
+  return buf;
 }
 
 /** Encrypt a string value using AES-256-GCM */
