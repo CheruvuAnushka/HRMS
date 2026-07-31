@@ -13,11 +13,17 @@ router.use(authenticate, loadPermissions);
 // ─── SALARY STRUCTURES ────────────────────────────────────
 
 router.get('/structures', async (req, res) => {
-  const structures = await prisma.salaryStructure.findMany({
-    where: { tenantId: req.user!.tenantId },
-    orderBy: { createdAt: 'desc' }
-  });
-  sendSuccess(res, structures);
+  const pagination = parsePagination(req.query as any);
+  const [structures, total] = await Promise.all([
+    prisma.salaryStructure.findMany({
+      where: { tenantId: req.user!.tenantId },
+      orderBy: { createdAt: 'desc' },
+      skip: pagination.skip,
+      take: pagination.take
+    }),
+    prisma.salaryStructure.count({ where: { tenantId: req.user!.tenantId } })
+  ]);
+  sendPaginated(res, structures, total, pagination.page, pagination.pageSize);
 });
 
 router.post('/structures', requirePermission('salary:manage_structure'), async (req, res) => {
@@ -119,11 +125,26 @@ router.post('/assignments', requirePermission('payroll:manage'), async (req, res
 // ─── PAYROLL RUNS ─────────────────────────────────────────
 
 router.get('/runs', requirePermission('payroll:manage'), async (req, res) => {
-  const runs = await prisma.payrollRun.findMany({
-    where: { tenantId: req.user!.tenantId },
-    orderBy: { month: 'desc' }
-  });
-  sendSuccess(res, runs);
+  const pagination = parsePagination(req.query as any);
+  
+  const [runs, total] = await Promise.all([
+    prisma.payrollRun.findMany({
+      where: { tenantId: req.user!.tenantId },
+      orderBy: { month: 'desc' },
+      skip: pagination.skip,
+      take: pagination.take
+    }),
+    prisma.payrollRun.count({ where: { tenantId: req.user!.tenantId } })
+  ]);
+
+  const decryptedRuns = runs.map(r => ({
+    ...r,
+    totalEarnings: r.totalEarnings ? decrypt(r.totalEarnings) : '0',
+    totalDeductions: r.totalDeductions ? decrypt(r.totalDeductions) : '0',
+    totalNetPay: r.totalNetPay ? decrypt(r.totalNetPay) : '0',
+  }));
+
+  sendPaginated(res, decryptedRuns, total, pagination.page, pagination.pageSize);
 });
 
 router.post('/runs/process', requirePermission('salary:process'), async (req, res) => {

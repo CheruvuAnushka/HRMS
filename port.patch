@@ -1,0 +1,227 @@
+diff --git a/HRMS-Backend/src/modules/payroll/payroll.routes.ts b/HRMS-Backend/src/modules/payroll/payroll.routes.ts
+index 7465dcf..77d14b4 100644
+--- a/HRMS-Backend/src/modules/payroll/payroll.routes.ts
++++ b/HRMS-Backend/src/modules/payroll/payroll.routes.ts
+@@ -13,11 +13,17 @@ router.use(authenticate, loadPermissions);
+ // ─── SALARY STRUCTURES ────────────────────────────────────
+ 
+ router.get('/structures', async (req, res) => {
+-  const structures = await prisma.salaryStructure.findMany({
+-    where: { tenantId: req.user!.tenantId },
+-    orderBy: { createdAt: 'desc' }
+-  });
+-  sendSuccess(res, structures);
++  const pagination = parsePagination(req.query as any);
++  const [structures, total] = await Promise.all([
++    prisma.salaryStructure.findMany({
++      where: { tenantId: req.user!.tenantId },
++      orderBy: { createdAt: 'desc' },
++      skip: pagination.skip,
++      take: pagination.take
++    }),
++    prisma.salaryStructure.count({ where: { tenantId: req.user!.tenantId } })
++  ]);
++  sendPaginated(res, structures, total, pagination.page, pagination.pageSize);
+ });
+ 
+ router.post('/structures', requirePermission('salary:manage_structure'), async (req, res) => {
+@@ -131,11 +137,26 @@ router.post('/assignments', requirePermission('payroll:manage'), async (req, res
+ // ─── PAYROLL RUNS ─────────────────────────────────────────
+ 
+ router.get('/runs', requirePermission('payroll:manage'), async (req, res) => {
+-  const runs = await prisma.payrollRun.findMany({
+-    where: { tenantId: req.user!.tenantId },
+-    orderBy: { month: 'desc' }
+-  });
+-  sendSuccess(res, runs);
++  const pagination = parsePagination(req.query as any);
++  
++  const [runs, total] = await Promise.all([
++    prisma.payrollRun.findMany({
++      where: { tenantId: req.user!.tenantId },
++      orderBy: { month: 'desc' },
++      skip: pagination.skip,
++      take: pagination.take
++    }),
++    prisma.payrollRun.count({ where: { tenantId: req.user!.tenantId } })
++  ]);
++
++  const decryptedRuns = runs.map(r => ({
++    ...r,
++    totalEarnings: r.totalEarnings ? decrypt(r.totalEarnings) : '0',
++    totalDeductions: r.totalDeductions ? decrypt(r.totalDeductions) : '0',
++    totalNetPay: r.totalNetPay ? decrypt(r.totalNetPay) : '0',
++  }));
++
++  sendPaginated(res, decryptedRuns, total, pagination.page, pagination.pageSize);
+ });
+ 
+ router.post('/runs/process', requirePermission('salary:process'), async (req, res) => {
+diff --git a/HRMS-WEB/src/components/common/Pagination.tsx b/HRMS-WEB/src/components/common/Pagination.tsx
+new file mode 100644
+index 0000000..4f44bcd
+--- /dev/null
++++ b/HRMS-WEB/src/components/common/Pagination.tsx
+@@ -0,0 +1,67 @@
++import { ChevronLeft, ChevronRight } from 'lucide-react';
++
++interface PaginationProps {
++  currentPage: number;
++  totalPages: number;
++  onPageChange: (page: number) => void;
++  totalItems?: number;
++}
++
++export function Pagination({ currentPage, totalPages, onPageChange, totalItems }: PaginationProps) {
++  if (totalPages <= 1) return null;
++
++  return (
++    <div className="flex items-center justify-between px-4 py-3 bg-surface-card border border-border mt-4 rounded-xl print:hidden">
++      <div className="flex flex-1 justify-between sm:hidden">
++        <button
++          onClick={() => onPageChange(currentPage - 1)}
++          disabled={currentPage === 1}
++          className="relative inline-flex items-center rounded-md border border-border bg-surface px-4 py-2 text-sm font-medium hover:bg-surface-hover disabled:opacity-50"
++        >
++          Previous
++        </button>
++        <button
++          onClick={() => onPageChange(currentPage + 1)}
++          disabled={currentPage === totalPages}
++          className="relative ml-3 inline-flex items-center rounded-md border border-border bg-surface px-4 py-2 text-sm font-medium hover:bg-surface-hover disabled:opacity-50"
++        >
++          Next
++        </button>
++      </div>
++      <div className="hidden sm:flex sm:flex-1 sm:items-center sm:justify-between">
++        <div>
++          <p className="text-sm text-text-muted">
++            {totalItems !== undefined ? (
++              <>Total <span className="font-medium text-text-primary">{totalItems}</span> results</>
++            ) : (
++              <>Page <span className="font-medium text-text-primary">{currentPage}</span> of <span className="font-medium text-text-primary">{totalPages}</span></>
++            )}
++          </p>
++        </div>
++        <div>
++          <nav className="isolate inline-flex -space-x-px rounded-md shadow-sm" aria-label="Pagination">
++            <button
++              onClick={() => onPageChange(currentPage - 1)}
++              disabled={currentPage === 1}
++              className="relative inline-flex items-center rounded-l-md px-2 py-2 text-text-muted ring-1 ring-inset ring-border hover:bg-surface-hover focus:z-20 focus:outline-offset-0 disabled:opacity-50"
++            >
++              <span className="sr-only">Previous</span>
++              <ChevronLeft className="h-5 w-5" aria-hidden="true" />
++            </button>
++            <span className="relative inline-flex items-center px-4 py-2 text-sm font-semibold text-text-primary ring-1 ring-inset ring-border focus:outline-offset-0">
++              {currentPage} / {totalPages}
++            </span>
++            <button
++              onClick={() => onPageChange(currentPage + 1)}
++              disabled={currentPage === totalPages}
++              className="relative inline-flex items-center rounded-r-md px-2 py-2 text-text-muted ring-1 ring-inset ring-border hover:bg-surface-hover focus:z-20 focus:outline-offset-0 disabled:opacity-50"
++            >
++              <span className="sr-only">Next</span>
++              <ChevronRight className="h-5 w-5" aria-hidden="true" />
++            </button>
++          </nav>
++        </div>
++      </div>
++    </div>
++  );
++}
+diff --git a/HRMS-WEB/src/pages/payroll/SalaryPage.tsx b/HRMS-WEB/src/pages/payroll/SalaryPage.tsx
+index b48e518..61b76fb 100644
+--- a/HRMS-WEB/src/pages/payroll/SalaryPage.tsx
++++ b/HRMS-WEB/src/pages/payroll/SalaryPage.tsx
+@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
+ import api from '../../services/api';
+ import { useAuthStore } from '../../stores/authStore';
+ import { Wallet, Settings, Play, History, Eye, Plus, Trash2, Edit2, Shield } from 'lucide-react';
++import { Pagination } from '../../components/common/Pagination';
+ 
+ export default function SalaryPage() {
+   const { hasPermission } = useAuthStore();
+@@ -22,23 +23,43 @@ export default function SalaryPage() {
+   const [slips, setSlips] = useState<any[]>([]);
+   const [structures, setStructures] = useState<any[]>([]);
+ 
++  // Pagination state
++  const [currentPage, setCurrentPage] = useState(1);
++  const [totalPages, setTotalPages] = useState(1);
++  const [totalItems, setTotalItems] = useState(0);
++
++  // Reset page when tab or month changes
++  useEffect(() => {
++    setCurrentPage(1);
++  }, [tab, selectedMonth]);
++
+   const fetchData = async () => {
+     setLoading(true);
+     try {
++      const pageSize = 15;
++      const params: any = { page: currentPage, pageSize };
++      if (selectedMonth) params.month = selectedMonth;
++
+       if (tab === 'runs' && canManagePayroll) {
+-        const { data } = await api.get('/payroll/runs');
++        const { data } = await api.get('/payroll/runs', { params });
+         setRuns(data.data);
++        setTotalPages(data.meta?.totalPages || 1);
++        setTotalItems(data.meta?.total || 0);
+       } else if (tab === 'assignments' && canManagePayroll) {
+-        const { data } = await api.get('/payroll/assignments?pageSize=100');
++        const { data } = await api.get('/payroll/assignments', { params });
+         setAssignments(data.data);
++        setTotalPages(data.meta?.totalPages || 1);
++        setTotalItems(data.meta?.total || 0);
+       } else if (tab === 'structures' && canManageStructure) {
+-        const { data } = await api.get('/payroll/structures');
++        const { data } = await api.get('/payroll/structures', { params });
+         setStructures(data.data);
++        setTotalPages(data.meta?.totalPages || 1);
++        setTotalItems(data.meta?.total || 0);
+       } else if (tab === 'slips') {
+-        const params: any = { pageSize: 5000 };
+-        if (selectedMonth) params.month = selectedMonth;
+         const { data } = await api.get('/payroll/slips', { params });
+         setSlips(data.data);
++        setTotalPages(data.meta?.totalPages || 1);
++        setTotalItems(data.meta?.total || 0);
+       }
+     } catch (err) {
+       console.error(err);
+@@ -46,7 +67,7 @@ export default function SalaryPage() {
+     setLoading(false);
+   };
+ 
+-  useEffect(() => { fetchData(); }, [tab, selectedMonth]);
++  useEffect(() => { fetchData(); }, [tab, selectedMonth, currentPage]);
+ 
+   const handleProcessPayroll = async () => {
+     if (!processMonth) return;
+@@ -96,6 +117,15 @@ export default function SalaryPage() {
+             {tab === 'assignments' && <div className="print:hidden"><AssignmentsView assignments={assignments} /></div>}
+             {tab === 'structures' && <div className="print:hidden"><StructuresView structures={structures} onRefresh={fetchData} /></div>}
+             {tab === 'slips' && <SlipsView slips={slips} selectedMonth={selectedMonth} onMonthChange={setSelectedMonth} />}
++
++            {!loading && totalPages > 1 && (
++              <Pagination
++                currentPage={currentPage}
++                totalPages={totalPages}
++                totalItems={totalItems}
++                onPageChange={setCurrentPage}
++              />
++            )}
+           </>
+         )}
+       </div>
+@@ -334,7 +364,7 @@ function SalarySlipModal({ slip, onClose }: { slip: any, onClose: () => void })
+               </div>
+               <div className="flex border-b border-black">
+                 <div className="w-2/3 p-1.5 border-r border-black font-semibold">Total Working Days</div>
+-                <div className="w-1/3 p-1.5 font-bold">{metadata?.totalDays || 0}</div>
++                <div className="w-1/3 p-1.5 font-bold">{metadata?.monthsDays || metadata?.totalDays || 0}</div>
+               </div>
+               <div className="flex">
+                 <div className="w-2/3 p-1.5 border-r border-black font-semibold">Number of Working Days Attended</div>

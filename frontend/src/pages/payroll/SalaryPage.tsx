@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import api from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
 import { Wallet, Settings, Play, History, Eye, Plus, Trash2, Edit2, Shield } from 'lucide-react';
+import { Pagination } from '../../components/common/Pagination';
 
 export default function SalaryPage() {
   const { hasPermission } = useAuthStore();
@@ -22,23 +23,43 @@ export default function SalaryPage() {
   const [slips, setSlips] = useState<any[]>([]);
   const [structures, setStructures] = useState<any[]>([]);
 
+  // Pagination state
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalItems, setTotalItems] = useState(0);
+
+  // Reset page when tab or month changes
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [tab, selectedMonth]);
+
   const fetchData = async () => {
     setLoading(true);
     try {
+      const pageSize = 15;
+      const params: any = { page: currentPage, pageSize };
+      if (selectedMonth) params.month = selectedMonth;
+
       if (tab === 'runs' && canManagePayroll) {
-        const { data } = await api.get('/payroll/runs');
+        const { data } = await api.get('/payroll/runs', { params });
         setRuns(data.data);
+        setTotalPages(data.meta?.totalPages || 1);
+        setTotalItems(data.meta?.total || 0);
       } else if (tab === 'assignments' && canManagePayroll) {
-        const { data } = await api.get('/payroll/assignments?pageSize=100');
+        const { data } = await api.get('/payroll/assignments', { params });
         setAssignments(data.data);
+        setTotalPages(data.meta?.totalPages || 1);
+        setTotalItems(data.meta?.total || 0);
       } else if (tab === 'structures' && canManageStructure) {
-        const { data } = await api.get('/payroll/structures');
+        const { data } = await api.get('/payroll/structures', { params });
         setStructures(data.data);
+        setTotalPages(data.meta?.totalPages || 1);
+        setTotalItems(data.meta?.total || 0);
       } else if (tab === 'slips') {
-        const params: any = { pageSize: 5000 };
-        if (selectedMonth) params.month = selectedMonth;
         const { data } = await api.get('/payroll/slips', { params });
         setSlips(data.data);
+        setTotalPages(data.meta?.totalPages || 1);
+        setTotalItems(data.meta?.total || 0);
       }
     } catch (err) {
       console.error(err);
@@ -46,7 +67,7 @@ export default function SalaryPage() {
     setLoading(false);
   };
 
-  useEffect(() => { fetchData(); }, [tab, selectedMonth]);
+  useEffect(() => { fetchData(); }, [tab, selectedMonth, currentPage]);
 
   const handleProcessPayroll = async () => {
     if (!processMonth) return;
@@ -96,6 +117,15 @@ export default function SalaryPage() {
             {tab === 'assignments' && <div className="print:hidden"><AssignmentsView assignments={assignments} /></div>}
             {tab === 'structures' && <div className="print:hidden"><StructuresView structures={structures} onRefresh={fetchData} /></div>}
             {tab === 'slips' && <SlipsView slips={slips} selectedMonth={selectedMonth} onMonthChange={setSelectedMonth} />}
+
+            {!loading && totalPages > 1 && (
+              <Pagination
+                currentPage={currentPage}
+                totalPages={totalPages}
+                totalItems={totalItems}
+                onPageChange={setCurrentPage}
+              />
+            )}
           </>
         )}
       </div>
@@ -331,7 +361,7 @@ function SalarySlipModal({ slip, onClose }: { slip: any, onClose: () => void }) 
               </div>
               <div className="flex border-b border-black">
                 <div className="w-2/3 p-1.5 border-r border-black font-semibold">Total Working Days</div>
-                <div className="w-1/3 p-1.5 font-bold">{metadata?.totalDays || 0}</div>
+                <div className="w-1/3 p-1.5 font-bold">{metadata?.monthsDays || metadata?.totalDays || 0}</div>
               </div>
               <div className="flex">
                 <div className="w-2/3 p-1.5 border-r border-black font-semibold">Number of Working Days Attended</div>
