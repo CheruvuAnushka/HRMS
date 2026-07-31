@@ -228,8 +228,9 @@ function AssignmentsView({ assignments }: { assignments: any[] }) {
   if (assignments.length === 0) return <EmptyState icon={Settings} text="No salary assignments found. Seed the database first." />;
   return (
     <div className="bg-surface-card border border-border rounded-xl overflow-hidden">
-      <table className="w-full text-left">
-        <thead className="bg-surface-light border-b border-border text-xs text-text-muted uppercase">
+      <div className="overflow-x-auto">
+        <table className="w-full text-left whitespace-nowrap">
+          <thead className="bg-surface-light border-b border-border text-xs text-text-muted uppercase">
           <tr>
             <th className="px-4 py-3">Employee</th>
             <th className="px-4 py-3">Structure</th>
@@ -251,6 +252,7 @@ function AssignmentsView({ assignments }: { assignments: any[] }) {
           ))}
         </tbody>
       </table>
+      </div>
     </div>
   );
 }
@@ -271,8 +273,9 @@ function SlipsView({ slips, selectedMonth, onMonthChange }: { slips: any[], sele
 
       {slips.length === 0 ? <div className="print:hidden"><EmptyState icon={History} text="No salary slips found." /></div> : (
       <div className="bg-surface-card border border-border rounded-xl overflow-hidden print:hidden">
-        <table className="w-full text-left">
-          <thead className="bg-surface-light border-b border-border text-xs text-text-muted uppercase">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left whitespace-nowrap">
+            <thead className="bg-surface-light border-b border-border text-xs text-text-muted uppercase">
             <tr>
               <th className="px-4 py-3">Month</th>
               <th className="px-4 py-3">Employee</th>
@@ -299,6 +302,7 @@ function SlipsView({ slips, selectedMonth, onMonthChange }: { slips: any[], sele
             ))}
           </tbody>
         </table>
+        </div>
       </div>
       )}
 
