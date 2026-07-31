@@ -10,6 +10,15 @@ import { decrypt, decryptJson } from '../../utils/encryption';
 const router = Router();
 router.use(authenticate, loadPermissions);
 
+const safeDecrypt = (val: string | null) => {
+  if (!val) return '0';
+  try {
+    return decrypt(val);
+  } catch (e) {
+    return val;
+  }
+};
+
 // ─── SALARY STRUCTURES ────────────────────────────────────
 
 router.get('/structures', async (req, res) => {
@@ -97,8 +106,12 @@ router.get('/assignments', requirePermission('salary:view'), async (req, res) =>
     }),
     prisma.salaryStructureAssignment.count({ where })
   ]);
+  const decryptedData = data.map(d => ({
+    ...d,
+    baseSalary: safeDecrypt(d.baseSalary)
+  }));
   
-  sendPaginated(res, data, total, pagination.page, pagination.pageSize);
+  sendPaginated(res, decryptedData, total, pagination.page, pagination.pageSize);
 });
 
 router.post('/assignments', requirePermission('payroll:manage'), async (req, res) => {
@@ -139,9 +152,9 @@ router.get('/runs', requirePermission('payroll:manage'), async (req, res) => {
 
   const decryptedRuns = runs.map(r => ({
     ...r,
-    totalEarnings: r.totalEarnings ? decrypt(r.totalEarnings) : '0',
-    totalDeductions: r.totalDeductions ? decrypt(r.totalDeductions) : '0',
-    totalNetPay: r.totalNetPay ? decrypt(r.totalNetPay) : '0',
+    totalEarnings: safeDecrypt(r.totalEarnings),
+    totalDeductions: safeDecrypt(r.totalDeductions),
+    totalNetPay: safeDecrypt(r.totalNetPay),
   }));
 
   sendPaginated(res, decryptedRuns, total, pagination.page, pagination.pageSize);
@@ -190,13 +203,16 @@ router.get('/slips', async (req, res) => {
   const parsed = data.map(s => {
     let earnings = {};
     let deductions = {};
-    try { earnings = JSON.parse(s.earnings || '{}'); } catch(e) {}
-    try { deductions = JSON.parse(s.deductions || '{}'); } catch(e) {}
+    try { earnings = JSON.parse(safeDecrypt(s.earnings)); } catch(e) {}
+    try { deductions = JSON.parse(safeDecrypt(s.deductions)); } catch(e) {}
 
     return {
       ...s,
       earnings,
-      deductions
+      deductions,
+      grossSalary: safeDecrypt(s.grossSalary),
+      totalDeductions: safeDecrypt(s.totalDeductions),
+      netSalary: safeDecrypt(s.netSalary),
     };
   });
 
