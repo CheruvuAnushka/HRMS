@@ -12,6 +12,14 @@ import { validateApprovalPermissions } from '../../utils/approval';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 const router = Router();
+
+const getISTDateMidnight = () => {
+  const now = new Date();
+  const istTime = new Date(now.toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+  const todayStr = `${istTime.getFullYear()}-${String(istTime.getMonth() + 1).padStart(2, '0')}-${String(istTime.getDate()).padStart(2, '0')}`;
+  return new Date(todayStr + "T00:00:00Z");
+};
+
 router.use(authenticate, loadPermissions);
 
 // ─── SHIFTS ──────────────────────────────────
@@ -98,9 +106,7 @@ router.post('/check-in', upload.single('selfie'), async (req, res) => {
   });
   if (!employee) return res.status(400).json({ success: false, message: 'No employee record found' });
 
-  const now = new Date();
-  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  const today = new Date(todayStr); // Forces midnight UTC so Prisma saves the correct date
+  const today = getISTDateMidnight();
 
   // Removed strict pre-shift check-in boundaries to allow flexible 24-hour checkins
 
@@ -156,9 +162,14 @@ router.post('/check-in', upload.single('selfie'), async (req, res) => {
       totalTimerSec: 0,
     },
     update: {
-      // Just clear checkOutTime to mark the overall attendance as active again
       checkOutTime: null,
-      // We don't overwrite the original checkInTime anymore!
+      status: 'PRESENT',
+      ...(existing?.checkInTime ? {} : {
+        checkInTime: new Date(),
+        checkInLat: req.body.latitude ? parseFloat(req.body.latitude) : undefined,
+        checkInLng: req.body.longitude ? parseFloat(req.body.longitude) : undefined,
+        checkInImage: imagePath,
+      }),
     },
   });
 
@@ -187,9 +198,7 @@ router.post('/check-out', upload.single('selfie'), async (req, res) => {
   });
   if (!employee) return res.status(400).json({ success: false, message: 'No employee record found' });
 
-  const now = new Date();
-  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  const today = new Date(todayStr); // Forces midnight UTC so Prisma saves the correct date
+  const today = getISTDateMidnight();
 
   // To support overnight checkouts, find the latest active session across dates
   const existing = await prisma.attendance.findFirst({
@@ -328,10 +337,12 @@ router.get('/', async (req, res) => {
   }
 
   if (req.query.status === 'NOT_CHECKED_IN' || req.query.status === 'ON_LEAVE') {
-    const now = new Date();
-    const localDateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    const targetDateStr = req.query.date as string || localDateStr;
-    const targetDate = new Date(targetDateStr);
+    let targetDate: Date;
+    if (req.query.date) {
+      targetDate = new Date(req.query.date as string);
+    } else {
+      targetDate = getISTDateMidnight();
+    }
     
     const records = await prisma.attendance.findMany({ where: { tenantId: req.user!.tenantId, date: targetDate }, select: { employeeId: true } });
     const employeesWithRecords = new Set(records.map(a => a.employeeId));

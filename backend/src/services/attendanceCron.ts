@@ -2,12 +2,14 @@ import prisma from '../config/database';
 import cron from 'node-cron';
 
 export const startAttendanceCron = () => {
-  // Run daily at 11:59:59 PM
+  // Run daily at 11:59:59 PM IST
   cron.schedule('59 59 23 * * *', async () => {
     try {
       console.log('Running End of Day Attendance Cron Task...');
       const now = new Date();
-      const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+      const istTime = new Date(now.toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+      const todayStr = `${istTime.getFullYear()}-${String(istTime.getMonth() + 1).padStart(2, '0')}-${String(istTime.getDate()).padStart(2, '0')}`;
+      const today = new Date(todayStr + "T00:00:00Z");
 
       // Get all active employees with their current shift
       const employees = await prisma.employee.findMany({
@@ -122,5 +124,5 @@ export const startAttendanceCron = () => {
     } catch (error) {
       console.error('Error during EOD Attendance Cron:', error);
     }
-  });
+  }, { timezone: "Asia/Kolkata" });
 };

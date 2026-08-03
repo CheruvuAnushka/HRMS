@@ -46,7 +46,7 @@ const createLogSchema = z.object({
 });
 
 const approveLogSchema = z.object({
-  status: z.enum(['COMPLETED', 'REJECTED']),
+  status: z.enum(['MANAGER_APPROVED', 'APPROVED', 'REJECTED']),
   rejectionReason: z.string().optional(),
 });
 
@@ -176,7 +176,7 @@ router.put('/:id/status', validate(approveLogSchema), async (req, res) => {
       workflowStatus: status,
       rejectionReason: status === 'REJECTED' ? rejectionReason : null,
       approvedBy: currentUserEmployee?.id || req.user!.userId,
-      approvedAt: status === 'COMPLETED' ? new Date() : null
+      approvedAt: status === 'APPROVED' ? new Date() : null
     }
   });
 

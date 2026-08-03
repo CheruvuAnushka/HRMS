@@ -39,13 +39,19 @@ router.get('/stats', async (req, res) => {
     const avgDailyAttendance = Math.round(present / uniqueDays);
 
     // Target Date Attendance
+    const getISTDateMidnight = () => {
+      const istTime = new Date(now.toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+      const todayStr = `${istTime.getFullYear()}-${String(istTime.getMonth() + 1).padStart(2, '0')}-${String(istTime.getDate()).padStart(2, '0')}`;
+      return new Date(todayStr + "T00:00:00Z");
+    };
+
     const attendanceDateStr = req.query.attendanceDate as string;
-    let targetDate = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+    let targetDate = getISTDateMidnight();
     
     if (attendanceDateStr) {
       const parts = attendanceDateStr.split('-');
       if (parts.length === 3) {
-        targetDate = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])));
+        targetDate = new Date(`${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}T00:00:00Z`);
       }
     }
 

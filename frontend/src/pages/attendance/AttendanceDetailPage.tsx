@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../../services/api';
 import { ArrowLeft, Clock, MapPin, Timer, User, Camera } from 'lucide-react';
+import { getImageUrl } from '../../utils/getImageUrl';
 
 export default function AttendanceDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -95,13 +96,13 @@ export default function AttendanceDetailPage() {
               {record.checkInImage && (
                 <div>
                   <p className="text-xs text-text-muted mb-1">Check In</p>
-                  <img src={`/uploads/${record.checkInImage}`} alt="Check In" className="w-full h-32 object-cover rounded-lg border border-border" />
+                  <img src={getImageUrl(record.checkInImage)} alt="Check In" className="w-full h-32 object-cover rounded-lg border border-border" />
                 </div>
               )}
               {record.checkOutImage && (
                 <div>
                   <p className="text-xs text-text-muted mb-1">Check Out</p>
-                  <img src={`/uploads/${record.checkOutImage}`} alt="Check Out" className="w-full h-32 object-cover rounded-lg border border-border" />
+                  <img src={getImageUrl(record.checkOutImage)} alt="Check Out" className="w-full h-32 object-cover rounded-lg border border-border" />
                 </div>
               )}
             </div>
