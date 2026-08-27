@@ -79,10 +79,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     try {
       const { data } = await api.get('/auth/me');
       set({ user: data.data, isAuthenticated: true, isLoading: false });
-    } catch {
-      localStorage.removeItem('accessToken');
-      localStorage.removeItem('refreshToken');
-      set({ user: null, isAuthenticated: false, isLoading: false });
+    } catch (error: any) {
+      if (error.response && (error.response.status === 401 || error.response.status === 400)) {
+        localStorage.removeItem('accessToken');
+        localStorage.removeItem('refreshToken');
+        set({ user: null, isAuthenticated: false, isLoading: false });
+      } else {
+        // Just stop loading but retain authenticated state
+        set({ isLoading: false });
+      }
     }
   },
 

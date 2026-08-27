@@ -56,11 +56,22 @@ export const startAttendanceCron = () => {
       }
 
       // 2. Clean up abandoned sessions (checked in > 14 hours ago, never checked out)
-      const abandonedCutoff = new Date(Date.now() - 14 * 60 * 60 * 1000);
+      // This is now moved to an hourly cron below, but we can leave a safety net here or just remove it from EOD cron.
+      
+      console.log('EOD Attendance Cron completed successfully.');
+    } catch (error) {
+      console.error('Error during EOD Attendance Cron:', error);
+    }
+  }, { timezone: "Asia/Kolkata" });
+
+  // Run abandoned session cleanup every hour
+  cron.schedule('0 * * * *', async () => {
+    try {
+      console.log('Running Hourly Abandoned Session Cleanup...');
       const abandonedSessions = await prisma.attendance.findMany({
         where: {
           checkOutTime: null,
-          checkInTime: { lt: abandonedCutoff },
+          checkInTime: { not: null },
         },
         include: {
           employee: { 
@@ -88,41 +99,47 @@ export const startAttendanceCron = () => {
           expectedHours = (endMin - startMin) / 60;
         }
 
-        const calculatedCheckOutTime = new Date(session.checkInTime!.getTime() + expectedHours * 60 * 60 * 1000);
-        
-        const settings = (session.employee?.tenant?.settings || {}) as any;
-        const FULL_DAY_HOURS = settings.fullDayHours || 7;
-        const HALF_DAY_HOURS = settings.halfDayHours || 4;
+        const maxAllowedHours = expectedHours + 2; // 2 hours grace period before auto-checkout
+        const sessionActiveHours = (Date.now() - session.checkInTime!.getTime()) / (1000 * 60 * 60);
 
-        let newStatus = 'ABSENT';
-        if (expectedHours >= FULL_DAY_HOURS) {
-          newStatus = 'PRESENT';
-        } else if (expectedHours >= HALF_DAY_HOURS) {
-          newStatus = 'HALF_DAY';
-        }
+        if (sessionActiveHours > maxAllowedHours) {
+          const calculatedCheckOutTime = new Date(session.checkInTime!.getTime() + expectedHours * 60 * 60 * 1000);
+          
+          const settings = (session.employee?.tenant?.settings || {}) as any;
+          const FULL_DAY_HOURS = settings.fullDayHours || 7;
+          const HALF_DAY_HOURS = settings.halfDayHours || 4;
 
-        await prisma.attendance.update({
-          where: { id: session.id },
-          data: {
-             status: newStatus as any,
-             checkOutTime: calculatedCheckOutTime,
-             workingHours: expectedHours,
-             totalTimerSec: expectedHours * 3600,
-             remarks: ((session.remarks ? session.remarks + ' ' : '') + 'System Auto-checkout due to missing manual checkout.').trim(),
-             isManual: true 
+          let newStatus = 'ABSENT';
+          if (expectedHours >= FULL_DAY_HOURS) {
+            newStatus = 'PRESENT';
+          } else if (expectedHours >= HALF_DAY_HOURS) {
+            newStatus = 'HALF_DAY';
           }
-        });
 
-        // Ensure underlying active session is closed
-        await prisma.attendanceSession.updateMany({
-           where: { attendanceId: session.id, checkOutTime: null },
-           data: { checkOutTime: calculatedCheckOutTime }
-        });
+          await prisma.attendance.update({
+            where: { id: session.id },
+            data: {
+               status: newStatus as any,
+               checkOutTime: calculatedCheckOutTime,
+               workingHours: expectedHours,
+               totalTimerSec: expectedHours * 3600,
+               remarks: ((session.remarks ? session.remarks + ' ' : '') + 'System Auto-checkout due to missing manual checkout.').trim(),
+               isManual: true 
+            }
+          });
+
+          // Ensure underlying active session is closed
+          await prisma.attendanceSession.updateMany({
+             where: { attendanceId: session.id, checkOutTime: null },
+             data: { checkOutTime: calculatedCheckOutTime, checkOutRemarks: 'System Auto-checkout' }
+          });
+          console.log(`Auto-checked out employee ${session.employeeId} for date ${session.date.toISOString().split('T')[0]}`);
+        }
       }
       
-      console.log('EOD Attendance Cron completed successfully.');
+      console.log('Hourly Abandoned Session Cleanup completed successfully.');
     } catch (error) {
-      console.error('Error during EOD Attendance Cron:', error);
+      console.error('Error during Hourly Abandoned Session Cleanup:', error);
     }
-  }, { timezone: "Asia/Kolkata" });
+  });
 };

@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
-import { Wallet, FileText, Users, Plus, CheckCircle, XCircle, AlertCircle, Paperclip, X } from 'lucide-react';
+import { exportToCSV } from '../../utils/export';
+import { Wallet, FileText, Users, Plus, CheckCircle, XCircle, AlertCircle, Paperclip, X, Download } from 'lucide-react';
 
 type Tab = 'my-claims' | 'team-claims';
 
@@ -126,22 +127,64 @@ function MyClaimsTab() {
 // ─── TEAM CLAIMS TAB ──────────────────
 
 function TeamClaimsTab({ isHR }: { isHR: boolean }) {
+  const [searchParams] = useSearchParams();
   const [apps, setApps] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState('');
+  const [companies, setCompanies] = useState<any[]>([]);
+  const [offices, setOffices] = useState<any[]>([]);
+  
+  const initialStatus = searchParams.get('status');
+  let defaultFilter = '';
+  if (initialStatus === 'PENDING') defaultFilter = 'SUBMITTED';
+  else if (initialStatus === 'APPROVED') defaultFilter = 'HR_APPROVED';
+  else if (initialStatus === 'REJECTED') defaultFilter = 'REJECTED';
+  else if (initialStatus) defaultFilter = initialStatus; // fallback
+
+  const [filter, setFilter] = useState(defaultFilter);
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string>(searchParams.get('companyId') || '');
+  const [selectedOfficeId, setSelectedOfficeId] = useState<string>(searchParams.get('officeId') || '');
+  const [month, setMonth] = useState<string>(searchParams.get('month') || '');
+  const [employees, setEmployees] = useState<any[]>([]);
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>('');
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (isHR) {
+      api.get('/employees?pageSize=1000').then(res => setEmployees(res.data.data || []));
+    }
+  }, [isHR]);
+
+  useEffect(() => {
+    api.get('/org/companies').then(res => setCompanies(res.data.data || [])).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (selectedCompanyId) {
+      api.get('/org/offices').then(res => {
+        const allOffices = res.data.data || [];
+        setOffices(allOffices.filter((o: any) => o.companyId === selectedCompanyId));
+      }).catch(() => {});
+    } else {
+      setOffices([]);
+      setSelectedOfficeId('');
+    }
+  }, [selectedCompanyId]);
 
   const fetchApps = () => {
     setLoading(true);
     const params: any = {};
     if (filter) params.status = filter;
-    api.get('/travel-expense/expense-claims', { params })
+    if (selectedCompanyId) params.companyId = selectedCompanyId;
+    if (selectedOfficeId) params.officeId = selectedOfficeId;
+    if (month) params.month = month;
+    if (selectedEmployeeId) params.employeeId = selectedEmployeeId;
+    api.get('/travel-expense/expense-claims/team', { params })
       .then(res => setApps(res.data.data || []))
       .catch(() => {})
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => { fetchApps(); }, [filter]);
+  useEffect(() => { fetchApps(); }, [filter, selectedCompanyId, selectedOfficeId, month, selectedEmployeeId]);
 
   const handleAction = async (id: string, status: string) => {
     try {
@@ -152,17 +195,73 @@ function TeamClaimsTab({ isHR }: { isHR: boolean }) {
     }
   };
 
+  const handleExport = () => {
+    const exportData = apps.map(app => ({
+      Employee: `${app.employee?.firstName} ${app.employee?.lastName}`,
+      Department: app.employee?.department?.name || '',
+      Title: app.title,
+      ProjectLead: app.projectLead || '',
+      Date: new Date(app.createdAt).toLocaleDateString(),
+      TotalAmount: app.totalAmount || 0,
+      Status: app.workflowStatus
+    }));
+    exportToCSV(exportData, 'team_expense_claims');
+  };
+
   return (
     <div className="space-y-4">
-      <div className="flex gap-2">
-        {['', 'SUBMITTED', 'RM_APPROVED', 'HR_APPROVED', 'REJECTED'].map(s => (
-          <button key={s} onClick={() => setFilter(s)}
-            className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
-              filter === s ? 'bg-primary-600 text-white' : 'bg-surface border border-border text-text-secondary hover:bg-surface-hover'
-            }`}>
-            {s ? s.replace(/_/g, ' ') : 'All'}
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap gap-2">
+          {['', 'SUBMITTED', 'RM_APPROVED', 'HR_APPROVED', 'REJECTED'].map(s => (
+            <button key={s} onClick={() => setFilter(s)}
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+                filter === s ? 'bg-primary-600 text-white' : 'bg-surface-card text-text-secondary border border-border hover:bg-surface-hover'
+              }`}>
+              {s || 'ALL'}
+            </button>
+          ))}
+        </div>
+        
+        <div className="flex flex-wrap gap-3">
+          <input
+            type="month"
+            value={month}
+            onChange={(e) => setMonth(e.target.value)}
+            className="w-full sm:w-auto px-3 py-2 bg-surface-card border border-border rounded-lg text-sm text-text-primary focus:outline-none focus:border-primary-500 transition-colors"
+          />
+          {isHR && (
+            <>
+              <select
+                value={selectedEmployeeId}
+                onChange={(e) => setSelectedEmployeeId(e.target.value)}
+                className="w-full sm:w-auto px-3 py-2 bg-surface-card border border-border rounded-lg text-sm text-text-primary focus:outline-none focus:border-primary-500 transition-colors"
+              >
+                <option value="">All Employees</option>
+                {employees.map(emp => <option key={emp.id} value={emp.id}>{emp.firstName} {emp.lastName}</option>)}
+              </select>
+              <select
+                value={selectedCompanyId}
+                onChange={(e) => setSelectedCompanyId(e.target.value)}
+                className="w-full sm:w-auto px-3 py-2 bg-surface-card border border-border rounded-lg text-sm text-text-primary focus:outline-none focus:border-primary-500 transition-colors"
+              >
+                <option value="">All Companies</option>
+                {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+              <select
+                value={selectedOfficeId}
+                onChange={(e) => setSelectedOfficeId(e.target.value)}
+                disabled={!selectedCompanyId}
+                className="w-full sm:w-auto px-3 py-2 bg-surface-card border border-border rounded-lg text-sm text-text-primary focus:outline-none focus:border-primary-500 transition-colors disabled:opacity-50"
+              >
+                <option value="">All Offices</option>
+                {offices.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+              </select>
+            </>
+          )}
+          <button onClick={handleExport} className="flex items-center gap-2 px-3 py-2 bg-surface-card border border-border rounded-lg text-sm font-medium text-text-secondary hover:text-text-primary hover:border-text-muted transition-colors">
+            <Download size={16} /> Export
           </button>
-        ))}
+        </div>
       </div>
 
       {loading ? (

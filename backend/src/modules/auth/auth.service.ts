@@ -8,10 +8,11 @@ import { JwtPayload } from '../../middleware/auth';
 export const authService = {
   async login(email: string, password: string, tenantDomain?: string) {
     // Find user - if tenantDomain is provided, scope to that tenant
-    const whereClause: any = { email };
+    const normalizedEmail = email.toLowerCase();
+    const whereClause: any = { email: normalizedEmail };
     
     const users = await prisma.user.findMany({
-      where: { email, isActive: true },
+      where: { email: normalizedEmail, isActive: true },
       include: {
         tenant: true,
         employee: { select: { id: true, firstName: true, lastName: true, profileImageUrl: true } },

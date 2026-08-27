@@ -9,36 +9,60 @@ router.use(authenticate, loadPermissions);
 
 router.get('/stats', async (req, res) => {
   const tenantId = req.user!.tenantId;
-  const { timeFilter } = req.query; // 'all', 'week', 'month', 'quarter'
+  const { timeFilter, companyId, officeId, month } = req.query; // 'all', 'week', 'month', 'quarter'
 
   const now = new Date();
   let startDate = new Date(0); // Epoch for 'all'
+  let endDate = new Date(now.getFullYear() + 10, 0, 1); // Way in the future
 
-  if (timeFilter === 'week') {
+  if (month) {
+    // month is "YYYY-MM"
+    const [yearStr, monthStr] = (month as string).split('-');
+    const mYear = parseInt(yearStr, 10);
+    const mMonth = parseInt(monthStr, 10) - 1; // 0-indexed
+    startDate = new Date(mYear, mMonth, 1);
+    endDate = new Date(mYear, mMonth + 1, 0, 23, 59, 59, 999);
+  } else if (timeFilter === 'week') {
     startDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    endDate = now;
   } else if (timeFilter === 'month') {
     startDate = new Date(now.getFullYear(), now.getMonth() - 1, now.getDate());
+    endDate = now;
   } else if (timeFilter === 'quarter') {
     startDate = new Date(now.getFullYear(), now.getMonth() - 3, now.getDate());
+    endDate = now;
+  } else {
+    endDate = now;
   }
+
+  const employeeFilter: any = {};
+  if (companyId) employeeFilter.companyId = companyId as string;
+  if (officeId) employeeFilter.officeId = officeId as string;
 
   try {
     // Basic Counts
-    const totalEmployees = await prisma.employee.count({ where: { tenantId, isActive: true } });
+    const activeEmployeesWhere: any = { tenantId, isActive: true };
+    if (companyId) activeEmployeesWhere.companyId = companyId as string;
+    if (officeId) activeEmployeesWhere.officeId = officeId as string;
+    
+    const totalEmployees = await prisma.employee.count({ where: activeEmployeesWhere });
     
     // Attendance Stats
     const attendances = await prisma.attendance.findMany({
-      where: { tenantId, date: { gte: startDate } }
+      where: { 
+        tenantId, 
+        date: { gte: startDate, lte: endDate },
+        ...(Object.keys(employeeFilter).length > 0 && { employee: employeeFilter })
+      }
     });
     
-    // Unique days in the attendance dataset for average calculation
     const uniqueDays = new Set(attendances.map(a => a.date.toISOString().split('T')[0])).size || 1;
-    const present = attendances.filter(a => (a.status as string) === 'PRESENT').length;
+    const present = attendances.filter(a => (a.status as string) === 'PRESENT' || (a.status as string) === 'HALF_DAY').length;
     const absent = attendances.filter(a => (a.status as string) === 'ABSENT').length;
-    const late = attendances.filter(a => (a.status as string) === 'LATE').length;
+    const late = attendances.filter(a => (a.status as string) === 'LATE' || (a.lateMinutes || 0) > 0).length;
     const avgDailyAttendance = Math.round(present / uniqueDays);
 
-    // Target Date Attendance
+    // Target Date Attendance (for today's quick stats)
     const getISTDateMidnight = () => {
       const istTime = new Date(now.toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
       const todayStr = `${istTime.getFullYear()}-${String(istTime.getMonth() + 1).padStart(2, '0')}-${String(istTime.getDate()).padStart(2, '0')}`;
@@ -56,33 +80,55 @@ router.get('/stats', async (req, res) => {
     }
 
     const targetDateAttendances = await prisma.attendance.findMany({
-      where: { tenantId, date: targetDate }
+      where: { 
+        tenantId, 
+        date: targetDate,
+        ...(Object.keys(employeeFilter).length > 0 && { employee: employeeFilter })
+      }
     });
 
-    // Check if targetDate is a holiday
     const targetHoliday = await prisma.holiday.findFirst({
       where: { tenantId, date: targetDate }
     });
 
-    // Check approved leaves for the target date
     const leavesToday = await prisma.leaveApplication.findMany({
       where: {
         tenantId,
         workflowStatus: { in: ['HR_APPROVED', 'COMPLETED'] },
         startDate: { lte: targetDate },
-        endDate: { gte: targetDate }
+        endDate: { gte: targetDate },
+        ...(Object.keys(employeeFilter).length > 0 && { employee: employeeFilter })
       }
     });
     const employeesOnLeaveIds = new Set(leavesToday.map(l => l.employeeId));
     const todayOnLeave = employeesOnLeaveIds.size;
 
+    const travelsToday = await prisma.travelRequest.findMany({
+      where: {
+        tenantId,
+        workflowStatus: { in: ['HR_APPROVED', 'COMPLETED'] },
+        travelStartDate: { lte: targetDate },
+        travelEndDate: { gte: targetDate },
+        ...(Object.keys(employeeFilter).length > 0 && { employee: employeeFilter })
+      }
+    });
+    const employeesOnTravelIds = new Set(travelsToday.map(t => t.employeeId));
+    const todayOnTravel = employeesOnTravelIds.size;
+
+    const travelLogsToday = await prisma.travelLog.findMany({
+      where: {
+        tenantId,
+        date: targetDate,
+        ...(Object.keys(employeeFilter).length > 0 && { employee: employeeFilter })
+      }
+    });
+    const todayTravelLogs = travelLogsToday.length;
+
     const todayPresent = targetDateAttendances.filter(a => (a.status as string) === 'PRESENT' || (a.status as string) === 'HALF_DAY').length;
     const todayLate = targetDateAttendances.filter(a => (a.lateMinutes || 0) > 0).length;
-
     const explicitAbsent = targetDateAttendances.filter(a => (a.status as string) === 'ABSENT').length;
 
-    // Dynamically calculate missing / not checked in
-    const activeEmployees = await prisma.employee.findMany({ where: { tenantId, isActive: true }, select: { id: true } });
+    const activeEmployees = await prisma.employee.findMany({ where: activeEmployeesWhere, select: { id: true } });
     const activeEmployeesCount = activeEmployees.length;
     const employeesWithRecordsIds = new Set(targetDateAttendances.map(a => a.employeeId));
     
@@ -94,11 +140,27 @@ router.get('/stats', async (req, res) => {
 
     // Leave Stats
     const leaves = await prisma.leaveApplication.findMany({
-      where: { tenantId, createdAt: { gte: startDate } }
+      where: { 
+        tenantId, 
+        createdAt: { gte: startDate, lte: endDate },
+        ...(Object.keys(employeeFilter).length > 0 && { employee: employeeFilter })
+      }
     });
     const pendingLeaves = leaves.filter(l => l.workflowStatus === 'SUBMITTED' || l.workflowStatus === 'RM_APPROVED').length;
     const approvedLeaves = leaves.filter(l => l.workflowStatus === 'HR_APPROVED' || l.workflowStatus === 'COMPLETED').length;
     const rejectedLeaves = leaves.filter(l => l.workflowStatus === 'REJECTED').length;
+
+    // Travel Stats
+    const travelReqs = await prisma.travelRequest.findMany({
+      where: { 
+        tenantId, 
+        createdAt: { gte: startDate, lte: endDate },
+        ...(Object.keys(employeeFilter).length > 0 && { employee: employeeFilter })
+      }
+    });
+    const pendingTravels = travelReqs.filter(t => t.workflowStatus === 'SUBMITTED' || t.workflowStatus === 'RM_APPROVED').length;
+    const approvedTravels = travelReqs.filter(t => t.workflowStatus === 'HR_APPROVED' || t.workflowStatus === 'COMPLETED').length;
+    const rejectedTravels = travelReqs.filter(t => t.workflowStatus === 'REJECTED').length;
 
     // Upcoming Holidays
     const upcomingHolidays = await prisma.holiday.findMany({
@@ -109,7 +171,11 @@ router.get('/stats', async (req, res) => {
 
     // Expense Stats
     const expenses = await prisma.expenseClaim.findMany({
-      where: { tenantId, createdAt: { gte: startDate } }
+      where: { 
+        tenantId, 
+        createdAt: { gte: startDate, lte: endDate },
+        ...(Object.keys(employeeFilter).length > 0 && { employee: employeeFilter })
+      }
     });
     const pendingExpenses = expenses.filter(e => e.workflowStatus !== 'COMPLETED' && e.workflowStatus !== 'REJECTED').length;
     const approvedExpenses = expenses.filter(e => e.workflowStatus === 'COMPLETED').length;
@@ -117,11 +183,18 @@ router.get('/stats', async (req, res) => {
       .filter(e => e.workflowStatus === 'COMPLETED')
       .reduce((sum, e) => sum + (e.approvedAmount || e.totalAmount || 0), 0);
 
-    // Payroll Stats
+    // Payroll Stats (payroll run relation to employee isn't direct, so we filter salary slips)
     const payrollRuns = await prisma.payrollRun.findMany({
-      where: { tenantId, createdAt: { gte: startDate } },
-      include: { salarySlips: true }
+      where: { tenantId, createdAt: { gte: startDate, lte: endDate } },
+      include: { 
+        salarySlips: {
+          where: {
+            ...(Object.keys(employeeFilter).length > 0 && { employee: employeeFilter })
+          }
+        } 
+      }
     });
+    
     let totalGross = 0;
     let totalNet = 0;
     let totalDeductions = 0;
@@ -156,11 +229,14 @@ router.get('/stats', async (req, res) => {
           absent: todayAbsent, 
           late: todayLate,
           onLeave: todayOnLeave,
+          onTravel: todayOnTravel,
+          travelLogs: todayTravelLogs,
           isHoliday: !!targetHoliday,
           holidayName: targetHoliday?.name
         }
       },
       leaves: { total: leaves.length, pending: pendingLeaves, approved: approvedLeaves, rejected: rejectedLeaves },
+      travelRequests: { total: travelReqs.length, pending: pendingTravels, approved: approvedTravels, rejected: rejectedTravels },
       expenses: { total: expenses.length, pending: pendingExpenses, approved: approvedExpenses, totalPayout: totalExpensePayout },
       payroll: { runs: payrollRuns.length, totalGross, totalNet, totalDeductions },
       upcomingHolidays,

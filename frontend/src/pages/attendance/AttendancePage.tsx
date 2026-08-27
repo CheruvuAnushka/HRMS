@@ -4,19 +4,21 @@ import api from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
 import { exportToCSV } from '../../utils/export';
 import { Calendar, Clock, FileText, Users, Plus, CheckCircle, XCircle, AlertCircle, Download, X } from 'lucide-react';
+import { EditableCompanyAttendanceRow } from './EditableCompanyAttendanceRow';
 
 type Tab = 'my-records' | 'all-records' | 'my-requests' | 'team-requests' | 'raw-logs';
 
 export default function AttendancePage() {
+  const { user } = useAuthStore();
+  const isHR = user?.roles?.some(r => r.isSuperHR || r.name === 'HR Manager');
+
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = (searchParams.get('tab') as Tab) || 'my-records';
+  const defaultTab = isHR ? 'all-records' : 'my-records';
+  const tab = (searchParams.get('tab') as Tab) || defaultTab;
   
   const setTab = (newTab: Tab) => {
     setSearchParams({ tab: newTab });
   };
-
-  const { user } = useAuthStore();
-  const isHR = user?.roles?.some(r => r.isSuperHR || r.name === 'HR Manager');
 
   const tabs = [
     { key: 'my-records' as const, label: 'My Attendance', icon: Calendar },
@@ -764,35 +766,76 @@ function AddRequestModal({ onClose, onSuccess }: { onClose: () => void; onSucces
 
 // ─── ALL RECORDS TAB (HR ONLY) ────────────────
 function AllRecordsTab() {
+  const { user } = useAuthStore();
+  const isSuperAdmin = user?.roles?.some(r => r.name === 'Super Admin') || false;
+  const [searchParams] = useSearchParams();
   const [records, setRecords] = useState<any[]>([]);
   const [employees, setEmployees] = useState<any[]>([]);
+  const [companies, setCompanies] = useState<any[]>([]);
+  const [offices, setOffices] = useState<any[]>([]);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>('');
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string>(searchParams.get('companyId') || '');
+  const [selectedOfficeId, setSelectedOfficeId] = useState<string>(searchParams.get('officeId') || '');
+  const [selectedStatus, setSelectedStatus] = useState<string>(searchParams.get('status') || '');
+  const [selectedDate, setSelectedDate] = useState<string>(() => {
+    if (searchParams.has('date')) return searchParams.get('date') || '';
+    if (searchParams.has('month')) return '';
+    const now = new Date();
+    const istTime = new Date(now.toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+    return `${istTime.getFullYear()}-${String(istTime.getMonth() + 1).padStart(2, '0')}-${String(istTime.getDate()).padStart(2, '0')}`;
+  });
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<'list' | 'week' | 'month'>('list');
-  const [month, setMonth] = useState(() => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const [month, setMonth] = useState<string>(() => {
+    if (searchParams.has('month')) return searchParams.get('month') || '';
+    if (searchParams.has('date')) return '';
+    return '';
   });
   const navigate = useNavigate();
+
+  useEffect(() => {
+    api.get('/org/companies').then(res => setCompanies(res.data.data || [])).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (selectedCompanyId) {
+      api.get('/org/offices').then(res => {
+        const allOffices = res.data.data || [];
+        setOffices(allOffices.filter((o: any) => o.companyId === selectedCompanyId));
+      }).catch(() => {});
+    } else {
+      setOffices([]);
+      setSelectedOfficeId('');
+    }
+  }, [selectedCompanyId]);
 
   useEffect(() => {
     api.get('/employees?pageSize=1000').then(res => setEmployees(res.data.data || []));
   }, []);
 
-  useEffect(() => {
+  const fetchRecords = () => {
     setLoading(true);
-    const [year, m] = month.split('-').map(Number);
-    const startDate = new Date(year, m - 1, 1).toISOString().split('T')[0];
-    const endDate = new Date(year, m, 0).toISOString().split('T')[0];
-    
-    const params: any = { startDate, endDate, pageSize: 2000 };
+    const params: any = { pageSize: 2000 };
+    if (month) {
+      const [year, m] = month.split('-').map(Number);
+      params.startDate = new Date(year, m - 1, 1).toISOString().split('T')[0];
+      params.endDate = new Date(year, m, 0).toISOString().split('T')[0];
+    }
     if (selectedEmployeeId) params.employeeId = selectedEmployeeId;
+    if (selectedCompanyId) params.companyId = selectedCompanyId;
+    if (selectedOfficeId) params.officeId = selectedOfficeId;
+    if (selectedStatus) params.status = selectedStatus;
+    if (selectedDate) params.date = selectedDate;
 
     api.get('/attendance', { params })
       .then(res => setRecords(res.data.data || []))
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, [month, selectedEmployeeId]);
+  };
+
+  useEffect(() => {
+    fetchRecords();
+  }, [month, selectedEmployeeId, selectedCompanyId, selectedOfficeId, selectedStatus, selectedDate]);
 
   const handleExport = () => {
     const exportData = records.map(att => ({
@@ -812,9 +855,37 @@ function AllRecordsTab() {
     <div className="space-y-4">
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 bg-surface-card border border-border p-4 rounded-xl shadow-sm">
         <div className="flex flex-wrap items-center gap-3">
-          <input type="month" value={month} onChange={e => setMonth(e.target.value)}
+          <input type="month" value={month} onChange={e => { setMonth(e.target.value); setSelectedDate(''); }}
             className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
           
+          <select value={selectedCompanyId} onChange={e => setSelectedCompanyId(e.target.value)}
+            className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
+            <option value="">All Companies</option>
+            {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+
+          {selectedCompanyId && offices.length > 0 && (
+            <select value={selectedOfficeId} onChange={e => setSelectedOfficeId(e.target.value)}
+              className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
+              <option value="">All Offices</option>
+              {offices.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+            </select>
+          )}
+          
+          <select value={selectedStatus} onChange={e => setSelectedStatus(e.target.value)}
+            className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
+            <option value="">All Statuses</option>
+            <option value="PRESENT">Present</option>
+            <option value="ABSENT">Absent</option>
+            <option value="LATE">Late</option>
+            <option value="HALF_DAY">Half Day</option>
+            <option value="ON_LEAVE">On Leave</option>
+            <option value="NOT_CHECKED_IN">Not Checked In</option>
+          </select>
+          
+          <input type="date" value={selectedDate} onChange={e => { setSelectedDate(e.target.value); setMonth(''); }}
+            className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+            
           <select value={selectedEmployeeId} onChange={e => setSelectedEmployeeId(e.target.value)}
             className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
             <option value="">All Employees</option>
@@ -841,26 +912,25 @@ function AllRecordsTab() {
             <table className="w-full">
               <thead>
                 <tr className="border-b border-border bg-surface-light">
-                  {['Date', 'Employee', 'Code', 'Status', 'Check In', 'Check Out', 'Hours'].map(h => (
-                    <th key={h} className="text-left px-4 py-3 text-xs font-medium text-text-muted uppercase whitespace-nowrap">{h}</th>
+                  {['Date', 'Employee', 'Code', 'Status', 'Check In', 'Check Out', 'Hours', 'Actions'].map(h => (
+                    <th key={h} className={`text-left px-4 py-3 text-xs font-medium text-text-muted uppercase whitespace-nowrap ${h === 'Actions' ? 'text-right' : ''}`}>{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
-                  <tr><td colSpan={7} className="text-center py-12"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500 mx-auto" /></td></tr>
+                  <tr><td colSpan={8} className="text-center py-12"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500 mx-auto" /></td></tr>
                 ) : records.length === 0 ? (
-                  <tr><td colSpan={7} className="text-center py-12 text-text-muted">No attendance records found.</td></tr>
+                  <tr><td colSpan={8} className="text-center py-12 text-text-muted">No attendance records found.</td></tr>
                 ) : records.map(att => (
-                  <tr key={att.id} onClick={() => navigate(`/attendance/${att.id}`)} className="border-b border-border hover:bg-surface-hover transition-colors cursor-pointer">
-                    <td className="px-4 py-3 text-sm text-text-primary whitespace-nowrap">{new Date(att.date).toLocaleDateString()}</td>
-                    <td className="px-4 py-3 text-sm font-medium text-text-primary whitespace-nowrap">{att.employee?.firstName} {att.employee?.lastName}</td>
-                    <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">{att.employee?.employeeCode}</td>
-                    <td className="px-4 py-3 whitespace-nowrap"><StatusBadge status={att.status} /></td>
-                    <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">{att.checkInTime ? new Date(att.checkInTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : '—'}</td>
-                    <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">{att.checkOutTime ? new Date(att.checkOutTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : '—'}</td>
-                    <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">{att.workingHours ? `${att.workingHours}h` : '—'}</td>
-                  </tr>
+                  <EditableCompanyAttendanceRow 
+                    key={att.id} 
+                    att={att} 
+                    isSuperAdmin={isSuperAdmin} 
+                    onUpdated={fetchRecords}
+                    onClick={() => navigate(`/attendance/${att.id}`)}
+                    navigate={navigate}
+                  />
                 ))}
               </tbody>
             </table>
@@ -884,7 +954,7 @@ const statusConfig: Record<string, { bg: string; text: string }> = {
   HOLIDAY: { bg: 'bg-purple-500/15', text: 'text-purple-400' },
 };
 
-function StatusBadge({ status }: { status: string }) {
+export function StatusBadge({ status }: { status: string }) {
   const cfg = statusConfig[status] || { bg: 'bg-gray-500/15', text: 'text-gray-400' };
   return <span className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium ${cfg.bg} ${cfg.text}`}>{status?.replace('_', ' ')}</span>;
 }

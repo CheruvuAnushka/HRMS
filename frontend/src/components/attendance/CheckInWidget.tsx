@@ -31,6 +31,7 @@ export default function CheckInWidget() {
   const [photoBlob, setPhotoBlob] = useState<Blob | null>(null);
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
   const [actionType, setActionType] = useState<'check-in' | 'check-out' | null>(null);
+  const [remarks, setRemarks] = useState('');
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -174,6 +175,7 @@ export default function CheckInWidget() {
     setPhotoBlob(null);
     if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
     setPhotoPreviewUrl(null);
+    setRemarks('');
     setError(null);
   };
 
@@ -190,6 +192,10 @@ export default function CheckInWidget() {
 
   const submitAction = async () => {
     if (!actionType || !photoBlob) return;
+    if (!remarks.trim()) {
+      setError('Remarks are required.');
+      return;
+    }
     
     setLoading(true);
     setError(null);
@@ -242,6 +248,7 @@ export default function CheckInWidget() {
 
        const formData = new FormData();
        formData.append('selfie', photoBlob, 'selfie.jpg');
+       formData.append('remarks', remarks.trim());
        if (position) {
           formData.append('latitude', position.coords.latitude.toString());
           formData.append('longitude', position.coords.longitude.toString());
@@ -297,26 +304,23 @@ export default function CheckInWidget() {
 
             {/* Default View: Start Buttons */}
             {!cameraActive && !photoPreviewUrl && (
-              <div className="flex justify-center w-full">
-                {!isCheckedIn ? (
-                   <button 
-                      onClick={() => startCamera('check-in')} 
-                      disabled={loading}
-                      className="w-full sm:w-auto bg-primary-600 hover:bg-primary-500 text-white font-medium px-8 py-3 rounded-xl flex items-center justify-center gap-2 transition-all shadow-lg hover:shadow-primary-500/25 disabled:opacity-50"
-                   >
-                      <MapPin size={20} />
-                      Check In
-                   </button>
-                ) : (
-                   <button 
-                      onClick={() => startCamera('check-out')} 
-                      disabled={loading}
-                      className="w-full sm:w-auto bg-danger-600 hover:bg-danger-500 text-white font-medium px-8 py-3 rounded-xl flex items-center justify-center gap-2 transition-all shadow-lg hover:shadow-danger-500/25 disabled:opacity-50"
-                   >
-                      <LogOut size={20} />
-                      Check Out
-                   </button>
-                )}
+              <div className="flex justify-center w-full gap-4">
+                 <button 
+                    onClick={() => startCamera('check-in')} 
+                    disabled={loading || isCheckedIn}
+                    className="flex-1 sm:w-auto bg-primary-600 hover:bg-primary-500 text-white font-medium px-8 py-3 rounded-xl flex items-center justify-center gap-2 transition-all shadow-lg hover:shadow-primary-500/25 disabled:opacity-50 disabled:hover:shadow-none"
+                 >
+                    <MapPin size={20} />
+                    Check In
+                 </button>
+                 <button 
+                    onClick={() => startCamera('check-out')} 
+                    disabled={loading || !isCheckedIn}
+                    className="flex-1 sm:w-auto bg-danger-600 hover:bg-danger-500 text-white font-medium px-8 py-3 rounded-xl flex items-center justify-center gap-2 transition-all shadow-lg hover:shadow-danger-500/25 disabled:opacity-50 disabled:hover:shadow-none"
+                 >
+                    <LogOut size={20} />
+                    Check Out
+                 </button>
               </div>
             )}
 
@@ -344,9 +348,29 @@ export default function CheckInWidget() {
 
             {/* Preview View */}
             {photoPreviewUrl && !cameraActive && (
-               <div className="w-full flex-col items-center flex">
+               <div className="w-full flex-col items-center flex relative">
+                  {loading && (
+                    <div className="absolute inset-0 z-10 bg-background/80 backdrop-blur-sm flex flex-col items-center justify-center rounded-lg border border-border">
+                      <Clock className="animate-spin text-primary-500 mb-2" size={32} />
+                      <p className="text-sm font-medium text-text-primary">Processing...</p>
+                    </div>
+                  )}
                   <div className="w-full max-w-sm rounded-lg overflow-hidden border border-border mb-4 shadow-sm relative">
                      <img src={photoPreviewUrl} alt="Selfie Preview" className="w-full h-auto object-cover aspect-video" />
+                  </div>
+                  
+                  <div className="w-full max-w-sm mb-4">
+                    <label className="block text-sm font-medium text-text-secondary mb-1">
+                      Remarks <span className="text-error-500">*</span>
+                    </label>
+                    <textarea 
+                      value={remarks}
+                      onChange={(e) => setRemarks(e.target.value)}
+                      placeholder={`Enter ${actionType === 'check-in' ? 'check-in' : 'check-out'} remarks...`}
+                      className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
+                      rows={2}
+                      disabled={loading}
+                    />
                   </div>
                   
                   <div className="flex gap-3 w-full max-w-sm">

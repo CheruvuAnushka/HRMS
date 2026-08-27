@@ -469,6 +469,21 @@ router.get('/applications/team', async (req, res) => {
       where.employee = { id: { not: employee.id } };
     }
   }
+  if (req.query.companyId) {
+    where.employee = where.employee || {};
+    where.employee.companyId = req.query.companyId;
+  }
+  if (req.query.officeId) {
+    where.employee = where.employee || {};
+    where.employee.officeId = req.query.officeId;
+  }
+  if (req.query.month) {
+    const [year, month] = (req.query.month as string).split('-');
+    const startDate = new Date(Number(year), Number(month) - 1, 1);
+    const endDate = new Date(Number(year), Number(month), 0);
+    where.startDate = { lte: endDate };
+    where.endDate = { gte: startDate };
+  }
   if (req.query.status) where.workflowStatus = req.query.status;
 
   const data = await prisma.leaveApplication.findMany({

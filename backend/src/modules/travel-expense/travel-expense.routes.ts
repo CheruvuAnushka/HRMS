@@ -133,6 +133,21 @@ router.get('/travel-requests/team', async (req, res) => {
       where.employee = { id: { not: employee.id } };
     }
   }
+  if (req.query.companyId) {
+    where.employee = where.employee || {};
+    where.employee.companyId = req.query.companyId;
+  }
+  if (req.query.officeId) {
+    where.employee = where.employee || {};
+    where.employee.officeId = req.query.officeId;
+  }
+  if (req.query.month) {
+    const [year, month] = (req.query.month as string).split('-');
+    const startDate = new Date(Number(year), Number(month) - 1, 1);
+    const endDate = new Date(Number(year), Number(month), 0);
+    where.travelStartDate = { lte: endDate };
+    where.travelEndDate = { gte: startDate };
+  }
   if (req.query.status) where.workflowStatus = req.query.status;
 
   const data = await prisma.travelRequest.findMany({
@@ -291,6 +306,21 @@ router.get('/expense-claims/team', async (req, res) => {
     }
   } else if (currentUserEmployee) {
     where.employee = { id: { not: currentUserEmployee.id } };
+  }
+
+  if (req.query.companyId) {
+    where.employee = where.employee || {};
+    where.employee.companyId = req.query.companyId;
+  }
+  if (req.query.officeId) {
+    where.employee = where.employee || {};
+    where.employee.officeId = req.query.officeId;
+  }
+  if (req.query.month) {
+    const [year, month] = (req.query.month as string).split('-');
+    const startDate = new Date(Number(year), Number(month) - 1, 1);
+    const endDate = new Date(Number(year), Number(month), 0, 23, 59, 59, 999);
+    where.createdAt = { gte: startDate, lte: endDate };
   }
 
   const [data, total] = await Promise.all([

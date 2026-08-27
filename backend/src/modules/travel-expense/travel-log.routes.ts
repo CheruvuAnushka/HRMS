@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/auth';
-import { loadPermissions, requirePermission } from '../../middleware/rbac';
+import { loadPermissions } from '../../middleware/rbac';
 import { validate } from '../../middleware/validate';
 import { sendSuccess, sendCreated, sendPaginated } from '../../utils/response';
 import { parsePagination } from '../../utils/pagination';
@@ -34,23 +34,36 @@ router.post('/upload', upload.single('file'), async (req, res) => {
 
 // ─── SCHEMAS ─────────────────────────────────
 
-const createLogSchema = z.object({
+// Start Trip: only fromLocation + startKm required; coords + photo optional
+const checkInSchema = z.object({
   travelDate: z.string(),
-  fromLocation: z.string().min(1),
-  toLocation: z.string().min(1),
+  fromLocation: z.string().min(1, 'From location is required'),
   startKm: z.number().min(0),
+  purpose: z.string().nullable().optional().or(z.literal('')),
+  startPhotoUrl: z.string().optional(),
+  startLat: z.number().optional(),
+  startLng: z.number().optional(),
+  // Legacy support: if endKm is provided, treat as a completed log
+  toLocation: z.string().optional(),
+  endKm: z.number().min(0).optional(),
+  endPhotoUrl: z.string().optional(),
+  endLat: z.number().optional(),
+  endLng: z.number().optional(),
+});
+
+// End Trip: toLocation + endKm required
+const checkOutSchema = z.object({
+  toLocation: z.string().min(1, 'To location is required'),
   endKm: z.number().min(0),
-  purpose: z.string().nullable().optional().or(z.literal("")),
-  startPhotoUrl: z.string().min(1, "Start photo is required"),
-  endPhotoUrl: z.string().min(1, "End photo is required"),
+  endPhotoUrl: z.string().optional(),
+  endLat: z.number().optional(),
+  endLng: z.number().optional(),
 });
 
 const approveLogSchema = z.object({
-  status: z.enum(['MANAGER_APPROVED', 'APPROVED', 'REJECTED']),
+  status: z.enum(['APPROVED', 'REJECTED']),
   rejectionReason: z.string().optional(),
 });
-
-// ─── GET TRAVEL LOGS ─────────────────────────
 
 // ─── GET MY TRAVEL LOGS ──────────────────────
 router.get('/my', async (req, res) => {
@@ -63,6 +76,7 @@ router.get('/my', async (req, res) => {
 
   const where: any = { tenantId: req.user!.tenantId, employeeId: employee.id };
   if (req.query.status) where.workflowStatus = req.query.status;
+  if (req.query.logStatus) where.logStatus = req.query.logStatus;
 
   const [data, total] = await Promise.all([
     prisma.travelLog.findMany({
@@ -83,6 +97,7 @@ router.get('/team', async (req, res) => {
   const where: any = { tenantId: req.user!.tenantId };
   if (req.query.employeeId) where.employeeId = req.query.employeeId;
   if (req.query.status) where.workflowStatus = req.query.status;
+  if (req.query.logStatus) where.logStatus = req.query.logStatus;
 
   const perms = (req as any).permissions;
   const currentUserEmployee = await prisma.employee.findUnique({
@@ -92,7 +107,6 @@ router.get('/team', async (req, res) => {
 
   if (!perms.isSuperHR && !perms.tenantScoped) {
     if (currentUserEmployee) {
-       // Regular employee sees their direct reports' logs
        where.employee = { reportingManagerId: currentUserEmployee.id };
     } else {
        where.employeeId = 'NO_ACCESS';
@@ -112,18 +126,42 @@ router.get('/team', async (req, res) => {
   sendPaginated(res, data, total, pagination.page, pagination.pageSize);
 });
 
-// ─── CREATE TRAVEL LOG ───────────────────────
+// ─── START TRIP (CHECK-IN) ───────────────────
 
-router.post('/', validate(createLogSchema), async (req, res) => {
+router.post('/', validate(checkInSchema), async (req, res) => {
   const currentUserEmployee = await prisma.employee.findUnique({
     where: { userId: req.user!.userId }
   });
   if (!currentUserEmployee) return res.status(403).json({ success: false, message: 'You must be an employee to log travel' });
 
-  const { travelDate, fromLocation, toLocation, startKm, endKm, purpose, startPhotoUrl, endPhotoUrl } = req.body;
-  if (endKm < startKm) return res.status(400).json({ success: false, message: 'End KM must be greater than or equal to Start KM' });
-  
-  const totalKm = endKm - startKm;
+  const {
+    travelDate, fromLocation, startKm, purpose, startPhotoUrl,
+    startLat, startLng, toLocation, endKm, endPhotoUrl, endLat, endLng,
+  } = req.body;
+
+  // Prevent starting a new trip if one is already active
+  const activeLog = await prisma.travelLog.findFirst({
+    where: {
+      tenantId: req.user!.tenantId,
+      employeeId: currentUserEmployee.id,
+      logStatus: 'CHECKED_IN',
+    }
+  });
+
+  if (activeLog) {
+    return res.status(400).json({
+      success: false,
+      message: 'You have an active trip that has not been ended. Please end your current journey first.',
+      activeLogId: activeLog.id,
+    });
+  }
+
+  // Legacy / complete-at-once mode: if endKm is also provided, create a completed log
+  const isCompleteLog = endKm !== undefined && toLocation;
+
+  if (isCompleteLog && endKm! < startKm) {
+    return res.status(400).json({ success: false, message: 'End KM must be greater than or equal to Start KM' });
+  }
 
   const log = await prisma.travelLog.create({
     data: {
@@ -131,21 +169,157 @@ router.post('/', validate(createLogSchema), async (req, res) => {
       employeeId: currentUserEmployee.id,
       date: new Date(travelDate),
       fromLocation,
-      toLocation,
       startKm,
-      endKm,
-      totalKm,
       purpose,
       startPhotoUrl,
-      endPhotoUrl,
-      workflowStatus: 'SUBMITTED'
+      startLat,
+      startLng,
+      checkInTime: new Date(),
+
+      ...(isCompleteLog ? {
+        toLocation,
+        endKm,
+        totalKm: endKm! - startKm,
+        endPhotoUrl,
+        endLat,
+        endLng,
+        checkOutTime: new Date(),
+        logStatus: 'COMPLETED',
+        workflowStatus: 'SUBMITTED',
+      } : {
+        logStatus: 'CHECKED_IN',
+        workflowStatus: 'DRAFT',
+      }),
     }
   });
 
   sendCreated(res, log);
 });
 
+// ─── END TRIP (CHECK-OUT) ────────────────────
+
+router.put('/:id/checkout', validate(checkOutSchema), async (req, res) => {
+  const log = await prisma.travelLog.findUnique({
+    where: { id: req.params.id },
+    include: { employee: true }
+  });
+  if (!log) return res.status(404).json({ success: false, message: 'Travel log not found' });
+  if (log.logStatus !== 'CHECKED_IN') {
+    return res.status(400).json({ success: false, message: 'This trip has already been ended or does not exist in an active state.' });
+  }
+
+  const perms = (req as any).permissions;
+  const isSuperAdmin = perms.isSuperAdmin || perms.tenantScoped;
+
+  if (!isSuperAdmin && log.employee.userId !== req.user!.userId) {
+    return res.status(403).json({ success: false, message: 'You can only end your own trips.' });
+  }
+
+  const { toLocation, endKm, endPhotoUrl, endLat, endLng } = req.body;
+
+  if (endKm < log.startKm) {
+    return res.status(400).json({ success: false, message: 'End KM must be greater than or equal to Start KM' });
+  }
+
+  const totalKm = endKm - log.startKm;
+
+  const updatedLog = await prisma.travelLog.update({
+    where: { id: req.params.id },
+    data: {
+      toLocation,
+      endKm,
+      totalKm,
+      endPhotoUrl,
+      endLat,
+      endLng,
+      checkOutTime: new Date(),
+      logStatus: 'CHECKED_OUT',
+      workflowStatus: 'SUBMITTED', // Now ready for approval
+    }
+  });
+
+  sendSuccess(res, updatedLog);
+});
+
+// ─── UPDATE TRAVEL LOG (Admin Edit) ──────────
+
+router.put('/:id', async (req, res) => {
+  const log = await prisma.travelLog.findUnique({
+    where: { id: req.params.id },
+    include: { employee: true }
+  });
+  if (!log) return res.status(404).json({ success: false, message: 'Travel log not found' });
+
+  const perms = (req as any).permissions;
+  const isSuperAdmin = perms.isSuperAdmin || perms.tenantScoped;
+
+  if (!isSuperAdmin) {
+    if (log.employee.userId !== req.user!.userId) {
+      return res.status(403).json({ success: false, message: 'You can only edit your own travel logs.' });
+    }
+    if (log.workflowStatus !== 'DRAFT' && log.workflowStatus !== 'SUBMITTED') {
+      return res.status(403).json({ success: false, message: 'You cannot edit a travel log that has already been processed.' });
+    }
+  }
+
+  const { travelDate, fromLocation, toLocation, startKm, endKm, purpose, startPhotoUrl, endPhotoUrl, startLat, startLng, endLat, endLng } = req.body;
+
+  const newStartKm = startKm ?? log.startKm;
+  const newEndKm = endKm ?? log.endKm;
+  const totalKm = (newEndKm !== undefined && newEndKm !== null) ? newEndKm - newStartKm : log.totalKm;
+
+  if (newEndKm !== undefined && newEndKm !== null && newEndKm < newStartKm) {
+    return res.status(400).json({ success: false, message: 'End KM must be greater than or equal to Start KM' });
+  }
+
+  const updatedLog = await prisma.travelLog.update({
+    where: { id: req.params.id },
+    data: {
+      date: travelDate ? new Date(travelDate) : log.date,
+      fromLocation: fromLocation ?? log.fromLocation,
+      toLocation: toLocation ?? log.toLocation,
+      startKm: newStartKm,
+      endKm: newEndKm,
+      totalKm,
+      purpose: purpose ?? log.purpose,
+      startPhotoUrl: startPhotoUrl ?? log.startPhotoUrl,
+      endPhotoUrl: endPhotoUrl ?? log.endPhotoUrl,
+      startLat: startLat ?? log.startLat,
+      startLng: startLng ?? log.startLng,
+      endLat: endLat ?? log.endLat,
+      endLng: endLng ?? log.endLng,
+    }
+  });
+
+  sendSuccess(res, updatedLog);
+});
+
+// ─── DELETE TRAVEL LOG ───────────────────────
+router.delete('/:id', async (req, res) => {
+  const log = await prisma.travelLog.findUnique({
+    where: { id: req.params.id },
+    include: { employee: true }
+  });
+  if (!log) return res.status(404).json({ success: false, message: 'Travel log not found' });
+
+  const perms = (req as any).permissions;
+  const isSuperAdmin = perms.isSuperAdmin || perms.tenantScoped;
+
+  if (!isSuperAdmin) {
+    if (log.employee.userId !== req.user!.userId) {
+      return res.status(403).json({ success: false, message: 'You can only delete your own travel logs.' });
+    }
+    if (log.workflowStatus !== 'DRAFT' && log.workflowStatus !== 'SUBMITTED') {
+      return res.status(403).json({ success: false, message: 'You cannot delete a processed travel log.' });
+    }
+  }
+
+  await prisma.travelLog.delete({ where: { id: req.params.id } });
+  sendSuccess(res, { deleted: true });
+});
+
 // ─── APPROVE/REJECT TRAVEL LOG ────────────────
+// Single-step approval: reporting manager, super HR, or super admin
 
 router.put('/:id/status', validate(approveLogSchema), async (req, res) => {
   const { status, rejectionReason } = req.body;
@@ -156,6 +330,11 @@ router.put('/:id/status', validate(approveLogSchema), async (req, res) => {
   });
   if (!log) return res.status(404).json({ success: false, message: 'Travel log not found' });
 
+  // Only SUBMITTED logs can be approved/rejected
+  if (log.workflowStatus !== 'SUBMITTED') {
+    return res.status(400).json({ success: false, message: `Cannot act on a log with status: ${log.workflowStatus}` });
+  }
+
   const currentUserEmployee = await prisma.employee.findUnique({
     where: { userId: req.user!.userId },
     select: { id: true }
@@ -163,6 +342,7 @@ router.put('/:id/status', validate(approveLogSchema), async (req, res) => {
 
   const perms = (req as any).permissions;
   
+  // Single-step: reporting manager, super HR, or super admin can approve
   validateApprovalPermissions(
     perms,
     currentUserEmployee,
@@ -170,14 +350,18 @@ router.put('/:id/status', validate(approveLogSchema), async (req, res) => {
     log.employee.reportingManagerId
   );
 
+  const data: any = {
+    workflowStatus: status === 'APPROVED' ? 'COMPLETED' : 'REJECTED',
+    rejectionReason: status === 'REJECTED' ? (rejectionReason || null) : null,
+    approvedBy: status === 'APPROVED' ? (currentUserEmployee?.id || req.user!.userId) : null,
+    approvedAt: status === 'APPROVED' ? new Date() : null,
+    // Update logStatus to COMPLETED on approval
+    ...(status === 'APPROVED' ? { logStatus: 'COMPLETED' } : {}),
+  };
+
   const updatedLog = await prisma.travelLog.update({
     where: { id: log.id },
-    data: {
-      workflowStatus: status,
-      rejectionReason: status === 'REJECTED' ? rejectionReason : null,
-      approvedBy: currentUserEmployee?.id || req.user!.userId,
-      approvedAt: status === 'APPROVED' ? new Date() : null
-    }
+    data,
   });
 
   sendSuccess(res, updatedLog);

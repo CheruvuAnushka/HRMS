@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useAuthStore } from '../stores/authStore';
 import api from '../services/api';
-import { CalendarDays, TrendingUp, Download, Wallet, CreditCard, UserCheck } from 'lucide-react';
+import { CalendarDays, TrendingUp, Download, Wallet, CreditCard, UserCheck, Plane } from 'lucide-react';
 import CheckInWidget from '../components/attendance/CheckInWidget';
 import PersonalStatsWidget from '../components/dashboard/PersonalStatsWidget';
 import StatusCard from '../components/dashboard/StatusCard';
@@ -20,6 +20,7 @@ interface DashboardStats {
     today: { total: number; present: number; absent: number; late: number; onLeave?: number; isHoliday?: boolean; holidayName?: string };
   };
   leaves: { total: number; pending: number; approved: number; rejected: number };
+  travelRequests: { total: number; pending: number; approved: number; rejected: number };
   expenses: { total: number; pending: number; approved: number; totalPayout: number };
   payroll: { runs: number; totalGross: number; totalNet: number; totalDeductions: number };
   upcomingHolidays: { name: string; date: string }[];
@@ -37,19 +38,63 @@ export default function DashboardPage() {
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [timeFilter, setTimeFilter] = useState('all');
+  const [month, setMonth] = useState('');
+  const [companies, setCompanies] = useState<any[]>([]);
+  const [offices, setOffices] = useState<any[]>([]);
+  const [selectedCompanyId, setSelectedCompanyId] = useState('');
+  const [selectedOfficeId, setSelectedOfficeId] = useState('');
   const [attendanceDate, setAttendanceDate] = useState(() => new Date().toISOString().split('T')[0]);
-  const [attendanceModal, setAttendanceModal] = useState<{ title: string; status: string } | null>(null);
-  const [leaveModal, setLeaveModal] = useState<{ title: string; type: string } | null>(null);
-  const [expenseModal, setExpenseModal] = useState<{ title: string; type: string } | null>(null);
-  const navigate = useNavigate();
+  useEffect(() => {
+    if (month) {
+      setAttendanceDate(`${month}-01`);
+    } else {
+      setAttendanceDate(new Date().toISOString().split('T')[0]);
+    }
+  }, [month]);
+        const navigate = useNavigate();
+  const buildQuery = (baseParams = '') => {
+    const params = new URLSearchParams(baseParams);
+    if (selectedCompanyId) params.append('companyId', selectedCompanyId);
+    if (selectedOfficeId) params.append('officeId', selectedOfficeId);
+    if (month) params.append('month', month);
+    return params.toString() ? `?${params.toString()}` : '';
+  };
+
+  useEffect(() => {
+    // Fetch companies if Admin/SuperHR
+    if (user?.roles?.some((r: any) => r.isSuperHR || r.scope === 'TENANT')) {
+      api.get('/org/companies').then(res => setCompanies(res.data.data || [])).catch(console.error);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (selectedCompanyId) {
+      api.get('/org/offices').then(res => {
+        const allOffices = res.data.data || [];
+        setOffices(allOffices.filter((o: any) => o.companyId === selectedCompanyId));
+      }).catch(console.error);
+    } else {
+      setOffices([]);
+      setSelectedOfficeId('');
+    }
+  }, [selectedCompanyId]);
 
   useEffect(() => {
     setLoading(true);
-    api.get(`/dashboard/stats?timeFilter=${timeFilter}&attendanceDate=${attendanceDate}`)
+    let url = `/dashboard/stats?attendanceDate=${attendanceDate}`;
+    if (month) {
+      url += `&month=${month}`;
+    } else {
+      url += `&timeFilter=${timeFilter}`;
+    }
+    if (selectedCompanyId) url += `&companyId=${selectedCompanyId}`;
+    if (selectedOfficeId) url += `&officeId=${selectedOfficeId}`;
+    
+    api.get(url)
       .then((res) => setStats(res.data.data))
       .catch(console.error)
       .finally(() => setLoading(false));
-  }, [timeFilter, attendanceDate]);
+  }, [timeFilter, month, attendanceDate, selectedCompanyId, selectedOfficeId]);
 
   // Scoped Dashboard Title Logic
   let dashboardTitle = 'Dashboard';
@@ -102,16 +147,46 @@ export default function DashboardPage() {
             </div>
 
             <div className="flex items-center space-x-4">
-               <select
-                value={timeFilter}
-                onChange={(e) => setTimeFilter(e.target.value)}
+             {user?.roles?.some((r: any) => r.isSuperHR || r.scope === 'TENANT') && (
+                <select
+                  value={selectedCompanyId}
+                  onChange={(e) => setSelectedCompanyId(e.target.value)}
+                  className="bg-white/10 backdrop-blur-sm text-white border border-white/20 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-white/30 hover:bg-white/20 transition-all duration-200"
+                >
+                  <option value="" className="text-gray-900">All Companies</option>
+                  {companies.map(c => <option key={c.id} value={c.id} className="text-gray-900">{c.name}</option>)}
+                </select>
+              )}
+              {selectedCompanyId && offices.length > 0 && (
+                <select
+                  value={selectedOfficeId}
+                  onChange={(e) => setSelectedOfficeId(e.target.value)}
+                  className="bg-white/10 backdrop-blur-sm text-white border border-white/20 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-white/30 hover:bg-white/20 transition-all duration-200"
+                >
+                  <option value="" className="text-gray-900">All Offices</option>
+                  {offices.map(o => <option key={o.id} value={o.id} className="text-gray-900">{o.name}</option>)}
+                </select>
+              )}
+              
+              {!month && (
+                <select
+                  value={timeFilter}
+                  onChange={(e) => setTimeFilter(e.target.value)}
+                  className="bg-white/10 backdrop-blur-sm text-white border border-white/20 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-white/30 hover:bg-white/20 transition-all duration-200"
+                >
+                  <option value="all" className="text-gray-900">All Time</option>
+                  <option value="week" className="text-gray-900">Last 7 Days</option>
+                  <option value="month" className="text-gray-900">Last 30 Days</option>
+                  <option value="quarter" className="text-gray-900">Last 3 Months</option>
+                </select>
+              )}
+              <input
+                type="month"
+                value={month}
+                onChange={(e) => setMonth(e.target.value)}
                 className="bg-white/10 backdrop-blur-sm text-white border border-white/20 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-white/30 hover:bg-white/20 transition-all duration-200"
-              >
-                <option value="all" className="text-gray-900">All Time</option>
-                <option value="week" className="text-gray-900">Last 7 Days</option>
-                <option value="month" className="text-gray-900">Last 30 Days</option>
-                <option value="quarter" className="text-gray-900">Last 3 Months</option>
-              </select>
+                title="Select a specific month to override the time filter"
+              />
               <button
                 className="bg-white/10 backdrop-blur-sm text-white border border-white/20 rounded-xl px-4 py-3 text-sm hover:bg-white/20 transition-all duration-200 flex items-center space-x-2"
                 onClick={() => {}}
@@ -126,28 +201,28 @@ export default function DashboardPage() {
           {isAdminLevel && (
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-6">
                <div 
-                  onClick={() => navigate('/employees')}
+                  onClick={() => navigate(`/employees${buildQuery()}`)}
                   className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20 cursor-pointer hover:bg-white/20 transition-all duration-200"
                 >
                   <p className="text-primary-100 text-sm">Total Employees</p>
                   <p className="text-2xl font-bold">{stats?.employees?.total || 0}</p>
                 </div>
                 <div 
-                  onClick={() => navigate('/travel-expense')}
+                  onClick={() => navigate(`/travel-expense${buildQuery()}`)}
                   className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20 cursor-pointer hover:bg-white/20 transition-all duration-200"
                 >
                   <p className="text-primary-100 text-sm">Total Payouts (Expenses)</p>
                   <p className="text-2xl font-bold">{formatINR(stats?.expenses?.totalPayout)}</p>
                 </div>
                 <div 
-                  onClick={() => navigate('/salary')}
+                  onClick={() => navigate(`/salary${buildQuery()}`)}
                   className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20 cursor-pointer hover:bg-white/20 transition-all duration-200"
                 >
                   <p className="text-primary-100 text-sm">Total Payroll Run</p>
                   <p className="text-2xl font-bold">{formatINR(stats?.payroll?.totalGross)}</p>
                 </div>
                 <div 
-                  onClick={() => navigate('/attendance')}
+                  onClick={() => navigate(`/attendance${buildQuery('tab=all-records')}`)}
                   className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20 cursor-pointer hover:bg-white/20 transition-all duration-200"
                 >
                   <p className="text-primary-100 text-sm">Avg Daily Attendance</p>
@@ -194,12 +269,12 @@ export default function DashboardPage() {
                   total={stats.employees.total}
                   color="blue"
                   icon={UserCheck}
-                  onClick={() => navigate('/attendance')}
+                  onClick={() => navigate(`/attendance${buildQuery('tab=all-records')}`)}
                   subLinks={[
-                    { label: "Present", count: stats.attendance.today.present, color: "green", onClick: () => setAttendanceModal({ title: `Present on ${attendanceDate}`, status: 'PRESENT' }) },
-                    { label: "Late", count: stats.attendance.today.late, color: "yellow", onClick: () => setAttendanceModal({ title: `Late on ${attendanceDate}`, status: 'PRESENT' }) },
-                    { label: attendanceDate === new Date().toISOString().split('T')[0] ? "Not Checked In" : "Absent", count: stats.attendance.today.absent, color: "red", onClick: () => setAttendanceModal({ title: `${attendanceDate === new Date().toISOString().split('T')[0] ? 'Not Checked In' : 'Absent'} on ${attendanceDate}`, status: attendanceDate === new Date().toISOString().split('T')[0] ? 'NOT_CHECKED_IN' : 'ABSENT' }) },
-                    { label: "On Leave", count: stats.attendance.today.onLeave || 0, color: "indigo", onClick: () => setAttendanceModal({ title: `On Leave on ${attendanceDate}`, status: 'ON_LEAVE' }) }
+                    { label: "Present", count: stats.attendance.today.present, color: "green", onClick: () => navigate(`/attendance${buildQuery(`tab=all-records&status=PRESENT&date=${attendanceDate}`)}`) },
+                    { label: "Late", count: stats.attendance.today.late, color: "yellow", onClick: () => navigate(`/attendance${buildQuery(`tab=all-records&status=LATE&date=${attendanceDate}`)}`) },
+                    { label: attendanceDate === new Date().toISOString().split('T')[0] ? "Not Checked In" : "Absent", count: stats.attendance.today.absent, color: "red", onClick: () => navigate(`/attendance${buildQuery(`tab=all-records&status=${attendanceDate === new Date().toISOString().split('T')[0] ? 'NOT_CHECKED_IN' : 'ABSENT'}&date=${attendanceDate}`)}`) },
+                    { label: "On Leave", count: stats.attendance.today.onLeave || 0, color: "indigo", onClick: () => navigate(`/attendance${buildQuery(`tab=all-records&status=ON_LEAVE&date=${attendanceDate}`)}`) }
                   ]}
                 />
               
@@ -209,11 +284,25 @@ export default function DashboardPage() {
                 total={stats.leaves.total}
                 color="yellow"
                 icon={CalendarDays}
-                onClick={() => navigate('/leave')}
+                onClick={() => navigate(`/leave${buildQuery('tab=all-records')}`)}
                 subLinks={[
-                  { label: "Pending", count: stats.leaves.pending, color: "yellow", onClick: () => setLeaveModal({ title: "Pending Leave Requests", type: "PENDING" }) },
-                  { label: "Approved", count: stats.leaves.approved, color: "green", onClick: () => setLeaveModal({ title: "Approved Leave Requests", type: "APPROVED" }) },
-                  { label: "Rejected", count: stats.leaves.rejected, color: "red", onClick: () => setLeaveModal({ title: "Rejected Leave Requests", type: "REJECTED" }) }
+                  { label: "Pending", count: stats.leaves.pending, color: "yellow", onClick: () => navigate(`/leave${buildQuery(`tab=team-applications&status=PENDING`)}`) },
+                  { label: "Approved", count: stats.leaves.approved, color: "green", onClick: () => navigate(`/leave${buildQuery(`tab=team-applications&status=APPROVED`)}`) },
+                  { label: "Rejected", count: stats.leaves.rejected, color: "red", onClick: () => navigate(`/leave${buildQuery(`tab=team-applications&status=REJECTED`)}`) }
+                ]}
+              />
+
+              <StatusCard
+                title="Travel Requests"
+                count={stats.travelRequests.total}
+                total={stats.travelRequests.total}
+                color="blue"
+                icon={Plane}
+                onClick={() => navigate(`/travel-expense${buildQuery()}`)}
+                subLinks={[
+                  { label: "Pending", count: stats.travelRequests.pending, color: "yellow", onClick: () => navigate(`/travel-expense${buildQuery(`tab=team-applications&status=PENDING`)}`) },
+                  { label: "Approved", count: stats.travelRequests.approved, color: "green", onClick: () => navigate(`/travel-expense${buildQuery(`tab=team-applications&status=APPROVED`)}`) },
+                  { label: "Rejected", count: stats.travelRequests.rejected, color: "red", onClick: () => navigate(`/travel-expense${buildQuery(`tab=team-applications&status=REJECTED`)}`) }
                 ]}
               />
 
@@ -223,10 +312,10 @@ export default function DashboardPage() {
                 total={stats.expenses.total}
                 color="purple"
                 icon={CreditCard}
-                onClick={() => navigate('/travel-expense')}
+                onClick={() => navigate(`/expenses${buildQuery()}`)}
                 subLinks={[
-                  { label: "Pending", count: stats.expenses.pending, color: "yellow", onClick: () => setExpenseModal({ title: "Pending Expenses", type: "PENDING" }) },
-                  { label: "Approved", count: stats.expenses.approved, color: "green", onClick: () => setExpenseModal({ title: "Approved Expenses", type: "APPROVED" }) }
+                  { label: "Pending", count: stats.expenses.pending, color: "yellow", onClick: () => navigate(`/expenses${buildQuery(`tab=team-claims&status=PENDING`)}`) },
+                  { label: "Approved", count: stats.expenses.approved, color: "green", onClick: () => navigate(`/expenses${buildQuery(`tab=team-claims&status=APPROVED`)}`) }
                 ]}
               />
 
@@ -284,223 +373,9 @@ export default function DashboardPage() {
         </>
       )}
       
-      {leaveModal && (
-        <DashboardLeaveModal
-          title={leaveModal.title}
-          type={leaveModal.type}
-          onClose={() => setLeaveModal(null)}
-          navigate={navigate}
-        />
-      )}
-      {expenseModal && (
-        <DashboardExpenseModal
-          title={expenseModal.title}
-          type={expenseModal.type}
-          onClose={() => setExpenseModal(null)}
-          navigate={navigate}
-        />
-      )}
-      {attendanceModal && (
-        <DashboardAttendanceModal
-          title={attendanceModal.title}
-          date={attendanceDate}
-          status={attendanceModal.status}
-          onClose={() => setAttendanceModal(null)}
-          navigate={navigate}
-        />
-      )}
+      
+      
+      
     </div>
   );
-}
-
-function DashboardAttendanceModal({ title, date, status, onClose, navigate }: { title: string, date: string, status: string, onClose: () => void, navigate: any }) {
-  const [records, setRecords] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    setLoading(true);
-    api.get('/attendance', { params: { date, status, pageSize: 2000 } })
-      .then(res => {
-         let data = res.data.data || [];
-         if (title.startsWith('Late')) {
-           data = data.filter((r: any) => r.lateMinutes && r.lateMinutes > 0);
-         }
-         setRecords(data);
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [date, status, title]);
-
-  return (
-    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
-       <div className="bg-surface-light border border-border rounded-2xl w-full max-w-lg p-6 shadow-2xl max-h-[80vh] flex flex-col" onClick={e => e.stopPropagation()}>
-          <div className="flex items-center justify-between mb-4">
-             <h2 className="text-lg font-bold text-text-primary">{title}</h2>
-             <button onClick={onClose} className="p-2 hover:bg-surface-hover rounded-full transition-colors">
-               <span className="text-gray-500 font-bold px-1">✕</span>
-             </button>
-          </div>
-          <div className="overflow-y-auto flex-1 border border-border rounded-xl">
-             <table className="w-full text-left">
-               <thead className="sticky top-0 bg-surface-card shadow-sm z-10">
-                 <tr className="border-b border-border">
-                   <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Employee</th>
-                   <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Code</th>
-                   <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Status</th>
-                 </tr>
-               </thead>
-               <tbody>
-                 {loading ? (
-                   <tr><td colSpan={3} className="px-4 py-8 text-center text-text-muted text-sm"><div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary-500 mx-auto" /></td></tr>
-                 ) : records.length === 0 ? (
-                   <tr><td colSpan={3} className="px-4 py-8 text-center text-text-muted text-sm">No employees found</td></tr>
-                 ) : records.map(r => (
-                   <tr key={r.id} className="border-b border-border hover:bg-surface-hover cursor-pointer transition-colors" onClick={() => navigate(`/attendance/${r.id}`)}>
-                     <td className="px-4 py-3 text-sm font-medium text-text-primary">{r.employee?.firstName} {r.employee?.lastName}</td>
-                     <td className="px-4 py-3 text-xs text-text-secondary">{r.employee?.employeeCode}</td>
-                     <td className="px-4 py-3 text-sm">
-                       <span className={`px-2 py-0.5 rounded text-xs font-semibold ${r.status === 'PRESENT' ? 'bg-green-500/20 text-green-700 dark:text-green-400' : 'bg-red-500/20 text-red-700 dark:text-red-400'}`}>
-                         {r.status}
-                       </span>
-                     </td>
-                   </tr>
-                 ))}
-               </tbody>
-             </table>
-          </div>
-       </div>
-    </div>
-  )
-}
-
-function DashboardLeaveModal({ title, type, onClose, navigate }: { title: string, type: string, onClose: () => void, navigate: any }) {
-  const [records, setRecords] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    setLoading(true);
-    api.get('/leave/applications', { params: { pageSize: 2000 } })
-      .then(res => {
-         let data = res.data.data || [];
-         if (type === 'PENDING') {
-           data = data.filter((r: any) => r.workflowStatus === 'SUBMITTED' || r.workflowStatus === 'RM_APPROVED');
-         } else if (type === 'APPROVED') {
-           data = data.filter((r: any) => r.workflowStatus === 'HR_APPROVED' || r.workflowStatus === 'COMPLETED');
-         } else if (type === 'REJECTED') {
-           data = data.filter((r: any) => r.workflowStatus === 'REJECTED');
-         }
-         setRecords(data);
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [type]);
-
-  return (
-    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
-       <div className="bg-surface-light border border-border rounded-2xl w-full max-w-2xl p-6 shadow-2xl max-h-[80vh] flex flex-col" onClick={e => e.stopPropagation()}>
-          <div className="flex items-center justify-between mb-4">
-             <h2 className="text-lg font-bold text-text-primary">{title}</h2>
-             <button onClick={onClose} className="p-2 hover:bg-surface-hover rounded-full transition-colors">
-               <span className="text-gray-500 font-bold px-1">✕</span>
-             </button>
-          </div>
-          <div className="overflow-y-auto flex-1 border border-border rounded-xl">
-             <table className="w-full text-left">
-               <thead className="sticky top-0 bg-surface-card shadow-sm z-10">
-                 <tr className="border-b border-border">
-                   <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Employee</th>
-                   <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Dates</th>
-                   <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Status</th>
-                 </tr>
-               </thead>
-               <tbody>
-                 {loading ? (
-                   <tr><td colSpan={3} className="px-4 py-8 text-center text-text-muted text-sm"><div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary-500 mx-auto" /></td></tr>
-                 ) : records.length === 0 ? (
-                   <tr><td colSpan={3} className="px-4 py-8 text-center text-text-muted text-sm">No leaves found</td></tr>
-                 ) : records.map(r => (
-                   <tr key={r.id} className="border-b border-border hover:bg-surface-hover cursor-pointer transition-colors" onClick={() => navigate(`/leave`)}>
-                     <td className="px-4 py-3 text-sm font-medium text-text-primary">{r.employee?.firstName} {r.employee?.lastName}</td>
-                     <td className="px-4 py-3 text-xs text-text-secondary">
-                        {new Date(r.startDate).toLocaleDateString()} - {new Date(r.endDate).toLocaleDateString()}
-                     </td>
-                     <td className="px-4 py-3 text-sm">
-                       <span className={`px-2 py-0.5 rounded text-xs font-semibold ${r.workflowStatus === 'COMPLETED' || r.workflowStatus === 'HR_APPROVED' ? 'bg-green-500/20 text-green-700 dark:text-green-400' : r.workflowStatus === 'REJECTED' ? 'bg-red-500/20 text-red-700 dark:text-red-400' : 'bg-yellow-500/20 text-yellow-700 dark:text-yellow-400'}`}>
-                         {r.workflowStatus.replace('_', ' ')}
-                       </span>
-                     </td>
-                   </tr>
-                 ))}
-               </tbody>
-             </table>
-          </div>
-       </div>
-    </div>
-  )
-}
-
-function DashboardExpenseModal({ title, type, onClose, navigate }: { title: string, type: string, onClose: () => void, navigate: any }) {
-  const [records, setRecords] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    setLoading(true);
-    api.get('/travel-expense/expense-claims', { params: { pageSize: 2000 } })
-      .then(res => {
-         let data = res.data.data || [];
-         if (type === 'PENDING') {
-           data = data.filter((r: any) => r.workflowStatus !== 'COMPLETED' && r.workflowStatus !== 'REJECTED');
-         } else if (type === 'APPROVED') {
-           data = data.filter((r: any) => r.workflowStatus === 'COMPLETED');
-         } else if (type === 'REJECTED') {
-           data = data.filter((r: any) => r.workflowStatus === 'REJECTED');
-         }
-         setRecords(data);
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [type]);
-
-  return (
-    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
-       <div className="bg-surface-light border border-border rounded-2xl w-full max-w-2xl p-6 shadow-2xl max-h-[80vh] flex flex-col" onClick={e => e.stopPropagation()}>
-          <div className="flex items-center justify-between mb-4">
-             <h2 className="text-lg font-bold text-text-primary">{title}</h2>
-             <button onClick={onClose} className="p-2 hover:bg-surface-hover rounded-full transition-colors">
-               <span className="text-gray-500 font-bold px-1">✕</span>
-             </button>
-          </div>
-          <div className="overflow-y-auto flex-1 border border-border rounded-xl">
-             <table className="w-full text-left">
-               <thead className="sticky top-0 bg-surface-card shadow-sm z-10">
-                 <tr className="border-b border-border">
-                   <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Employee</th>
-                   <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Amount</th>
-                   <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Status</th>
-                 </tr>
-               </thead>
-               <tbody>
-                 {loading ? (
-                   <tr><td colSpan={3} className="px-4 py-8 text-center text-text-muted text-sm"><div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary-500 mx-auto" /></td></tr>
-                 ) : records.length === 0 ? (
-                   <tr><td colSpan={3} className="px-4 py-8 text-center text-text-muted text-sm">No expenses found</td></tr>
-                 ) : records.map(r => (
-                   <tr key={r.id} className="border-b border-border hover:bg-surface-hover cursor-pointer transition-colors" onClick={() => navigate(`/travel-expense`)}>
-                     <td className="px-4 py-3 text-sm font-medium text-text-primary">{r.employee?.firstName} {r.employee?.lastName}</td>
-                     <td className="px-4 py-3 text-xs text-text-secondary">
-                        ₹{r.approvedAmount || r.totalAmount || 0}
-                     </td>
-                     <td className="px-4 py-3 text-sm">
-                       <span className={`px-2 py-0.5 rounded text-xs font-semibold ${r.workflowStatus === 'COMPLETED' ? 'bg-green-500/20 text-green-700 dark:text-green-400' : r.workflowStatus === 'REJECTED' ? 'bg-red-500/20 text-red-700 dark:text-red-400' : 'bg-yellow-500/20 text-yellow-700 dark:text-yellow-400'}`}>
-                         {r.workflowStatus.replace('_', ' ')}
-                       </span>
-                     </td>
-                   </tr>
-                 ))}
-               </tbody>
-             </table>
-          </div>
-       </div>
-    </div>
-  )
 }

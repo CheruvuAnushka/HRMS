@@ -172,22 +172,57 @@ function MyApplicationsTab() {
 // ─── TEAM APPLICATIONS TAB ──────────────────
 
 function TeamApplicationsTab({ isHR }: { isHR: boolean }) {
+  const [searchParams] = useSearchParams();
   const [apps, setApps] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState('');
+  const [companies, setCompanies] = useState<any[]>([]);
+  const [offices, setOffices] = useState<any[]>([]);
+  
+  // Dashboard routes PENDING, APPROVED, REJECTED. 
+  // Let's map Dashboard status to Leave workflow status.
+  const initialStatus = searchParams.get('status');
+  let defaultFilter = '';
+  if (initialStatus === 'PENDING') defaultFilter = 'SUBMITTED';
+  else if (initialStatus === 'APPROVED') defaultFilter = 'HR_APPROVED';
+  else if (initialStatus === 'REJECTED') defaultFilter = 'REJECTED';
+  else if (initialStatus) defaultFilter = initialStatus; // fallback
+  
+  const [filter, setFilter] = useState(defaultFilter);
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string>(searchParams.get('companyId') || '');
+  const [selectedOfficeId, setSelectedOfficeId] = useState<string>(searchParams.get('officeId') || '');
+  const [month, setMonth] = useState<string>(searchParams.get('month') || '');
   const navigate = useNavigate();
+
+  useEffect(() => {
+    api.get('/org/companies').then(res => setCompanies(res.data.data || [])).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (selectedCompanyId) {
+      api.get('/org/offices').then(res => {
+        const allOffices = res.data.data || [];
+        setOffices(allOffices.filter((o: any) => o.companyId === selectedCompanyId));
+      }).catch(() => {});
+    } else {
+      setOffices([]);
+      setSelectedOfficeId('');
+    }
+  }, [selectedCompanyId]);
 
   const fetchApps = () => {
     setLoading(true);
     const params: any = {};
     if (filter) params.status = filter;
+    if (selectedCompanyId) params.companyId = selectedCompanyId;
+    if (selectedOfficeId) params.officeId = selectedOfficeId;
+    if (month) params.month = month;
     api.get('/leave/applications/team', { params })
       .then(res => setApps(res.data.data || []))
       .catch(() => {})
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => { fetchApps(); }, [filter]);
+  useEffect(() => { fetchApps(); }, [filter, selectedCompanyId, selectedOfficeId, month]);
 
   const handleAction = async (id: string, status: string) => {
     try {
@@ -215,7 +250,7 @@ function TeamApplicationsTab({ isHR }: { isHR: boolean }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {['', 'SUBMITTED', 'MANAGER_APPROVED', 'HR_APPROVED', 'REJECTED'].map(s => (
             <button key={s} onClick={() => setFilter(s)}
               className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
@@ -224,6 +259,27 @@ function TeamApplicationsTab({ isHR }: { isHR: boolean }) {
               {s ? s.replace('_', ' ') : 'All'}
             </button>
           ))}
+          
+          <input type="month" value={month} onChange={e => setMonth(e.target.value)}
+            className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+          
+          {isHR && (
+            <>
+              <select value={selectedCompanyId} onChange={e => setSelectedCompanyId(e.target.value)}
+                className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
+                <option value="">All Companies</option>
+                {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+
+              {selectedCompanyId && offices.length > 0 && (
+                <select value={selectedOfficeId} onChange={e => setSelectedOfficeId(e.target.value)}
+                  className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
+                  <option value="">All Offices</option>
+                  {offices.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+                </select>
+              )}
+            </>
+          )}
         </div>
         
         <button onClick={handleExport} className="flex items-center gap-2 px-3 py-1.5 bg-surface border border-border rounded-lg text-xs font-medium text-text-secondary hover:text-text-primary hover:border-text-muted transition-colors">

@@ -653,6 +653,10 @@ model Attendance {
   checkOutLng   Float?
   checkInImage  String? // File path
   checkOutImage String?
+  checkInAddress String?
+  checkOutAddress String?
+  checkInRemarks String?
+  checkOutRemarks String?
   deviceInfo    String?
   lateMinutes   Int?
   earlyLeaveMin Int?
@@ -683,6 +687,10 @@ model AttendanceSession {
   checkOutLng   Float?
   checkInImage  String? // File path
   checkOutImage String?
+  checkInAddress String?
+  checkOutAddress String?
+  checkInRemarks String?
+  checkOutRemarks String?
 
   attendance Attendance @relation(fields: [attendanceId], references: [id], onDelete: Cascade)
 
@@ -1238,14 +1246,21 @@ model TravelLog {
   employeeId      String
   date            DateTime       @db.Date
   fromLocation    String
-  toLocation      String
+  toLocation      String?        // Optional until trip ends
   startKm         Float
-  endKm           Float
-  totalKm         Float
+  endKm           Float?         // Optional until trip ends
+  totalKm         Float?         // Optional until trip ends
   purpose         String?
   startPhotoUrl   String?
   endPhotoUrl     String?
-  workflowStatus  WorkflowStatus @default(SUBMITTED) // We use existing WorkflowStatus
+  logStatus       String         @default("COMPLETED") // CHECKED_IN | CHECKED_OUT | COMPLETED
+  checkInTime     DateTime?      // When trip started
+  checkOutTime    DateTime?      // When trip ended
+  startLat        Float?         // GPS coordinates at start
+  startLng        Float?
+  endLat          Float?         // GPS coordinates at end
+  endLng          Float?
+  workflowStatus  WorkflowStatus @default(SUBMITTED) // DRAFT while trip active, SUBMITTED when ended
   approvedBy      String?
   approvedAt      DateTime?
   rejectionReason String?
@@ -1256,8 +1271,10 @@ model TravelLog {
 
   @@index([tenantId])
   @@index([employeeId])
+  @@index([tenantId, logStatus]) // Fast lookup for active trips
   @@map("travel_logs")
 }
+
 
 model ExitRequest {
   id                 String         @id @default(uuid())
