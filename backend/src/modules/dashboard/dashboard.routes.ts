@@ -35,7 +35,7 @@ router.get('/stats', async (req, res) => {
     endDate = now;
   }
 
-  const isSuperUser = (req.user as any)!.roles?.some((r: any) => r.isSuperHR || r.scope === 'TENANT' || r.name === 'Admin' || r.name === 'CEO');
+  const isSuperUser = (req as any).permissions?.roles?.some((r: any) => r.isSuperHR || r.scope === 'TENANT' || r.roleName === 'Admin' || r.roleName === 'CEO');
 
   const employeeFilter: any = {};
   if (companyId) employeeFilter.companyId = companyId as string;
