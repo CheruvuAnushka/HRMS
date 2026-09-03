@@ -35,15 +35,40 @@ router.get('/stats', async (req, res) => {
     endDate = now;
   }
 
+  const isSuperUser = (req.user as any)!.roles?.some((r: any) => r.isSuperHR || r.scope === 'TENANT' || r.name === 'Admin' || r.name === 'CEO');
+
   const employeeFilter: any = {};
   if (companyId) employeeFilter.companyId = companyId as string;
   if (officeId) employeeFilter.officeId = officeId as string;
 
+  let rbacEmployeeWhere: any = null;
+
   try {
+    if (!isSuperUser) {
+      const currentUserEmployee = await prisma.employee.findUnique({
+        where: { userId: req.user!.userId },
+        select: { id: true }
+      });
+      if (currentUserEmployee) {
+        rbacEmployeeWhere = {
+          OR: [
+            { id: currentUserEmployee.id },
+            { reportingManagerId: currentUserEmployee.id }
+          ]
+        };
+      } else {
+        rbacEmployeeWhere = { id: 'NO_ACCESS' };
+      }
+      Object.assign(employeeFilter, rbacEmployeeWhere);
+    }
+
     // Basic Counts
     const activeEmployeesWhere: any = { tenantId, isActive: true };
     if (companyId) activeEmployeesWhere.companyId = companyId as string;
     if (officeId) activeEmployeesWhere.officeId = officeId as string;
+    if (rbacEmployeeWhere) {
+      Object.assign(activeEmployeesWhere, rbacEmployeeWhere);
+    }
     
     const totalEmployees = await prisma.employee.count({ where: activeEmployeesWhere });
     

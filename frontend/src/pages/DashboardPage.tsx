@@ -120,7 +120,8 @@ export default function DashboardPage() {
   }
 
   const isHR = user?.roles?.some((r: any) => r.isSuperHR || r.name === 'HR Manager');
-  const isAdminLevel = user?.roles?.some((r: any) => r.isSuperHR || r.name === 'HR Manager' || r.name === 'Admin' || r.name === 'CEO' || r.scope === 'TENANT' || r.scope === 'COMPANY');
+  const isSuperAdmin = user?.roles?.some((r: any) => r.scope === 'TENANT' || r.name === 'Admin' || r.name === 'CEO');
+  const isAdminLevel = user?.roles?.some((r: any) => r.isSuperHR || r.name === 'HR Manager' || r.name === 'Manager' || r.name === 'Admin' || r.name === 'CEO' || r.scope === 'TENANT' || r.scope === 'COMPANY');
 
   return (
     <div className="space-y-6">
@@ -242,7 +243,7 @@ export default function DashboardPage() {
       ) : (
         <>
           {/* Main Stats Grid */}
-          {isHR && stats && (
+          {stats && (
             <div className="flex flex-col gap-6">
               {stats.attendance.today.isHoliday && attendanceDate === new Date().toISOString().split('T')[0] && (
                 <div className="bg-gradient-to-r from-emerald-400 to-teal-500 rounded-xl p-6 text-white shadow-lg flex items-center justify-between animate-fade-in">
@@ -319,9 +320,10 @@ export default function DashboardPage() {
                 ]}
               />
 
-              <StatusCard
-                title="Payroll Highlights"
-                count={`${stats.payroll.runs} Run${stats.payroll.runs !== 1 ? 's' : ''}`}
+              {isSuperAdmin && (
+                <StatusCard
+                  title="Payroll Highlights"
+                  count={`${stats.payroll.runs} Run${stats.payroll.runs !== 1 ? 's' : ''}`}
                 total={undefined}
                 color="indigo"
                 icon={Wallet}
@@ -331,6 +333,7 @@ export default function DashboardPage() {
                   { label: "Gross Pay", count: formatINR(stats.payroll.totalGross), color: "blue" }
                 ]}
               />
+              )}
             </div>
           </div>
           )}
