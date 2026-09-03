@@ -119,7 +119,6 @@ export default function DashboardPage() {
     }
   }
 
-  const isHR = user?.roles?.some((r: any) => r.isSuperHR || r.name === 'HR Manager');
   const isSuperAdmin = user?.roles?.some((r: any) => r.scope === 'TENANT' || r.name === 'Admin' || r.name === 'CEO');
   const isAdminLevel = user?.roles?.some((r: any) => r.isSuperHR || r.name === 'HR Manager' || r.name === 'Manager' || r.name === 'Admin' || r.name === 'CEO' || r.scope === 'TENANT' || r.scope === 'COMPANY');
 
