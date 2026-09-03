@@ -344,6 +344,25 @@ router.post('/expense-claims', async (req, res) => {
   if (!employee) return res.status(400).json({ success: false, message: 'No employee record found' });
 
   const { items, ...claimData } = req.body;
+  
+  if (items && items.length > 0) {
+    const expenseTypeIds = [...new Set(items.map((i: any) => i.expenseTypeId))];
+    const types = await prisma.expenseType.findMany({ where: { id: { in: expenseTypeIds as string[] } } });
+    const typeMap = new Map(types.map(t => [t.id, t]));
+
+    for (const item of items) {
+      const type = typeMap.get(item.expenseTypeId);
+      if (!type) return res.status(400).json({ success: false, message: `Invalid expense type ID: ${item.expenseTypeId}` });
+      
+      if (type.maxAmount !== null && item.amount > type.maxAmount) {
+        return res.status(400).json({ success: false, message: `Amount for ${type.name} exceeds the maximum limit of ${type.maxAmount}` });
+      }
+      if (type.requiresReceipt && !item.receiptUrl) {
+        return res.status(400).json({ success: false, message: `Receipt is required for ${type.name}` });
+      }
+    }
+  }
+
   const totalAmount = items?.reduce((sum: number, item: any) => sum + item.amount, 0) || 0;
 
   const claim = await prisma.expenseClaim.create({

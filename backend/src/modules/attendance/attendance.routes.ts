@@ -307,7 +307,8 @@ router.post('/check-out', upload.single('selfie'), async (req, res) => {
     const shiftEnd = new Date(existing.date);
     shiftEnd.setHours(shiftHr, shiftMin, 0, 0);
     
-    if (checkOut < shiftEnd) {
+    const earlyExitThresholdMin = assignment.shift.earlyExitThresholdMin || 0;
+    if (checkOut < new Date(shiftEnd.getTime() - earlyExitThresholdMin * 60000)) {
       earlyLeaveMin = Math.floor((shiftEnd.getTime() - checkOut.getTime()) / 60000);
     } else {
       earlyLeaveMin = 0; // Cleared if they eventually check out after shift ends
@@ -717,7 +718,8 @@ router.put('/requests/:id/status', async (req, res) => {
           const shiftEnd = new Date(updated.date);
           shiftEnd.setHours(eHr, eMin, 0, 0);
           
-          if (checkOut < shiftEnd) {
+          const earlyExitThresholdMin = shift.earlyExitThresholdMin || 0;
+          if (checkOut < new Date(shiftEnd.getTime() - earlyExitThresholdMin * 60000)) {
              earlyLeaveMin = Math.floor((shiftEnd.getTime() - checkOut.getTime()) / 60000);
           }
         }
