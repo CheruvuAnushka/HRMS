@@ -15,6 +15,7 @@ router.use(authenticate, loadPermissions);
 // ─── LEAVE TYPES ─────────────────────────────
 
 const createLeaveTypeSchema = z.object({
+  companyIds: z.array(z.string().uuid()).optional(),
   name: z.string().min(1),
   code: z.string().min(1).max(20),
   maxDaysPerYear: z.number().int().positive().optional(),
@@ -29,25 +30,43 @@ const createLeaveTypeSchema = z.object({
 router.get('/types', async (req, res) => {
   const types = await prisma.leaveType.findMany({
     where: { tenantId: req.user!.tenantId, isActive: true },
-    include: { linkedLeaveType: { select: { id: true, name: true, code: true } } },
+    include: { 
+      linkedLeaveType: { select: { id: true, name: true, code: true } },
+      companies: { select: { id: true, name: true } },
+    },
     orderBy: { name: 'asc' },
   });
   sendSuccess(res, types);
 });
 
 router.post('/types', requirePermission('leave:manage'), validate(createLeaveTypeSchema), async (req, res) => {
+  const { companyIds, ...rest } = req.body;
   const type = await prisma.leaveType.create({
-    data: { tenantId: req.user!.tenantId, ...req.body },
-    include: { linkedLeaveType: { select: { id: true, name: true, code: true } } },
+    data: { 
+      tenantId: req.user!.tenantId, 
+      ...rest,
+      ...(companyIds && companyIds.length > 0 ? { companies: { connect: companyIds.map((id: string) => ({ id })) } } : {})
+    },
+    include: { 
+      linkedLeaveType: { select: { id: true, name: true, code: true } },
+      companies: { select: { id: true, name: true } },
+    },
   });
   sendCreated(res, type);
 });
 
 router.put('/types/:id', requirePermission('leave:manage'), async (req, res) => {
+  const { companyIds, ...rest } = req.body;
   const type = await prisma.leaveType.update({
     where: { id: req.params.id },
-    data: req.body,
-    include: { linkedLeaveType: { select: { id: true, name: true, code: true } } },
+    data: {
+      ...rest,
+      ...(companyIds ? { companies: { set: companyIds.map((id: string) => ({ id })) } } : {})
+    },
+    include: { 
+      linkedLeaveType: { select: { id: true, name: true, code: true } },
+      companies: { select: { id: true, name: true } },
+    },
   });
   sendSuccess(res, type);
 });

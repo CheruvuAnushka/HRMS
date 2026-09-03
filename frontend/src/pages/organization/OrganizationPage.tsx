@@ -224,8 +224,28 @@ export default function OrganizationPage() {
                 <div>
                   <h3 className="font-semibold text-text-primary">{lt.name} <span className="text-xs px-2 py-0.5 ml-2 bg-surface border border-border rounded-full">{lt.code}</span></h3>
                   <p className="text-xs text-text-muted mt-1">{lt.maxDaysPerYear ? `${lt.maxDaysPerYear} days/year` : 'Unlimited'} · {lt.isCarryForward ? `Carry forward up to ${lt.maxCarryForward || 'unlimited'}` : 'No carry forward'}</p>
+                  {lt.companies && lt.companies.length > 0 && (
+                    <div className="flex flex-wrap gap-1 mt-2">
+                      {lt.companies.map((c: any) => (
+                        <span key={c.id} className="px-2 py-0.5 text-[10px] font-medium bg-primary-500/10 text-primary-400 border border-primary-500/20 rounded-full">{c.name}</span>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 <ActionMenu show={hasPermission('leave:manage_types')} onEdit={() => setEditItem(lt)} onDelete={() => setDeleteItem(lt)} />
+              </div>
+            </div>
+          ))}
+          {tab === 'expense-types' && expenseTypes.map((et: any) => (
+            <div key={et.id} className="bg-surface-card border border-border rounded-xl p-5 hover:border-primary-500/50 transition-colors">
+              <div className="flex items-start justify-between">
+                <div>
+                  <h3 className="font-semibold text-text-primary">{et.name} <span className="text-xs px-2 py-0.5 ml-2 bg-surface border border-border rounded-full">{et.code}</span></h3>
+                  <p className="text-xs text-text-muted mt-1">
+                    {et.maxAmount ? `Max: ₹${et.maxAmount}` : 'No limit'} · {et.requiresReceipt ? 'Receipt required' : 'No receipt required'}
+                  </p>
+                </div>
+                <ActionMenu show={hasPermission('travel:manage_expenses')} onEdit={() => setEditItem(et)} onDelete={() => setDeleteItem(et)} />
               </div>
             </div>
           ))}
@@ -290,7 +310,7 @@ export default function OrganizationPage() {
       {showForm && tab === 'designations' && <CreateDesignationModal onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); addToast('success', 'Designation created successfully'); }} />}
       {showForm && tab === 'shifts' && <CreateShiftModal companies={companies} onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); addToast('success', 'Shift created successfully'); }} />}
       {showForm && tab === 'holiday-lists' && <CreateHolidayGroupModal companies={companies} onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); addToast('success', 'Holiday Calendar created successfully'); }} />}
-      {showForm && tab === 'leave-types' && <CreateLeaveTypeModal onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); addToast('success', 'Leave type created successfully'); }} />}
+      {showForm && tab === 'leave-types' && <CreateLeaveTypeModal companies={companies} onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); addToast('success', 'Leave type created successfully'); }} />}
       {showForm && tab === 'expense-types' && <CreateExpenseTypeModal onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); addToast('success', 'Expense type created successfully'); }} />}
       {showForm && tab === 'assets' && <CreateAssetModal onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); fetchData(); addToast('success', 'Asset created successfully'); }} />}
 
@@ -300,7 +320,7 @@ export default function OrganizationPage() {
       {editItem && tab === 'designations' && <CreateDesignationModal initialData={editItem} onClose={() => setEditItem(null)} onSuccess={() => { setEditItem(null); fetchData(); addToast('success', 'Designation updated successfully'); }} />}
       {editItem && tab === 'shifts' && <CreateShiftModal initialData={editItem} companies={companies} onClose={() => setEditItem(null)} onSuccess={() => { setEditItem(null); fetchData(); addToast('success', 'Shift updated successfully'); }} />}
       {editItem && tab === 'holiday-lists' && <CreateHolidayGroupModal initialData={editItem} companies={companies} onClose={() => setEditItem(null)} onSuccess={() => { setEditItem(null); fetchData(); addToast('success', 'Holiday Calendar updated successfully'); }} />}
-      {editItem && tab === 'leave-types' && <CreateLeaveTypeModal initialData={editItem} onClose={() => setEditItem(null)} onSuccess={() => { setEditItem(null); fetchData(); addToast('success', 'Leave type updated successfully'); }} />}
+      {editItem && tab === 'leave-types' && <CreateLeaveTypeModal companies={companies} initialData={editItem} onClose={() => setEditItem(null)} onSuccess={() => { setEditItem(null); fetchData(); addToast('success', 'Leave type updated successfully'); }} />}
       {editItem && tab === 'expense-types' && <CreateExpenseTypeModal initialData={editItem} onClose={() => setEditItem(null)} onSuccess={() => { setEditItem(null); fetchData(); addToast('success', 'Expense type updated successfully'); }} />}
       {editItem && tab === 'assets' && <CreateAssetModal initialData={editItem} onClose={() => setEditItem(null)} onSuccess={() => { setEditItem(null); fetchData(); addToast('success', 'Asset updated successfully'); }} />}
 
@@ -635,6 +655,9 @@ function CreateShiftModal({ initialData, companies, onClose, onSuccess }: { init
     name: initialData?.name || '',
     startTime: initialData?.startTime || '09:00',
     endTime: initialData?.endTime || '18:00',
+    checkInBufferMin: initialData?.checkInBufferMin || 15,
+    checkOutBufferMin: initialData?.checkOutBufferMin || 15,
+    lateThresholdMin: initialData?.lateThresholdMin || 30,
     earlyExitThresholdMin: initialData?.earlyExitThresholdMin || 0,
     workingDays: initialData?.workingDays || [1, 2, 3, 4, 5] as number[],
     isDefault: initialData?.isDefault || false,
@@ -681,7 +704,7 @@ function CreateShiftModal({ initialData, companies, onClose, onSuccess }: { init
             </select>
           </div>
           <InputField label="Shift Name *" required value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-sm text-text-secondary mb-1">Start Time *</label>
               <input required type="time" value={form.startTime} onChange={(e) => setForm({ ...form, startTime: e.target.value })}
@@ -692,8 +715,27 @@ function CreateShiftModal({ initialData, companies, onClose, onSuccess }: { init
               <input required type="time" value={form.endTime} onChange={(e) => setForm({ ...form, endTime: e.target.value })}
                 className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
             </div>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm text-text-secondary mb-1">Early Exit Thresh. (Min)</label>
+              <label className="block text-sm text-text-secondary mb-1">Check-in Buffer (mins)</label>
+              <input type="number" min={0} value={form.checkInBufferMin} onChange={(e) => setForm({ ...form, checkInBufferMin: parseInt(e.target.value) || 0 })}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+            </div>
+            <div>
+              <label className="block text-sm text-text-secondary mb-1">Check-out Buffer (mins)</label>
+              <input type="number" min={0} value={form.checkOutBufferMin} onChange={(e) => setForm({ ...form, checkOutBufferMin: parseInt(e.target.value) || 0 })}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm text-text-secondary mb-1">Late Grace Period (mins)</label>
+              <input type="number" min={0} value={form.lateThresholdMin} onChange={(e) => setForm({ ...form, lateThresholdMin: parseInt(e.target.value) || 0 })}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+            </div>
+            <div>
+              <label className="block text-sm text-text-secondary mb-1">Early Exit Grace Period (mins)</label>
               <input type="number" min={0} value={form.earlyExitThresholdMin} onChange={(e) => setForm({ ...form, earlyExitThresholdMin: parseInt(e.target.value) || 0 })}
                 className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
             </div>
@@ -974,7 +1016,10 @@ export function DeleteConfirmationModal({ title, message, onConfirm, onClose }: 
   );
 }
 
-function CreateLeaveTypeModal({ initialData, onClose, onSuccess }: { initialData?: any; onClose: () => void; onSuccess: () => void }) {
+function CreateLeaveTypeModal({ initialData, companies, onClose, onSuccess }: { initialData?: any; companies: Company[]; onClose: () => void; onSuccess: () => void }) {
+  const initialCompanyIds = initialData?.companies?.map((c: any) => c.id) || 
+    (companies.length === 1 ? [companies[0].id] : []);
+  const [companyIds, setCompanyIds] = useState<string[]>(initialCompanyIds);
   const [name, setName] = useState(initialData?.name || '');
   const [code, setCode] = useState(initialData?.code || '');
   const [maxDaysPerYear, setMaxDaysPerYear] = useState(initialData?.maxDaysPerYear || '');
@@ -1001,6 +1046,7 @@ function CreateLeaveTypeModal({ initialData, onClose, onSuccess }: { initialData
     setLoading(true);
     try {
       const payload: any = { 
+        companyIds,
         name, code, 
         maxDaysPerYear: maxDaysPerYear ? parseInt(maxDaysPerYear) : undefined, 
         isCarryForward, 
@@ -1027,6 +1073,20 @@ function CreateLeaveTypeModal({ initialData, onClose, onSuccess }: { initialData
       <div className="bg-surface-light border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <h2 className="text-xl font-bold text-text-primary mb-6">{initialData ? 'Edit' : 'Create'} Leave Type</h2>
         <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-text-secondary mb-1">Applicable Companies *</label>
+            <select
+              multiple
+              required
+              value={companyIds}
+              onChange={(e) => {
+                const selected = Array.from(e.target.selectedOptions, option => option.value);
+                setCompanyIds(selected);
+              }}
+              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none min-h-[90px]">
+              {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </div>
           <div>
             <label className="block text-sm font-medium text-text-secondary mb-1">Name</label>
             <input required type="text" value={name} onChange={e => setName(e.target.value)}
