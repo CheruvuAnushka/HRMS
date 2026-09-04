@@ -9,6 +9,11 @@ datasource db {
 
 // ─── ENUMS ───────────────────────────────────────────────
 
+enum SalaryBasis {
+  GROSS
+  CTC
+}
+
 enum RoleScope {
   TENANT
   COMPANY
@@ -398,8 +403,12 @@ model Employee {
   holidayGroupId String?
   holidayGroup   HolidayGroup? @relation(fields: [holidayGroupId], references: [id])
 
-  pfEligible  Boolean @default(true)
-  esiEligible Boolean @default(true)
+  pfEligible       Boolean      @default(true)
+  esiEligible      Boolean      @default(true)
+  pfPercentage     Float?
+  esiPercentage    Float?
+  salaryBasis      SalaryBasis?
+  ignoreAttendance Boolean      @default(false)
 
   managedCompanies Company[]    @relation("CompanyManager")
   managedOffices   Office[]     @relation("OfficeManager")
@@ -602,21 +611,21 @@ model Onboarding {
 // ─── ATTENDANCE ─────────────────────────────────────────
 
 model Shift {
-  id                String   @id @default(uuid())
-  tenantId          String
-  officeId          String?
-  name              String
-  startTime         String // "HH:mm" format
-  endTime           String // "HH:mm" format
-  workingDays       Int[]    @default([1, 2, 3, 4, 5]) // 0=Sunday, 1=Monday...
-  checkInBufferMin  Int      @default(15)
-  checkOutBufferMin Int      @default(15)
-  lateThresholdMin  Int      @default(30)
-  earlyExitThresholdMin Int  @default(0)
-  isDefault         Boolean  @default(false)
-  isActive          Boolean  @default(true)
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  id                    String   @id @default(uuid())
+  tenantId              String
+  officeId              String?
+  name                  String
+  startTime             String // "HH:mm" format
+  endTime               String // "HH:mm" format
+  workingDays           Int[]    @default([1, 2, 3, 4, 5]) // 0=Sunday, 1=Monday...
+  checkInBufferMin      Int      @default(15)
+  checkOutBufferMin     Int      @default(15)
+  lateThresholdMin      Int      @default(30)
+  earlyExitThresholdMin Int      @default(0)
+  isDefault             Boolean  @default(false)
+  isActive              Boolean  @default(true)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
 
   companies        Company[] // many-to-many: implicit join table _CompanyToShift
   office           Office?           @relation(fields: [officeId], references: [id])
@@ -642,32 +651,33 @@ model ShiftAssignment {
 }
 
 model Attendance {
-  id            String           @id @default(uuid())
-  tenantId      String
-  employeeId    String
-  date          DateTime         @db.Date
-  status        AttendanceStatus @default(ABSENT)
-  checkInTime   DateTime?
-  checkOutTime  DateTime?
-  checkInLat    Float?
-  checkInLng    Float?
-  checkOutLat   Float?
-  checkOutLng   Float?
-  checkInImage  String? // File path
-  checkOutImage String?
-  checkInAddress String?
-  checkOutAddress String?
-  checkInRemarks String?
-  checkOutRemarks String?
-  deviceInfo    String?
-  lateMinutes   Int?
-  earlyLeaveMin Int?
-  workingHours  Float?
-  totalTimerSec Int?             @default(0) // Accumulates seconds for multiple check-ins
-  remarks       String?
-  isManual      Boolean          @default(false)
-  createdAt     DateTime         @default(now())
-  updatedAt     DateTime         @updatedAt
+  id                      String           @id @default(uuid())
+  tenantId                String
+  employeeId              String
+  date                    DateTime         @db.Date
+  status                  AttendanceStatus @default(ABSENT)
+  checkInTime             DateTime?
+  checkOutTime            DateTime?
+  checkInLat              Float?
+  checkInLng              Float?
+  checkOutLat             Float?
+  checkOutLng             Float?
+  checkInImage            String? // File path
+  checkOutImage           String?
+  checkInAddress          String?
+  checkOutAddress         String?
+  checkInRemarks          String?
+  checkOutRemarks         String?
+  deviceInfo              String?
+  lateMinutes             Int?
+  earlyLeaveMin           Int?
+  workingHours            Float?
+  totalTimerSec           Int?             @default(0) // Accumulates seconds for multiple check-ins
+  remarks                 String?
+  isManual                Boolean          @default(false)
+  isPendingRemoteApproval Boolean          @default(false)
+  createdAt               DateTime         @default(now())
+  updatedAt               DateTime         @updatedAt
 
   employee Employee            @relation(fields: [employeeId], references: [id])
   sessions AttendanceSession[]
@@ -679,19 +689,19 @@ model Attendance {
 }
 
 model AttendanceSession {
-  id            String    @id @default(uuid())
-  attendanceId  String
-  checkInTime   DateTime
-  checkOutTime  DateTime?
-  checkInLat    Float?
-  checkInLng    Float?
-  checkOutLat   Float?
-  checkOutLng   Float?
-  checkInImage  String? // File path
-  checkOutImage String?
-  checkInAddress String?
+  id              String    @id @default(uuid())
+  attendanceId    String
+  checkInTime     DateTime
+  checkOutTime    DateTime?
+  checkInLat      Float?
+  checkInLng      Float?
+  checkOutLat     Float?
+  checkOutLng     Float?
+  checkInImage    String? // File path
+  checkOutImage   String?
+  checkInAddress  String?
   checkOutAddress String?
-  checkInRemarks String?
+  checkInRemarks  String?
   checkOutRemarks String?
 
   attendance Attendance @relation(fields: [attendanceId], references: [id], onDelete: Cascade)
@@ -884,8 +894,8 @@ model TravelRequest {
 }
 
 model ExpenseType {
-  id        String   @id @default(uuid())
-  tenantId  String
+  id              String   @id @default(uuid())
+  tenantId        String
   name            String
   code            String
   maxAmount       Float?
@@ -1251,19 +1261,19 @@ model TravelLog {
   employeeId      String
   date            DateTime       @db.Date
   fromLocation    String
-  toLocation      String?        // Optional until trip ends
+  toLocation      String? // Optional until trip ends
   startKm         Float
-  endKm           Float?         // Optional until trip ends
-  totalKm         Float?         // Optional until trip ends
+  endKm           Float? // Optional until trip ends
+  totalKm         Float? // Optional until trip ends
   purpose         String?
   startPhotoUrl   String?
   endPhotoUrl     String?
   logStatus       String         @default("COMPLETED") // CHECKED_IN | CHECKED_OUT | COMPLETED
-  checkInTime     DateTime?      // When trip started
-  checkOutTime    DateTime?      // When trip ended
-  startLat        Float?         // GPS coordinates at start
+  checkInTime     DateTime? // When trip started
+  checkOutTime    DateTime? // When trip ended
+  startLat        Float? // GPS coordinates at start
   startLng        Float?
-  endLat          Float?         // GPS coordinates at end
+  endLat          Float? // GPS coordinates at end
   endLng          Float?
   workflowStatus  WorkflowStatus @default(SUBMITTED) // DRAFT while trip active, SUBMITTED when ended
   approvedBy      String?
@@ -1279,7 +1289,6 @@ model TravelLog {
   @@index([tenantId, logStatus]) // Fast lookup for active trips
   @@map("travel_logs")
 }
-
 
 model ExitRequest {
   id                 String         @id @default(uuid())

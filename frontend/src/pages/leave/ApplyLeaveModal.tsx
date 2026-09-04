@@ -1,23 +1,31 @@
 import React, { useEffect, useState } from 'react';
 import api from '../../services/api';
+import { useAuthStore } from '../../stores/authStore';
 
-export function ApplyLeaveModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
+export function ApplyLeaveModal({ onClose, onSuccess, initialData }: { onClose: () => void; onSuccess: () => void; initialData?: any }) {
+  const user = useAuthStore(s => s.user);
   const [leaveTypes, setLeaveTypes] = useState<any[]>([]);
   const [holidays, setHolidays] = useState<any[]>([]);
   
   const [form, setForm] = useState({
-    leaveTypeId: '',
-    startDate: '',
-    endDate: '',
-    reason: '',
+    leaveTypeId: initialData?.leaveTypeId || '',
+    startDate: initialData ? new Date(initialData.startDate).toISOString().split('T')[0] : '',
+    endDate: initialData ? new Date(initialData.endDate).toISOString().split('T')[0] : '',
+    reason: initialData?.reason || '',
   });
+
+  useEffect(() => {
+    if (initialData) {
+      setTotalDays(initialData.totalDays);
+    }
+  }, [initialData]);
+  
+
   
   // Date-wise configuration
   const [dateConfigs, setDateConfigs] = useState<Record<string, string>>({});
   const [totalDays, setTotalDays] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [attachment, setAttachment] = useState<File | null>(null);
 
   useEffect(() => {
     api.get('/leave/types').then(res => {
@@ -26,7 +34,11 @@ export function ApplyLeaveModal({ onClose, onSuccess }: { onClose: () => void; o
       if (types.length > 0) setForm(f => ({ ...f, leaveTypeId: types[0].id }));
     });
     // Fetch holidays - assume backend route /holidays
-    api.get('/holidays').then(res => {
+    const params: any = {};
+    if (user?.employee?.holidayGroupId) {
+      params.holidayGroupId = user.employee.holidayGroupId;
+    }
+    api.get('/holidays', { params }).then(res => {
       setHolidays(res.data.data || []);
     }).catch(() => {});
   }, []);
@@ -90,38 +102,29 @@ export function ApplyLeaveModal({ onClose, onSuccess }: { onClose: () => void; o
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
-    setError(null);
     try {
-      let attachmentUrl = undefined;
-      if (attachment) {
-        const formData = new FormData();
-        formData.append('file', attachment);
-        const uploadRes = await api.post('/travel-expense/upload', formData, {
-          headers: { 'Content-Type': 'multipart/form-data' }
-        });
-        attachmentUrl = uploadRes.data.data.url;
-      }
-
+      // Send as FULL_DAY overall, but override totalDays
       const payload = {
         ...form,
         totalDays,
-        leaveUnit: 'FULL_DAY',
-        attachmentUrl
+        leaveUnit: 'FULL_DAY' // using default since standard model doesn't support array
       };
-      await api.post('/leave/applications', payload);
+      if (initialData) {
+        await api.put(`/leave/applications/${initialData.id}`, payload);
+      } else {
+        await api.post('/leave/applications', payload);
+      }
       onSuccess();
     } catch (err: any) {
-      const msg = err.response?.data?.message || 'Failed to submit leave application. Please try again.';
-      setError(msg);
-    } finally {
-      setLoading(false);
+      alert(err.response?.data?.message || 'Failed to apply');
     }
+    setLoading(false);
   };
 
   return (
     <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
       <div className="bg-surface-light border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl flex flex-col max-h-[90vh]" onClick={e => e.stopPropagation()}>
-        <h2 className="text-lg font-bold text-text-primary mb-4">Apply for Leave</h2>
+        <h2 className="text-lg font-bold text-text-primary mb-4">{initialData ? "Edit Leave Application" : "Apply for Leave"}</h2>
         <form onSubmit={handleSubmit} className="flex flex-col flex-1 overflow-hidden">
           <div className="space-y-4 overflow-y-auto pr-2 pb-4">
             <div>
@@ -188,21 +191,8 @@ export function ApplyLeaveModal({ onClose, onSuccess }: { onClose: () => void; o
               <textarea value={form.reason} onChange={e => setForm({ ...form, reason: e.target.value })} rows={2}
                 placeholder="Optional reason..." className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm resize-none" />
             </div>
-
-            <div>
-              <label className="block text-xs text-text-muted mb-1">Attachment (Optional)</label>
-              <input type="file" onChange={e => setAttachment(e.target.files ? e.target.files[0] : null)}
-                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary file:mr-4 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-primary-500/10 file:text-primary-600 hover:file:bg-primary-500/20" />
-            </div>
           </div>
           
-          {error && (
-            <div className="mt-3 p-3 rounded-xl bg-red-500/10 border border-red-500/30 flex items-start gap-2">
-              <span className="text-red-400 mt-0.5 shrink-0">⚠</span>
-              <p className="text-xs text-red-300 leading-relaxed">{error}</p>
-            </div>
-          )}
-
           <div className="flex justify-end gap-3 pt-4 border-t border-border mt-auto">
             <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-text-secondary border border-border rounded-lg hover:bg-surface-hover">Cancel</button>
             <button type="submit" disabled={loading || totalDays === 0} className="px-4 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-500 disabled:opacity-50 font-medium">

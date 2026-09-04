@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../../services/api';
 import { ArrowLeft, Clock, MapPin, Timer, User, Camera } from 'lucide-react';
-import { getImageUrl } from '../../utils/getImageUrl';
+import { getImageUrl } from '../../utils/image';
 import { getAddressFromCoordinates } from '../../utils/geocode';
 
 export default function AttendanceDetailPage() {
@@ -78,10 +78,10 @@ export default function AttendanceDetailPage() {
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {record.checkInLat && record.checkInLng && (
-                <LocationMap lat={record.checkInLat} lng={record.checkInLng} label="Check-in Location" address={record.checkInAddress} />
+                <LocationMap lat={record.checkInLat} lng={record.checkInLng} label="Check-in Location" />
               )}
               {record.checkOutLat && record.checkOutLng && (
-                <LocationMap lat={record.checkOutLat} lng={record.checkOutLng} label="Check-out Location" address={record.checkOutAddress} />
+                <LocationMap lat={record.checkOutLat} lng={record.checkOutLng} label="Check-out Location" />
               )}
             </div>
           </div>
@@ -110,24 +110,52 @@ export default function AttendanceDetailPage() {
           </div>
         )}
 
-        {(record.remarks || record.checkInRemarks || record.checkOutRemarks) && (
+        {record.remarks && (
           <div className="mt-4 p-3 bg-surface border border-border rounded-xl">
-            <p className="text-xs font-medium text-text-secondary mb-2">Remarks</p>
-            {record.checkInRemarks && (
-               <div className="mb-2">
-                 <p className="text-xs text-text-muted">Check In</p>
-                 <p className="text-sm text-text-primary">{record.checkInRemarks}</p>
-               </div>
-            )}
-            {record.checkOutRemarks && (
-               <div className="mb-2">
-                 <p className="text-xs text-text-muted">Check Out</p>
-                 <p className="text-sm text-text-primary">{record.checkOutRemarks}</p>
-               </div>
-            )}
-            {record.remarks && !record.checkInRemarks && !record.checkOutRemarks && (
-               <p className="text-sm text-text-primary">{record.remarks}</p>
-            )}
+            <p className="text-xs font-medium text-text-secondary mb-1">Remarks</p>
+            <p className="text-sm text-text-primary">{record.remarks}</p>
+          </div>
+        )}
+
+        {record.sessions && record.sessions.length > 0 && (
+          <div className="mt-8 border-t border-border pt-6">
+            <h3 className="text-lg font-bold text-text-primary mb-4">Multiple Check-ins</h3>
+            <div className="space-y-4">
+              {record.sessions.map((session: any, i: number) => (
+                <div key={session.id} className="p-4 bg-surface-lighter rounded-xl border border-border">
+                  <div className="flex items-center gap-3 mb-4">
+                     <span className="bg-primary-100 text-primary-700 text-xs font-bold px-2 py-1 rounded">Session {i + 1}</span>
+                     <span className="text-sm font-medium text-text-primary">
+                       {session.checkInTime ? new Date(session.checkInTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : ''} 
+                       {session.checkOutTime ? ` - ${new Date(session.checkOutTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' })}` : ' - Ongoing'}
+                     </span>
+                  </div>
+                  
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    {/* Maps */}
+                    <div className="space-y-4">
+                      {session.checkInLat && session.checkInLng && <LocationMap lat={session.checkInLat} lng={session.checkInLng} label="Check-in Location" />}
+                      {session.checkOutLat && session.checkOutLng && <LocationMap lat={session.checkOutLat} lng={session.checkOutLng} label="Check-out Location" />}
+                    </div>
+                    {/* Selfies */}
+                    <div className="space-y-4">
+                      {session.checkInImage && (
+                        <div>
+                          <p className="text-xs text-text-muted mb-1">Check In Image</p>
+                          <img src={getImageUrl(session.checkInImage)} alt="Check In" className="w-full h-32 object-cover rounded-lg border border-border" />
+                        </div>
+                      )}
+                      {session.checkOutImage && (
+                        <div>
+                          <p className="text-xs text-text-muted mb-1">Check Out Image</p>
+                          <img src={getImageUrl(session.checkOutImage)} alt="Check Out" className="w-full h-32 object-cover rounded-lg border border-border" />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </div>
@@ -147,16 +175,14 @@ function InfoBox({ icon: Icon, label, value }: { icon: any; label: string; value
   );
 }
 
-function LocationMap({ lat, lng, label, address: initialAddress }: { lat: number; lng: number; label: string; address?: string }) {
+function LocationMap({ lat, lng, label }: { lat: number; lng: number; label: string }) {
   const [loading, setLoading] = useState(true);
-  const [address, setAddress] = useState<string>(initialAddress || 'Loading address...');
+  const [address, setAddress] = useState<string>('Loading address...');
   const url = `https://maps.google.com/maps?q=${lat},${lng}&hl=en&z=15&output=embed`;
 
   useEffect(() => {
-    if (!initialAddress) {
-      getAddressFromCoordinates(lat, lng).then(setAddress);
-    }
-  }, [lat, lng, initialAddress]);
+    getAddressFromCoordinates(lat, lng).then(setAddress);
+  }, [lat, lng]);
 
   return (
     <div className="space-y-2">

@@ -44,29 +44,11 @@ export default function LeaveDetailPage() {
   // Manager (non-HR) can approve SUBMITTED → MANAGER_APPROVED
   // HR can approve SUBMITTED or MANAGER_APPROVED → HR_APPROVED
   const isManager = !isHR; // simplified: any logged-in user who isn't HR is treated as a manager for their team
-  const isSelf = user?.employee?.id === app.employeeId || user?.employeeId === app.employeeId;
-  const canManagerApprove = isManager && app.workflowStatus === 'SUBMITTED' && !isSelf;
-  const canHRApprove = isHR && (app.workflowStatus === 'SUBMITTED' || app.workflowStatus === 'MANAGER_APPROVED') && !isSelf;
+  const canManagerApprove = isManager && app.workflowStatus === 'SUBMITTED';
+  const canHRApprove = isHR && (app.workflowStatus === 'SUBMITTED' || app.workflowStatus === 'MANAGER_APPROVED');
   const canApprove = canManagerApprove || canHRApprove;
   const approveStatus = isHR ? 'HR_APPROVED' : 'MANAGER_APPROVED';
   const approveLabel = isHR ? (app.workflowStatus === 'SUBMITTED' ? 'Approve (Skip to HR)' : 'Final Approve (HR)') : 'Approve (Manager)';
-
-  const getDayBreakdown = () => {
-    if (!app) return [];
-    const breakdown = [];
-    let current = new Date(app.startDate);
-    const end = new Date(app.endDate);
-    while (current <= end) {
-      breakdown.push({
-        date: new Date(current),
-        type: app.leaveType?.name || '-',
-        unit: app.leaveUnit?.replace('_', ' ') || 'FULL DAY',
-        status: app.workflowStatus?.replace('_', ' ') || 'DRAFT'
-      });
-      current.setDate(current.getDate() + 1);
-    }
-    return breakdown;
-  };
 
   return (
     <div className="space-y-6 max-w-3xl mx-auto">
@@ -144,38 +126,6 @@ export default function LeaveDetailPage() {
             <p>📋 Submitted: {new Date(app.createdAt).toLocaleString()}</p>
             {app.approvedAt && <p>✅ Approved: {new Date(app.approvedAt).toLocaleString()}</p>}
             {app.rejectedAt && <p>❌ Rejected: {new Date(app.rejectedAt).toLocaleString()}</p>}
-          </div>
-        </div>
-
-        <div className="mt-6">
-          <h3 className="text-sm font-semibold text-text-primary mb-3">Day-wise Breakup</h3>
-          <div className="bg-surface border border-border rounded-xl overflow-hidden">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-surface-hover border-b border-border text-xs text-text-secondary uppercase tracking-wider">
-                <tr>
-                  <th className="px-4 py-3 font-medium">Date</th>
-                  <th className="px-4 py-3 font-medium">Leave Type</th>
-                  <th className="px-4 py-3 font-medium">Unit</th>
-                  <th className="px-4 py-3 font-medium">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {getDayBreakdown().map((day, idx) => (
-                  <tr key={idx} className="hover:bg-surface-hover/50 transition-colors">
-                    <td className="px-4 py-3 text-text-primary font-medium">
-                      {day.date.toLocaleDateString('en', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })}
-                    </td>
-                    <td className="px-4 py-3 text-text-secondary">{day.type}</td>
-                    <td className="px-4 py-3 text-text-secondary">{day.unit}</td>
-                    <td className="px-4 py-3">
-                      <span className={`inline-flex px-2 py-0.5 rounded text-[11px] font-medium ${workflowColors[app.workflowStatus] || 'bg-gray-500/20 text-gray-400'}`}>
-                        {day.status}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
           </div>
         </div>
 

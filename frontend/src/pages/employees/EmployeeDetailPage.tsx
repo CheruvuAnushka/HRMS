@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
+import SearchableEmployeeSelect from '../../components/common/SearchableEmployeeSelect';
 import { 
   ArrowLeft, Mail, Phone, Building2, MapPin, Users, Briefcase, Clock, 
   Shield, Edit3, Plus, CalendarDays, Wallet, CreditCard, Award, 
-  Activity, ChevronRight, Eye, Laptop, UserX, RefreshCw, Trash2, Check, X
+  Activity, ChevronRight, Eye, Laptop, UserX, RefreshCw, Trash2, Download
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { useAuthStore } from '../../stores/authStore';
@@ -17,14 +18,15 @@ import StatusCard from '../../components/dashboard/StatusCard';
 export default function EmployeeDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const location = useLocation();
   const { hasPermission, user } = useAuthStore();
   const [employee, setEmployee] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [showEdit, setShowEdit] = useState(false);
   const [showLeave, setShowLeave] = useState(false);
   const [showSalary, setShowSalary] = useState(false);
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'profile_info' | 'documents' | 'assets' | 'history' | 'attendance_history'>((location.state as any)?.tab || 'dashboard');
+  const [searchParams] = useSearchParams();
+  const initialTab = (searchParams.get('tab') as 'dashboard' | 'profile_info' | 'documents' | 'assets' | 'history' | 'attendance_history') || 'dashboard';
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'profile_info' | 'documents' | 'assets' | 'history' | 'attendance_history'>(initialTab);
   
   const [showExitModal, setShowExitModal] = useState(false);
   const [exitReason, setExitReason] = useState('');
@@ -798,6 +800,15 @@ export default function EmployeeDetailPage() {
                 <InfoRow label="Created" value={new Date(employee.createdAt).toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric' })} />
                 <InfoRow label="Last Updated" value={new Date(employee.updatedAt).toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric' })} />
               </InfoCard>
+
+              <InfoCard title="Statutory Setup" icon={Wallet}>
+                <InfoRow label="Salary Basis" value={employee.salaryBasis || 'GROSS'} />
+                <InfoRow label="PF Eligible" value={employee.pfEligible ? 'Yes' : 'No'} />
+                {employee.pfEligible && <InfoRow label="PF % Override" value={employee.pfPercentage != null ? `${employee.pfPercentage}%` : 'Default'} />}
+                <InfoRow label="ESI Eligible" value={employee.esiEligible ? 'Yes' : 'No'} />
+                {employee.esiEligible && <InfoRow label="ESI % Override" value={employee.esiPercentage != null ? `${employee.esiPercentage}%` : 'Default'} />}
+                <InfoRow label="Skip Attendance LOP" value={employee.ignoreAttendance ? 'Yes (Fixed Salary)' : 'No (Calculated)'} />
+              </InfoCard>
             </div>
 
             {/* Leave Balance Section */}
@@ -929,7 +940,11 @@ function EditEmployeeModal({ employee, onClose, onSuccess }: { employee: any; on
     bankIfsc: employee.bankIfsc || '',
     perKmRate: employee.perKmRate || '',
     pfEligible: employee.pfEligible ?? true,
+    pfPercentage: employee.pfPercentage || '',
     esiEligible: employee.esiEligible ?? true,
+    esiPercentage: employee.esiPercentage || '',
+    ignoreAttendance: employee.ignoreAttendance ?? false,
+    salaryBasis: employee.salaryBasis || 'GROSS',
   });
 
   const [loading, setLoading] = useState(false);
@@ -957,7 +972,7 @@ function EditEmployeeModal({ employee, onClose, onSuccess }: { employee: any; on
       setUsers(validUsers);
     });
     api.get('/roles').then(res => setRoles(res.data.data || []));
-    api.get('/employees?pageSize=100').then(res => setAllEmployees((res.data.data || []).filter((e: any) => e.id !== employee.id)));
+    api.get('/employees?pageSize=1000').then(res => setAllEmployees((res.data.data || []).filter((e: any) => e.id !== employee.id)));
   }, [employee]);
 
   // Autofill role when user is selected
@@ -1005,6 +1020,8 @@ function EditEmployeeModal({ employee, onClose, onSuccess }: { employee: any; on
       Object.keys(payload).forEach(k => { if (payload[k] === '') payload[k] = undefined; });
       if (payload.noticePeriodDays) payload.noticePeriodDays = parseInt(payload.noticePeriodDays);
       if (payload.perKmRate) payload.perKmRate = parseFloat(payload.perKmRate);
+      if (payload.pfPercentage) payload.pfPercentage = parseFloat(payload.pfPercentage);
+      if (payload.esiPercentage) payload.esiPercentage = parseFloat(payload.esiPercentage);
       await api.put(`/employees/${employee.id}`, payload);
       onSuccess();
     } catch (err: any) {
@@ -1157,11 +1174,12 @@ function EditEmployeeModal({ employee, onClose, onSuccess }: { employee: any; on
                   <Field label="Notice Period (days)" type="number" value={String(form.noticePeriodDays)} onChange={v => setForm({ ...form, noticePeriodDays: v })} />
                   <div>
                     <label className="block text-xs text-text-muted mb-1">Reporting Manager</label>
-                    <select value={form.reportingManagerId} onChange={(e) => setForm({ ...form, reportingManagerId: e.target.value })}
-                      className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
-                      <option value="">No Manager</option>
-                      {allEmployees.map(emp => <option key={emp.id} value={emp.id}>{emp.firstName} {emp.lastName} {emp.employeeCode ? `(EMP-${emp.employeeCode})` : ''}</option>)}
-                    </select>
+                    <SearchableEmployeeSelect 
+                      employees={allEmployees} 
+                      value={form.reportingManagerId} 
+                      onChange={val => setForm({...form, reportingManagerId: val})} 
+                      placeholder="No Manager" 
+                    />
                   </div>
                 </div>
               </section>
@@ -1224,25 +1242,75 @@ function EditEmployeeModal({ employee, onClose, onSuccess }: { employee: any; on
                   <div className="w-1 h-4 bg-orange-500 rounded-full" /> Statutory Setup
                 </h3>
                 <div className="flex flex-col gap-3">
-                  <div className="flex items-center justify-between py-3 px-4 bg-surface border border-border rounded-lg">
-                    <div>
-                      <p className="text-sm font-medium text-text-primary">Eligible for PF</p>
-                      <p className="text-xs text-text-muted">Include this employee in PF deductions</p>
-                    </div>
-                    <button type="button" onClick={() => setForm({ ...form, pfEligible: !form.pfEligible })}
-                      className={`relative w-11 h-6 rounded-full transition-colors ${form.pfEligible ? 'bg-primary-600' : 'bg-gray-600'}`}>
-                      <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full transition-transform ${form.pfEligible ? 'translate-x-5' : ''}`} />
-                    </button>
+                  <div className="flex flex-col gap-2 py-3 px-4 bg-surface border border-border rounded-lg">
+                    <label className="text-sm font-medium text-text-primary mb-1">Salary Basis</label>
+                    <select 
+                      value={form.salaryBasis} 
+                      onChange={(e) => setForm({ ...form, salaryBasis: e.target.value })}
+                      className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500"
+                    >
+                      <option value="GROSS">Gross (Base for Statutory Deductions)</option>
+                      <option value="CTC">CTC (Cost to Company)</option>
+                    </select>
                   </div>
-                  <div className="flex items-center justify-between py-3 px-4 bg-surface border border-border rounded-lg">
-                    <div>
-                      <p className="text-sm font-medium text-text-primary">Eligible for ESI</p>
-                      <p className="text-xs text-text-muted">Include this employee in ESI deductions</p>
+                  <div className="flex flex-col gap-2 py-3 px-4 bg-surface border border-border rounded-lg">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-sm font-medium text-text-primary">Eligible for PF</p>
+                        <p className="text-xs text-text-muted">Include this employee in PF deductions</p>
+                      </div>
+                      <button type="button" onClick={() => setForm({ ...form, pfEligible: !form.pfEligible })}
+                        className={`relative w-11 h-6 rounded-full transition-colors ${form.pfEligible ? 'bg-primary-600' : 'bg-gray-600'}`}>
+                        <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full transition-transform ${form.pfEligible ? 'translate-x-5' : ''}`} />
+                      </button>
                     </div>
-                    <button type="button" onClick={() => setForm({ ...form, esiEligible: !form.esiEligible })}
-                      className={`relative w-11 h-6 rounded-full transition-colors ${form.esiEligible ? 'bg-primary-600' : 'bg-gray-600'}`}>
-                      <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full transition-transform ${form.esiEligible ? 'translate-x-5' : ''}`} />
-                    </button>
+                    {form.pfEligible && (
+                      <div className="mt-2">
+                        <label className="text-xs text-text-muted mb-1 block">PF % Override (Optional, default uses structure)</label>
+                        <input 
+                          type="number" step="0.01" 
+                          value={form.pfPercentage} 
+                          onChange={(e) => setForm({ ...form, pfPercentage: e.target.value })}
+                          placeholder="e.g. 12" 
+                          className="w-full px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500" 
+                        />
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex flex-col gap-2 py-3 px-4 bg-surface border border-border rounded-lg">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-sm font-medium text-text-primary">Eligible for ESI</p>
+                        <p className="text-xs text-text-muted">Include this employee in ESI deductions</p>
+                      </div>
+                      <button type="button" onClick={() => setForm({ ...form, esiEligible: !form.esiEligible })}
+                        className={`relative w-11 h-6 rounded-full transition-colors ${form.esiEligible ? 'bg-primary-600' : 'bg-gray-600'}`}>
+                        <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full transition-transform ${form.esiEligible ? 'translate-x-5' : ''}`} />
+                      </button>
+                    </div>
+                    {form.esiEligible && (
+                      <div className="mt-2">
+                        <label className="text-xs text-text-muted mb-1 block">ESI % Override (Optional, default uses structure)</label>
+                        <input 
+                          type="number" step="0.01" 
+                          value={form.esiPercentage} 
+                          onChange={(e) => setForm({ ...form, esiPercentage: e.target.value })}
+                          placeholder="e.g. 0.75" 
+                          className="w-full px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500" 
+                        />
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between p-3 bg-background border border-border rounded-lg mt-4">
+                      <div>
+                        <p className="text-sm font-medium text-text-primary">Assume Full Attendance (Skip LOP)</p>
+                        <p className="text-xs text-text-secondary">If checked, this employee always gets full salary regardless of attendance.</p>
+                      </div>
+                      <button type="button" onClick={() => setForm({ ...form, ignoreAttendance: !form.ignoreAttendance })}
+                        className={`relative w-11 h-6 rounded-full transition-colors ${form.ignoreAttendance ? 'bg-primary-600' : 'bg-gray-600'}`}>
+                        <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full transition-transform ${form.ignoreAttendance ? 'translate-x-5' : ''}`} />
+                      </button>
+                    </div>
                   </div>
                 </div>
               </section>
@@ -1560,210 +1628,71 @@ function AssignSalaryModal({ employeeId, onClose, onSuccess }: { employeeId: str
   );
 }
 
-const statusColors: Record<string, string> = {
-  PRESENT: 'bg-green-500/20 text-green-400 border-green-500/30',
-  ABSENT: 'bg-red-500/20 text-red-400 border-red-500/30',
-  HALF_DAY: 'bg-yellow-500/20 text-yellow-400 border-yellow-500/30',
-  ON_LEAVE: 'bg-blue-500/20 text-blue-400 border-blue-500/30',
-  HOLIDAY: 'bg-purple-500/20 text-purple-400 border-purple-500/30',
-};
+// ─── ATTENDANCE HISTORY TAB ─────────────────
 
-export function EditableAttendanceRow({ att, employeeId, isSuperAdmin, onUpdated, onClick }: any) {
-  const [isEditing, setIsEditing] = useState(false);
-  const [status, setStatus] = useState(att.status || 'PRESENT');
+function AttendanceHistoryTab({ employeeId }: { employeeId: string }) {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const [records, setRecords] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
   
-  const formatTimeForInput = (isoString: string) => {
-    if (!isoString) return '';
-    const d = new Date(isoString);
-    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  };
-
-  const [checkInTime, setCheckInTime] = useState(formatTimeForInput(att.checkInTime));
-  const [checkOutTime, setCheckOutTime] = useState(formatTimeForInput(att.checkOutTime));
+  const { user } = useAuthStore();
+  const isSuperAdmin = user?.roles?.some(r => r.name === 'Super Admin' || r.name === 'SuperAdmin' || r.name === 'Admin' || r.name === 'admin');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState({ status: '', checkInTime: '', checkOutTime: '' });
   const [saving, setSaving] = useState(false);
 
-  const handleSave = async (e: React.MouseEvent) => {
+  const handleEditClick = (att: any, e: React.MouseEvent) => {
     e.stopPropagation();
-    setSaving(true);
+    setEditingId(att.id);
+    setEditForm({
+      status: att.status || 'PRESENT',
+      checkInTime: att.checkInTime ? new Date(att.checkInTime).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '',
+      checkOutTime: att.checkOutTime ? new Date(att.checkOutTime).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : ''
+    });
+  };
+
+  const handleSave = async (att: any, e: React.MouseEvent) => {
+    e.stopPropagation();
     try {
-      const payload = {
+      setSaving(true);
+      const formattedDate = new Date(att.date).toISOString().split('T')[0];
+      await api.put('/attendance/manual-update', {
         employeeId,
         records: [{
-          date: att.date.split('T')[0],
-          status,
-          checkInTime: checkInTime || undefined,
-          checkOutTime: checkOutTime || undefined,
-          remarks: '' // Backend will append "[Admin]: Updated manually..."
+          date: formattedDate,
+          status: editForm.status,
+          checkInTime: editForm.checkInTime || undefined,
+          checkOutTime: editForm.checkOutTime || undefined
         }]
-      };
-      await api.put('/attendance/manual-update', payload);
-      setIsEditing(false);
-      onUpdated();
-    } catch (err: any) {
-      alert(err.response?.data?.message || 'Failed to update attendance');
+      });
+      setEditingId(null);
+      // Let the useEffect reload by re-triggering (or we can manually refetch here)
+      const [year, m] = month.split('-').map(Number);
+      const startDate = new Date(year, m - 1, 1).toISOString().split('T')[0];
+      const endDate = new Date(year, m, 0).toISOString().split('T')[0];
+      const res = await api.get('/attendance', { params: { employeeId, startDate, endDate, pageSize: 100 } });
+      setRecords(res.data.data || []);
+    } catch (err) {
+      console.error(err);
+      alert('Failed to update attendance');
     } finally {
       setSaving(false);
     }
   };
-
-  const handleCancel = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    setIsEditing(false);
-    setStatus(att.status || 'PRESENT');
-    setCheckInTime(formatTimeForInput(att.checkInTime));
-    setCheckOutTime(formatTimeForInput(att.checkOutTime));
-  };
-
-  if (isEditing) {
-    return (
-      <tr className="border-b border-border bg-surface-hover transition-colors">
-        <td className="px-4 py-3 text-sm text-text-primary whitespace-nowrap">
-          {new Date(att.date).toLocaleDateString('en', { day: '2-digit', month: 'short', year: 'numeric' })}
-        </td>
-        <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">
-          {new Date(att.date).toLocaleDateString('en', { weekday: 'short' })}
-        </td>
-        <td className="px-4 py-3 whitespace-nowrap">
-          <select 
-            value={status} 
-            onChange={e => setStatus(e.target.value)}
-            onClick={e => e.stopPropagation()}
-            className="px-2 py-1 bg-surface border border-border rounded text-sm text-text-primary outline-none"
-          >
-            <option value="PRESENT">PRESENT</option>
-            <option value="ABSENT">ABSENT</option>
-            <option value="HALF_DAY">HALF_DAY</option>
-            <option value="ON_LEAVE">ON_LEAVE</option>
-            <option value="HOLIDAY">HOLIDAY</option>
-            <option value="WEEK_OFF">WEEK_OFF</option>
-            <option value="NOT_CHECKED_IN">NOT_CHECKED_IN</option>
-            <option value="LATE">LATE</option>
-          </select>
-        </td>
-        <td className="px-4 py-3 whitespace-nowrap">
-          <input 
-            type="time" 
-            value={checkInTime} 
-            onChange={e => setCheckInTime(e.target.value)}
-            onClick={e => e.stopPropagation()}
-            className="px-2 py-1 bg-surface border border-border rounded text-sm text-text-primary outline-none w-24"
-          />
-        </td>
-        <td className="px-4 py-3 whitespace-nowrap">
-          <input 
-            type="time" 
-            value={checkOutTime} 
-            onChange={e => setCheckOutTime(e.target.value)}
-            onClick={e => e.stopPropagation()}
-            className="px-2 py-1 bg-surface border border-border rounded text-sm text-text-primary outline-none w-24"
-          />
-        </td>
-        <td colSpan={3} className="px-4 py-3 text-xs text-text-muted">
-          Manual Override
-        </td>
-        <td className="px-4 py-3 whitespace-nowrap text-right">
-          <div className="flex items-center justify-end gap-2">
-            <button 
-              onClick={handleSave} 
-              disabled={saving}
-              className="p-1 rounded bg-green-500/20 text-green-400 hover:bg-green-500/30 transition-colors"
-            >
-              <Check size={16} />
-            </button>
-            <button 
-              onClick={handleCancel} 
-              disabled={saving}
-              className="p-1 rounded bg-red-500/20 text-red-400 hover:bg-red-500/30 transition-colors"
-            >
-              <X size={16} />
-            </button>
-          </div>
-        </td>
-      </tr>
-    );
-  }
-
-  return (
-    <tr
-      onClick={onClick}
-      className="border-b border-border hover:bg-surface-hover transition-colors cursor-pointer group"
-    >
-      <td className="px-4 py-3 text-sm text-text-primary whitespace-nowrap">
-        {new Date(att.date).toLocaleDateString('en', { day: '2-digit', month: 'short', year: 'numeric' })}
-      </td>
-      <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">
-        {new Date(att.date).toLocaleDateString('en', { weekday: 'short' })}
-      </td>
-      <td className="px-4 py-3 whitespace-nowrap">
-        <div className="flex flex-col items-start gap-1">
-          <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold border ${statusColors[att.status] || 'bg-surface text-text-muted border-border'}`}>
-            {att.status?.replace('_', ' ')}
-          </span>
-          {att.isManual && (
-            <span className="text-[10px] bg-primary-500/10 text-primary-400 px-1.5 rounded" title="Manually Edited / System Override">
-              Manual / System
-            </span>
-          )}
-        </div>
-      </td>
-      <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">
-        {att.checkInTime ? new Date(att.checkInTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : '—'}
-      </td>
-      <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">
-        {att.checkOutTime ? new Date(att.checkOutTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : '—'}
-      </td>
-      <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">
-        {att.workingHours ? `${att.workingHours}h` : att.totalTimerSec ? `${(att.totalTimerSec / 3600).toFixed(1)}h` : '—'}
-      </td>
-      <td className="px-4 py-3 text-sm whitespace-nowrap">
-        {att.lateMinutes && att.lateMinutes > 0 ? (
-          <span className="text-yellow-400">{att.lateMinutes}m late</span>
-        ) : (
-          <span className="text-green-400 text-xs">On time</span>
-        )}
-      </td>
-      <td className="px-4 py-3 text-sm whitespace-nowrap">
-        {att.checkInLat && att.checkInLng ? (
-          <span className="flex items-center gap-1 text-primary-400 text-xs">
-            <MapPin size={12} /> GPS
-          </span>
-        ) : (
-          <span className="text-text-muted text-xs">—</span>
-        )}
-      </td>
-      <td className="px-4 py-3 text-xs text-text-secondary max-w-[200px] truncate" title={att.remarks}>
-        <div className="flex items-center justify-between gap-2">
-          <span className="truncate">{att.remarks || '—'}</span>
-          {isSuperAdmin && (
-            <button 
-              onClick={(e) => { e.stopPropagation(); setIsEditing(true); }}
-              className="p-1 rounded bg-primary-500/10 text-primary-400 hover:bg-primary-500/20 transition-colors opacity-0 group-hover:opacity-100 flex-shrink-0"
-              title="Manual Override"
-            >
-              <Edit3 size={14} />
-            </button>
-          )}
-        </div>
-      </td>
-    </tr>
-  );
-}
-
-// ─── ATTENDANCE HISTORY TAB ─────────────────
-
-function AttendanceHistoryTab({ employeeId }: { employeeId: string }) {
-  const { user } = useAuthStore();
-  const isSuperAdmin = user?.roles?.some((r: any) => r.roleName === 'Super Admin' || r.roleName === 'SuperAdmin') || false;
-
-  const navigate = useNavigate();
-  const [records, setRecords] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
   const [month, setMonth] = useState(() => {
+    const dateFilter = searchParams.get('dateFilter');
+    if (dateFilter) {
+      const d = new Date(dateFilter);
+      if (!isNaN(d.getTime())) {
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      }
+    }
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   });
 
-  const fetchRecords = () => {
+  useEffect(() => {
     setLoading(true);
     const [year, m] = month.split('-').map(Number);
     const startDate = new Date(year, m - 1, 1).toISOString().split('T')[0];
@@ -1774,10 +1703,6 @@ function AttendanceHistoryTab({ employeeId }: { employeeId: string }) {
       .then(res => setRecords(res.data.data || []))
       .catch(() => {})
       .finally(() => setLoading(false));
-  };
-
-  useEffect(() => {
-    fetchRecords();
   }, [employeeId, month]);
 
   const present = records.filter(r => r.status === 'PRESENT').length;
@@ -1785,7 +1710,45 @@ function AttendanceHistoryTab({ employeeId }: { employeeId: string }) {
   const halfDay = records.filter(r => r.status === 'HALF_DAY').length;
   const onLeave = records.filter(r => r.status === 'ON_LEAVE').length;
 
+  const statusColors: Record<string, string> = {
+    PRESENT: 'bg-green-500/20 text-green-400 border-green-500/30',
+    ABSENT: 'bg-red-500/20 text-red-400 border-red-500/30',
+    HALF_DAY: 'bg-yellow-500/20 text-yellow-400 border-yellow-500/30',
+    ON_LEAVE: 'bg-blue-500/20 text-blue-400 border-blue-500/30',
+    HOLIDAY: 'bg-purple-500/20 text-purple-400 border-purple-500/30',
+  };
+
   const totalHours = records.reduce((sum, r) => sum + (r.workingHours || 0), 0);
+
+  const exportToCSV = () => {
+    if (!records.length) {
+      alert('No records to export for this month.');
+      return;
+    }
+    const headers = ['Date', 'Day', 'Status', 'Check In', 'Check Out', 'Hours', 'Late Mins', 'Early Leave Mins', 'Remarks', 'Check In Location', 'Check Out Location'];
+    const csvContent = [
+      headers.join(','),
+      ...records.map(r => {
+        const date = new Date(r.date).toLocaleDateString('en', { day: '2-digit', month: 'short', year: 'numeric' });
+        const day = new Date(r.date).toLocaleDateString('en', { weekday: 'short' });
+        const checkIn = r.checkInTime ? new Date(r.checkInTime).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '-';
+        const checkOut = r.checkOutTime ? new Date(r.checkOutTime).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '-';
+        const remarks = r.remarks ? `"${r.remarks.replace(/"/g, '""')}"` : '-';
+        const checkInLoc = (r.checkInLat && r.checkInLng) ? `https://maps.google.com/?q=${r.checkInLat},${r.checkInLng}` : '-';
+        const checkOutLoc = (r.checkOutLat && r.checkOutLng) ? `https://maps.google.com/?q=${r.checkOutLat},${r.checkOutLng}` : '-';
+        return `${date},${day},${r.status},${checkIn},${checkOut},${r.workingHours || 0},${r.lateMinutes || 0},${r.earlyLeaveMin || 0},${remarks},${checkInLoc},${checkOutLoc}`;
+      })
+    ].join('\n');
+
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `Attendance_${month}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
 
   return (
     <div className="space-y-4">
@@ -1793,12 +1756,21 @@ function AttendanceHistoryTab({ employeeId }: { employeeId: string }) {
         <h3 className="text-lg font-bold text-text-primary flex items-center gap-2">
           <Clock size={18} className="text-primary-500" /> Attendance History
         </h3>
-        <input
-          type="month"
-          value={month}
-          onChange={e => setMonth(e.target.value)}
-          className="px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
-        />
+        <div className="flex items-center gap-3">
+          <input
+            type="month"
+            value={month}
+            onChange={e => setMonth(e.target.value)}
+            className="px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+          />
+          <button
+            onClick={exportToCSV}
+            className="p-2 bg-surface border border-border rounded-lg text-text-secondary hover:text-text-primary hover:bg-surface-hover transition-colors"
+            title="Export to CSV"
+          >
+            <Download size={18} />
+          </button>
+        </div>
       </div>
 
       {/* Summary Stats */}
@@ -1827,16 +1799,19 @@ function AttendanceHistoryTab({ employeeId }: { employeeId: string }) {
           <table className="w-full">
             <thead>
               <tr className="border-b border-border">
-                {['Date', 'Day', 'Status', 'Check In', 'Check Out', 'Hours', 'Late', 'Location', 'Remarks'].map(h => (
+                {['Date', 'Day', 'Status', 'Check In', 'Check Out', 'Hours', 'Late', 'Remarks', 'Location'].map(h => (
                   <th key={h} className="text-left px-4 py-3 text-xs font-medium text-text-muted uppercase whitespace-nowrap">{h}</th>
                 ))}
+                {isSuperAdmin && (
+                  <th className="text-left px-4 py-3 text-xs font-medium text-text-muted uppercase whitespace-nowrap">Actions</th>
+                )}
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 Array.from({ length: 5 }).map((_, i) => (
                   <tr key={i} className="border-b border-border">
-                    {Array.from({ length: 9 }).map((_, j) => (
+                    {Array.from({ length: 8 }).map((_, j) => (
                       <td key={j} className="px-4 py-3">
                         <div className="h-4 bg-surface-lighter rounded animate-pulse w-16" />
                       </td>
@@ -1849,16 +1824,112 @@ function AttendanceHistoryTab({ employeeId }: { employeeId: string }) {
                     No attendance records for this month
                   </td>
                 </tr>
-              ) : records.map(att => (
-                <EditableAttendanceRow
+              ) : records.map(att => {
+                const isEditing = editingId === att.id;
+                return (
+                <tr
                   key={att.id}
-                  att={att}
-                  employeeId={employeeId}
-                  isSuperAdmin={isSuperAdmin}
-                  onUpdated={fetchRecords}
-                  onClick={() => navigate(`/attendance/${att.id}`)}
-                />
-              ))}
+                  onClick={() => !isEditing && navigate(`/attendance/${att.id}`)}
+                  className={`border-b border-border transition-colors ${!isEditing ? 'hover:bg-surface-hover cursor-pointer' : 'bg-surface-hover'}`}
+                >
+                  <td className="px-4 py-3 text-sm text-text-primary whitespace-nowrap">
+                    {new Date(att.date).toLocaleDateString('en', { day: '2-digit', month: 'short', year: 'numeric' })}
+                  </td>
+                  <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">
+                    {new Date(att.date).toLocaleDateString('en', { weekday: 'short' })}
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap">
+                    {isEditing ? (
+                      <select 
+                        value={editForm.status}
+                        onChange={(e) => setEditForm(prev => ({ ...prev, status: e.target.value }))}
+                        className="bg-surface border border-border rounded px-2 py-1 text-sm text-text-primary w-full"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <option value="PRESENT">PRESENT</option>
+                        <option value="ABSENT">ABSENT</option>
+                        <option value="HALF_DAY">HALF DAY</option>
+                        <option value="ON_LEAVE">ON LEAVE</option>
+                        <option value="HOLIDAY">HOLIDAY</option>
+                        <option value="WEEK_OFF">WEEK OFF</option>
+                      </select>
+                    ) : (
+                      <div className="flex flex-col">
+                        <span className={`inline-flex items-center w-max px-2 py-0.5 rounded-full text-xs font-semibold border ${statusColors[att.status] || 'bg-surface text-text-muted border-border'}`}>
+                          {att.status?.replace('_', ' ')}
+                        </span>
+                        {att.isManual && (
+                          <span className="text-[10px] text-text-muted mt-1 px-1">Manually Edited / System</span>
+                        )}
+                      </div>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">
+                    {isEditing ? (
+                      <input 
+                        type="time" 
+                        value={editForm.checkInTime}
+                        onChange={(e) => setEditForm(prev => ({ ...prev, checkInTime: e.target.value }))}
+                        className="bg-surface border border-border rounded px-2 py-1 text-sm text-text-primary"
+                        onClick={(e) => e.stopPropagation()}
+                      />
+                    ) : (
+                      att.checkInTime ? new Date(att.checkInTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : '—'
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">
+                    {isEditing ? (
+                      <input 
+                        type="time" 
+                        value={editForm.checkOutTime}
+                        onChange={(e) => setEditForm(prev => ({ ...prev, checkOutTime: e.target.value }))}
+                        className="bg-surface border border-border rounded px-2 py-1 text-sm text-text-primary"
+                        onClick={(e) => e.stopPropagation()}
+                      />
+                    ) : (
+                      att.checkOutTime ? new Date(att.checkOutTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : '—'
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">
+                    {att.workingHours ? `${att.workingHours}h` : att.totalTimerSec ? `${(att.totalTimerSec / 3600).toFixed(1)}h` : '—'}
+                  </td>
+                  <td className="px-4 py-3 text-sm whitespace-nowrap">
+                    {att.lateMinutes && att.lateMinutes > 0 ? (
+                      <span className="text-yellow-400">{att.lateMinutes}m late</span>
+                    ) : (
+                      <span className="text-green-400 text-xs">On time</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-xs text-text-secondary max-w-[200px] truncate" title={att.remarks}>
+                    {att.remarks || '—'}
+                  </td>
+                  <td className="px-4 py-3 text-sm whitespace-nowrap">
+                    {att.checkInLat && att.checkInLng ? (
+                      <span className="flex items-center gap-1 text-primary-400 text-xs">
+                        <MapPin size={12} /> GPS
+                      </span>
+                    ) : (
+                      <span className="text-text-muted text-xs">—</span>
+                    )}
+                  </td>
+                  {isSuperAdmin && (
+                    <td className="px-4 py-3 text-sm whitespace-nowrap">
+                      {isEditing ? (
+                        <div className="flex gap-2">
+                          <button onClick={(e) => handleSave(att, e)} disabled={saving} className="text-green-500 hover:underline">
+                            {saving ? 'Saving...' : 'Save'}
+                          </button>
+                          <button onClick={(e) => { e.stopPropagation(); setEditingId(null); }} className="text-red-500 hover:underline">Cancel</button>
+                        </div>
+                      ) : (
+                        <button onClick={(e) => handleEditClick(att, e)} className="text-primary-500 hover:underline flex items-center gap-1">
+                          <Edit3 size={14} /> Edit
+                        </button>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              )})}
             </tbody>
           </table>
         </div>

@@ -33,6 +33,10 @@ const schema = z.object({
   perKmRate: z.string().optional(),
   pfEligible: z.boolean().default(true),
   esiEligible: z.boolean().default(true),
+  pfPercentage: z.string().optional(),
+  esiPercentage: z.string().optional(),
+  salaryBasis: z.enum(['GROSS', 'CTC', 'BASIC']).default('GROSS'),
+  ignoreAttendance: z.boolean().default(false),
 });
 
 type FormData = z.infer<typeof schema>;
@@ -62,7 +66,7 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
 
   const { register, handleSubmit, watch, trigger, setValue, formState: { errors } } = useForm<FormData>({
     resolver: zodResolver(schema) as any,
-    defaultValues: { allowMultipleCheckIn: true, allowRemoteCheckIn: false, pfEligible: true, esiEligible: true },
+    defaultValues: { allowMultipleCheckIn: true, allowRemoteCheckIn: false, pfEligible: true, esiEligible: true, salaryBasis: 'GROSS', ignoreAttendance: false },
     mode: 'onChange'
   });
 
@@ -160,6 +164,8 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
       const payload = {
         ...data,
         perKmRate: data.perKmRate ? parseFloat(data.perKmRate) : undefined,
+        pfPercentage: data.pfPercentage ? parseFloat(data.pfPercentage) : undefined,
+        esiPercentage: data.esiPercentage ? parseFloat(data.esiPercentage) : undefined,
       };
       const res = await api.post('/employees', payload);
       const employeeId = res.data.data.id;
@@ -356,6 +362,10 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
                         <input type="checkbox" {...register('allowRemoteCheckIn')} className="rounded border-border text-primary-600 focus:ring-primary-500" />
                         <span className="text-sm text-text-primary font-medium">Allow Remote Check-in (Skip location/geofence)</span>
                       </label>
+                      <label className="flex items-center gap-2 mt-2">
+                        <input type="checkbox" {...register('ignoreAttendance')} className="rounded border-border text-primary-600 focus:ring-primary-500" />
+                        <span className="text-sm text-text-primary font-medium">Ignore Attendance (For Payroll)</span>
+                      </label>
                     </div>
                  </div>
                </div>
@@ -406,6 +416,26 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
                        <input type="checkbox" {...register('esiEligible')} className="rounded border-border text-primary-600 focus:ring-primary-500" />
                        <span className="text-sm text-text-primary font-medium">Eligible for ESI</span>
                      </label>
+                   </div>
+                   {watch('pfEligible') && (
+                     <div>
+                       <label className="block text-sm text-text-secondary mb-1">PF % (Override)</label>
+                       <input type="number" step="0.1" {...register('pfPercentage')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500" placeholder="e.g. 12" />
+                     </div>
+                   )}
+                   {watch('esiEligible') && (
+                     <div>
+                       <label className="block text-sm text-text-secondary mb-1">ESI % (Override)</label>
+                       <input type="number" step="0.1" {...register('esiPercentage')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500" placeholder="e.g. 0.75" />
+                     </div>
+                   )}
+                   <div>
+                     <label className="block text-sm text-text-secondary mb-1">Salary Basis</label>
+                     <select {...register('salaryBasis')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500">
+                        <option value="GROSS">GROSS</option>
+                        <option value="CTC">CTC</option>
+                        <option value="BASIC">BASIC</option>
+                     </select>
                    </div>
                  </div>
                </div>

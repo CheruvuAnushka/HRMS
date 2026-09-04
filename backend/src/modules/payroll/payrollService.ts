@@ -1,4 +1,5 @@
 import prisma from '../../config/database';
+import { encrypt, decrypt, decryptJson } from '../../utils/encryption';
 
 function getDaysInMonth(year: number, month: number) {
   return new Date(year, month, 0).getDate();
@@ -124,7 +125,10 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
     // Deduct LOP from Base linearly based on working days (or calendar days)
     // As per usual payroll, LOP is deducted from the Monthly Gross.
     // LOP Amount = (Base Salary / Total Calendar Days) * LOP Days
-    const lopDeductionAmount = (baseNum / daysInMonth) * lopDays;
+    let lopDeductionAmount = 0;
+    if (!(emp as any).ignoreAttendance) {
+      lopDeductionAmount = (baseNum / daysInMonth) * lopDays;
+    }
     const adjustedBaseNum = baseNum - lopDeductionAmount;
 
     // 5. Apply Allowances/Deductions
@@ -174,16 +178,31 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
       if (comp.name.toUpperCase() === 'ESI' && (emp as any).esiEligible === false) continue;
 
       let amount = 0;
+      let percentageToUse = parseFloat(comp.value);
+
+      if (comp.name.toUpperCase() === 'PF' && (emp as any).pfPercentage != null) {
+        percentageToUse = parseFloat((emp as any).pfPercentage);
+      }
+      if (comp.name.toUpperCase() === 'ESI' && (emp as any).esiPercentage != null) {
+        percentageToUse = parseFloat((emp as any).esiPercentage);
+      }
+
+      const isStatutory = comp.name.toUpperCase() === 'PF' || comp.name.toUpperCase() === 'ESI';
+      const isCtcOverride = isStatutory && (emp as any).salaryBasis === 'CTC';
+
       if (comp.calcType === 'percentage') {
-        // Evaluate baseComponent (could be 'Gross' or 'Basic' or anything else in earningsMap)
-        const baseForCalc = (!comp.baseComponent || comp.baseComponent === 'Gross') ? adjustedBaseNum : (earningsMap[comp.baseComponent] || 0);
-        amount = (baseForCalc * parseFloat(comp.value)) / 100;
+        let baseForCalc = (!comp.baseComponent || comp.baseComponent === 'Gross') ? adjustedBaseNum : (earningsMap[comp.baseComponent] || 0);
+        if (isCtcOverride) baseForCalc = adjustedBaseNum;
+
+        amount = (baseForCalc * percentageToUse) / 100;
       } else if (comp.calcType === 'fixed') {
         amount = parseFloat(comp.value);
       } else if (comp.calcType === 'conditional_percentage') {
-        const baseForCalc = (!comp.baseComponent || comp.baseComponent === 'Gross') ? adjustedBaseNum : (earningsMap[comp.baseComponent] || 0);
+        let baseForCalc = (!comp.baseComponent || comp.baseComponent === 'Gross') ? adjustedBaseNum : (earningsMap[comp.baseComponent] || 0);
+        if (isCtcOverride) baseForCalc = adjustedBaseNum;
+
         if (baseForCalc <= (comp.conditionThreshold || Infinity)) {
-          amount = (baseForCalc * parseFloat(comp.value)) / 100;
+          amount = (baseForCalc * percentageToUse) / 100;
         }
       }
 
@@ -193,6 +212,36 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
 
     // We do NOT add LOP to deductionsMap because the earnings are already calculated on the adjustedBaseNum (pro-rated). 
     // Doing so would double-penalize the employee. We just keep lopDays stored for the slip metadata.
+
+    // 5.5 Advance Salary Deductions
+    const activeAdvances = await prisma.advanceSalary.findMany({
+      where: {
+        employeeId: emp.id,
+        workflowStatus: 'COMPLETED',
+        isSettled: false
+      },
+      orderBy: { createdAt: 'asc' }
+    });
+
+    for (const advance of activeAdvances) {
+      const approvedAmt = advance.approvedAmount ? parseFloat(decryptJson(advance.approvedAmount) || decrypt(advance.approvedAmount)) : 0;
+      
+      const toDeduct = approvedAmt;
+      
+      if (toDeduct > 0) {
+        deductionsMap['Advance Deduction'] = (deductionsMap['Advance Deduction'] || 0) + toDeduct;
+        empDeductions += toDeduct;
+
+        // Immediately update the Advance record since this payroll run is finalized instantly
+        await prisma.advanceSalary.update({
+          where: { id: advance.id },
+          data: {
+            isSettled: true,
+            settledAt: new Date()
+          }
+        });
+      }
+    }
 
     // 6. Travel Allowance
     const travelLogs = await prisma.travelLog.findMany({

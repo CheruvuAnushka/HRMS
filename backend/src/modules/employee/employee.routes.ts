@@ -6,6 +6,7 @@ import { sendSuccess, sendCreated, sendPaginated } from '../../utils/response';
 import { parsePagination } from '../../utils/pagination';
 import { employeeService } from './employee.service';
 import { createEmployeeSchema, updateEmployeeSchema, transferEmployeeSchema, exitEmployeeSchema } from './employee.validators';
+import prisma from '../../config/database';
 
 const router = Router();
 router.use(authenticate, loadPermissions);
@@ -15,14 +16,12 @@ router.get('/', async (req, res) => {
   const pagination = parsePagination(req.query as any);
   const perms = (req as any).permissions;
   
-  // Strict Scope Demo Limits
+  // Setup query scope for managers vs super hr
   let queryOfficeId = req.query.officeId as string;
   let queryCompanyId = req.query.companyId as string;
 
-  if (!perms.isSuperHR && !perms.tenantScoped) {
-     if (perms.officeIds.length > 0) queryOfficeId = perms.officeIds[0];
-     else if (perms.companyIds.length > 0) queryCompanyId = perms.companyIds[0];
-  }
+  // We rely on employeeService.getAll's RBAC fencing to restrict non-SuperHR users to their reportees.
+  // Overriding queryOfficeId/queryCompanyId here artificially prevents managers from seeing reportees in other branches.
 
   const { data, total } = await employeeService.getAll(req.user!.tenantId, pagination, {
     search: req.query.search as string,
@@ -31,7 +30,7 @@ router.get('/', async (req, res) => {
     departmentId: req.query.departmentId as string,
     status: req.query.status as any,
     currentUserId: req.user!.userId,
-    isSuperHR: perms.isSuperHR || perms.tenantScoped,
+    isSuperHR: perms.isSuperHR || perms.tenantScoped || perms.roles?.some((r: any) => /admin|super|hr|owner/i.test(r.roleName)),
   });
   sendPaginated(res, data, total, pagination.page, pagination.pageSize);
 });
@@ -105,6 +104,107 @@ router.post('/:id/exit', requirePermission('employee:exit'), validate(exitEmploy
 router.post('/:id/complete-exit', requirePermission('employee:exit'), async (req, res) => {
   const employee = await employeeService.completeExit(req.user!.tenantId, req.params.id, req.user!.userId);
   sendSuccess(res, employee, 200, 'Exit completed');
+});
+
+// GET /api/employees/:id/daily-view - Get comprehensive daily data
+router.get('/:id/daily-view', async (req, res) => {
+  const tenantId = req.user!.tenantId;
+  const employeeId = req.params.id;
+  const dStr = req.query.date as string || new Date().toISOString();
+  
+  const targetDate = new Date(dStr.endsWith('Z') ? dStr : dStr + 'Z');
+  const startOfDay = new Date(targetDate);
+  startOfDay.setUTCHours(0, 0, 0, 0);
+  const endOfDay = new Date(targetDate);
+  endOfDay.setUTCHours(23, 59, 59, 999);
+
+  const startOfMonth = new Date(startOfDay.getFullYear(), startOfDay.getMonth(), 1);
+  const endOfMonth = new Date(startOfDay.getFullYear(), startOfDay.getMonth() + 1, 0, 23, 59, 59, 999);
+
+  const previousDayStart = new Date(startOfDay);
+  previousDayStart.setUTCDate(previousDayStart.getUTCDate() - 1);
+  const previousDayEnd = new Date(endOfDay);
+  previousDayEnd.setUTCDate(previousDayEnd.getUTCDate() - 1);
+
+  // 1. Employee Info & Remote Checkin
+  const employee = await prisma.employee.findUnique({
+    where: { id: employeeId, tenantId },
+    select: { allowRemoteCheckIn: true, firstName: true, lastName: true, employeeCode: true },
+  });
+  if (!employee) return res.status(404).json({ success: false, message: 'Employee not found' });
+
+  // 2. Today's Attendance
+  const attendanceToday = await prisma.attendance.findFirst({
+    where: { tenantId, employeeId, date: { gte: startOfDay, lte: endOfDay } },
+    include: { sessions: true },
+  });
+
+  // 3. Today's Travel Logs
+  const travelLogsToday = await prisma.travelLog.findMany({
+    where: { tenantId, employeeId, date: { gte: startOfDay, lte: endOfDay } },
+  });
+
+  // 4. Overlapping Leaves
+  const leavesToday = await prisma.leaveApplication.findMany({
+    where: {
+      tenantId, employeeId, workflowStatus: { in: ['HR_APPROVED', 'COMPLETED'] },
+      startDate: { lte: endOfDay }, endDate: { gte: startOfDay },
+    },
+  });
+
+  // 5. Overlapping Travel Requests
+  const travelRequestsToday = await prisma.travelRequest.findMany({
+    where: {
+      tenantId, employeeId, workflowStatus: { in: ['RM_APPROVED', 'HR_APPROVED', 'COMPLETED'] },
+      travelStartDate: { lte: endOfDay }, travelEndDate: { gte: startOfDay },
+    },
+  });
+
+  // 6. Monthly Stats
+  const monthlyAttendanceCount = await prisma.attendance.count({
+    where: { tenantId, employeeId, status: 'PRESENT', date: { gte: startOfMonth, lte: endOfMonth } },
+  });
+  const monthlyApprovedTravelLogsCount = await prisma.travelLog.count({
+    where: { tenantId, employeeId, workflowStatus: { in: ['HR_APPROVED', 'COMPLETED'] }, date: { gte: startOfMonth, lte: endOfMonth } },
+  });
+
+  // 7. Pending Requests Total (Leaves + Travel + Expense)
+  const [pendingLeaves, pendingTravels, pendingExpenses] = await Promise.all([
+    prisma.leaveApplication.count({ where: { tenantId, employeeId, workflowStatus: 'SUBMITTED' } }),
+    prisma.travelRequest.count({ where: { tenantId, employeeId, workflowStatus: 'SUBMITTED' } }),
+    prisma.expenseClaim.count({ where: { tenantId, employeeId, workflowStatus: 'SUBMITTED' } }),
+  ]);
+  const pendingRequestsTotal = pendingLeaves + pendingTravels + pendingExpenses;
+
+  // 8. Previous Day Status
+  let prevDayStatus = 'NOT_CHECKED_IN';
+  const prevAttendance = await prisma.attendance.findFirst({
+    where: { tenantId, employeeId, date: { gte: previousDayStart, lte: previousDayEnd } },
+  });
+  if (prevAttendance) {
+    prevDayStatus = prevAttendance.status;
+  } else {
+    // Check if was on leave
+    const prevLeave = await prisma.leaveApplication.findFirst({
+      where: {
+        tenantId, employeeId, workflowStatus: { in: ['HR_APPROVED', 'COMPLETED'] },
+        startDate: { lte: previousDayEnd }, endDate: { gte: previousDayStart },
+      },
+    });
+    if (prevLeave) prevDayStatus = 'ON_LEAVE';
+  }
+
+  sendSuccess(res, {
+    allowRemoteCheckin: employee.allowRemoteCheckIn,
+    attendanceToday,
+    travelLogsToday,
+    leavesToday,
+    travelRequestsToday,
+    monthlyAttendanceCount,
+    monthlyApprovedTravelLogsCount,
+    pendingRequestsTotal,
+    prevDayStatus,
+  });
 });
 
 // GET /api/employees/:id/history - Get employee history

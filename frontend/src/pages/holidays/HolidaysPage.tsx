@@ -1,14 +1,20 @@
 import { useEffect, useState } from 'react';
 import api from '../../services/api';
 import { Calendar } from 'lucide-react';
+import { useAuthStore } from '../../stores/authStore';
 
 export default function HolidaysPage() {
   const [holidays, setHolidays] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const user = useAuthStore(s => s.user);
 
   const fetchHolidays = () => {
     setLoading(true);
-    api.get('/holidays', { params: { year: new Date().getFullYear(), pageSize: 100 } })
+    const params: any = { year: new Date().getFullYear(), pageSize: 100 };
+    if (user?.employee?.holidayGroupId) {
+      params.holidayGroupId = user.employee.holidayGroupId;
+    }
+    api.get('/holidays', { params })
       .then((r) => setHolidays(r.data.data))
       .catch(console.error)
       .finally(() => setLoading(false));

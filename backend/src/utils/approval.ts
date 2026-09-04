@@ -12,7 +12,8 @@ export function validateApprovalPermissions(
   const isManager = !!(currentUserEmployee && requestReportingManagerId === currentUserEmployee.id);
   const isSelf = !!(currentUserEmployee && requestEmployeeId === currentUserEmployee.id);
 
-  if (isSelf) {
+  const isSuperAdmin = perms.roles?.some((r: any) => r.roleName === 'Super Admin' || r.roleName === 'SuperAdmin');
+  if (isSelf && !isSuperAdmin) {
     throw new ForbiddenError('You cannot approve your own requests.');
   }
 

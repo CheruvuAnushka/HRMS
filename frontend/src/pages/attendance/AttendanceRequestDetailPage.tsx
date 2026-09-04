@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
+import { getImageUrl } from '../../utils/image';
 import { ArrowLeft, Clock, User, FileText, CheckCircle, XCircle } from 'lucide-react';
 
 export default function AttendanceRequestDetailPage() {
@@ -167,6 +168,31 @@ export default function AttendanceRequestDetailPage() {
           <p className="text-xs font-medium text-text-secondary mb-2">Reason</p>
           <p className="text-sm text-text-primary">{request.reason}</p>
         </div>
+
+        {/* Attachment */}
+        {request.attachmentUrl && (
+          <div className="mt-4 p-4 bg-surface border border-border rounded-xl">
+            <p className="text-xs font-medium text-text-secondary mb-3">Attachment / Proof</p>
+            <div className="rounded-lg overflow-hidden border border-border">
+              <img 
+                src={getImageUrl(request.attachmentUrl)} 
+                alt="Attendance Request Proof" 
+                className="max-w-full h-auto max-h-96 object-contain bg-background"
+                onError={(e) => {
+                  (e.target as HTMLImageElement).style.display = 'none';
+                }}
+              />
+            </div>
+            <a 
+              href={getImageUrl(request.attachmentUrl)} 
+              target="_blank" 
+              rel="noreferrer"
+              className="mt-2 inline-flex items-center gap-1 text-sm text-primary-400 hover:text-primary-300"
+            >
+              <FileText size={14} /> View Full Image
+            </a>
+          </div>
+        )}
 
         {/* Rejection reason */}
         {request.rejectionReason && (

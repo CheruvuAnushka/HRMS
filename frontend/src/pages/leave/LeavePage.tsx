@@ -3,10 +3,11 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
 import { CalendarDays, FileText, Users, Plus, Clock, CheckCircle, XCircle, AlertCircle, Download } from 'lucide-react';
+import SearchableEmployeeSelect from '../../components/common/SearchableEmployeeSelect';
 import { exportToCSV } from '../../utils/export';
 import { ApplyLeaveModal } from './ApplyLeaveModal';
 
-type Tab = 'balance' | 'my-applications' | 'team-applications';
+type Tab = 'balance' | 'my-applications' | 'all-applications';
 
 export default function LeavePage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -19,11 +20,12 @@ export default function LeavePage() {
   const { user } = useAuthStore();
   const isHR = user?.roles?.some(r => r.isSuperHR || r.name === 'HR Manager');
   const [showApply, setShowApply] = useState(false);
+  const [editLeave, setEditLeave] = useState<any>(null);
 
   const tabs = [
     { key: 'balance' as const, label: 'My Balance', icon: CalendarDays },
     { key: 'my-applications' as const, label: 'My Applications', icon: FileText },
-    { key: 'team-applications' as const, label: isHR ? 'All Applications' : 'Team Applications', icon: Users },
+    { key: 'all-applications' as const, label: 'All Applications', icon: Users },
   ];
 
   return (
@@ -53,10 +55,11 @@ export default function LeavePage() {
       </div>
 
       {tab === 'balance' && <BalanceTab />}
-      {tab === 'my-applications' && <MyApplicationsTab />}
-      {tab === 'team-applications' && <TeamApplicationsTab isHR={!!isHR} />}
+      {tab === 'my-applications' && <MyApplicationsTab setEditLeave={setEditLeave} />}
+      {tab === 'all-applications' && <TeamApplicationsTab isHR={!!isHR} setEditLeave={setEditLeave} />}
 
       {showApply && <ApplyLeaveModal onClose={() => setShowApply(false)} onSuccess={() => { setShowApply(false); setTab('my-applications'); }} />}
+      {editLeave && <ApplyLeaveModal initialData={editLeave} onClose={() => setEditLeave(null)} onSuccess={() => { setEditLeave(null); window.location.reload(); }} />}
     </div>
   );
 }
@@ -64,62 +67,197 @@ export default function LeavePage() {
 // ─── BALANCE TAB ────────────────────────────
 
 function BalanceTab() {
-  const [balances, setBalances] = useState<any[]>([]);
+  const [allocations, setAllocations] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [editAlloc, setEditAlloc] = useState<any>(null);
+  const { user } = useAuthStore();
+  const isHR = user?.roles?.some(r => r.isSuperHR || r.name === 'Super Admin' || r.name === 'Admin' || r.name === 'HR Manager');
 
-  useEffect(() => {
-    api.get('/leave/my-balance')
-      .then(res => setBalances(res.data.data || []))
+  const fetchAllocations = () => {
+    setLoading(true);
+    api.get('/leave/allocations?limit=1000')
+      .then(res => setAllocations(res.data.data || []))
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, []);
+  };
+
+  useEffect(() => { fetchAllocations(); }, []);
+
+  const handleUpdate = async (newAllocated: number) => {
+    try {
+      await api.post('/leave/allocations', {
+        employeeId: editAlloc.employeeId,
+        leaveTypeId: editAlloc.leaveTypeId,
+        year: editAlloc.year,
+        allocated: newAllocated
+      });
+      setEditAlloc(null);
+      fetchAllocations();
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed to update');
+    }
+  };
 
   if (loading) return <div className="flex items-center justify-center py-20"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500" /></div>;
 
-  if (balances.length === 0) {
+  if (allocations.length === 0) {
     return (
       <div className="text-center py-16 text-text-muted">
         <CalendarDays size={40} className="mx-auto mb-3 opacity-40" />
-        <p className="text-sm">No leave balances allocated yet. Contact your HR to set up leave allocations.</p>
+        <p className="text-sm">No leave balances allocated yet.</p>
       </div>
     );
   }
 
+  // Only show cards if it's strictly the current user's own allocations, and they are not an HR admin.
+  const isOnlyMyAllocations = allocations.length > 0 && allocations.every(a => a.employeeId === user?.employee?.id);
+  
+  if (isOnlyMyAllocations && !isHR) {
+    return (
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {allocations.map((b: any) => (
+          <div key={b.id} className="bg-surface-card border border-border rounded-xl p-5 hover:border-primary-500/30 transition-colors">
+            <div className="flex items-center gap-2 mb-4">
+              <div className="p-1.5 rounded-lg bg-primary-500/10"><CalendarDays size={16} className="text-primary-400" /></div>
+              <span className="text-sm font-semibold text-text-primary">{b.leaveType?.name}</span>
+              <span className="text-xs text-text-muted ml-auto">{b.leaveType?.code}</span>
+            </div>
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="p-2 bg-surface rounded-lg">
+                <p className="text-xl font-bold text-text-primary">{b.allocated}</p>
+                <p className="text-[10px] text-text-muted uppercase">Allocated</p>
+              </div>
+              <div className="p-2 bg-surface rounded-lg">
+                <p className="text-xl font-bold text-yellow-400">{b.used}</p>
+                <p className="text-[10px] text-text-muted uppercase">Used</p>
+              </div>
+              <div className="p-2 bg-surface rounded-lg">
+                <p className="text-xl font-bold text-green-400">{b.balance}</p>
+                <p className="text-[10px] text-text-muted uppercase">Balance</p>
+              </div>
+            </div>
+            {isHR && (
+               <button onClick={() => setEditAlloc(b)} className="mt-4 w-full px-3 py-1.5 bg-surface border border-border rounded-lg text-xs font-medium text-text-secondary hover:text-text-primary transition-colors">Edit Allocation</button>
+            )}
+          </div>
+        ))}
+        {editAlloc && <EditModal editAlloc={editAlloc} setEditAlloc={setEditAlloc} handleUpdate={handleUpdate} />}
+      </div>
+    );
+  }
+
+  const [showAllocateModal, setShowAllocateModal] = useState(false);
+
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-      {balances.map((b: any) => (
-        <div key={b.id} className="bg-surface-card border border-border rounded-xl p-5 hover:border-primary-500/30 transition-colors">
-          <div className="flex items-center gap-2 mb-4">
-            <div className="p-1.5 rounded-lg bg-primary-500/10"><CalendarDays size={16} className="text-primary-400" /></div>
-            <span className="text-sm font-semibold text-text-primary">{b.leaveType?.name}</span>
-            <span className="text-xs text-text-muted ml-auto">{b.leaveType?.code}</span>
-          </div>
-          <div className="grid grid-cols-3 gap-2 text-center">
-            <div className="p-2 bg-surface rounded-lg">
-              <p className="text-xl font-bold text-text-primary">{b.allocated}</p>
-              <p className="text-[10px] text-text-muted uppercase">Allocated</p>
-            </div>
-            <div className="p-2 bg-surface rounded-lg">
-              <p className="text-xl font-bold text-yellow-400">{b.used}</p>
-              <p className="text-[10px] text-text-muted uppercase">Used</p>
-            </div>
-            <div className="p-2 bg-surface rounded-lg">
-              <p className="text-xl font-bold text-green-400">{b.balance}</p>
-              <p className="text-[10px] text-text-muted uppercase">Balance</p>
-            </div>
-          </div>
+    <div className="bg-surface-card border border-border rounded-xl overflow-hidden">
+      <div className="px-6 py-4 border-b border-border flex justify-between items-center bg-surface">
+        <div>
+           <h3 className="text-sm font-bold text-text-primary">Employee Leave Balances</h3>
+           <p className="text-xs text-text-muted mt-0.5">Manage leave allocations across the organization</p>
         </div>
-      ))}
+        {isHR && (
+          <button onClick={() => setShowAllocateModal(true)} className="flex items-center gap-2 px-3 py-1.5 bg-primary-600 text-white rounded-lg text-xs font-medium hover:bg-primary-500 transition-colors">
+            <Plus size={14} /> Allocate Leaves
+          </button>
+        )}
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left border-collapse">
+          <thead>
+            <tr className="bg-surface border-b border-border text-xs font-semibold text-text-muted uppercase tracking-wider">
+              <th className="px-4 py-3">Employee</th>
+              <th className="px-4 py-3">Leave Type</th>
+              <th className="px-4 py-3 text-center">Allocated</th>
+              <th className="px-4 py-3 text-center">Used</th>
+              <th className="px-4 py-3 text-center">Balance</th>
+              {isHR && <th className="px-4 py-3 text-right">Actions</th>}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {allocations.map(a => (
+              <tr key={a.id} className="hover:bg-surface-hover transition-colors">
+                <td className="px-4 py-3">
+                  <p className="text-sm font-medium text-text-primary">{a.employee?.firstName} {a.employee?.lastName}</p>
+                  <p className="text-xs text-text-muted">{a.employee?.employeeCode}</p>
+                </td>
+                <td className="px-4 py-3 text-sm text-text-secondary">{a.leaveType?.name} <span className="text-xs opacity-70">({a.leaveType?.code})</span></td>
+                <td className="px-4 py-3 text-sm text-text-secondary text-center">{a.allocated}</td>
+                <td className="px-4 py-3 text-sm text-yellow-500 text-center">{a.used}</td>
+                <td className="px-4 py-3 text-sm font-bold text-green-500 text-center">{a.balance}</td>
+                {isHR && (
+                  <td className="px-4 py-3 text-right">
+                    <button onClick={() => setEditAlloc(a)} className="text-xs text-primary-500 hover:text-primary-600 font-medium">Edit</button>
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {editAlloc && <EditModal editAlloc={editAlloc} setEditAlloc={setEditAlloc} handleUpdate={handleUpdate} />}
+      {showAllocateModal && <AllocateNewModal onClose={() => { setShowAllocateModal(false); fetchAllocations(); }} />}
     </div>
   );
 }
 
+function EditModal({ editAlloc, setEditAlloc, handleUpdate }: any) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+      <div className="bg-surface-card w-full max-w-sm rounded-xl shadow-xl overflow-hidden border border-border" onClick={e => e.stopPropagation()}>
+        <div className="px-6 py-4 border-b border-border flex justify-between items-center">
+          <h2 className="text-lg font-bold text-text-primary">Edit Allocation</h2>
+          <button onClick={() => setEditAlloc(null)} className="text-text-muted hover:text-text-primary"><XCircle size={20} /></button>
+        </div>
+        <div className="p-6 space-y-4">
+          <p className="text-sm text-text-secondary">Update allocation for <strong>{editAlloc.employee?.firstName} {editAlloc.employee?.lastName}</strong> ({editAlloc.leaveType?.name}).</p>
+          <div>
+            <label className="block text-sm font-medium text-text-secondary mb-1">Allocated Days</label>
+            <input 
+              type="number" 
+              defaultValue={editAlloc.allocated} 
+              id="newAllocInput"
+              className="w-full px-4 py-2 bg-surface border border-border rounded-lg text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" 
+            />
+          </div>
+        </div>
+        <div className="px-6 py-4 bg-surface border-t border-border flex justify-end gap-3">
+          <button onClick={() => setEditAlloc(null)} className="px-4 py-2 text-sm font-medium text-text-secondary hover:text-text-primary">Cancel</button>
+          <button 
+            onClick={() => {
+              const val = parseFloat((document.getElementById('newAllocInput') as HTMLInputElement).value);
+              if (!isNaN(val)) handleUpdate(val);
+            }} 
+            className="px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-500 text-sm font-medium">
+            Save
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+
 // ─── MY APPLICATIONS TAB ────────────────────
 
-function MyApplicationsTab() {
+function MyApplicationsTab({ setEditLeave }: { setEditLeave: (app: any) => void }) {
+  const [searchParams] = useSearchParams();
   const [apps, setApps] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState(searchParams.get('status') || '');
   const navigate = useNavigate();
+  const isSuperAdmin = useAuthStore.getState().user?.roles?.some(r => r.name === 'Super Admin' || r.name === 'SuperAdmin');
+
+  const handleDelete = async (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!confirm('Are you sure you want to delete this leave application?')) return;
+    try {
+      await api.delete(`/leave/applications/${id}`);
+      setApps(apps.filter(a => a.id !== id));
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed to delete');
+    }
+  };
+
 
   useEffect(() => {
     api.get('/leave/applications/my')
@@ -130,27 +268,50 @@ function MyApplicationsTab() {
 
   if (loading) return <div className="flex items-center justify-center py-20"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500" /></div>;
 
-  if (apps.length === 0) {
-    return (
-      <div className="text-center py-16 text-text-muted">
-        <FileText size={40} className="mx-auto mb-3 opacity-40" />
-        <p className="text-sm">No leave applications yet. Click "Apply Leave" to submit one.</p>
-      </div>
-    );
-  }
+  const filteredApps = filter 
+    ? (filter === 'PENDING' 
+        ? apps.filter(a => ['SUBMITTED', 'MANAGER_APPROVED', 'RM_APPROVED'].includes(a.workflowStatus))
+        : filter === 'APPROVED'
+        ? apps.filter(a => ['HR_APPROVED', 'APPROVED', 'COMPLETED'].includes(a.workflowStatus))
+        : apps.filter(a => a.workflowStatus === filter))
+    : apps;
 
   return (
+    <div className="space-y-4">
+      <div className="flex justify-end">
+        <div className="flex gap-2">
+          {['', 'PENDING', 'APPROVED', 'REJECTED'].map(s => (
+            <button key={s} onClick={() => setFilter(s)}
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+                filter === s ? 'bg-primary-600 text-white' : 'bg-surface border border-border text-text-secondary hover:bg-surface-hover'
+              }`}>
+              {s ? s.replace('_', ' ') : 'All'}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {apps.length === 0 ? (
+        <div className="text-center py-16 text-text-muted">
+          <FileText size={40} className="mx-auto mb-3 opacity-40" />
+          <p className="text-sm">No leave applications yet. Click "Apply Leave" to submit one.</p>
+        </div>
+      ) : filteredApps.length === 0 ? (
+        <div className="text-center py-16 text-text-muted">
+          <p className="text-sm">No applications match this filter.</p>
+        </div>
+      ) : (
     <div className="bg-surface-card border border-border rounded-xl overflow-hidden">
       <table className="w-full">
         <thead>
           <tr className="border-b border-border">
-            {['Leave Type', 'From', 'To', 'Days', 'Unit', 'Reason', 'Status'].map(h => (
+            {['Leave Type', 'From', 'To', 'Days', 'Unit', 'Reason', 'Status', 'Actions'].map(h => (
               <th key={h} className="text-left px-4 py-3 text-xs font-medium text-text-muted uppercase">{h}</th>
             ))}
           </tr>
         </thead>
         <tbody>
-          {apps.map(app => (
+          {filteredApps.map(app => (
             <tr key={app.id}
               onClick={() => navigate(`/leave/${app.id}`)}
               className="border-b border-border hover:bg-surface-hover transition-colors cursor-pointer">
@@ -161,68 +322,71 @@ function MyApplicationsTab() {
               <td className="px-4 py-3 text-sm text-text-secondary">{app.leaveUnit?.replace('_', ' ')}</td>
               <td className="px-4 py-3 text-sm text-text-secondary truncate max-w-[150px]">{app.reason || '—'}</td>
               <td className="px-4 py-3"><WorkflowBadge status={app.workflowStatus} /></td>
+              <td className="px-4 py-3">
+                {(app.workflowStatus === 'DRAFT' || app.workflowStatus === 'SUBMITTED' || isSuperAdmin) && (
+                  <div className="flex gap-2">
+                    <button onClick={(e) => { e.stopPropagation(); setEditLeave(app); }} className="p-1.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100"><FileText size={16} /></button>
+                    <button onClick={(e) => handleDelete(app.id, e)} className="p-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100"><XCircle size={16} /></button>
+                  </div>
+                )}
+              </td>
             </tr>
+  
           ))}
         </tbody>
       </table>
+    </div>
+      )}
     </div>
   );
 }
 
 // ─── TEAM APPLICATIONS TAB ──────────────────
 
-function TeamApplicationsTab({ isHR }: { isHR: boolean }) {
+function TeamApplicationsTab({ isHR, setEditLeave }: { isHR: boolean; setEditLeave: (app: any) => void }) {
   const [searchParams] = useSearchParams();
+  const initialCompany = searchParams.get('companyId') || '';
+  const initialOffice = searchParams.get('officeId') || '';
+  const [companyId, setCompanyId] = useState(initialCompany);
+  const [officeId, setOfficeId] = useState(initialOffice);
   const [apps, setApps] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [companies, setCompanies] = useState<any[]>([]);
-  const [offices, setOffices] = useState<any[]>([]);
-  
-  // Dashboard routes PENDING, APPROVED, REJECTED. 
-  // Let's map Dashboard status to Leave workflow status.
-  const initialStatus = searchParams.get('status');
-  let defaultFilter = '';
-  if (initialStatus === 'PENDING') defaultFilter = 'SUBMITTED';
-  else if (initialStatus === 'APPROVED') defaultFilter = 'HR_APPROVED';
-  else if (initialStatus === 'REJECTED') defaultFilter = 'REJECTED';
-  else if (initialStatus) defaultFilter = initialStatus; // fallback
-  
-  const [filter, setFilter] = useState(defaultFilter);
-  const [selectedCompanyId, setSelectedCompanyId] = useState<string>(searchParams.get('companyId') || '');
-  const [selectedOfficeId, setSelectedOfficeId] = useState<string>(searchParams.get('officeId') || '');
-  const [month, setMonth] = useState<string>(searchParams.get('month') || '');
+  const [filter, setFilter] = useState(searchParams.get('status') || '');
   const navigate = useNavigate();
+  const isSuperAdmin = useAuthStore.getState().user?.roles?.some(r => r.name === 'Super Admin' || r.name === 'SuperAdmin');
 
-  useEffect(() => {
-    api.get('/org/companies').then(res => setCompanies(res.data.data || [])).catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    if (selectedCompanyId) {
-      api.get('/org/offices').then(res => {
-        const allOffices = res.data.data || [];
-        setOffices(allOffices.filter((o: any) => o.companyId === selectedCompanyId));
-      }).catch(() => {});
-    } else {
-      setOffices([]);
-      setSelectedOfficeId('');
+  const handleDelete = async (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!confirm('Are you sure you want to delete this leave application?')) return;
+    try {
+      await api.delete(`/leave/applications/${id}`);
+      setApps(apps.filter(a => a.id !== id));
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed to delete');
     }
-  }, [selectedCompanyId]);
+  };
 
   const fetchApps = () => {
     setLoading(true);
     const params: any = {};
-    if (filter) params.status = filter;
-    if (selectedCompanyId) params.companyId = selectedCompanyId;
-    if (selectedOfficeId) params.officeId = selectedOfficeId;
-    if (month) params.month = month;
+    if (filter && !['PENDING', 'APPROVED'].includes(filter)) params.status = filter;
+    if (companyId) params.companyId = companyId;
+    if (officeId) params.officeId = officeId;
     api.get('/leave/applications/team', { params })
-      .then(res => setApps(res.data.data || []))
+      .then(res => {
+        let data = res.data.data || [];
+        if (filter === 'PENDING') {
+          data = data.filter((a: any) => ['SUBMITTED', 'MANAGER_APPROVED', 'RM_APPROVED'].includes(a.workflowStatus));
+        } else if (filter === 'APPROVED') {
+          data = data.filter((a: any) => ['HR_APPROVED', 'APPROVED', 'COMPLETED'].includes(a.workflowStatus));
+        }
+        setApps(data);
+      })
       .catch(() => {})
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => { fetchApps(); }, [filter, selectedCompanyId, selectedOfficeId, month]);
+  useEffect(() => { fetchApps(); }, [filter, companyId, officeId]);
 
   const handleAction = async (id: string, status: string) => {
     try {
@@ -250,8 +414,8 @@ function TeamApplicationsTab({ isHR }: { isHR: boolean }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap gap-2">
-          {['', 'SUBMITTED', 'MANAGER_APPROVED', 'HR_APPROVED', 'REJECTED'].map(s => (
+        <div className="flex gap-2">
+          {['', 'PENDING', 'APPROVED', 'REJECTED'].map(s => (
             <button key={s} onClick={() => setFilter(s)}
               className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
                 filter === s ? 'bg-primary-600 text-white' : 'bg-surface border border-border text-text-secondary hover:bg-surface-hover'
@@ -259,25 +423,19 @@ function TeamApplicationsTab({ isHR }: { isHR: boolean }) {
               {s ? s.replace('_', ' ') : 'All'}
             </button>
           ))}
-          
-          <input type="month" value={month} onChange={e => setMonth(e.target.value)}
-            className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
-          
           {isHR && (
             <>
-              <select value={selectedCompanyId} onChange={e => setSelectedCompanyId(e.target.value)}
-                className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
+              <select value={companyId} onChange={e => setCompanyId(e.target.value)}
+                className="px-3 py-1.5 bg-surface border border-border rounded-lg text-xs font-medium text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
                 <option value="">All Companies</option>
-                {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                {companyId && <option value={companyId}>Selected Company</option>}
               </select>
-
-              {selectedCompanyId && offices.length > 0 && (
-                <select value={selectedOfficeId} onChange={e => setSelectedOfficeId(e.target.value)}
-                  className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
-                  <option value="">All Offices</option>
-                  {offices.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
-                </select>
-              )}
+              
+              <select value={officeId} onChange={e => setOfficeId(e.target.value)}
+                className="px-3 py-1.5 bg-surface border border-border rounded-lg text-xs font-medium text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
+                <option value="">All Offices</option>
+                {officeId && <option value={officeId}>Selected Office</option>}
+              </select>
             </>
           )}
         </div>
@@ -325,8 +483,9 @@ function TeamApplicationsTab({ isHR }: { isHR: boolean }) {
                   <td className="px-4 py-3 text-sm text-text-secondary truncate max-w-[150px]">{app.reason || '—'}</td>
                   <td className="px-4 py-3"><WorkflowBadge status={app.workflowStatus} /></td>
                   <td className="px-4 py-3">
+                    
                     {(app.workflowStatus === 'SUBMITTED' || app.workflowStatus === 'MANAGER_APPROVED') && (
-                      <div className="flex gap-1.5">
+                      <div className="flex gap-1.5 mb-1">
                         <button onClick={() => handleAction(app.id, isHR ? 'HR_APPROVED' : 'MANAGER_APPROVED')}
                           className="p-1.5 rounded-lg bg-green-500/10 text-green-400 hover:bg-green-500/20" title="Approve">
                           <CheckCircle size={16} />
@@ -337,8 +496,14 @@ function TeamApplicationsTab({ isHR }: { isHR: boolean }) {
                         </button>
                       </div>
                     )}
-                    {app.workflowStatus === 'HR_APPROVED' && <span className="text-xs text-green-400">Approved</span>}
-                    {app.workflowStatus === 'REJECTED' && <span className="text-xs text-red-400">Rejected</span>}
+
+                    {isSuperAdmin && (
+                      <div className="flex gap-1.5 mt-1 border-t border-border pt-1">
+                        <button onClick={(e) => { e.stopPropagation(); setEditLeave(app); }} className="p-1 text-blue-500 hover:text-blue-600"><FileText size={14} /></button>
+                        <button onClick={(e) => handleDelete(app.id, e)} className="p-1 text-red-500 hover:text-red-600"><XCircle size={14} /></button>
+                      </div>
+                    )}
+  
                   </td>
                 </tr>
               ))}
@@ -358,6 +523,8 @@ const workflowConfig: Record<string, { bg: string; text: string; icon: any }> = 
   SUBMITTED: { bg: 'bg-blue-500/15', text: 'text-blue-400', icon: Clock },
   MANAGER_APPROVED: { bg: 'bg-yellow-500/15', text: 'text-yellow-400', icon: CheckCircle },
   HR_APPROVED: { bg: 'bg-green-500/15', text: 'text-green-400', icon: CheckCircle },
+  APPROVED: { bg: 'bg-green-500/15', text: 'text-green-400', icon: CheckCircle },
+  COMPLETED: { bg: 'bg-green-500/15', text: 'text-green-400', icon: CheckCircle },
   REJECTED: { bg: 'bg-red-500/15', text: 'text-red-400', icon: XCircle },
 };
 
@@ -368,5 +535,154 @@ function WorkflowBadge({ status }: { status: string }) {
     <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium ${cfg.bg} ${cfg.text}`}>
       <Icon size={12} /> {status?.replace('_', ' ')}
     </span>
+  );
+}
+
+
+function AllocateNewModal({ onClose }: { onClose: () => void }) {
+  const [employeeId, setEmployeeId] = useState('');
+  const [year, setYear] = useState(new Date().getFullYear());
+  const [employees, setEmployees] = useState<any[]>([]);
+  const [leaveTypes, setLeaveTypes] = useState<any[]>([]);
+  const [allocations, setAllocations] = useState<any[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    api.get('/employees?limit=1000').then(res => setEmployees(res.data.data || []));
+  }, []);
+
+  useEffect(() => {
+    if (!employeeId) {
+      setLeaveTypes([]);
+      setAllocations([]);
+      return;
+    }
+    setLoading(true);
+    Promise.all([
+      api.get('/leave/types'),
+      api.get(`/leave/allocations?employeeId=${employeeId}&year=${year}`)
+    ]).then(([typesRes, allocRes]) => {
+      const types = typesRes.data.data || [];
+      const allocs = allocRes.data.data || [];
+      setLeaveTypes(types);
+      const formData = types.map((t: any) => {
+        const existing = allocs.find((a: any) => a.leaveTypeId === t.id);
+        return {
+          leaveTypeId: t.id,
+          name: t.name,
+          code: t.code,
+          maxDaysPerYear: t.maxDaysPerYear,
+          allocated: existing?.allocated || t.maxDaysPerYear || 0,
+          used: existing?.used || 0,
+          balance: existing?.balance || 0,
+        };
+      });
+      setAllocations(formData);
+    }).catch(() => {})
+      .finally(() => setLoading(false));
+  }, [employeeId, year]);
+
+  const updateAlloc = (index: number, value: number) => {
+    setAllocations(prev => {
+      const copy = [...prev];
+      copy[index] = { ...copy[index], allocated: value };
+      return copy;
+    });
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      for (const alloc of allocations) {
+        if (alloc.allocated > 0) {
+          await api.post('/leave/allocations', {
+            employeeId,
+            leaveTypeId: alloc.leaveTypeId,
+            year,
+            allocated: alloc.allocated,
+          });
+        }
+      }
+      onClose();
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed to save');
+    }
+    setSaving(false);
+  };
+
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4">
+      <div className="bg-surface-light border border-border w-full max-w-lg rounded-2xl shadow-xl flex flex-col max-h-[90vh]">
+        <div className="px-6 py-4 border-b border-border flex justify-between items-center">
+          <h2 className="text-lg font-bold text-text-primary">Allocate Leaves</h2>
+          <button onClick={onClose} className="text-text-muted hover:text-text-primary"><XCircle size={20} /></button>
+        </div>
+        
+        <div className="p-6 overflow-y-auto space-y-6">
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-text-secondary mb-1">Select Employee</label>
+              <SearchableEmployeeSelect 
+                employees={employees}
+                value={employeeId}
+                onChange={setEmployeeId}
+                placeholder="Search..."
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-text-secondary mb-1">Year</label>
+              <input 
+                type="number" 
+                value={year}
+                onChange={(e) => setYear(parseInt(e.target.value) || new Date().getFullYear())}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:outline-none focus:border-primary-500" 
+              />
+            </div>
+          </div>
+
+          {loading ? (
+             <div className="flex items-center justify-center py-10"><div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary-500" /></div>
+          ) : employeeId && leaveTypes.length > 0 ? (
+            <div className="space-y-3">
+              <h4 className="text-sm font-semibold text-text-primary mb-2">Leave Types</h4>
+              {allocations.map((alloc, i) => (
+                <div key={alloc.leaveTypeId} className="flex items-center justify-between bg-surface border border-border p-3 rounded-xl">
+                  <div>
+                    <p className="text-sm font-semibold text-text-primary">{alloc.name}</p>
+                    <p className="text-[10px] text-text-muted">
+                      Default: {alloc.maxDaysPerYear} {alloc.used > 0 ? ` · Used: ${alloc.used}` : ''}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label className="text-xs text-text-muted">Days:</label>
+                    <input 
+                      type="number" min={0} max={365} 
+                      value={alloc.allocated}
+                      onChange={(e) => updateAlloc(i, parseFloat(e.target.value) || 0)}
+                      className="w-20 px-3 py-1.5 bg-surface-light border border-border rounded-lg text-sm text-text-primary text-center focus:ring-2 focus:ring-primary-500 focus:outline-none" 
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+             <div className="py-10 text-center text-sm text-text-muted italic">
+               {employeeId ? "No leave types found." : "Select an employee to allocate leaves."}
+             </div>
+          )}
+        </div>
+
+        <div className="px-6 py-4 bg-surface border-t border-border flex justify-end gap-3 rounded-b-2xl">
+          <button onClick={onClose} disabled={saving} className="px-4 py-2 text-sm font-medium text-text-secondary hover:text-text-primary">Cancel</button>
+          <button 
+            onClick={handleSave} 
+            disabled={saving || !employeeId || allocations.length === 0}
+            className="px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-500 text-sm font-medium disabled:opacity-50">
+            {saving ? 'Saving...' : 'Save Allocations'}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

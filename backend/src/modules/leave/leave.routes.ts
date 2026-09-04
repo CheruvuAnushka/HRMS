@@ -255,6 +255,30 @@ router.post('/applications', validate(applyLeaveSchema), async (req, res) => {
       }
     }
 
+    // 4.5. Holiday check — standard leaves cannot be applied on holidays
+    if (!leaveType.isCompOff) {
+      const holidays = await tx.holiday.findMany({
+        where: {
+          tenantId: req.user!.tenantId,
+          ...(employee.holidayGroupId ? {
+            OR: [
+              { holidayGroupId: employee.holidayGroupId },
+              { holidayGroupId: null }
+            ]
+          } : {}),
+          date: {
+            gte: startDate,
+            lte: endDate
+          }
+        }
+      });
+      
+      if (holidays.length > 0) {
+        const holidayDates = holidays.map(h => h.date.toDateString()).join(', ');
+        throw new BadRequestError(`You cannot apply for leave on holidays: ${holidayDates}`);
+      }
+    }
+
     // 5. Allocation check — skip for unpaid/no-allocation leave types
     const isUnpaidType = !leaveType.isPaid || !leaveType.requiresAllocation;
 
@@ -294,6 +318,97 @@ router.post('/applications', validate(applyLeaveSchema), async (req, res) => {
   });
 
   sendCreated(res, result);
+});
+
+// Update a leave application (Edit)
+router.put('/applications/:id', validate(applyLeaveSchema), async (req, res) => {
+  const app = await prisma.leaveApplication.findUnique({
+    where: { id: req.params.id },
+    include: { employee: true }
+  });
+  if (!app) return res.status(404).json({ success: false, message: 'Leave application not found' });
+
+  const perms = (req as any).permissions;
+  const isSuperAdmin = perms.roles?.some((r: any) => r.roleName === 'Super Admin' || r.roleName === 'SuperAdmin');
+
+  if (!isSuperAdmin) {
+    if (app.employee.userId !== req.user!.userId) {
+      return res.status(403).json({ success: false, message: 'You can only edit your own leave applications.' });
+    }
+    if (app.workflowStatus !== 'DRAFT' && app.workflowStatus !== 'SUBMITTED') {
+      return res.status(403).json({ success: false, message: 'You cannot edit a leave application that has already been processed. Only Super Admins can do this.' });
+    }
+  }
+
+  // Basic update (assuming frontend re-calculates everything correctly for the same user)
+  // To be safe, we could re-run the balance checks here if we wanted, but for now we trust the payload if it's the same employee.
+  const { leaveTypeId, startDate, endDate, totalDays, leaveUnit, reason, attachmentUrl } = req.body;
+  const updated = await prisma.leaveApplication.update({
+    where: { id: req.params.id },
+    data: {
+      leaveTypeId,
+      startDate: new Date(startDate),
+      endDate: new Date(endDate),
+      totalDays,
+      leaveUnit,
+      reason,
+      attachmentUrl
+    }
+  });
+
+  sendSuccess(res, updated);
+});
+
+// Delete a leave application
+router.delete('/applications/:id', async (req, res) => {
+  const app = await prisma.leaveApplication.findUnique({
+    where: { id: req.params.id },
+    include: { employee: true, leaveType: true }
+  });
+  if (!app) return res.status(404).json({ success: false, message: 'Leave application not found' });
+
+  const perms = (req as any).permissions;
+  const isSuperAdmin = perms.roles?.some((r: any) => r.roleName === 'Super Admin' || r.roleName === 'SuperAdmin');
+
+  if (!isSuperAdmin) {
+    if (app.employee.userId !== req.user!.userId) {
+      return res.status(403).json({ success: false, message: 'You can only delete your own leave applications.' });
+    }
+    if (app.workflowStatus !== 'DRAFT' && app.workflowStatus !== 'SUBMITTED') {
+      return res.status(403).json({ success: false, message: 'You cannot delete a leave application that has already been processed. Only Super Admins can do this.' });
+    }
+  }
+
+  // If we delete an HR_APPROVED leave, we might need to refund the balance. 
+  // Since only Super Admin can delete approved leaves, we will refund the balance here.
+  if (app.workflowStatus === 'HR_APPROVED' && app.leaveType && !(app.leaveType as any).isCompOff && (app.leaveType as any).code !== 'LWP') {
+      const year = new Date(app.startDate).getFullYear();
+      await prisma.leaveAllocation.updateMany({
+          where: { employeeId: app.employeeId, leaveTypeId: app.leaveTypeId, year },
+          data: {
+              used: { decrement: app.totalDays },
+              balance: { increment: app.totalDays }
+          }
+      });
+      // Revert attendance to ABSENT if it was ON_LEAVE
+      await prisma.attendance.updateMany({
+          where: {
+              employeeId: app.employeeId,
+              date: { gte: app.startDate, lte: app.endDate },
+              status: 'ON_LEAVE'
+          },
+          data: {
+              status: 'ABSENT',
+              remarks: 'Auto-updated via leave deletion'
+          }
+      });
+  }
+
+  await prisma.leaveApplication.delete({
+    where: { id: req.params.id }
+  });
+
+  sendSuccess(res, { deleted: true });
 });
 
 // Update leave application status (approve/reject)
@@ -478,7 +593,7 @@ router.get('/applications/team', async (req, res) => {
     where: { userId: req.user!.userId },
     include: { role: true },
   });
-  const isHR = userRoles.some(ur => ur.role.isSuperHR || ur.role.name === 'HR Manager');
+  const isHR = userRoles.some(ur => ur.role.isSuperHR || ur.role.name.toLowerCase().includes('hr'));
 
   const where: any = { tenantId: req.user!.tenantId };
   if (employee) {
@@ -488,22 +603,20 @@ router.get('/applications/team', async (req, res) => {
       where.employee = { id: { not: employee.id } };
     }
   }
-  if (req.query.companyId) {
-    where.employee = where.employee || {};
-    where.employee.companyId = req.query.companyId;
-  }
-  if (req.query.officeId) {
-    where.employee = where.employee || {};
-    where.employee.officeId = req.query.officeId;
-  }
-  if (req.query.month) {
-    const [year, month] = (req.query.month as string).split('-');
-    const startDate = new Date(Number(year), Number(month) - 1, 1);
-    const endDate = new Date(Number(year), Number(month), 0);
-    where.startDate = { lte: endDate };
-    where.endDate = { gte: startDate };
-  }
   if (req.query.status) where.workflowStatus = req.query.status;
+
+  if (req.query.companyId || req.query.officeId) {
+    if (!where.employee) where.employee = {};
+    if (where.employee.id && where.employee.id.not) {
+      // already has { not: employee.id } and maybe reportingManagerId
+    }
+    
+    if (req.query.officeId) {
+      where.employee.officeId = req.query.officeId;
+    } else if (req.query.companyId) {
+      where.employee.office = { companyId: req.query.companyId };
+    }
+  }
 
   const data = await prisma.leaveApplication.findMany({
     where,

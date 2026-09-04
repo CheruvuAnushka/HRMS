@@ -1,24 +1,25 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
+import SearchableEmployeeSelect from '../../components/common/SearchableEmployeeSelect';
 import { useAuthStore } from '../../stores/authStore';
 import { exportToCSV } from '../../utils/export';
 import { Calendar, Clock, FileText, Users, Plus, CheckCircle, XCircle, AlertCircle, Download, X } from 'lucide-react';
-import { EditableCompanyAttendanceRow } from './EditableCompanyAttendanceRow';
+import ManualAttendanceModal from './ManualAttendanceModal';
 
 type Tab = 'my-records' | 'all-records' | 'my-requests' | 'team-requests' | 'raw-logs';
 
 export default function AttendancePage() {
-  const { user } = useAuthStore();
-  const isHR = user?.roles?.some(r => r.isSuperHR || r.name === 'HR Manager');
-
   const [searchParams, setSearchParams] = useSearchParams();
-  const defaultTab = isHR ? 'all-records' : 'my-records';
-  const tab = (searchParams.get('tab') as Tab) || defaultTab;
+  const tab = (searchParams.get('tab') as Tab) || 'my-records';
   
   const setTab = (newTab: Tab) => {
     setSearchParams({ tab: newTab });
   };
+
+  const { user } = useAuthStore();
+  const isHR = user?.roles?.some(r => r.isSuperHR || r.name === 'HR Manager');
+  const isSuperAdmin = user?.roles?.some(r => r.name === 'Super Admin' || r.name === 'SuperAdmin');
 
   const tabs = [
     { key: 'my-records' as const, label: 'My Attendance', icon: Calendar },
@@ -29,6 +30,8 @@ export default function AttendancePage() {
 
   if (isHR) {
     tabs.splice(1, 0, { key: 'all-records' as any, label: 'Company Attendance', icon: Users });
+  } else {
+    tabs.splice(1, 0, { key: 'all-records' as any, label: 'Team Attendance', icon: Users });
   }
 
   return (
@@ -38,9 +41,12 @@ export default function AttendancePage() {
           <h1 className="text-2xl font-bold text-text-primary">Attendance</h1>
           <p className="text-sm text-text-muted mt-1">View attendance records and manage requests</p>
         </div>
-        {tab === 'my-requests' && (
-          <AddRequestButton />
-        )}
+        <div className="flex items-center gap-3">
+          {isSuperAdmin && <ManualOverrideButton />}
+          {tab === 'my-requests' && (
+            <AddRequestButton />
+          )}
+        </div>
       </div>
 
       {/* Tabs */}
@@ -68,14 +74,63 @@ export default function AttendancePage() {
 // ─── MY ATTENDANCE TAB ──────────────────────
 
 function MyAttendanceTab() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [records, setRecords] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<'list' | 'week' | 'month'>('list');
+  const [statusFilter, setStatusFilter] = useState<string>(searchParams.get('status') || 'ALL');
+  const [dateFilter, setDateFilter] = useState(() => {
+    const s = searchParams.get('startDate');
+    const e = searchParams.get('endDate');
+    if (s && e && s === e) return s;
+    return new Date().toISOString().split('T')[0];
+  });
   const [month, setMonth] = useState(() => {
+    const startParam = searchParams.get('startDate');
+    if (startParam) {
+      const d = new Date(startParam);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    }
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   });
   const navigate = useNavigate();
+
+  useEffect(() => {
+    const params = new URLSearchParams(searchParams.toString());
+    let changed = false;
+
+    if (view === 'list') {
+      if (dateFilter && params.get('startDate') !== dateFilter) {
+        params.set('startDate', dateFilter);
+        params.set('endDate', dateFilter);
+        changed = true;
+      }
+    } else {
+      const [y, m] = month.split('-');
+      if (y && m) {
+        const startD = new Date(Number(y), Number(m)-1, 1).toISOString().split('T')[0];
+        if (params.get('startDate') !== startD) {
+          params.set('startDate', startD);
+          params.set('endDate', new Date(Number(y), Number(m), 0).toISOString().split('T')[0]);
+          changed = true;
+        }
+      }
+    }
+
+    if (statusFilter !== 'ALL' && params.get('status') !== statusFilter) {
+      params.set('status', statusFilter);
+      changed = true;
+    } else if (statusFilter === 'ALL' && params.has('status')) {
+      params.delete('status');
+      changed = true;
+    }
+
+    if (changed) {
+      setSearchParams(params, { replace: true });
+    }
+  }, [dateFilter, month, statusFilter, view]);
+
 
   useEffect(() => {
     setLoading(true);
@@ -94,8 +149,15 @@ function MyAttendanceTab() {
   const halfDay = records.filter(r => r.status === 'HALF_DAY').length;
   const onLeave = records.filter(r => r.status === 'ON_LEAVE').length;
 
+  const filteredRecords = records.filter(r => {
+    if (view === 'list' && dateFilter && !r.date.startsWith(dateFilter)) return false;
+    if (statusFilter === 'ALL') return true;
+    if (statusFilter === 'LATE') return (r.lateMinutes || 0) > 0;
+    return r.status === statusFilter;
+  });
+
   const handleExport = () => {
-    const exportData = records.map(att => ({
+    const exportData = filteredRecords.map(att => ({
       Date: new Date(att.date).toLocaleDateString('en', { day: '2-digit', month: 'short', year: 'numeric' }),
       Day: new Date(att.date).toLocaleDateString('en', { weekday: 'short' }),
       Status: att.status,
@@ -113,8 +175,28 @@ function MyAttendanceTab() {
       {/* Month picker & View Toggle & Stats */}
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">
-          <input type="month" value={month} onChange={e => setMonth(e.target.value)}
+          <input 
+            type={view === 'list' ? "date" : "month"} 
+            value={view === 'list' ? dateFilter : month} 
+            onChange={e => {
+              if (view === 'list') {
+                setDateFilter(e.target.value);
+                const newMonth = e.target.value.substring(0, 7);
+                if (newMonth !== month) setMonth(newMonth);
+              } else {
+                setMonth(e.target.value);
+              }
+            }}
             className="px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+          
+          <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
+            <option value="ALL">All Status</option>
+            <option value="PRESENT">Present</option>
+            <option value="LATE">Late</option>
+            <option value="ABSENT">Absent</option>
+            <option value="HALF_DAY">Half Day</option>
+            <option value="ON_LEAVE">On Leave</option>
+          </select>
           
           <button onClick={handleExport} className="flex items-center gap-2 px-3 py-2 bg-surface border border-border rounded-lg text-sm font-medium text-text-secondary hover:text-text-primary hover:border-text-muted transition-colors">
             <Download size={16} /> Export
@@ -155,9 +237,9 @@ function MyAttendanceTab() {
                   ))}
                 </tr>
               ))
-            ) : records.length === 0 ? (
-              <tr><td colSpan={6} className="text-center py-12 text-text-muted">No records for this month</td></tr>
-            ) : records.map(att => (
+            ) : filteredRecords.length === 0 ? (
+              <tr><td colSpan={6} className="text-center py-12 text-text-muted">No records found</td></tr>
+            ) : filteredRecords.map(att => (
               <tr key={att.id}
                 onClick={() => navigate(`/attendance/${att.id}`)}
                 className="border-b border-border hover:bg-surface-hover transition-colors cursor-pointer">
@@ -175,8 +257,8 @@ function MyAttendanceTab() {
       </div>
       )}
 
-      {view === 'week' && <WeeklyAttendanceView records={records} month={month} navigate={navigate} />}
-      {view === 'month' && <MonthlyAttendanceView records={records} month={month} navigate={navigate} />}
+      {view === 'week' && <WeeklyAttendanceView records={filteredRecords} month={month} navigate={navigate} />}
+      {view === 'month' && <MonthlyAttendanceView records={filteredRecords} month={month} navigate={navigate} />}
     </div>
   );
 }
@@ -194,17 +276,16 @@ function EmployeeListModal({ title, records, onClose, navigate }: { title: strin
                <thead className="sticky top-0 bg-surface-card shadow-sm z-10">
                  <tr className="border-b border-border">
                    <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Employee</th>
+                   <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase hidden md:table-cell">Check-in Address</th>
+                   <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase hidden md:table-cell">Check-out Address</th>
                    <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Status</th>
                  </tr>
                </thead>
                <tbody>
                  {records.length === 0 ? (
-                   <tr><td colSpan={2} className="px-4 py-8 text-center text-text-muted text-sm">No employees found</td></tr>
+                   <tr><td colSpan={4} className="px-4 py-8 text-center text-text-muted text-sm">No employees found</td></tr>
                  ) : records.map(r => (
-                   <tr key={r.id} className="border-b border-border hover:bg-surface-hover cursor-pointer transition-colors" onClick={() => navigate(`/attendance/${r.id}`)}>
-                     <td className="px-4 py-3 text-sm font-medium text-text-primary">{r.employee?.firstName} {r.employee?.lastName}</td>
-                     <td className="px-4 py-3 text-sm"><StatusBadge status={r.status} /></td>
-                   </tr>
+                   <AttendanceTableRow key={r.id} record={r} navigate={navigate} />
                  ))}
                </tbody>
              </table>
@@ -404,6 +485,8 @@ function RawPunchesTab({ isHR }: { isHR: boolean }) {
   });
   const navigate = useNavigate();
 
+  
+
   useEffect(() => {
     if (isHR) {
       api.get('/employees?pageSize=1000').then(res => setEmployees(res.data.data || []));
@@ -425,11 +508,22 @@ function RawPunchesTab({ isHR }: { isHR: boolean }) {
          const data = res.data.data || [];
          const explodingLogs: any[] = [];
          data.forEach((r: any) => {
-             if (r.checkInTime) {
-                explodingLogs.push({ id: `${r.id}-in`, type: 'Check In', time: r.checkInTime, parentId: r.id, employee: r.employee });
-             }
-             if (r.checkOutTime) {
-                explodingLogs.push({ id: `${r.id}-out`, type: 'Check Out', time: r.checkOutTime, parentId: r.id, employee: r.employee });
+             if (r.sessions && r.sessions.length > 0) {
+                 r.sessions.forEach((s: any) => {
+                     if (s.checkInTime) {
+                        explodingLogs.push({ id: `${s.id}-in`, type: 'Check In', time: s.checkInTime, parentId: r.id, employee: r.employee });
+                     }
+                     if (s.checkOutTime) {
+                        explodingLogs.push({ id: `${s.id}-out`, type: 'Check Out', time: s.checkOutTime, parentId: r.id, employee: r.employee });
+                     }
+                 });
+             } else {
+                 if (r.checkInTime) {
+                    explodingLogs.push({ id: `${r.id}-in`, type: 'Check In', time: r.checkInTime, parentId: r.id, employee: r.employee });
+                 }
+                 if (r.checkOutTime) {
+                    explodingLogs.push({ id: `${r.id}-out`, type: 'Check Out', time: r.checkOutTime, parentId: r.id, employee: r.employee });
+                 }
              }
          });
          setLogs(explodingLogs.sort((a,b) => new Date(b.time).getTime() - new Date(a.time).getTime()));
@@ -445,13 +539,12 @@ function RawPunchesTab({ isHR }: { isHR: boolean }) {
           className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
         
         {isHR && (
-          <select value={selectedEmployeeId} onChange={e => setSelectedEmployeeId(e.target.value)}
-            className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
-            <option value="">My Logs Only</option>
-            {employees.map(emp => (
-              <option key={emp.id} value={emp.id}>{emp.firstName} {emp.lastName} ({emp.employeeCode})</option>
-            ))}
-          </select>
+          <div className="w-64"><SearchableEmployeeSelect 
+            employees={employees} 
+            value={selectedEmployeeId} 
+            onChange={setSelectedEmployeeId} 
+            placeholder="All Employees" 
+          /></div>
         )}
       </div>
       <div className="bg-surface-card border border-border rounded-xl overflow-hidden">
@@ -497,17 +590,51 @@ function RawPunchesTab({ isHR }: { isHR: boolean }) {
 function MyRequestsTab() {
   const [requests, setRequests] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState('');
+  const [month, setMonth] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  });
   const navigate = useNavigate();
 
   useEffect(() => {
-    api.get('/attendance/requests/my')
+    setLoading(true);
+    const params: any = {};
+    if (filter) params.status = filter;
+    
+    if (month) {
+      const [year, m] = month.split('-').map(Number);
+      params.startDate = new Date(year, m - 1, 1).toISOString().split('T')[0];
+      params.endDate = new Date(year, m, 0).toISOString().split('T')[0];
+    }
+
+    api.get('/attendance/requests/my', { params })
       .then(res => setRequests(res.data.data || []))
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, []);
+  }, [filter, month]);
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
+        <div className="flex flex-wrap gap-2">
+          {['', 'SUBMITTED', 'RM_APPROVED', 'HR_APPROVED', 'REJECTED'].map(s => (
+            <button key={s} onClick={() => setFilter(s)}
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+                filter === s ? 'bg-primary-600 text-white' : 'bg-surface border border-border text-text-secondary hover:bg-surface-hover'
+              }`}>
+              {s ? s.replace(/_/g, ' ') : 'All'}
+            </button>
+          ))}
+        </div>
+        <input 
+          type="month" 
+          value={month} 
+          onChange={e => setMonth(e.target.value)}
+          className="px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none w-full sm:w-auto" 
+        />
+      </div>
+
       {loading ? (
         <div className="flex items-center justify-center py-20"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500" /></div>
       ) : requests.length === 0 ? (
@@ -545,7 +672,7 @@ function MyRequestsTab() {
   );
 }
 
-import ShiftRosterCalendar from '../../components/attendance/ShiftRosterCalendar';
+
 
 // ─── TEAM REQUESTS & ROSTER TAB ──────────────────────
 
@@ -553,19 +680,29 @@ function TeamRequestsTab({ isHR }: { isHR: boolean }) {
   const [requests, setRequests] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('');
+  const [month, setMonth] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  });
   const navigate = useNavigate();
 
   const fetchRequests = () => {
     setLoading(true);
     const params: any = {};
     if (filter) params.status = filter;
+    if (month) {
+      const [year, m] = month.split('-').map(Number);
+      params.startDate = new Date(year, m - 1, 1).toISOString().split('T')[0];
+      params.endDate = new Date(year, m, 0).toISOString().split('T')[0];
+    }
+    
     api.get('/attendance/requests/team', { params })
       .then(res => setRequests(res.data.data || []))
       .catch(() => {})
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => { fetchRequests(); }, [filter]);
+  useEffect(() => { fetchRequests(); }, [filter, month]);
 
   const handleAction = async (id: string, status: string) => {
     try {
@@ -578,13 +715,20 @@ function TeamRequestsTab({ isHR }: { isHR: boolean }) {
 
   return (
     <div className="space-y-6">
-      <ShiftRosterCalendar />
       
       <div className="bg-surface-card border border-border rounded-xl p-4 md:p-6 space-y-4">
-        <h3 className="text-lg font-bold text-text-primary mb-4">Pending Requests</h3>
+        <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between mb-4">
+          <h3 className="text-lg font-bold text-text-primary">Pending Requests</h3>
+          <input 
+            type="month" 
+            value={month} 
+            onChange={e => setMonth(e.target.value)}
+            className="px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none w-full sm:w-auto" 
+          />
+        </div>
         
         {/* Filter */}
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
         {['', 'SUBMITTED', 'RM_APPROVED', 'HR_APPROVED', 'REJECTED'].map(s => (
           <button key={s} onClick={() => setFilter(s)}
             className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
@@ -666,6 +810,21 @@ function AddRequestButton() {
         <Plus size={16} /> New Request
       </button>
       {showModal && <AddRequestModal onClose={() => setShowModal(false)} onSuccess={() => { setShowModal(false); window.location.reload(); }} />}
+    </>
+  );
+}
+
+// ─── MANUAL OVERRIDE BUTTON ─────────────
+
+function ManualOverrideButton() {
+  const [showModal, setShowModal] = useState(false);
+  return (
+    <>
+      <button onClick={() => setShowModal(true)}
+        className="flex items-center gap-2 px-4 py-2 bg-yellow-600 text-white rounded-lg hover:bg-yellow-500 text-sm font-medium">
+        Manual Override
+      </button>
+      {showModal && <ManualAttendanceModal onClose={() => setShowModal(false)} onSuccess={() => { setShowModal(false); window.location.reload(); }} />}
     </>
   );
 }
@@ -766,79 +925,147 @@ function AddRequestModal({ onClose, onSuccess }: { onClose: () => void; onSucces
 
 // ─── ALL RECORDS TAB (HR ONLY) ────────────────
 function AllRecordsTab() {
-  const { user } = useAuthStore();
-  const isSuperAdmin = user?.roles?.some(r => r.name === 'Super Admin') || false;
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [records, setRecords] = useState<any[]>([]);
   const [employees, setEmployees] = useState<any[]>([]);
-  const [companies, setCompanies] = useState<any[]>([]);
-  const [offices, setOffices] = useState<any[]>([]);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>('');
-  const [selectedCompanyId, setSelectedCompanyId] = useState<string>(searchParams.get('companyId') || '');
-  const [selectedOfficeId, setSelectedOfficeId] = useState<string>(searchParams.get('officeId') || '');
-  const [selectedStatus, setSelectedStatus] = useState<string>(searchParams.get('status') || '');
-  const [selectedDate, setSelectedDate] = useState<string>(() => {
-    if (searchParams.has('date')) return searchParams.get('date') || '';
-    if (searchParams.has('month')) return '';
-    const now = new Date();
-    const istTime = new Date(now.toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
-    return `${istTime.getFullYear()}-${String(istTime.getMonth() + 1).padStart(2, '0')}-${String(istTime.getDate()).padStart(2, '0')}`;
-  });
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<'list' | 'week' | 'month'>('list');
-  const [month, setMonth] = useState<string>(() => {
-    if (searchParams.has('month')) return searchParams.get('month') || '';
-    if (searchParams.has('date')) return '';
-    return '';
+  const [statusFilter, setStatusFilter] = useState<string>(searchParams.get('status') || 'ALL');
+  const [dateFilter, setDateFilter] = useState(() => {
+    const s = searchParams.get('startDate');
+    const e = searchParams.get('endDate');
+    if (s && e && s === e) return s;
+    return new Date().toISOString().split('T')[0];
+  });
+  const [month, setMonth] = useState(() => {
+    const startParam = searchParams.get('startDate');
+    if (startParam) {
+      const d = new Date(startParam);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    }
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   });
   const navigate = useNavigate();
 
   useEffect(() => {
-    api.get('/org/companies').then(res => setCompanies(res.data.data || [])).catch(() => {});
-  }, []);
+    const params = new URLSearchParams(searchParams.toString());
+    let changed = false;
 
-  useEffect(() => {
-    if (selectedCompanyId) {
-      api.get('/org/offices').then(res => {
-        const allOffices = res.data.data || [];
-        setOffices(allOffices.filter((o: any) => o.companyId === selectedCompanyId));
-      }).catch(() => {});
+    if (view === 'list') {
+      if (dateFilter && params.get('startDate') !== dateFilter) {
+        params.set('startDate', dateFilter);
+        params.set('endDate', dateFilter);
+        changed = true;
+      }
     } else {
-      setOffices([]);
-      setSelectedOfficeId('');
+      const [y, m] = month.split('-');
+      if (y && m) {
+        const startD = new Date(Number(y), Number(m)-1, 1).toISOString().split('T')[0];
+        if (params.get('startDate') !== startD) {
+          params.set('startDate', startD);
+          params.set('endDate', new Date(Number(y), Number(m), 0).toISOString().split('T')[0]);
+          changed = true;
+        }
+      }
     }
-  }, [selectedCompanyId]);
+
+    if (statusFilter !== 'ALL' && params.get('status') !== statusFilter) {
+      params.set('status', statusFilter);
+      changed = true;
+    } else if (statusFilter === 'ALL' && params.has('status')) {
+      params.delete('status');
+      changed = true;
+    }
+
+    if (changed) {
+      setSearchParams(params, { replace: true });
+    }
+  }, [dateFilter, month, statusFilter, view]);
+
 
   useEffect(() => {
-    api.get('/employees?pageSize=1000').then(res => setEmployees(res.data.data || []));
+    api.get('/employees?pageSize=1000').then(res => setEmployees(res.data.data?.items || res.data.data || []));
   }, []);
 
-  const fetchRecords = () => {
+  useEffect(() => {
     setLoading(true);
-    const params: any = { pageSize: 2000 };
-    if (month) {
-      const [year, m] = month.split('-').map(Number);
-      params.startDate = new Date(year, m - 1, 1).toISOString().split('T')[0];
-      params.endDate = new Date(year, m, 0).toISOString().split('T')[0];
-    }
+    const [year, m] = month.split('-').map(Number);
+    const startDate = new Date(year, m - 1, 1).toISOString().split('T')[0];
+    const endDate = new Date(year, m, 0).toISOString().split('T')[0];
+    
+    const params: any = { startDate, endDate, pageSize: 2000 };
     if (selectedEmployeeId) params.employeeId = selectedEmployeeId;
-    if (selectedCompanyId) params.companyId = selectedCompanyId;
-    if (selectedOfficeId) params.officeId = selectedOfficeId;
-    if (selectedStatus) params.status = selectedStatus;
-    if (selectedDate) params.date = selectedDate;
 
     api.get('/attendance', { params })
       .then(res => setRecords(res.data.data || []))
       .catch(() => {})
       .finally(() => setLoading(false));
+  }, [month, selectedEmployeeId]);
+
+  const filteredRecords = (() => {
+    let baseRecords = records.filter(r => {
+      if (view === 'list' && dateFilter && !r.date.startsWith(dateFilter)) return false;
+      return true;
+    });
+
+    const todayStr = new Date().toISOString().split('T')[0];
+    if (view === 'list' && dateFilter === todayStr) {
+      const existingEmployeeIds = new Set(baseRecords.map(r => r.employeeId));
+      let empsToCheck = employees;
+      if (selectedEmployeeId) {
+         empsToCheck = empsToCheck.filter((e: any) => e.id === selectedEmployeeId);
+      }
+      
+      const syntheticRecords = empsToCheck
+        .filter((emp: any) => !existingEmployeeIds.has(emp.id))
+        .map((emp: any) => ({
+          id: 'synthetic-' + emp.id,
+          employeeId: emp.id,
+          employee: emp,
+          date: dateFilter,
+          status: 'NOT_CHECKED_IN',
+          checkInTime: null,
+          checkOutTime: null,
+          workingHours: null,
+          isSynthetic: true
+        }));
+      
+      baseRecords = [...baseRecords, ...syntheticRecords];
+    }
+
+    return baseRecords.filter(r => {
+      if (statusFilter === 'ALL') return true;
+      if (statusFilter === 'LATE') return (r.lateMinutes || 0) > 0;
+      if (statusFilter === 'ABSENT') return r.status === 'ABSENT';
+      return r.status === statusFilter;
+    });
+  })();
+
+  const handleApproveRemote = async (id: string) => {
+    if (!window.confirm('Approve this remote check-in?')) return;
+    try {
+      await api.put(`/attendance/${id}/approve-remote`);
+      setRecords(records.map(r => r.id === id ? { ...r, isPendingRemoteApproval: false, status: 'PRESENT' } : r));
+    } catch (e) {
+      alert('Failed to approve');
+    }
   };
 
-  useEffect(() => {
-    fetchRecords();
-  }, [month, selectedEmployeeId, selectedCompanyId, selectedOfficeId, selectedStatus, selectedDate]);
+  const handleRejectRemote = async (id: string) => {
+    const reason = window.prompt('Reason for rejection:');
+    if (!reason) return;
+    try {
+      await api.put(`/attendance/${id}/reject-remote`, { reason });
+      setRecords(records.map(r => r.id === id ? { ...r, isPendingRemoteApproval: false, status: 'ABSENT' } : r));
+    } catch (e) {
+      alert('Failed to reject');
+    }
+  };
 
   const handleExport = () => {
-    const exportData = records.map(att => ({
+    const exportData = filteredRecords.map(att => ({
       Date: new Date(att.date).toLocaleDateString(),
       EmployeeCode: att.employee?.employeeCode,
       Employee: `${att.employee?.firstName} ${att.employee?.lastName}`,
@@ -855,44 +1082,38 @@ function AllRecordsTab() {
     <div className="space-y-4">
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 bg-surface-card border border-border p-4 rounded-xl shadow-sm">
         <div className="flex flex-wrap items-center gap-3">
-          <input type="month" value={month} onChange={e => { setMonth(e.target.value); setSelectedDate(''); }}
+          <input 
+            type={view === 'list' ? "date" : "month"} 
+            value={view === 'list' ? dateFilter : month} 
+            onChange={e => {
+              if (view === 'list') {
+                setDateFilter(e.target.value);
+                const newMonth = e.target.value.substring(0, 7);
+                if (newMonth !== month) setMonth(newMonth);
+              } else {
+                setMonth(e.target.value);
+              }
+            }}
             className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
           
-          <select value={selectedCompanyId} onChange={e => setSelectedCompanyId(e.target.value)}
-            className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
-            <option value="">All Companies</option>
-            {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-
-          {selectedCompanyId && offices.length > 0 && (
-            <select value={selectedOfficeId} onChange={e => setSelectedOfficeId(e.target.value)}
-              className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
-              <option value="">All Offices</option>
-              {offices.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
-            </select>
-          )}
-          
-          <select value={selectedStatus} onChange={e => setSelectedStatus(e.target.value)}
-            className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
-            <option value="">All Statuses</option>
+          <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
+            <option value="ALL">All Status</option>
             <option value="PRESENT">Present</option>
-            <option value="ABSENT">Absent</option>
             <option value="LATE">Late</option>
+            <option value="ABSENT">Absent</option>
             <option value="HALF_DAY">Half Day</option>
             <option value="ON_LEAVE">On Leave</option>
             <option value="NOT_CHECKED_IN">Not Checked In</option>
           </select>
           
-          <input type="date" value={selectedDate} onChange={e => { setSelectedDate(e.target.value); setMonth(''); }}
-            className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
-            
-          <select value={selectedEmployeeId} onChange={e => setSelectedEmployeeId(e.target.value)}
-            className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
-            <option value="">All Employees</option>
-            {employees.map(emp => (
-              <option key={emp.id} value={emp.id}>{emp.firstName} {emp.lastName} ({emp.employeeCode})</option>
-            ))}
-          </select>
+          <div className="w-64">
+            <SearchableEmployeeSelect 
+              employees={employees} 
+              value={selectedEmployeeId} 
+              onChange={setSelectedEmployeeId} 
+              placeholder="All Employees" 
+            />
+          </div>
           
           <button onClick={handleExport} className="flex items-center gap-2 px-3 py-1.5 bg-surface border border-border rounded-lg text-sm font-medium text-text-secondary hover:text-text-primary hover:border-text-muted transition-colors">
             <Download size={16} /> Export
@@ -912,25 +1133,62 @@ function AllRecordsTab() {
             <table className="w-full">
               <thead>
                 <tr className="border-b border-border bg-surface-light">
-                  {['Date', 'Employee', 'Code', 'Status', 'Check In', 'Check Out', 'Hours', 'Actions'].map(h => (
-                    <th key={h} className={`text-left px-4 py-3 text-xs font-medium text-text-muted uppercase whitespace-nowrap ${h === 'Actions' ? 'text-right' : ''}`}>{h}</th>
+                  {['Date', 'Employee', 'Code', 'Status', 'Check In', 'Check Out', 'Hours', ''].map((h, i) => (
+                    <th key={i} className="text-left px-4 py-3 text-xs font-medium text-text-muted uppercase whitespace-nowrap">{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
-                  <tr><td colSpan={8} className="text-center py-12"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500 mx-auto" /></td></tr>
-                ) : records.length === 0 ? (
-                  <tr><td colSpan={8} className="text-center py-12 text-text-muted">No attendance records found.</td></tr>
-                ) : records.map(att => (
-                  <EditableCompanyAttendanceRow 
-                    key={att.id} 
-                    att={att} 
-                    isSuperAdmin={isSuperAdmin} 
-                    onUpdated={fetchRecords}
-                    onClick={() => navigate(`/attendance/${att.id}`)}
-                    navigate={navigate}
-                  />
+                  Array.from({ length: 5 }).map((_, i) => (
+                    <tr key={i} className="border-b border-border">
+                      {Array.from({ length: 8 }).map((_, j) => (
+                        <td key={j} className="px-4 py-3"><div className="h-4 bg-surface-lighter rounded animate-pulse w-16" /></td>
+                      ))}
+                    </tr>
+                  ))
+                ) : filteredRecords.length === 0 ? (
+                  <tr><td colSpan={8} className="text-center py-12 text-text-muted">No records found</td></tr>
+                ) : filteredRecords.map(att => (
+                  <tr key={att.id}
+                    className="border-b border-border hover:bg-surface-hover transition-colors">
+                    <td 
+                      onClick={() => !att.isSynthetic && navigate(`/attendance/${att.id}`)}
+                      className={`px-4 py-3 text-sm text-text-primary whitespace-nowrap ${!att.isSynthetic ? 'cursor-pointer' : ''}`}
+                    >
+                      {new Date(att.date).toLocaleDateString('en', { day: '2-digit', month: 'short', year: 'numeric' })}
+                    </td>
+                    <td 
+                      onClick={() => navigate(`/employees/${att.employeeId}?tab=attendance_history&dateFilter=${dateFilter}`)}
+                      className="px-4 py-3 text-sm text-primary-600 font-medium cursor-pointer hover:underline"
+                    >
+                      <div className="flex items-center gap-2">
+                        <div className="w-6 h-6 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center text-xs font-bold no-underline">
+                          {att.employee?.firstName?.[0]}{att.employee?.lastName?.[0]}
+                        </div>
+                        {att.employee?.firstName} {att.employee?.lastName}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">{att.employee?.employeeCode || '—'}</td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <StatusBadge status={att.status} />
+                      {att.isPendingRemoteApproval && <span className="ml-2 inline-flex px-2 py-0.5 rounded text-[10px] font-bold bg-orange-500/20 text-orange-400 border border-orange-500/30">PENDING REMOTE</span>}
+                    </td>
+                    <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">{att.checkInTime ? new Date(att.checkInTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : '—'}</td>
+                    <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">{att.checkOutTime ? new Date(att.checkOutTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : '—'}</td>
+                    <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">{att.workingHours ? `${att.workingHours}h` : '—'}</td>
+                    <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">
+                      {att.lateMinutes > 0 && <span className="text-red-500 flex items-center gap-1"><Clock size={12} /> {att.lateMinutes}m</span>}
+                    </td>
+                    <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">
+                      {att.isPendingRemoteApproval && (
+                        <div className="flex gap-2">
+                          <button onClick={(e) => { e.stopPropagation(); handleApproveRemote(att.id); }} className="text-green-500 hover:text-green-400"><CheckCircle size={16} /></button>
+                          <button onClick={(e) => { e.stopPropagation(); handleRejectRemote(att.id); }} className="text-red-500 hover:text-red-400"><XCircle size={16} /></button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
                 ))}
               </tbody>
             </table>
@@ -954,7 +1212,7 @@ const statusConfig: Record<string, { bg: string; text: string }> = {
   HOLIDAY: { bg: 'bg-purple-500/15', text: 'text-purple-400' },
 };
 
-export function StatusBadge({ status }: { status: string }) {
+function StatusBadge({ status }: { status: string }) {
   const cfg = statusConfig[status] || { bg: 'bg-gray-500/15', text: 'text-gray-400' };
   return <span className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium ${cfg.bg} ${cfg.text}`}>{status?.replace('_', ' ')}</span>;
 }
@@ -987,5 +1245,32 @@ function StatBadge({ label, value, color }: { label: string; value: number; colo
     <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border ${colors[color]}`}>
       {label}: <span className="font-bold">{value}</span>
     </span>
+  );
+}
+
+function AttendanceTableRow({ record, navigate }: { record: any, navigate: any }) {
+  const [inAddress, setInAddress] = useState<string>('');
+  const [outAddress, setOutAddress] = useState<string>('');
+
+  useEffect(() => {
+    if (record.checkInLat && record.checkInLng) {
+      import('../../utils/geocode').then(({ getAddressFromCoordinates }) => {
+        getAddressFromCoordinates(record.checkInLat, record.checkInLng).then(setInAddress);
+      });
+    }
+    if (record.checkOutLat && record.checkOutLng) {
+      import('../../utils/geocode').then(({ getAddressFromCoordinates }) => {
+        getAddressFromCoordinates(record.checkOutLat, record.checkOutLng).then(setOutAddress);
+      });
+    }
+  }, [record]);
+
+  return (
+    <tr className="border-b border-border hover:bg-surface-hover cursor-pointer transition-colors" onClick={() => navigate(`/attendance/${record.id}`)}>
+      <td className="px-4 py-3 text-sm font-medium text-text-primary">{record.employee?.firstName} {record.employee?.lastName}</td>
+      <td className="px-4 py-3 text-xs text-text-muted hidden md:table-cell max-w-[200px] truncate" title={inAddress}>{inAddress || '—'}</td>
+      <td className="px-4 py-3 text-xs text-text-muted hidden md:table-cell max-w-[200px] truncate" title={outAddress}>{outAddress || '—'}</td>
+      <td className="px-4 py-3 text-sm"><StatusBadge status={record.status} /></td>
+    </tr>
   );
 }

@@ -36,6 +36,10 @@ export const createEmployeeSchema = z.object({
   perKmRate: z.number().optional(),
   pfEligible: z.boolean().optional(),
   esiEligible: z.boolean().optional(),
+  pfPercentage: z.number().optional(),
+  esiPercentage: z.number().optional(),
+  salaryBasis: z.enum(['GROSS', 'CTC']).optional(),
+  ignoreAttendance: z.boolean().optional(),
 });
 
 export const updateEmployeeSchema = createEmployeeSchema.partial();

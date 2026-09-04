@@ -24,7 +24,12 @@ router.get('/', async (req, res) => {
   const where: any = { tenantId: req.user!.tenantId };
   if (req.query.companyId) where.companyId = req.query.companyId;
   if (req.query.officeId) where.officeId = req.query.officeId;
-  if (req.query.holidayGroupId) where.holidayGroupId = req.query.holidayGroupId;
+  if (req.query.holidayGroupId) {
+    where.OR = [
+      { holidayGroupId: req.query.holidayGroupId },
+      { holidayGroupId: null }
+    ];
+  }
   if (req.query.year) {
     const year = parseInt(req.query.year as string);
     where.date = { gte: new Date(`${year}-01-01`), lte: new Date(`${year}-12-31`) };

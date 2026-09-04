@@ -40,6 +40,7 @@ interface UserProfile {
     };
     department?: { id: string; name: string };
     designation?: { id: string; name: string };
+    holidayGroupId?: string;
   };
 }
 
