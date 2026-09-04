@@ -959,13 +959,35 @@ model AdvanceSalary {
   id             String         @id @default(uuid())
   tenantId       String
   employeeId     String
-  amount         String // Encrypted
+  amount         String // Encrypted (Requested total amount)
+  emiAmount      String? // Encrypted (Requested monthly installment)
   reason         String?
   requestedMonth String? // "YYYY-MM"
   workflowStatus WorkflowStatus @default(DRAFT)
-  approvedBy     String?
-  approvedAt     DateTime?
-  approvedAmount String? // Encrypted
+
+  // Manager stage
+  managerId             String?
+  managerApprovedAt     DateTime?
+  managerApprovedAmount String? // Encrypted
+  managerEmiAmount      String? // Encrypted
+  managerRemark         String?
+  managerStatus         String? // SUBMITTED, APPROVED, REJECTED
+
+  // HR stage
+  hrManagerId           String?
+  hrApprovedAt          DateTime?
+  hrApprovedAmount      String? // Encrypted
+  hrEmiAmount           String? // Encrypted
+  hrRemark              String?
+  hrManagerStatus       String?
+
+  // Final approvals / Payroll tracking
+  approvedBy      String?
+  approvedAt      DateTime?
+  approvedAmount  String? // Encrypted (Final approved amount)
+  finalEmiAmount  String? // Encrypted (Final EMI to deduct)
+  recoveredAmount String  @default("0") // Encrypted (Track total deducted)
+
   isSettled      Boolean        @default(false)
   settledAt      DateTime?
   createdAt      DateTime       @default(now())

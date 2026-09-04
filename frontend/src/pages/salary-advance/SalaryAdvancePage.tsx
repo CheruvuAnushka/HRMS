@@ -1,0 +1,497 @@
+import React, { useState } from 'react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { 
+  Banknote, Plus, CheckCircle, 
+  Clock, User, Trash2 
+} from 'lucide-react';
+import { useAuthStore } from '../../stores/authStore';
+import { advanceService } from '../../services/advance.service';
+import type { AdvanceSalary } from '../../services/advance.service';
+
+type TabType = 'my' | 'team' | 'all';
+
+export default function SalaryAdvancePage() {
+  const { user } = useAuthStore();
+  const queryClient = useQueryClient();
+  const [activeTab, setActiveTab] = useState<TabType>('my');
+  
+  const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
+  const [reviewModalData, setReviewModalData] = useState<AdvanceSalary | null>(null);
+
+  const { data: advances = [], isLoading } = useQuery({
+    queryKey: ['advances'],
+    queryFn: advanceService.getAdvances
+  });
+
+  const roles = user?.roles || [];
+  const isManager = roles.some((r: any) => r.name === 'Manager' || r.isSuperHR || r.name === 'Super Admin' || r.name === 'SuperAdmin');
+  const isHR = roles.some((r: any) => r.isSuperHR || r.name === 'Super Admin' || r.name === 'SuperAdmin');
+
+  // Filters
+  const myAdvances = advances.filter((a: AdvanceSalary) => a.employeeId === user?.employeeId);
+  const teamAdvances = advances.filter((a: AdvanceSalary) => a.employeeId !== user?.employeeId && a.workflowStatus === 'SUBMITTED');
+  const allAdvances = advances.filter((a: AdvanceSalary) => a.employeeId !== user?.employeeId && a.workflowStatus !== 'SUBMITTED');
+
+  let currentList = myAdvances;
+  if (activeTab === 'team') currentList = teamAdvances;
+  if (activeTab === 'all') currentList = allAdvances;
+
+  const requestMutation = useMutation({
+    mutationFn: advanceService.requestAdvance,
+    onSuccess: () => {
+      alert('Advance requested successfully!');
+      queryClient.invalidateQueries({ queryKey: ['advances'] });
+      setIsRequestModalOpen(false);
+    },
+    onError: (error: any) => alert(error.response?.data?.message || 'Failed to request advance')
+  });
+
+  const settleMutation = useMutation({
+    mutationFn: advanceService.settleAdvance,
+    onSuccess: () => {
+      alert('Advance settled successfully');
+      queryClient.invalidateQueries({ queryKey: ['advances'] });
+    },
+    onError: (error: any) => alert(error.response?.data?.message || 'Failed to settle advance')
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: advanceService.deleteAdvance,
+    onSuccess: () => {
+      alert('Advance deleted successfully');
+      queryClient.invalidateQueries({ queryKey: ['advances'] });
+    },
+    onError: (error: any) => alert(error.response?.data?.message || 'Failed to delete advance')
+  });
+
+  const handleSettle = (id: string) => {
+    if (window.confirm('Are you sure you want to manually settle this advance? This will stop further EMI deductions.')) {
+      settleMutation.mutate(id);
+    }
+  };
+
+  const handleDelete = (id: string) => {
+    if (window.confirm('Are you sure you want to delete this advance? This action cannot be undone.')) {
+      deleteMutation.mutate(id);
+    }
+  };
+
+  const getStatusBadge = (status: string) => {
+    switch (status) {
+      case 'DRAFT': return <span className="px-2 py-1 bg-gray-100 text-gray-800 rounded text-xs font-medium">Draft</span>;
+      case 'SUBMITTED': return <span className="px-2 py-1 bg-blue-100 text-blue-800 rounded text-xs font-medium">Pending RM</span>;
+      case 'RM_APPROVED': return <span className="px-2 py-1 bg-yellow-100 text-yellow-800 rounded text-xs font-medium">Pending HR</span>;
+      case 'COMPLETED': return <span className="px-2 py-1 bg-green-100 text-green-800 rounded text-xs font-medium">Approved</span>;
+      case 'REJECTED': return <span className="px-2 py-1 bg-red-100 text-red-800 rounded text-xs font-medium">Rejected</span>;
+      case 'CANCELLED': return <span className="px-2 py-1 bg-gray-100 text-gray-800 rounded text-xs font-medium">Cancelled</span>;
+      default: return <span className="px-2 py-1 bg-gray-100 text-gray-800 rounded text-xs font-medium">{status}</span>;
+    }
+  };
+
+  if (isLoading) {
+    return <div className="p-8 text-center text-gray-500">Loading salary advances...</div>;
+  }
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-8 gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900 flex items-center">
+            <Banknote className="w-6 h-6 mr-2 text-primary-600" />
+            Salary Advances
+          </h1>
+          <p className="mt-1 text-sm text-gray-500">
+            Request and track your salary advances.
+          </p>
+        </div>
+        <button 
+          onClick={() => setIsRequestModalOpen(true)}
+          className="inline-flex items-center px-4 py-2 bg-blue-600 border border-transparent rounded-md shadow-sm text-sm font-medium text-white hover:bg-blue-700 focus:outline-none"
+        >
+          <Plus className="w-4 h-4 mr-2" />
+          Request Advance
+        </button>
+      </div>
+
+      {/* Tabs */}
+      <div className="mb-6 border-b border-gray-200">
+        <nav className="-mb-px flex space-x-8">
+          <button
+            onClick={() => setActiveTab('my')}
+            className={`${
+              activeTab === 'my'
+                ? 'border-blue-500 text-blue-600'
+                : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+            } whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm flex items-center`}
+          >
+            <User className="w-4 h-4 mr-2" />
+            My Requests
+          </button>
+          {isManager && (
+            <button
+              onClick={() => setActiveTab('team')}
+              className={`${
+                activeTab === 'team'
+                  ? 'border-blue-500 text-blue-600'
+                  : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+              } whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm flex items-center`}
+            >
+              <Clock className="w-4 h-4 mr-2" />
+              Team Requests
+              {teamAdvances.length > 0 && (
+                <span className="ml-2 bg-blue-100 text-blue-600 py-0.5 px-2 rounded-full text-xs">
+                  {teamAdvances.length}
+                </span>
+              )}
+            </button>
+          )}
+          {isHR && (
+            <button
+              onClick={() => setActiveTab('all')}
+              className={`${
+                activeTab === 'all'
+                  ? 'border-blue-500 text-blue-600'
+                  : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+              } whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm flex items-center`}
+            >
+              <Banknote className="w-4 h-4 mr-2" />
+              All Advances
+            </button>
+          )}
+        </nav>
+      </div>
+
+      {/* List */}
+      <div className="bg-white shadow overflow-hidden sm:rounded-md">
+        <ul className="divide-y divide-gray-200">
+          {currentList.length === 0 ? (
+            <li className="px-6 py-12 text-center text-gray-500">
+              No salary advances found.
+            </li>
+          ) : (
+            currentList.map((advance: AdvanceSalary) => (
+              <li key={advance.id} className="px-6 py-4 hover:bg-gray-50">
+                <div className="flex items-center justify-between">
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between mb-2">
+                      <p className="text-sm font-medium text-blue-600 truncate">
+                        {advance.employee?.user?.name || 'Employee'}
+                      </p>
+                      <div className="ml-2 flex-shrink-0 flex">
+                        {getStatusBadge(advance.workflowStatus)}
+                      </div>
+                    </div>
+                    <div className="mt-2 flex justify-between">
+                      <div className="sm:flex sm:flex-col sm:space-y-1 text-sm text-gray-500">
+                        <p>
+                          <span className="font-medium text-gray-900">Requested:</span> ₹{advance.amount} 
+                          {advance.emiAmount && ` (EMI: ₹${advance.emiAmount})`}
+                        </p>
+                        {advance.hrApprovedAmount && (
+                          <p>
+                            <span className="font-medium text-gray-900">Approved:</span> ₹{advance.hrApprovedAmount}
+                            {advance.hrEmiAmount && ` (EMI: ₹${advance.hrEmiAmount})`}
+                          </p>
+                        )}
+                        <p className="text-gray-600 italic">"{advance.reason}"</p>
+                        <p className="text-xs mt-1">Requested on: {new Date(advance.createdAt).toLocaleDateString()}</p>
+                      </div>
+                      
+                      {/* Recovery Status */}
+                      {(advance.workflowStatus === 'COMPLETED' || advance.isSettled) && (
+                        <div className="text-right text-sm">
+                          <p className="text-gray-500 mb-1">Recovery Status</p>
+                          <div className="flex items-center justify-end font-medium">
+                            <span className="text-green-600">₹{parseFloat(advance.recoveredAmount).toLocaleString()}</span>
+                            <span className="text-gray-400 mx-1">/</span>
+                            <span className="text-gray-900">₹{parseFloat(advance.hrApprovedAmount || advance.amount).toLocaleString()}</span>
+                          </div>
+                          {advance.isSettled && (
+                            <span className="inline-flex items-center mt-1 px-2 py-0.5 rounded text-xs font-medium bg-green-100 text-green-800">
+                              <CheckCircle className="w-3 h-3 mr-1" />
+                              Settled
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Remarks Section */}
+                    {(advance.managerRemark || advance.hrRemark) && (
+                      <div className="mt-3 bg-gray-50 rounded-md p-3 space-y-2">
+                        {advance.managerRemark && (
+                          <div className="bg-white p-2 rounded border border-gray-200">
+                            <p className="text-xs text-gray-500 font-semibold mb-1">Manager Note ({advance.managerStatus}):</p>
+                            <p className="text-gray-700 text-sm">{advance.managerRemark}</p>
+                            <p className="text-xs text-gray-400 mt-1">Suggested Amount: ₹{advance.managerApprovedAmount} | EMI: ₹{advance.managerEmiAmount}</p>
+                          </div>
+                        )}
+                        {advance.hrRemark && (
+                          <div className="bg-white p-2 rounded border border-gray-200">
+                            <p className="text-xs text-gray-500 font-semibold mb-1">HR Note ({advance.hrManagerStatus}):</p>
+                            <p className="text-gray-700 text-sm">{advance.hrRemark}</p>
+                            <p className="text-xs text-gray-400 mt-1">Final Amount: ₹{advance.hrApprovedAmount} | Final EMI: ₹{advance.hrEmiAmount}</p>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Actions */}
+                <div className="mt-4 flex justify-end space-x-3">
+                  {/* Delete Button (Only if HR/Admin, and recoveredAmount is 0) */}
+                  {isHR && parseFloat(advance.recoveredAmount) === 0 && (
+                    <button 
+                      onClick={() => handleDelete(advance.id)}
+                      className="inline-flex items-center px-3 py-1.5 border border-red-300 text-red-700 rounded-md bg-white hover:bg-red-50 text-sm font-medium"
+                    >
+                      <Trash2 className="w-4 h-4 mr-1" /> Delete
+                    </button>
+                  )}
+                  {/* Settle Button (If partially recovered and not settled) */}
+                  {isHR && !advance.isSettled && parseFloat(advance.recoveredAmount) > 0 && (
+                    <button 
+                      onClick={() => handleSettle(advance.id)}
+                      className="inline-flex items-center px-3 py-1.5 border border-gray-300 text-gray-700 rounded-md bg-white hover:bg-gray-50 text-sm font-medium"
+                    >
+                      <CheckCircle className="w-4 h-4 mr-1" /> Manual Settle
+                    </button>
+                  )}
+                  {/* Review Buttons */}
+                  {activeTab === 'team' && advance.workflowStatus === 'SUBMITTED' && (
+                    <button 
+                      onClick={() => setReviewModalData(advance)}
+                      className="inline-flex items-center px-3 py-1.5 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700"
+                    >
+                      Review Request
+                    </button>
+                  )}
+                  {activeTab === 'all' && advance.workflowStatus === 'RM_APPROVED' && (
+                    <button 
+                      onClick={() => setReviewModalData(advance)}
+                      className="inline-flex items-center px-3 py-1.5 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700"
+                    >
+                      Finalize Request
+                    </button>
+                  )}
+                </div>
+              </li>
+            ))
+          )}
+        </ul>
+      </div>
+
+      {/* Request Modal */}
+      {isRequestModalOpen && (
+        <RequestModal 
+          onClose={() => setIsRequestModalOpen(false)} 
+          onSubmit={(data: any) => requestMutation.mutate(data)}
+          isLoading={requestMutation.isPending}
+        />
+      )}
+
+      {/* Review Modal */}
+      {reviewModalData && (
+        <ReviewModal
+          advance={reviewModalData}
+          stage={reviewModalData.workflowStatus === 'SUBMITTED' ? 1 : 2}
+          onClose={() => setReviewModalData(null)}
+          onSuccess={() => {
+            queryClient.invalidateQueries({ queryKey: ['advances'] });
+            setReviewModalData(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function RequestModal({ onClose, onSubmit, isLoading }: any) {
+  const [amount, setAmount] = useState('');
+  const [emiAmount, setEmiAmount] = useState('');
+  const [reason, setReason] = useState('');
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onSubmit({ amount, emiAmount, reason });
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 overflow-y-auto">
+      <div className="flex items-end justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
+        <div className="fixed inset-0 transition-opacity" aria-hidden="true" onClick={onClose}>
+          <div className="absolute inset-0 bg-gray-500 opacity-75"></div>
+        </div>
+        <span className="hidden sm:inline-block sm:align-middle sm:h-screen" aria-hidden="true">&#8203;</span>
+        <div className="inline-block align-bottom bg-white rounded-lg px-4 pt-5 pb-4 text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full sm:p-6">
+          <div>
+            <h3 className="text-lg leading-6 font-medium text-gray-900 mb-4">Request Salary Advance</h3>
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700">Total Amount Required (₹)</label>
+                <input
+                  type="number"
+                  required
+                  value={amount}
+                  onChange={e => setAmount(e.target.value)}
+                  className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700">Suggested Monthly Installment (EMI) (₹)</label>
+                <input
+                  type="number"
+                  placeholder="Optional"
+                  value={emiAmount}
+                  onChange={e => setEmiAmount(e.target.value)}
+                  className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700">Reason</label>
+                <textarea
+                  rows={3}
+                  value={reason}
+                  onChange={e => setReason(e.target.value)}
+                  required
+                  className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+                />
+              </div>
+              <div className="flex justify-end space-x-3 mt-6">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="bg-white py-2 px-4 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 hover:bg-gray-50 focus:outline-none"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isLoading}
+                  className="inline-flex justify-center py-2 px-4 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none disabled:opacity-50"
+                >
+                  {isLoading ? 'Submitting...' : 'Submit Request'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ReviewModal({ advance, stage, onClose, onSuccess }: any) {
+  const [approvedAmount, setApprovedAmount] = useState(
+    stage === 1 ? advance.amount : advance.managerApprovedAmount || advance.amount
+  );
+  const [emiAmount, setEmiAmount] = useState(
+    stage === 1 ? advance.emiAmount || '' : advance.managerEmiAmount || advance.emiAmount || ''
+  );
+  const [remark, setRemark] = useState('');
+
+  const mutation = useMutation({
+    mutationFn: (data: any) => stage === 1 ? advanceService.managerReview(advance.id, data) : advanceService.hrReview(advance.id, data),
+    onSuccess: () => {
+      alert('Review submitted successfully');
+      onSuccess();
+    },
+    onError: (error: any) => alert(error.response?.data?.message || 'Failed to submit review')
+  });
+
+  const handleAction = (status: 'APPROVED' | 'REJECTED') => {
+    if (!remark.trim()) {
+      alert('Remark is required');
+      return;
+    }
+    mutation.mutate({ status, approvedAmount, emiAmount, remark });
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 overflow-y-auto">
+      <div className="flex items-end justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
+        <div className="fixed inset-0 transition-opacity" aria-hidden="true" onClick={onClose}>
+          <div className="absolute inset-0 bg-gray-500 opacity-75"></div>
+        </div>
+        <span className="hidden sm:inline-block sm:align-middle sm:h-screen" aria-hidden="true">&#8203;</span>
+        <div className="inline-block align-bottom bg-white rounded-lg px-4 pt-5 pb-4 text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full sm:p-6">
+          <div>
+            <h3 className="text-lg leading-6 font-medium text-gray-900 mb-4">{stage === 1 ? "Manager Review" : "HR Final Review"}</h3>
+            <div className="space-y-4">
+              <div className="bg-gray-50 p-3 rounded-md mb-4 text-sm">
+                <p><span className="font-medium">Requested Amount:</span> ₹{advance.amount}</p>
+                <p><span className="font-medium">Requested EMI:</span> ₹{advance.emiAmount || 'N/A'}</p>
+                <p><span className="font-medium">Reason:</span> {advance.reason}</p>
+                {stage === 2 && (
+                  <div className="mt-2 pt-2 border-t border-gray-200">
+                    <p className="text-gray-600 font-medium">Manager's Notes:</p>
+                    <p>{advance.managerRemark}</p>
+                    <p className="text-xs text-gray-500 mt-1">Suggested Amount: ₹{advance.managerApprovedAmount} | EMI: ₹{advance.managerEmiAmount}</p>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700">Approved Amount (₹)</label>
+                <input
+                  type="number"
+                  required
+                  value={approvedAmount}
+                  onChange={e => setApprovedAmount(e.target.value)}
+                  className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700">Approved Monthly Installment (EMI) (₹)</label>
+                <input
+                  type="number"
+                  required
+                  value={emiAmount}
+                  onChange={e => setEmiAmount(e.target.value)}
+                  className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700">Remark (Required)</label>
+                <textarea
+                  rows={3}
+                  value={remark}
+                  onChange={e => setRemark(e.target.value)}
+                  placeholder="Explain any changes to amount or EMI..."
+                  required
+                  className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+                />
+              </div>
+              <div className="flex justify-end space-x-3 mt-6">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="bg-white py-2 px-4 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 hover:bg-gray-50 focus:outline-none"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAction('REJECTED')}
+                  disabled={mutation.isPending}
+                  className="inline-flex justify-center py-2 px-4 border border-transparent shadow-sm text-sm font-medium rounded-md text-red-700 bg-red-100 hover:bg-red-200 focus:outline-none disabled:opacity-50"
+                >
+                  Reject
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAction('APPROVED')}
+                  disabled={mutation.isPending}
+                  className="inline-flex justify-center py-2 px-4 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none disabled:opacity-50"
+                >
+                  {mutation.isPending ? 'Saving...' : 'Approve'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

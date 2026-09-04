@@ -225,19 +225,29 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
 
     for (const advance of activeAdvances) {
       const approvedAmt = advance.approvedAmount ? parseFloat(decryptJson(advance.approvedAmount) || decrypt(advance.approvedAmount)) : 0;
+      const emiAmt = advance.finalEmiAmount ? parseFloat(decryptJson(advance.finalEmiAmount) || decrypt(advance.finalEmiAmount)) : approvedAmt;
+      const recoveredAmt = advance.recoveredAmount ? parseFloat(decryptJson(advance.recoveredAmount) || decrypt(advance.recoveredAmount)) : 0;
       
-      const toDeduct = approvedAmt;
+      const remainingBalance = approvedAmt - recoveredAmt;
+      // Deduct either the EMI amount or the remaining balance, whichever is smaller
+      const toDeduct = Math.min(emiAmt, remainingBalance);
       
       if (toDeduct > 0) {
         deductionsMap['Advance Deduction'] = (deductionsMap['Advance Deduction'] || 0) + toDeduct;
         empDeductions += toDeduct;
 
-        // Immediately update the Advance record since this payroll run is finalized instantly
+        const newRecoveredAmt = recoveredAmt + toDeduct;
+        const isNowSettled = newRecoveredAmt >= approvedAmt;
+
+        // Update the Advance record
         await prisma.advanceSalary.update({
           where: { id: advance.id },
           data: {
-            isSettled: true,
-            settledAt: new Date()
+            recoveredAmount: encrypt(String(newRecoveredAmt)),
+            ...(isNowSettled ? {
+              isSettled: true,
+              settledAt: new Date()
+            } : {})
           }
         });
       }

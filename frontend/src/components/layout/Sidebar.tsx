@@ -20,6 +20,7 @@ const navItems = [
   { label: 'Leave', path: '/leave', icon: CalendarDays },
   { label: 'Holidays', path: '/holidays', icon: Calendar },
   { label: 'Exit Requests', path: '/exit-requests', icon: Users },
+  { label: 'Salary Advances', path: '/salary-advances', icon: Wallet },
   { label: 'Reports', path: '/reports', icon: BarChart3 },
 
   /* NEW */
