@@ -497,7 +497,7 @@ export default function DashboardPage() {
                 title="Travel Requests"
                 count={stats.travelRequests.total}
                 total={stats.travelRequests.total}
-                color="orange"
+                color="yellow"
                 icon={Briefcase}
                 onClick={() => navigate('/travel-expense' + qString + `&tab=${stats.employees?.total === 1 ? 'my-applications' : 'team-applications'}`)}
                 subLinks={[
