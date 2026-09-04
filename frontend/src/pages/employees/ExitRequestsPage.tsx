@@ -8,6 +8,8 @@ export default function ExitRequestsPage() {
   const [loading, setLoading] = useState(true);
   const { user } = useAuthStore();
   const isHR = user?.roles?.some(r => r.isSuperHR) || false;
+  const isSuperAdmin = user?.roles?.some(r => r.name === 'Super Admin' || r.name === 'SuperAdmin') || false;
+  const canApprove = isHR || isSuperAdmin;
 
   useEffect(() => {
     fetchRequests();
@@ -24,9 +26,9 @@ export default function ExitRequestsPage() {
     }
   };
 
-  const handleAction = async (id: string, status: string, isHrAction: boolean) => {
+  const handleAction = async (id: string, status: string) => {
     try {
-      const endpoint = isHrAction ? `/employees/exit-requests/${id}/hr` : `/employees/exit-requests/${id}/manager`;
+      const endpoint = `/employees/exit-requests/${id}/hr`;
       await api.put(endpoint, { status });
       fetchRequests();
     } catch (err: any) {
@@ -52,8 +54,7 @@ export default function ExitRequestsPage() {
               <th className="px-4 py-3">Employee</th>
               <th className="px-4 py-3">Reason</th>
               <th className="px-4 py-3">Last Working Day</th>
-              <th className="px-4 py-3">Manager Status</th>
-              <th className="px-4 py-3">HR Status</th>
+              <th className="px-4 py-3">Status</th>
               <th className="px-4 py-3 text-right">Actions</th>
             </tr>
           </thead>
@@ -70,39 +71,19 @@ export default function ExitRequestsPage() {
                 </td>
                 <td className="px-4 py-3">
                   <span className={`inline-flex px-2 py-1 rounded text-xs font-medium ${
-                    req.managerStatus === 'APPROVED' ? 'bg-green-500/10 text-green-500' :
-                    req.managerStatus === 'REJECTED' ? 'bg-red-500/10 text-red-500' : 'bg-yellow-500/10 text-yellow-600'
+                    req.status === 'APPROVED' ? 'bg-green-500/10 text-green-500' :
+                    req.status === 'REJECTED' ? 'bg-red-500/10 text-red-500' : 'bg-yellow-500/10 text-yellow-600'
                   }`}>
-                    {req.managerStatus}
-                  </span>
-                </td>
-                <td className="px-4 py-3">
-                  <span className={`inline-flex px-2 py-1 rounded text-xs font-medium ${
-                    req.hrManagerStatus === 'APPROVED' ? 'bg-green-500/10 text-green-500' :
-                    req.hrManagerStatus === 'REJECTED' ? 'bg-red-500/10 text-red-500' : 'bg-yellow-500/10 text-yellow-600'
-                  }`}>
-                    {req.hrManagerStatus}
+                    {req.status}
                   </span>
                 </td>
                 <td className="px-4 py-3 text-right space-x-2">
-                  {/* Manager Actions */}
-                  {req.managerStatus === 'SUBMITTED' && !isHR && (
+                  {req.status === 'SUBMITTED' && canApprove && (
                     <>
-                      <button onClick={() => handleAction(req.id, 'APPROVED', false)} className="p-1 rounded bg-green-500/10 text-green-500 hover:bg-green-500/20" title="Approve as Manager">
+                      <button onClick={() => handleAction(req.id, 'APPROVED')} className="p-1 rounded bg-green-500/10 text-green-500 hover:bg-green-500/20" title="Approve">
                         <Check size={16} />
                       </button>
-                      <button onClick={() => handleAction(req.id, 'REJECTED', false)} className="p-1 rounded bg-red-500/10 text-red-500 hover:bg-red-500/20" title="Reject as Manager">
-                        <X size={16} />
-                      </button>
-                    </>
-                  )}
-                  {/* HR Actions */}
-                  {req.hrManagerStatus === 'SUBMITTED' && isHR && (
-                    <>
-                      <button onClick={() => handleAction(req.id, 'APPROVED', true)} className="p-1 rounded bg-green-500/10 text-green-500 hover:bg-green-500/20" title="Approve as HR">
-                        <Check size={16} />
-                      </button>
-                      <button onClick={() => handleAction(req.id, 'REJECTED', true)} className="p-1 rounded bg-red-500/10 text-red-500 hover:bg-red-500/20" title="Reject as HR">
+                      <button onClick={() => handleAction(req.id, 'REJECTED')} className="p-1 rounded bg-red-500/10 text-red-500 hover:bg-red-500/20" title="Reject">
                         <X size={16} />
                       </button>
                     </>

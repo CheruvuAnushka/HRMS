@@ -608,13 +608,12 @@ export const employeeService = {
       updateData.hrApprovedAt = status === 'APPROVED' ? new Date() : null;
     }
 
-    // Determine overall status
-    const currentManagerStatus = statusType === 'MANAGER' ? status : req.managerStatus;
+    // Determine overall status based ONLY on HR (Super Admin/HR)
     const currentHrStatus = statusType === 'HR' ? status : req.hrManagerStatus;
 
-    if (currentHrStatus === 'REJECTED' || currentManagerStatus === 'REJECTED') {
+    if (currentHrStatus === 'REJECTED') {
       updateData.status = 'REJECTED';
-    } else if (currentHrStatus === 'APPROVED' && (currentManagerStatus === 'APPROVED' || !req.reportingManagerId)) {
+    } else if (currentHrStatus === 'APPROVED') {
       updateData.status = 'APPROVED';
     } else {
       updateData.status = 'SUBMITTED';
@@ -626,16 +625,8 @@ export const employeeService = {
     });
 
     if (updateData.status === 'APPROVED') {
-      // Mark employee ON_NOTICE or trigger complete exit immediately depending on the requirement
-      // Let's set ON_NOTICE and exitDate
-      await prisma.employee.update({
-        where: { id: req.employeeId },
-        data: {
-          status: 'ON_NOTICE',
-          exitReason: req.reason,
-          lastWorkingDay: req.lastWorkingDate,
-        }
-      });
+      // Instantly trigger soft delete / inactivation
+      await this.delete(tenantId, req.employeeId, false, changedBy);
     }
 
     return updated;
