@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Plus, Check, X, MapPin, Navigation, User, Users, Globe } from 'lucide-react';
+import { Plus, Check, X, MapPin, Navigation } from 'lucide-react';
 import api from "../../services/api";
 import { useAuthStore } from '../../stores/authStore';
 
