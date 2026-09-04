@@ -180,6 +180,25 @@ export const employeeService = {
     const { shiftId, roleId, ...validData } = data;
     const existing = await this.getById(tenantId, id);
 
+    // Check for reporting hierarchy cycles
+    if (validData.reportingManagerId && validData.reportingManagerId !== existing.reportingManagerId) {
+      if (validData.reportingManagerId === id) {
+        throw new Error('Employee cannot report to themselves.');
+      }
+      let currentManagerId: string | null = validData.reportingManagerId;
+      while (currentManagerId) {
+        if (currentManagerId === id) {
+          throw new Error('Circular reporting hierarchy detected. This would create a loop in the organization chart.');
+        }
+        const manager = await prisma.employee.findUnique({
+          where: { id: currentManagerId },
+          select: { reportingManagerId: true }
+        });
+        if (!manager) break;
+        currentManagerId = manager.reportingManagerId;
+      }
+    }
+
     // Track changes for history
     const changes: Array<{ field: string; oldValue: any; newValue: any }> = [];
     for (const [key, value] of Object.entries(validData)) {
