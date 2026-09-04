@@ -12,13 +12,24 @@ export default function TravelLogsPage() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [activeTab, setActiveTab] = useState<TabType>('my');
 
+  const [filterDate, setFilterDate] = useState('');
+  const [filterEmployeeId, setFilterEmployeeId] = useState('');
+  const [filterStatus, setFilterStatus] = useState('');
+  const [employees, setEmployees] = useState<any[]>([]);
+
   const roles = user?.roles || [];
   const isManager = roles.some((r: any) => r.name === 'Manager' || r.isSuperHR || r.name === 'Super Admin' || r.name === 'SuperAdmin');
   const isHR = roles.some((r: any) => r.isSuperHR || r.name === 'Super Admin' || r.name === 'SuperAdmin');
 
   useEffect(() => {
+    if (isManager || isHR) {
+      api.get('/employees?pageSize=100').then(res => setEmployees(res.data.data)).catch(console.error);
+    }
+  }, [isManager, isHR]);
+
+  useEffect(() => {
     fetchLogs(activeTab);
-  }, [activeTab]);
+  }, [activeTab, filterDate, filterEmployeeId, filterStatus]);
 
   const fetchLogs = async (tab: TabType) => {
     setLoading(true);
@@ -26,7 +37,19 @@ export default function TravelLogsPage() {
       let endpoint = '/travel-logs/my?pageSize=100';
       if (tab === 'team') endpoint = '/travel-logs/team?pageSize=100';
       if (tab === 'all') endpoint = '/travel-logs/all?pageSize=100';
-      const res = await api.get(endpoint);
+      
+      const params = new URLSearchParams();
+      if (filterDate) params.append('date', filterDate);
+      if (filterEmployeeId && tab !== 'my') params.append('employeeId', filterEmployeeId);
+      if (filterStatus) {
+        if (filterStatus === 'CHECKED_IN') {
+          params.append('logStatus', filterStatus);
+        } else {
+          params.append('status', filterStatus);
+        }
+      }
+      
+      const res = await api.get(`${endpoint}${endpoint.includes('?') ? '&' : '?'}${params.toString()}`);
       setLogs(res.data.data || []);
     } catch (error) {
       console.error(error);
@@ -66,34 +89,70 @@ export default function TravelLogsPage() {
         </button>
       </div>
 
-      {(isManager || isHR) && (
-        <div className="flex gap-4 border-b border-border">
-          <button 
-            onClick={() => setActiveTab('my')}
-            className={`flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition-colors ${activeTab === 'my' ? 'border-primary-500 text-primary-600' : 'border-transparent text-text-secondary hover:text-text-primary hover:border-border'}`}
-          >
-            <User size={16} /> My Logs
-          </button>
-          
-          {isManager && (
-            <button 
-              onClick={() => setActiveTab('team')}
-              className={`flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition-colors ${activeTab === 'team' ? 'border-primary-500 text-primary-600' : 'border-transparent text-text-secondary hover:text-text-primary hover:border-border'}`}
-            >
-              <Users size={16} /> Team Logs
-            </button>
-          )}
+      <div className="flex flex-col lg:flex-row gap-4 justify-between items-start lg:items-center bg-surface p-2 border border-border rounded-xl">
+        <div className="flex flex-wrap gap-3 items-center w-full lg:w-auto">
+           <input 
+             type="date" 
+             value={filterDate}
+             onChange={e => setFilterDate(e.target.value)}
+             className="px-3 py-2 bg-surface border border-border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 outline-none" 
+           />
+           
+           {activeTab !== 'my' && (
+             <select 
+               value={filterEmployeeId}
+               onChange={e => setFilterEmployeeId(e.target.value)}
+               className="px-3 py-2 bg-surface border border-border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 outline-none min-w-[150px]"
+             >
+               <option value="">All Employees</option>
+               {employees.map(emp => (
+                 <option key={emp.id} value={emp.id}>{emp.firstName} {emp.lastName}</option>
+               ))}
+             </select>
+           )}
 
-          {isHR && (
-            <button 
-              onClick={() => setActiveTab('all')}
-              className={`flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition-colors ${activeTab === 'all' ? 'border-primary-500 text-primary-600' : 'border-transparent text-text-secondary hover:text-text-primary hover:border-border'}`}
-            >
-              <Globe size={16} /> All Logs
-            </button>
-          )}
+           <select
+             value={filterStatus}
+             onChange={e => setFilterStatus(e.target.value)}
+             className="px-3 py-2 bg-surface border border-border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 outline-none min-w-[150px]"
+           >
+             <option value="">All Statuses</option>
+             <option value="CHECKED_IN">Checked In</option>
+             <option value="SUBMITTED">Submitted</option>
+             <option value="COMPLETED">Completed</option>
+             <option value="REJECTED">Rejected</option>
+           </select>
         </div>
-      )}
+
+        {(isManager || isHR) && (
+          <div className="flex bg-surface-light rounded-lg p-1 border border-border w-full lg:w-auto">
+            <button 
+              onClick={() => { setActiveTab('my'); setFilterEmployeeId(''); }}
+              className={`flex-1 lg:flex-none px-4 py-1.5 text-sm font-medium rounded-md transition-colors ${activeTab === 'my' ? 'bg-white text-primary-600 shadow-sm' : 'text-text-secondary hover:text-text-primary'}`}
+            >
+              My Logs
+            </button>
+            
+            {isManager && (
+              <button 
+                onClick={() => setActiveTab('team')}
+                className={`flex-1 lg:flex-none px-4 py-1.5 text-sm font-medium rounded-md transition-colors ${activeTab === 'team' ? 'bg-white text-primary-600 shadow-sm' : 'text-text-secondary hover:text-text-primary'}`}
+              >
+                Team Logs
+              </button>
+            )}
+
+            {isHR && (
+              <button 
+                onClick={() => setActiveTab('all')}
+                className={`flex-1 lg:flex-none px-4 py-1.5 text-sm font-medium rounded-md transition-colors ${activeTab === 'all' ? 'bg-white text-primary-600 shadow-sm' : 'text-text-secondary hover:text-text-primary'}`}
+              >
+                All Logs
+              </button>
+            )}
+          </div>
+        )}
+      </div>
 
       <div className="bg-surface border border-border rounded-xl overflow-hidden">
         {loading ? (

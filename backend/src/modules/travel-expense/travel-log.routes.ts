@@ -77,6 +77,14 @@ router.get('/my', async (req, res) => {
   const where: any = { tenantId: req.user!.tenantId, employeeId: employee.id };
   if (req.query.status) where.workflowStatus = req.query.status;
   if (req.query.logStatus) where.logStatus = req.query.logStatus;
+  if (req.query.date) {
+    const queryDate = new Date(req.query.date as string);
+    if (!isNaN(queryDate.getTime())) {
+      const nextDay = new Date(queryDate);
+      nextDay.setDate(queryDate.getDate() + 1);
+      where.date = { gte: queryDate, lt: nextDay };
+    }
+  }
 
   const [data, total] = await Promise.all([
     prisma.travelLog.findMany({
@@ -98,6 +106,14 @@ router.get('/team', async (req, res) => {
   if (req.query.employeeId) where.employeeId = req.query.employeeId;
   if (req.query.status) where.workflowStatus = req.query.status;
   if (req.query.logStatus) where.logStatus = req.query.logStatus;
+  if (req.query.date) {
+    const queryDate = new Date(req.query.date as string);
+    if (!isNaN(queryDate.getTime())) {
+      const nextDay = new Date(queryDate);
+      nextDay.setDate(queryDate.getDate() + 1);
+      where.date = { gte: queryDate, lt: nextDay };
+    }
+  }
 
   const perms = (req as any).permissions;
   const currentUserEmployee = await prisma.employee.findUnique({
@@ -138,6 +154,14 @@ router.get('/all', async (req, res) => {
   if (req.query.employeeId) where.employeeId = req.query.employeeId;
   if (req.query.status) where.workflowStatus = req.query.status;
   if (req.query.logStatus) where.logStatus = req.query.logStatus;
+  if (req.query.date) {
+    const queryDate = new Date(req.query.date as string);
+    if (!isNaN(queryDate.getTime())) {
+      const nextDay = new Date(queryDate);
+      nextDay.setDate(queryDate.getDate() + 1);
+      where.date = { gte: queryDate, lt: nextDay };
+    }
+  }
 
   const [data, total] = await Promise.all([
     prisma.travelLog.findMany({
