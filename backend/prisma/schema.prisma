@@ -944,6 +944,7 @@ model ExpenseClaimItem {
   expenseTypeId  String
   description    String?
   amount         Float
+  approvedAmount Float?
   receiptUrls    String[]
   date           DateTime @db.Date
   createdAt      DateTime @default(now())

@@ -148,14 +148,23 @@ export default function DashboardPage() {
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(tlData), 'Travel Logs');
 
       // Payroll
-      const prData = (payroll || []).map((p: any) => ({
-        'Employee': `${p.employee?.firstName} ${p.employee?.lastName}`,
-        'Month': p.month,
-        'Basic Salary': p.basicSalary,
-        'Gross Salary': p.grossSalary,
-        'Net Salary': p.netSalary,
-        'Status': p.status
-      }));
+      const prData = (payroll || []).map((p: any) => {
+        let meta = { travelKm: 0, travelCost: 0 };
+        try {
+          if (p.metadata) meta = JSON.parse(p.metadata);
+        } catch (e) {}
+        
+        return {
+          'Employee': `${p.employee?.firstName} ${p.employee?.lastName}`,
+          'Month': p.month,
+          'Basic Salary': p.basicSalary,
+          'Gross Salary': p.grossSalary,
+          'Net Salary': p.netSalary,
+          'Travel Km': meta.travelKm || 0,
+          'Travel Cost': meta.travelCost || 0,
+          'Status': p.status
+        };
+      });
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(prData), 'Payroll');
 
       XLSX.writeFile(wb, `Dashboard_Export_${customMonth}.xlsx`);

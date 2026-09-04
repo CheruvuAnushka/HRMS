@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
-import { ArrowLeft, Plane, User, Clock, CheckCircle, XCircle, CreditCard } from 'lucide-react';
+import { ArrowLeft, Plane, User, Clock, CheckCircle, XCircle, CreditCard, Edit2, Trash2 } from 'lucide-react';
+import { ApplyTravelModal } from './TravelPage';
 
 export default function TravelRequestDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -11,6 +12,7 @@ export default function TravelRequestDetailPage() {
   const [request, setRequest] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const isHR = user?.roles?.some(r => r.isSuperHR || r.name === 'HR Manager');
+  const [showEdit, setShowEdit] = useState(false);
 
   const fetchRequest = () => {
     if (!id) return;
@@ -28,6 +30,16 @@ export default function TravelRequestDetailPage() {
       fetchRequest();
     } catch (err: any) {
       alert(err.response?.data?.message || 'Failed');
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!confirm('Are you sure you want to delete this travel request?')) return;
+    try {
+      await api.delete(`/travel-expense/travel-requests/${id}`);
+      navigate('/travel-expense');
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed to delete');
     }
   };
 
@@ -51,12 +63,30 @@ export default function TravelRequestDetailPage() {
     (isRM && request.workflowStatus === 'SUBMITTED') ||
     (isHR && (request.workflowStatus === 'SUBMITTED' || request.workflowStatus === 'RM_APPROVED'));
 
+  const isCreator = request.employeeId === user?.employeeId;
+  const canEdit = (isCreator && request.workflowStatus === 'SUBMITTED') || isHR || user?.roles?.some(r => r.name === 'SuperAdmin');
+  const canDelete = canEdit;
+
   return (
     <div className="space-y-6 max-w-3xl mx-auto">
-      <button onClick={() => navigate('/travel-expense')}
-        className="flex items-center gap-2 text-sm text-text-secondary hover:text-text-primary transition-colors">
-        <ArrowLeft size={16} /> Back to Travel
-      </button>
+      <div className="flex items-center justify-between">
+        <button onClick={() => navigate('/travel-expense')}
+          className="flex items-center gap-2 text-sm text-text-secondary hover:text-text-primary transition-colors">
+          <ArrowLeft size={16} /> Back to Travel
+        </button>
+        <div className="flex items-center gap-3">
+          {canEdit && (
+            <button onClick={() => setShowEdit(true)} className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-text-secondary bg-surface border border-border rounded-lg hover:bg-surface-hover transition-colors">
+              <Edit2 size={14} /> Edit
+            </button>
+          )}
+          {canDelete && (
+            <button onClick={handleDelete} className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-red-500 bg-red-50 border border-red-100 rounded-lg hover:bg-red-100 transition-colors">
+              <Trash2 size={14} /> Delete
+            </button>
+          )}
+        </div>
+      </div>
 
       <div className="bg-surface-card border border-border rounded-2xl p-6">
         <div className="flex items-center justify-between mb-4">
@@ -129,6 +159,14 @@ export default function TravelRequestDetailPage() {
           </div>
         )}
       </div>
+      {showEdit && (
+        <ApplyTravelModal 
+          initialData={request} 
+          requestId={request.id} 
+          onClose={() => setShowEdit(false)} 
+          onSuccess={() => { setShowEdit(false); fetchRequest(); }} 
+        />
+      )}
     </div>
   );
 }

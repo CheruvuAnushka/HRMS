@@ -11,13 +11,22 @@ export default function ExpenseDetailPage() {
   const [claim, setClaim] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
+  const [approvedAmounts, setApprovedAmounts] = useState<Record<string, number>>({});
 
   const isHR = user?.roles?.some(r => r.isSuperHR || r.name === 'HR Manager');
 
   const fetchClaim = () => {
     if (!id) return;
     api.get(`/travel-expense/expense-claims/${id}`)
-      .then(res => setClaim(res.data.data))
+      .then(res => {
+        const data = res.data.data;
+        setClaim(data);
+        const amounts: Record<string, number> = {};
+        data.items?.forEach((item: any) => {
+          amounts[item.id] = item.approvedAmount != null ? item.approvedAmount : item.amount;
+        });
+        setApprovedAmounts(amounts);
+      })
       .catch(() => navigate('/expenses'))
       .finally(() => setLoading(false));
   };
@@ -27,7 +36,14 @@ export default function ExpenseDetailPage() {
   const handleAction = async (status: string) => {
     setActionLoading(true);
     try {
-      await api.put(`/travel-expense/expense-claims/${id}/status`, { status });
+      const payload: any = { status };
+      if (status !== 'REJECTED') {
+        payload.approvedItems = Object.entries(approvedAmounts).map(([itemId, approvedAmount]) => ({
+          itemId,
+          approvedAmount
+        }));
+      }
+      await api.put(`/travel-expense/expense-claims/${id}/status`, payload);
       fetchClaim();
     } catch (err: any) {
       alert(err.response?.data?.message || 'Action failed');
@@ -167,7 +183,8 @@ export default function ExpenseDetailPage() {
                 <th className="px-4 py-3">Category</th>
                 <th className="px-4 py-3">Description</th>
                 <th className="px-4 py-3">Attachments</th>
-                <th className="px-4 py-3 text-right">Amount</th>
+                <th className="px-4 py-3 text-right">Claimed</th>
+                <th className="px-4 py-3 text-right">Approved</th>
               </tr>
             </thead>
             <tbody className="text-sm divide-y divide-border">
@@ -177,22 +194,52 @@ export default function ExpenseDetailPage() {
                   <td className="px-4 py-3 font-medium text-text-primary">{item.expenseType?.name}</td>
                   <td className="px-4 py-3 text-text-secondary">{item.description || '—'}</td>
                   <td className="px-4 py-3 text-text-secondary">
-                    {item.receiptUrl ? (
-                      <a href={item.receiptUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 px-2 py-1 bg-primary-500/10 text-primary-500 hover:bg-primary-500/20 rounded text-xs transition-colors">
-                        <Paperclip size={12} /> View
-                      </a>
+                    {item.receiptUrls && item.receiptUrls.length > 0 ? (
+                      <div className="flex flex-wrap gap-2">
+                        {item.receiptUrls.map((url: string, idx: number) => (
+                          <a key={idx} href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 px-2 py-1 bg-primary-500/10 text-primary-500 hover:bg-primary-500/20 rounded text-xs transition-colors">
+                            <Paperclip size={12} /> View {idx + 1}
+                          </a>
+                        ))}
+                      </div>
                     ) : (
                       '—'
                     )}
                   </td>
-                  <td className="px-4 py-3 font-bold text-text-primary text-right">₹{item.amount?.toLocaleString('en-IN')}</td>
+                  <td className="px-4 py-3 font-bold text-text-primary text-right">
+                    <span className={item.approvedAmount != null && item.approvedAmount !== item.amount ? 'line-through text-text-muted text-xs mr-2' : ''}>
+                      ₹{item.amount?.toLocaleString('en-IN')}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 font-bold text-text-primary text-right">
+                    {canApprove ? (
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={approvedAmounts[item.id] !== undefined ? approvedAmounts[item.id] : ''}
+                        onChange={e => setApprovedAmounts({ ...approvedAmounts, [item.id]: parseFloat(e.target.value) || 0 })}
+                        className="w-24 px-2 py-1 bg-surface border border-border rounded text-sm text-right focus:outline-none focus:border-primary-500 ml-auto"
+                      />
+                    ) : (
+                      <span className={item.approvedAmount != null && item.approvedAmount !== item.amount ? 'text-green-500' : ''}>
+                        ₹{(item.approvedAmount != null ? item.approvedAmount : item.amount)?.toLocaleString('en-IN')}
+                      </span>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
             <tfoot className="border-t-2 border-border bg-surface-light">
               <tr>
                 <td colSpan={4} className="px-4 py-3 text-sm font-semibold text-text-secondary text-right">Total</td>
-                <td className="px-4 py-3 text-base font-bold text-text-primary text-right">₹{claim.totalAmount?.toLocaleString('en-IN')}</td>
+                <td className="px-4 py-3 text-sm font-bold text-text-primary text-right">₹{claim.totalAmount?.toLocaleString('en-IN')}</td>
+                <td className="px-4 py-3 text-base font-bold text-primary-500 text-right">
+                  {canApprove ? (
+                    `₹${Object.values(approvedAmounts).reduce((a, b) => a + (b || 0), 0).toLocaleString('en-IN')}`
+                  ) : (
+                    `₹${(claim.approvedAmount != null ? claim.approvedAmount : claim.totalAmount)?.toLocaleString('en-IN')}`
+                  )}
+                </td>
               </tr>
             </tfoot>
           </table>

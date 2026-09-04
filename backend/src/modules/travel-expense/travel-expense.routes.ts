@@ -181,6 +181,74 @@ router.get('/travel-requests/:id', async (req, res) => {
   sendSuccess(res, parsedRequest);
 });
 
+router.put('/travel-requests/:id', async (req, res) => {
+  const reqInfo = await prisma.travelRequest.findUnique({ where: { id: req.params.id } });
+  if (!reqInfo) return res.status(404).json({ success: false, message: 'Request not found' });
+
+  const employee = await prisma.employee.findUnique({ where: { userId: req.user!.userId } });
+  const isCreator = employee && employee.id === reqInfo.employeeId;
+
+  const userRoles = await prisma.userRole.findMany({
+    where: { userId: req.user!.userId },
+    include: { role: true },
+  });
+  const isHR = userRoles.some(ur => ur.role.isSuperHR || ur.role.name === 'HR Manager');
+
+  // Safety net logic
+  if (!isCreator && !isHR) {
+    return res.status(403).json({ success: false, message: 'Forbidden' });
+  }
+  if (!isHR && reqInfo.workflowStatus !== 'SUBMITTED') {
+    return res.status(403).json({ success: false, message: 'Cannot edit request after it has been approved or rejected. Contact HR.' });
+  }
+
+  const { attachmentUrls, ...bodyRest } = req.body;
+  const attachmentUrl = attachmentUrls && attachmentUrls.length > 0
+    ? JSON.stringify(attachmentUrls)
+    : undefined;
+
+  const dataToUpdate: any = { ...bodyRest };
+  if (attachmentUrl !== undefined) dataToUpdate.attachmentUrl = attachmentUrl;
+  if (req.body.travelStartDate) dataToUpdate.travelStartDate = new Date(req.body.travelStartDate);
+  if (req.body.travelEndDate) dataToUpdate.travelEndDate = new Date(req.body.travelEndDate);
+
+  const updated = await prisma.travelRequest.update({
+    where: { id: req.params.id },
+    data: dataToUpdate,
+  });
+  sendSuccess(res, updated);
+});
+
+router.delete('/travel-requests/:id', async (req, res) => {
+  const reqInfo = await prisma.travelRequest.findUnique({ where: { id: req.params.id } });
+  if (!reqInfo) return res.status(404).json({ success: false, message: 'Request not found' });
+
+  const employee = await prisma.employee.findUnique({ where: { userId: req.user!.userId } });
+  const isCreator = employee && employee.id === reqInfo.employeeId;
+
+  const userRoles = await prisma.userRole.findMany({
+    where: { userId: req.user!.userId },
+    include: { role: true },
+  });
+  const isHR = userRoles.some(ur => ur.role.isSuperHR || ur.role.name === 'HR Manager');
+
+  // Safety net logic
+  if (!isCreator && !isHR) {
+    return res.status(403).json({ success: false, message: 'Forbidden' });
+  }
+  if (!isHR && reqInfo.workflowStatus !== 'SUBMITTED') {
+    return res.status(403).json({ success: false, message: 'Cannot delete request after it has been approved or rejected. Contact HR.' });
+  }
+
+  // Also delete related expense claims first to avoid foreign key constraints
+  await prisma.expenseClaim.deleteMany({
+    where: { travelRequestId: req.params.id }
+  });
+
+  await prisma.travelRequest.delete({ where: { id: req.params.id } });
+  sendSuccess(res, { deleted: true });
+});
+
 router.put('/travel-requests/:id/status', async (req, res) => {
   const reqInfo = await prisma.travelRequest.findUnique({ 
     where: { id: req.params.id },
@@ -357,7 +425,7 @@ router.post('/expense-claims', async (req, res) => {
       if (type.maxAmount !== null && item.amount > type.maxAmount) {
         return res.status(400).json({ success: false, message: `Amount for ${type.name} exceeds the maximum limit of ${type.maxAmount}` });
       }
-      if (type.requiresReceipt && !item.receiptUrl) {
+      if (type.requiresReceipt && (!item.receiptUrls || item.receiptUrls.length === 0)) {
         return res.status(400).json({ success: false, message: `Receipt is required for ${type.name}` });
       }
     }
@@ -430,9 +498,25 @@ router.put('/expense-claims/:id/status', async (req, res) => {
   );
 
   const status = req.body.status || req.body.workflowStatus;
-  const approvedAmount = req.body.approvedAmount;
+  const approvedItems = req.body.approvedItems;
   const rejectionReason = req.body.rejectionReason;
   const data: any = {};
+
+  let newTotalApprovedAmount = reqInfo.approvedAmount;
+
+  if (approvedItems && Array.isArray(approvedItems)) {
+    let total = 0;
+    for (const ai of approvedItems) {
+      await prisma.expenseClaimItem.update({
+        where: { id: ai.itemId },
+        data: { approvedAmount: ai.approvedAmount }
+      });
+      total += ai.approvedAmount;
+    }
+    newTotalApprovedAmount = total;
+  } else if (reqInfo.approvedAmount == null && status !== 'REJECTED') {
+    newTotalApprovedAmount = reqInfo.totalAmount;
+  }
 
   if (status === 'REJECTED') {
     if (!isHR && reqInfo.workflowStatus !== 'SUBMITTED') {
@@ -448,12 +532,13 @@ router.put('/expense-claims/:id/status', async (req, res) => {
       data.workflowStatus = 'HR_APPROVED';
       data.approvedBy = req.user!.userId;
       data.approvedAt = new Date();
-      if (approvedAmount !== undefined) data.approvedAmount = approvedAmount;
+      data.approvedAmount = newTotalApprovedAmount;
     } else {
       // RM approves → move to RM_APPROVED stage
       data.workflowStatus = 'RM_APPROVED';
       data.approvedBy = req.user!.userId;
       data.approvedAt = new Date();
+      data.approvedAmount = newTotalApprovedAmount;
     }
   } else {
     data.workflowStatus = status;

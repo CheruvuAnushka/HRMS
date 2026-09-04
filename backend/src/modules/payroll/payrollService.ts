@@ -265,10 +265,10 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
     for (const t of travelLogs) totalKm += (t.totalKm || 0);
 
     const perKmRate = emp.perKmRate ? parseFloat(emp.perKmRate.toString()) : 0;
+    let travelCost = 0;
     if (totalKm > 0 && perKmRate > 0) {
-      const travelAllowance = totalKm * perKmRate;
-      earningsMap['Travel Allowance'] = travelAllowance;
-      empEarnings += travelAllowance;
+      travelCost = totalKm * perKmRate;
+      // Intentionally NOT adding to earningsMap or empEarnings to decouple from fixed salary
     }
 
     // Upsert salary slip
@@ -277,7 +277,7 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
       update: {
         earnings: JSON.stringify(earningsMap),
         deductions: JSON.stringify(deductionsMap),
-        metadata: JSON.stringify({ lopDays, absentDays: lopDays, workingDays: daysInMonth - lopDays, totalDays: daysInMonth }),
+        metadata: JSON.stringify({ lopDays, absentDays: lopDays, workingDays: daysInMonth - lopDays, totalDays: daysInMonth, travelKm: totalKm, travelCost: travelCost }),
         grossSalary: empEarnings.toFixed(2),
         totalDeductions: empDeductions.toFixed(2),
         netSalary: (empEarnings - empDeductions).toFixed(2),
@@ -289,7 +289,7 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
         month: monthStr,
         earnings: JSON.stringify(earningsMap),
         deductions: JSON.stringify(deductionsMap),
-        metadata: JSON.stringify({ lopDays, absentDays: lopDays, workingDays: daysInMonth - lopDays, totalDays: daysInMonth }),
+        metadata: JSON.stringify({ lopDays, absentDays: lopDays, workingDays: daysInMonth - lopDays, totalDays: daysInMonth, travelKm: totalKm, travelCost: travelCost }),
         grossSalary: empEarnings.toFixed(2),
         totalDeductions: empDeductions.toFixed(2),
         netSalary: (empEarnings - empDeductions).toFixed(2),

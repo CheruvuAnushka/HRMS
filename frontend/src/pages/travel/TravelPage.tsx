@@ -319,20 +319,22 @@ function TeamApplicationsTab({ isHR }: { isHR: boolean }) {
 
 // ─── APPLY TRAVEL MODAL ──────────────────────
 
-function ApplyTravelModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
+export function ApplyTravelModal({ onClose, onSuccess, initialData, requestId }: { onClose: () => void; onSuccess: () => void; initialData?: any; requestId?: string }) {
   const [form, setForm] = useState({
-    purpose: '',
-    destination: '',
-    projectLead: '',
-    travelMode: 'Flight',
-    travelStartDate: '',
-    travelEndDate: '',
-    description: '',
-    estimatedCost: '',
-    advanceRequested: '',
+    purpose: initialData?.purpose || '',
+    destination: initialData?.destination || '',
+    projectLead: initialData?.projectLead || '',
+    travelMode: initialData?.travelMode || 'Flight',
+    travelStartDate: initialData?.travelStartDate ? new Date(initialData.travelStartDate).toISOString().split('T')[0] : '',
+    travelEndDate: initialData?.travelEndDate ? new Date(initialData.travelEndDate).toISOString().split('T')[0] : '',
+    description: initialData?.description || '',
+    estimatedCost: initialData?.estimatedCost || '',
+    advanceRequested: initialData?.advanceRequested || '',
   });
   const [loading, setLoading] = useState(false);
-  const [attachmentUrls, setAttachmentUrls] = useState<string[]>([]);
+  const [attachmentUrls, setAttachmentUrls] = useState<string[]>(
+    initialData?.attachmentUrl ? (Array.isArray(initialData.attachmentUrl) ? initialData.attachmentUrl : typeof initialData.attachmentUrl === 'string' && initialData.attachmentUrl.startsWith('[') ? JSON.parse(initialData.attachmentUrl) : [initialData.attachmentUrl]) : []
+  );
   const [uploadingAttachments, setUploadingAttachments] = useState(false);
 
   const handleAttachmentUpload = async (files: FileList | null) => {
@@ -358,7 +360,12 @@ function ApplyTravelModal({ onClose, onSuccess }: { onClose: () => void; onSucce
       const payload: any = { ...form, attachmentUrls };
       if (payload.estimatedCost) payload.estimatedCost = parseFloat(payload.estimatedCost);
       if (payload.advanceRequested) payload.advanceRequested = parseFloat(payload.advanceRequested);
-      await api.post('/travel-expense/travel-requests', payload);
+      
+      if (requestId) {
+        await api.put(`/travel-expense/travel-requests/${requestId}`, payload);
+      } else {
+        await api.post('/travel-expense/travel-requests', payload);
+      }
       onSuccess();
     } catch (err: any) {
       alert(err.response?.data?.message || 'Failed to submit request');
@@ -370,7 +377,7 @@ function ApplyTravelModal({ onClose, onSuccess }: { onClose: () => void; onSucce
     <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
       <div className="bg-surface-light border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl" onClick={e => e.stopPropagation()}>
         <h2 className="text-lg font-bold text-text-primary mb-4 flex items-center gap-2">
-          <Plane size={20} className="text-primary-500" /> New Travel Request
+          <Plane size={20} className="text-primary-500" /> {requestId ? 'Edit Travel Request' : 'New Travel Request'}
         </h2>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
@@ -425,6 +432,11 @@ function ApplyTravelModal({ onClose, onSuccess }: { onClose: () => void; onSucce
                 onChange={e => setForm({ ...form, advanceRequested: e.target.value })}
                 className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
             </div>
+          </div>
+          <div>
+            <label className="block text-xs text-text-muted mb-1">Description (optional)</label>
+            <textarea value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} rows={2}
+              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
           </div>
           {/* Attachments */}
           <div>

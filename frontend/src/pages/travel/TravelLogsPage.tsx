@@ -1,21 +1,32 @@
 import { useState, useEffect } from 'react';
-import { Plus, Check, X, MapPin, Navigation } from 'lucide-react';
+import { Plus, Check, X, MapPin, Navigation, User, Users, Globe } from 'lucide-react';
 import api from "../../services/api";
+import { useAuthStore } from '../../stores/authStore';
 
+type TabType = 'my' | 'team' | 'all';
 
 export default function TravelLogsPage() {
+  const { user } = useAuthStore();
   const [logs, setLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
-  useEffect(() => {
-    fetchLogs();
-    api.get('/auth/me').catch(() => {});
-  }, []);
+  const [activeTab, setActiveTab] = useState<TabType>('my');
 
-  const fetchLogs = async () => {
+  const roles = user?.roles || [];
+  const isManager = roles.some((r: any) => r.name === 'Manager' || r.isSuperHR || r.name === 'Super Admin' || r.name === 'SuperAdmin');
+  const isHR = roles.some((r: any) => r.isSuperHR || r.name === 'Super Admin' || r.name === 'SuperAdmin');
+
+  useEffect(() => {
+    fetchLogs(activeTab);
+  }, [activeTab]);
+
+  const fetchLogs = async (tab: TabType) => {
     setLoading(true);
     try {
-      const res = await api.get('/travel-logs?pageSize=100');
+      let endpoint = '/travel-logs/my?pageSize=100';
+      if (tab === 'team') endpoint = '/travel-logs/team?pageSize=100';
+      if (tab === 'all') endpoint = '/travel-logs/all?pageSize=100';
+      const res = await api.get(endpoint);
       setLogs(res.data.data || []);
     } catch (error) {
       console.error(error);
@@ -26,7 +37,7 @@ export default function TravelLogsPage() {
   const handleApprove = async (id: string) => {
     try {
       await api.put(`/travel-logs/${id}/status`, { status: 'COMPLETED' });
-      fetchLogs();
+      fetchLogs(activeTab);
     } catch (err) {
       console.error(err);
     }
@@ -37,7 +48,7 @@ export default function TravelLogsPage() {
     if (!reason) return;
     try {
       await api.put(`/travel-logs/${id}/status`, { status: 'REJECTED', rejectionReason: reason });
-      fetchLogs();
+      fetchLogs(activeTab);
     } catch (err) {
       console.error(err);
     }
@@ -54,6 +65,35 @@ export default function TravelLogsPage() {
           <Plus size={16} /> Add Travel Log
         </button>
       </div>
+
+      {(isManager || isHR) && (
+        <div className="flex gap-4 border-b border-border">
+          <button 
+            onClick={() => setActiveTab('my')}
+            className={`flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition-colors ${activeTab === 'my' ? 'border-primary-500 text-primary-600' : 'border-transparent text-text-secondary hover:text-text-primary hover:border-border'}`}
+          >
+            <User size={16} /> My Logs
+          </button>
+          
+          {isManager && (
+            <button 
+              onClick={() => setActiveTab('team')}
+              className={`flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition-colors ${activeTab === 'team' ? 'border-primary-500 text-primary-600' : 'border-transparent text-text-secondary hover:text-text-primary hover:border-border'}`}
+            >
+              <Users size={16} /> Team Logs
+            </button>
+          )}
+
+          {isHR && (
+            <button 
+              onClick={() => setActiveTab('all')}
+              className={`flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition-colors ${activeTab === 'all' ? 'border-primary-500 text-primary-600' : 'border-transparent text-text-secondary hover:text-text-primary hover:border-border'}`}
+            >
+              <Globe size={16} /> All Logs
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="bg-surface border border-border rounded-xl overflow-hidden">
         {loading ? (
@@ -111,7 +151,7 @@ export default function TravelLogsPage() {
                       </span>
                     </td>
                     <td className="py-3 px-4 text-right">
-                      {log.workflowStatus === 'SUBMITTED' && (
+                      {log.workflowStatus === 'SUBMITTED' && activeTab !== 'my' && (
                         <div className="flex justify-end gap-2">
                           <button onClick={() => handleApprove(log.id)} className="p-1 text-success-500 hover:bg-success-500/10 rounded" title="Approve">
                             <Check size={16} />
@@ -130,7 +170,7 @@ export default function TravelLogsPage() {
         )}
       </div>
 
-      {showAddModal && <AddTravelLogModal onClose={() => setShowAddModal(false)} onSuccess={() => { setShowAddModal(false); fetchLogs(); }} />}
+      {showAddModal && <AddTravelLogModal onClose={() => setShowAddModal(false)} onSuccess={() => { setShowAddModal(false); fetchLogs(activeTab); }} />}
     </div>
   );
 }

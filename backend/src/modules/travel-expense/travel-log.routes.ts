@@ -126,8 +126,33 @@ router.get('/team', async (req, res) => {
   sendPaginated(res, data, total, pagination.page, pagination.pageSize);
 });
 
-// ─── START TRIP (CHECK-IN) ───────────────────
+// ─── GET ALL TRAVEL LOGS (HR/Super Admin) ──────
+router.get('/all', async (req, res) => {
+  const perms = (req as any).permissions;
+  if (!perms.isSuperHR && !perms.tenantScoped) {
+    return res.status(403).json({ success: false, message: 'Unauthorized. Only HR or Super Admin can view all logs.' });
+  }
 
+  const pagination = parsePagination(req.query as any);
+  const where: any = { tenantId: req.user!.tenantId };
+  if (req.query.employeeId) where.employeeId = req.query.employeeId;
+  if (req.query.status) where.workflowStatus = req.query.status;
+  if (req.query.logStatus) where.logStatus = req.query.logStatus;
+
+  const [data, total] = await Promise.all([
+    prisma.travelLog.findMany({
+      where,
+      skip: pagination.skip,
+      take: pagination.take,
+      orderBy: { date: 'desc' },
+      include: { employee: { select: { id: true, firstName: true, lastName: true, employeeCode: true, perKmRate: true } } }
+    }),
+    prisma.travelLog.count({ where })
+  ]);
+  sendPaginated(res, data, total, pagination.page, pagination.pageSize);
+});
+
+// ─── START TRIP (CHECK-IN) ───────────────────
 router.post('/', validate(checkInSchema), async (req, res) => {
   const currentUserEmployee = await prisma.employee.findUnique({
     where: { userId: req.user!.userId }
