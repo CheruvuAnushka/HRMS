@@ -97,13 +97,21 @@ export default function AttendanceDetailPage() {
               {record.checkInImage && (
                 <div>
                   <p className="text-xs text-text-muted mb-1">Check In</p>
-                  <img src={getImageUrl(record.checkInImage)} alt="Check In" className="w-full h-32 object-cover rounded-lg border border-border" />
+                  {record.checkInImage ? (
+                    <img src={getImageUrl(record.checkInImage)} alt="Check In" className="w-full h-32 object-cover rounded-lg border border-border" />
+                  ) : (
+                    <div className="w-full h-32 bg-surface-light rounded-lg border border-border flex items-center justify-center text-text-muted text-sm">No photo</div>
+                  )}
                 </div>
               )}
-              {record.checkOutImage && (
+              {record.checkOutTime && (
                 <div>
                   <p className="text-xs text-text-muted mb-1">Check Out</p>
-                  <img src={getImageUrl(record.checkOutImage)} alt="Check Out" className="w-full h-32 object-cover rounded-lg border border-border" />
+                  {record.checkOutImage ? (
+                    <img src={getImageUrl(record.checkOutImage)} alt="Check Out" className="w-full h-32 object-cover rounded-lg border border-border" />
+                  ) : (
+                    <div className="w-full h-32 bg-surface-light rounded-lg border border-border flex items-center justify-center text-text-muted text-sm">No photo</div>
+                  )}
                 </div>
               )}
             </div>
@@ -142,13 +150,21 @@ export default function AttendanceDetailPage() {
                       {session.checkInImage && (
                         <div>
                           <p className="text-xs text-text-muted mb-1">Check In Image</p>
-                          <img src={getImageUrl(session.checkInImage)} alt="Check In" className="w-full h-32 object-cover rounded-lg border border-border" />
+                          {session.checkInImage ? (
+                            <img src={getImageUrl(session.checkInImage)} alt="Check In" className="w-full h-32 object-cover rounded-lg border border-border" />
+                          ) : (
+                            <div className="w-full h-32 bg-surface-light rounded-lg border border-border flex items-center justify-center text-text-muted text-sm">No photo</div>
+                          )}
                         </div>
                       )}
-                      {session.checkOutImage && (
+                      {session.checkOutTime && (
                         <div>
                           <p className="text-xs text-text-muted mb-1">Check Out Image</p>
-                          <img src={getImageUrl(session.checkOutImage)} alt="Check Out" className="w-full h-32 object-cover rounded-lg border border-border" />
+                          {session.checkOutImage ? (
+                            <img src={getImageUrl(session.checkOutImage)} alt="Check Out" className="w-full h-32 object-cover rounded-lg border border-border" />
+                          ) : (
+                            <div className="w-full h-32 bg-surface-light rounded-lg border border-border flex items-center justify-center text-text-muted text-sm">No photo</div>
+                          )}
                         </div>
                       )}
                     </div>
