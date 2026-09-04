@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import api from '../../services/api';
-import { Users, ChevronDown, ChevronUp, Download } from 'lucide-react';
+import { Users, ChevronLeft, ChevronRight, Download } from 'lucide-react';
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
 
@@ -26,31 +26,51 @@ export default function OrgChartPage() {
     if (!chartRef.current) return;
     setForceExpand(true);
     setTimeout(async () => {
-      const canvas = await html2canvas(chartRef.current!, { backgroundColor: '#ffffff' });
+      const element = chartRef.current!;
+      const canvas = await html2canvas(element, { 
+        backgroundColor: '#ffffff',
+        scale: 2,
+        width: element.scrollWidth,
+        height: element.scrollHeight,
+        scrollX: 0,
+        scrollY: 0,
+        windowWidth: element.scrollWidth,
+        windowHeight: element.scrollHeight
+      });
       const image = canvas.toDataURL('image/png');
       const link = document.createElement('a');
       link.href = image;
       link.download = 'org_chart.png';
       link.click();
       setForceExpand(false);
-    }, 300);
+    }, 500);
   };
 
   const exportAsPDF = () => {
     if (!chartRef.current) return;
     setForceExpand(true);
     setTimeout(async () => {
-      const canvas = await html2canvas(chartRef.current!, { backgroundColor: '#ffffff' });
+      const element = chartRef.current!;
+      const canvas = await html2canvas(element, { 
+        backgroundColor: '#ffffff',
+        scale: 2,
+        width: element.scrollWidth,
+        height: element.scrollHeight,
+        scrollX: 0,
+        scrollY: 0,
+        windowWidth: element.scrollWidth,
+        windowHeight: element.scrollHeight
+      });
       const imgData = canvas.toDataURL('image/png');
       const pdf = new jsPDF({
-        orientation: 'landscape',
+        orientation: canvas.width > canvas.height ? 'landscape' : 'portrait',
         unit: 'px',
-        format: [canvas.width, canvas.height]
+        format: [canvas.width / 2, canvas.height / 2]
       });
-      pdf.addImage(imgData, 'PNG', 0, 0, canvas.width, canvas.height);
+      pdf.addImage(imgData, 'PNG', 0, 0, canvas.width / 2, canvas.height / 2);
       pdf.save('org_chart.pdf');
       setForceExpand(false);
-    }, 300);
+    }, 500);
   };
 
   useEffect(() => {
@@ -81,77 +101,78 @@ export default function OrgChartPage() {
       .finally(() => setLoading(false));
   }, []);
 
-  const EmployeeCard = ({ employee }: { employee: Employee }) => (
-    <div className="bg-surface-card border border-border rounded-xl p-4 w-[240px] text-center shadow-sm hover:shadow-md transition-all relative z-10">
-      <div className="w-14 h-14 mx-auto rounded-full bg-gradient-to-br from-primary-500 to-accent-500 flex items-center justify-center text-white font-bold text-lg mb-3 shadow-inner">
-        {employee.firstName[0]}
-        {employee.lastName[0]}
-      </div>
-
-      <h3 className="font-semibold text-text-primary text-sm">
-        {employee.firstName} {employee.lastName}
-      </h3>
-
-      <p className="text-xs text-primary-600 font-medium mt-1">
-        {employee.designation?.name || 'Employee'}
-      </p>
-
-      {(employee.department || employee.office) && (
-        <p className="text-[11px] text-text-muted mt-2 border-t border-border pt-2">
-          {employee.department?.name || ''}
-          {employee.department && employee.office ? ' • ' : ''}
-          {employee.office?.name || ''}
-        </p>
-      )}
-    </div>
-  );
-
-  const OrgNode = ({ node, isRoot = false, forceExpand = false }: { node: Employee; isRoot?: boolean; forceExpand?: boolean }) => {
+  const OrgNode = ({ node, isRoot = false, forceExpand = false, isFirst = false, isLast = false, isOnly = true }: { node: Employee; isRoot?: boolean; forceExpand?: boolean; isFirst?: boolean; isLast?: boolean; isOnly?: boolean }) => {
     const hasChildren = node.children && node.children.length > 0;
     const [isExpanded, setIsExpanded] = useState(isRoot);
     const showChildren = hasChildren && (isExpanded || forceExpand);
     
+    // Pick a color based on the first letter of their name
+    const colors = ['bg-teal-500', 'bg-blue-500', 'bg-indigo-500', 'bg-purple-500', 'bg-pink-500'];
+    const charCode = node.firstName.charCodeAt(0) || 0;
+    const colorClass = colors[charCode % colors.length];
+
     return (
-      <div className="flex flex-col items-center">
-        <div className="relative flex flex-col items-center">
-          <EmployeeCard employee={node} />
+      <div className="flex items-center relative">
+        {/* Connection lines for this node (from its parent) */}
+        {!isRoot && (
+          <>
+            {/* Vertical line segment connecting this node to its siblings */}
+            {!isOnly && (
+              <div className="absolute left-0 w-[2px] bg-gray-300"
+                   style={{
+                     top: isFirst ? '50%' : '0',
+                     bottom: isLast ? '50%' : '0'
+                   }}
+              ></div>
+            )}
+            
+            {/* Horizontal line entering this node */}
+            <div className="w-6 h-[2px] bg-gray-300 relative"></div>
+          </>
+        )}
+  
+        {/* The Node Card */}
+        <div className="relative z-10 flex items-center bg-white border border-gray-200 rounded-full pr-8 pl-2 py-2 shadow-sm min-w-[200px]">
+          {/* Avatar */}
+          <div className={`w-10 h-10 rounded-full ${colorClass} flex items-center justify-center text-white font-bold mr-3 flex-shrink-0`}>
+            {node.firstName[0]}{node.lastName[0]}
+          </div>
+          {/* Text */}
+          <div className="flex flex-col">
+            <span className="text-sm font-semibold text-gray-800">{node.firstName} {node.lastName}</span>
+            <span className="text-xs font-medium text-blue-600">{node.designation?.name || 'Employee'}</span>
+          </div>
+  
+          {/* Expand/Collapse Button */}
           {hasChildren && (
             <button 
               onClick={() => setIsExpanded(!isExpanded)}
-              className="absolute -bottom-3 z-20 w-6 h-6 rounded-full bg-primary-600 text-white flex items-center justify-center shadow-md hover:bg-primary-500 transition-colors border-2 border-surface-card"
+              className="absolute -right-3 top-1/2 -translate-y-1/2 z-20 w-6 h-6 rounded-full bg-blue-500 text-white flex items-center justify-center shadow-md hover:bg-blue-600 transition-colors"
             >
-              {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+              {showChildren ? <ChevronLeft size={14} /> : <ChevronRight size={14} />}
             </button>
           )}
         </div>
-        
+  
+        {/* Children container */}
         {showChildren && (
-          <>
-            {/* Vertical line down from current node */}
-            <div className="w-[2px] h-8 bg-border"></div>
+          <div className="flex items-center">
+            {/* Horizontal line leaving this parent */}
+            <div className="w-6 h-[2px] bg-gray-300"></div>
             
-            <div className="relative flex justify-center">
-              {/* Horizontal line connecting children */}
-              {node.children!.length > 1 && (
-                <div className="absolute top-0 h-[2px] bg-border" 
-                     style={{ 
-                       left: `calc(50% / ${node.children!.length})`, 
-                       right: `calc(50% / ${node.children!.length})`,
-                       width: `calc(100% - 100% / ${node.children!.length})` 
-                     }}></div>
-              )}
-              
-              <div className="flex gap-8 pt-[2px]">
-                {node.children!.map((child) => (
-                  <div key={child.id} className="relative flex flex-col items-center">
-                    {/* Vertical line down to child */}
-                    <div className="w-[2px] h-8 bg-border"></div>
-                    <OrgNode node={child} forceExpand={forceExpand} />
-                  </div>
-                ))}
-              </div>
+            <div className="flex flex-col gap-4 relative py-2">
+              {node.children!.map((child, index, arr) => (
+                <OrgNode 
+                  key={child.id} 
+                  node={child} 
+                  isFirst={index === 0}
+                  isLast={index === arr.length - 1}
+                  isOnly={arr.length === 1}
+                  forceExpand={forceExpand}
+                />
+              ))}
             </div>
-          </>
+          </div>
         )}
       </div>
     );
@@ -187,15 +208,23 @@ export default function OrgChartPage() {
         </div>
       ) : (
         <div className="flex-1 bg-surface-light border border-border rounded-xl p-10 overflow-auto">
-          <div ref={chartRef} className="min-w-max flex justify-center pb-20 pt-10 px-10 bg-surface-light">
+          <div ref={chartRef} className="min-w-max flex justify-start items-center pb-20 pt-10 px-10 bg-surface-light h-full">
             {rootNodes.length > 0 ? (
-              <div className="flex gap-16">
-                {rootNodes.map(root => (
-                  <OrgNode key={root.id} node={root} isRoot={true} forceExpand={forceExpand} />
+              <div className="flex flex-col gap-12">
+                {rootNodes.map((root, i, arr) => (
+                  <OrgNode 
+                    key={root.id} 
+                    node={root} 
+                    isRoot={true} 
+                    forceExpand={forceExpand} 
+                    isFirst={i === 0}
+                    isLast={i === arr.length - 1}
+                    isOnly={arr.length === 1}
+                  />
                 ))}
               </div>
             ) : (
-              <div className="text-center text-text-muted mt-20">
+              <div className="text-center text-text-muted mt-20 w-full">
                 No organization structure found.
               </div>
             )}
