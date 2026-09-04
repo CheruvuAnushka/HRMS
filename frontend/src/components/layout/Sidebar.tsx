@@ -33,6 +33,7 @@ const navItems = [
   { label: 'Travel Logs', path: '/travel-logs', icon: Plane },
   { label: 'Travel & Exp', path: '/travel-expense', icon: Wallet },
   { label: 'Expenses', path: '/expenses', icon: Wallet },
+  { path: '/sales', label: 'Sales CRM', icon: Target },
   // { label: 'Performance', path: '/performance', icon: Target },
   { label: 'Org Chart', path: '/organization-chart', icon: Users },
   { label: 'Settings', path: '/settings', icon: Settings },

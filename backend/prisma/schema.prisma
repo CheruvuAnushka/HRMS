@@ -144,17 +144,20 @@ model Tenant {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  companies     Company[]
-  users         User[]
-  employees     Employee[]
-  roles         Role[]
-  leaveTypes    LeaveType[]
-  expenseTypes  ExpenseType[]
-  holidays      Holiday[]
-  notifications Notification[]
-  auditLogs     AuditLog[]
-  assets        Asset[]
-  reviewCycles  PerformanceReview[]
+  companies         Company[]
+  users             User[]
+  employees         Employee[]
+  roles             Role[]
+  leaveTypes        LeaveType[]
+  expenseTypes      ExpenseType[]
+  holidays          Holiday[]
+  notifications     Notification[]
+  auditLogs         AuditLog[]
+  assets            Asset[]
+  reviewCycles      PerformanceReview[]
+  SalesModuleConfig SalesModuleConfig?
+  SalesContact      SalesContact[]
+  SalesLead         SalesLead[]
 
   @@map("tenants")
 }
@@ -274,6 +277,10 @@ model User {
   userRoles         UserRole[]
   auditLogs         AuditLog[]
   interviewFeedback InterviewFeedback[]
+
+  salesLeadsAssigned SalesLead[]     @relation("LeadAssignee")
+  salesActivities    SalesActivity[] @relation("ActivityPerformer")
+  salesQuotations    Quotation[]     @relation("QuotationCreator")
 
   @@unique([tenantId, email])
   @@index([tenantId])
@@ -975,24 +982,24 @@ model AdvanceSalary {
   managerStatus         String? // SUBMITTED, APPROVED, REJECTED
 
   // HR stage
-  hrManagerId           String?
-  hrApprovedAt          DateTime?
-  hrApprovedAmount      String? // Encrypted
-  hrEmiAmount           String? // Encrypted
-  hrRemark              String?
-  hrManagerStatus       String?
+  hrManagerId      String?
+  hrApprovedAt     DateTime?
+  hrApprovedAmount String? // Encrypted
+  hrEmiAmount      String? // Encrypted
+  hrRemark         String?
+  hrManagerStatus  String?
 
   // Final approvals / Payroll tracking
   approvedBy      String?
   approvedAt      DateTime?
   approvedAmount  String? // Encrypted (Final approved amount)
   finalEmiAmount  String? // Encrypted (Final EMI to deduct)
-  recoveredAmount String  @default("0") // Encrypted (Track total deducted)
+  recoveredAmount String    @default("0") // Encrypted (Track total deducted)
 
-  isSettled      Boolean        @default(false)
-  settledAt      DateTime?
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
+  isSettled Boolean   @default(false)
+  settledAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
 
   employee Employee @relation(fields: [employeeId], references: [id])
 
@@ -1332,4 +1339,325 @@ model ExitRequest {
   @@index([tenantId])
   @@index([employeeId])
   @@map("exit_requests")
+}
+
+// ─── SALES MODULE (CRM) ─────────────────────────────────
+
+enum LeadSource {
+  WALK_IN
+  REFERRAL
+  ONLINE
+  COLD_CALL
+  EXHIBITION
+  SOCIAL_MEDIA
+  PARTNER
+  OTHER
+}
+
+enum LeadPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum DealStatus {
+  OPEN
+  WON
+  LOST
+  ON_HOLD
+  DISQUALIFIED
+}
+
+enum ActivityType {
+  PHONE_CALL
+  VIRTUAL_MEETING
+  PHYSICAL_MEETING
+  EMAIL
+  SITE_SURVEY
+  FOLLOW_UP_CALL
+  PROPOSAL_SENT
+  NEGOTIATION
+  OTHER
+}
+
+enum ActivityOutcome {
+  POSITIVE
+  NEUTRAL
+  NEGATIVE
+  NO_RESPONSE
+  RESCHEDULED
+}
+
+enum QuotationStatus {
+  DRAFT
+  SENT
+  VIEWED
+  ACCEPTED
+  REJECTED
+  EXPIRED
+  REVISED
+}
+
+enum ConnectionType {
+  RESIDENTIAL
+  COMMERCIAL
+  INDUSTRIAL
+  INSTITUTIONAL
+  AGRICULTURAL
+}
+
+enum NetMeteringStatus {
+  NOT_APPLIED
+  PENDING
+  APPLIED
+  APPROVED
+  REJECTED
+}
+
+model SalesModuleConfig {
+  id                  String   @id @default(uuid())
+  tenantId            String   @unique
+  companyName         String?
+  companyAddress      String?
+  companyPhone        String?
+  companyEmail        String?
+  companyWebsite      String?
+  companyLogoUrl      String?
+  gstin               String?
+  panNumber           String?
+  bankDetails         Json?
+  defaultTerms        String?
+  quotationPrefix     String   @default("QTN")
+  nextQuotationNumber Int      @default(1)
+  defaultValidityDays Int      @default(15)
+  isActive            Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  tenant             Tenant               @relation(fields: [tenantId], references: [id])
+  pipelineStages     SalesPipelineStage[]
+  products           ProductCatalogItem[]
+  quotationTemplates QuotationTemplate[]
+
+  @@map("sales_module_config")
+}
+
+model SalesPipelineStage {
+  id          String   @id @default(uuid())
+  configId    String
+  name        String
+  description String?
+  colorCode   String?
+  order       Int      @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  config SalesModuleConfig @relation(fields: [configId], references: [id])
+  leads  SalesLead[]
+
+  @@index([configId])
+  @@map("sales_pipeline_stages")
+}
+
+model ProductCatalogItem {
+  id            String   @id @default(uuid())
+  configId      String
+  itemCode      String?
+  name          String
+  description   String?
+  hsnSacCode    String?
+  unit          String   @default("Nos")
+  sellingRate   Float    @default(0)
+  gstPercentage Float    @default(18)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  config         SalesModuleConfig   @relation(fields: [configId], references: [id])
+  quotationItems QuotationLineItem[]
+
+  @@index([configId])
+  @@map("sales_product_catalog")
+}
+
+model QuotationTemplate {
+  id          String   @id @default(uuid())
+  configId    String
+  templateKey String // e.g. "solar_standard", "solar_commercial"
+  name        String
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  config     SalesModuleConfig @relation(fields: [configId], references: [id])
+  quotations Quotation[]
+
+  @@index([configId])
+  @@map("sales_quotation_templates")
+}
+
+model SalesContact {
+  id          String   @id @default(uuid())
+  tenantId    String
+  firstName   String
+  lastName    String?
+  companyName String?
+  email       String?
+  phone       String
+  altPhone    String?
+  address     String?
+  city        String?
+  state       String?
+  zipCode     String?
+  gstin       String?
+  notes       String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant Tenant      @relation(fields: [tenantId], references: [id])
+  leads  SalesLead[]
+
+  @@index([tenantId])
+  @@index([phone])
+  @@map("sales_contacts")
+}
+
+model SalesLead {
+  id           String       @id @default(uuid())
+  tenantId     String
+  contactId    String
+  assignedToId String? // User ID (not Employee ID)
+  stageId      String?
+  title        String
+  description  String?
+  source       LeadSource?
+  priority     LeadPriority @default(MEDIUM)
+  status       DealStatus   @default(OPEN)
+
+  // Solar Specific Fields
+  kNumber               String?
+  discom                String?
+  sanctionedLoad        Float?
+  requiredCapacity      Float?
+  roofArea              Float?
+  connectionType        ConnectionType?
+  budgetOffered         Float?
+  budgetRevisions       Json? // [{amount, date, note, revisedBy}]
+  subsidyApplicable     Boolean            @default(false)
+  netMeteringStatus     NetMeteringStatus?
+  phaseType             String?
+  electricityBillAmount Float?
+  siteAddress           String?
+
+  // Win/Loss
+  closedAt     DateTime?
+  closedAmount Float?
+  lossReason   String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant     Tenant              @relation(fields: [tenantId], references: [id])
+  contact    SalesContact        @relation(fields: [contactId], references: [id])
+  assignedTo User?               @relation("LeadAssignee", fields: [assignedToId], references: [id])
+  stage      SalesPipelineStage? @relation(fields: [stageId], references: [id])
+
+  activities SalesActivity[]
+  quotations Quotation[]
+
+  @@index([tenantId])
+  @@index([contactId])
+  @@index([assignedToId])
+  @@index([stageId])
+  @@map("sales_leads")
+}
+
+model SalesActivity {
+  id              String           @id @default(uuid())
+  leadId          String
+  performedById   String // User ID
+  type            ActivityType
+  date            DateTime
+  subject         String
+  description     String?
+  outcome         ActivityOutcome?
+  nextFollowUp    DateTime?
+  durationMinutes Int?
+  location        String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  lead        SalesLead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  performedBy User      @relation("ActivityPerformer", fields: [performedById], references: [id])
+
+  @@index([leadId])
+  @@index([performedById])
+  @@index([date])
+  @@map("sales_activities")
+}
+
+model Quotation {
+  id              String          @id @default(uuid())
+  leadId          String
+  templateId      String
+  createdById     String // User ID
+  quotationNumber String          @unique
+  date            DateTime        @default(now())
+  validUntil      DateTime
+  status          QuotationStatus @default(DRAFT)
+
+  subTotal      Float @default(0)
+  totalDiscount Float @default(0)
+  totalTax      Float @default(0)
+  grandTotal    Float @default(0)
+
+  clientNotes     String?
+  termsConditions String?
+  internalNotes   String?
+
+  version         Int     @default(1)
+  isLatestVersion Boolean @default(true)
+  parentQuoteId   String? // Reference to previous version if revised
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  lead      SalesLead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  template  QuotationTemplate   @relation(fields: [templateId], references: [id])
+  createdBy User                @relation("QuotationCreator", fields: [createdById], references: [id])
+  lineItems QuotationLineItem[]
+
+  @@index([leadId])
+  @@index([templateId])
+  @@index([createdById])
+  @@map("sales_quotations")
+}
+
+model QuotationLineItem {
+  id            String   @id @default(uuid())
+  quotationId   String
+  productId     String?
+  order         Int      @default(0)
+  description   String
+  hsnSacCode    String?
+  quantity      Float    @default(1)
+  unit          String   @default("Nos")
+  unitRate      Float    @default(0)
+  discount      Float    @default(0)
+  taxPercentage Float    @default(0)
+  taxAmount     Float    @default(0)
+  totalAmount   Float    @default(0) // qty * rate - discount + tax
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  quotation Quotation           @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  product   ProductCatalogItem? @relation(fields: [productId], references: [id])
+
+  @@index([quotationId])
+  @@index([productId])
+  @@map("sales_quotation_line_items")
 }

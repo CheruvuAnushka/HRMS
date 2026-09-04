@@ -45,6 +45,15 @@ const ExpenseDetailPage = lazy(() => import('./pages/expenses/ExpenseDetailPage'
 // const PerformancePage = lazy(() => import('./pages/performance/PerformancePage'));
 const SalaryPage = lazy(() => import('./pages/payroll/SalaryPage'));
 
+// Sales Module
+const SalesLayout = lazy(() => import('./pages/sales/SalesLayout'));
+const SalesDashboardPage = lazy(() => import('./pages/sales/SalesDashboardPage'));
+const LeadsPage = lazy(() => import('./pages/sales/LeadsPage'));
+const LeadDetailPage = lazy(() => import('./pages/sales/LeadDetailPage'));
+const ContactsPage = lazy(() => import('./pages/sales/ContactsPage'));
+const QuotationsPage = lazy(() => import('./pages/sales/QuotationsPage'));
+const SalesSettingsPage = lazy(() => import('./pages/sales/SalesSettingsPage'));
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -221,6 +230,17 @@ export default function App() {
                   path="/reports"
                   element={<ReportsPage />}
                 />
+
+                {/* Sales CRM Module */}
+                <Route path="sales" element={<SalesLayout />}>
+                  <Route index element={<Navigate to="dashboard" replace />} />
+                  <Route path="dashboard" element={<SalesDashboardPage />} />
+                  <Route path="leads" element={<LeadsPage />} />
+                  <Route path="leads/:id" element={<LeadDetailPage />} />
+                  <Route path="contacts" element={<ContactsPage />} />
+                  <Route path="quotations" element={<QuotationsPage />} />
+                  <Route path="settings" element={<SalesSettingsPage />} />
+                </Route>
 
                 {/* Notifications */}
                 <Route
