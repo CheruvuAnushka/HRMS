@@ -15,7 +15,7 @@ router.use(authenticate, loadPermissions);
 // ─── SCHEMAS ─────────────────────────────────
 
 const createUserSchema = z.object({
-  email: z.string().email(),
+  email: z.string().trim().toLowerCase().email(),
   password: z.string().min(6),
   firstName: z.string().min(1),
   lastName: z.string().min(1),
@@ -24,7 +24,7 @@ const createUserSchema = z.object({
 const updateUserSchema = z.object({
   firstName: z.string().min(1).optional(),
   lastName: z.string().min(1).optional(),
-  email: z.string().email().optional(),
+  email: z.string().trim().toLowerCase().email().optional(),
   isActive: z.boolean().optional(),
 });
 

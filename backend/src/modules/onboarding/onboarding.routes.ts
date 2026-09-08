@@ -19,14 +19,14 @@ const createOnboardingSchema = z.object({
   offerLetterId: z.string().uuid().optional(),
   firstName: z.string().min(1).optional(),
   lastName: z.string().min(1).optional(),
-  email: z.string().email().optional(),
+  email: z.string().trim().toLowerCase().email().optional(),
 });
 
 const updateOnboardingSchema = z.object({
   personalData: z.object({
     firstName: z.string().optional(),
     lastName: z.string().optional(),
-    email: z.string().email().optional(),
+    email: z.string().trim().toLowerCase().email().optional(),
     phone: z.string().optional(),
     dateOfBirth: z.string().optional(),
     gender: z.string().optional(),
