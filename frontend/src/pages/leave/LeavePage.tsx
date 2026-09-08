@@ -70,6 +70,7 @@ function BalanceTab() {
   const [allocations, setAllocations] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [editAlloc, setEditAlloc] = useState<any>(null);
+  const [showAllocateModal, setShowAllocateModal] = useState(false);
   const { user } = useAuthStore();
   const isHR = user?.roles?.some(r => r.isSuperHR || r.name === 'Super Admin' || r.name === 'Admin' || r.name === 'HR Manager');
 
@@ -145,8 +146,6 @@ function BalanceTab() {
       </div>
     );
   }
-
-  const [showAllocateModal, setShowAllocateModal] = useState(false);
 
   return (
     <div className="bg-surface-card border border-border rounded-xl overflow-hidden">

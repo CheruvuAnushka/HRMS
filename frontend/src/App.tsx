@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { useAuthStore } from './stores/authStore';
@@ -44,6 +44,16 @@ const ExpensePage = lazy(() => import('./pages/expenses/ExpensePage'));
 const ExpenseDetailPage = lazy(() => import('./pages/expenses/ExpenseDetailPage'));
 // const PerformancePage = lazy(() => import('./pages/performance/PerformancePage'));
 const SalaryPage = lazy(() => import('./pages/payroll/SalaryPage'));
+
+// Sales Module
+const SalesLayout = lazy(() => import('./pages/sales/SalesLayout'));
+const SalesDashboardPage = lazy(() => import('./pages/sales/SalesDashboardPage'));
+const LeadsPage = lazy(() => import('./pages/sales/LeadsPage'));
+const LeadDetailPage = lazy(() => import('./pages/sales/LeadDetailPage'));
+const ContactsPage = lazy(() => import('./pages/sales/ContactsPage'));
+const QuotationsPage = lazy(() => import('./pages/sales/QuotationsPage'));
+const QuotationDetailPage = lazy(() => import('./pages/sales/QuotationDetailPage'));
+const SalesSettingsPage = lazy(() => import('./pages/sales/SalesSettingsPage'));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -221,6 +231,19 @@ export default function App() {
                   path="/reports"
                   element={<ReportsPage />}
                 />
+
+                {/* Sales CRM Module */}
+                <Route path="sales" element={<SalesLayout />}>
+                  <Route index element={<Navigate to="dashboard" replace />} />
+                  <Route path="dashboard" element={<SalesDashboardPage />} />
+                  <Route path="leads" element={<LeadsPage />} />
+                  <Route path="leads/:id" element={<LeadDetailPage />} />
+                  <Route path="contacts" element={<ContactsPage />} />
+                  <Route path="activities" element={<LeadsPage />} />
+                  <Route path="quotations" element={<QuotationsPage />} />
+                  <Route path="quotations/:id" element={<QuotationDetailPage />} />
+                  <Route path="settings" element={<SalesSettingsPage />} />
+                </Route>
 
                 {/* Notifications */}
                 <Route

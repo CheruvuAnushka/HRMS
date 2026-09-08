@@ -30,6 +30,7 @@ import roleRoutes from './modules/roles/role.routes';
 import onboardingRoutes from './modules/onboarding/onboarding.routes';
 import reportsRoutes from './modules/reports/reports.routes';
 import advanceRoutes from './modules/advance/advance.routes';
+import salesRoutes from './modules/sales/sales.routes';
 
 const app = express();
 
@@ -75,6 +76,7 @@ app.use('/api/roles', roleRoutes);
 app.use('/api/onboarding', onboardingRoutes);
 app.use('/api/reports', reportsRoutes);
 app.use('/api/advances', advanceRoutes);
+app.use('/api/sales', salesRoutes);
 
 // Error handler (must be last)
 app.use(errorHandler);
