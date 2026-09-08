@@ -315,3 +315,71 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
 
   return run;
 }
+
+export async function reversePayroll(tenantId: string, runId: string) {
+  const run = await prisma.payrollRun.findUnique({
+    where: { id: runId, tenantId },
+    include: { salarySlips: true }
+  });
+
+  if (!run) {
+    throw new Error('Payroll run not found.');
+  }
+
+  for (const slip of run.salarySlips) {
+    let deductionsMap: Record<string, number> = {};
+    try {
+      // First try plain JSON parse, fallback to decryptJson
+      deductionsMap = JSON.parse(slip.deductions);
+    } catch (e) {
+      try {
+        deductionsMap = decryptJson(slip.deductions) || {};
+      } catch (err) {}
+    }
+
+    const advanceDeduction = deductionsMap['Advance Deduction'] || 0;
+    if (advanceDeduction > 0) {
+      // Find advances for this employee that have recoveredAmount > 0
+      const advances = await prisma.advanceSalary.findMany({
+        where: { employeeId: slip.employeeId },
+        orderBy: { createdAt: 'desc' } // Most recently settled/recovered first
+      });
+
+      let amountToReverse = advanceDeduction;
+      for (const advance of advances) {
+        if (amountToReverse <= 0) break;
+        let recoveredSoFar = 0;
+        try {
+          recoveredSoFar = parseFloat(decryptJson(advance.recoveredAmount || '') || decrypt(advance.recoveredAmount || '') || '0');
+        } catch (e) {
+          recoveredSoFar = parseFloat(advance.recoveredAmount || '0');
+        }
+        
+        if (recoveredSoFar > 0) {
+          const toReverseFromThis = Math.min(amountToReverse, recoveredSoFar);
+          recoveredSoFar -= toReverseFromThis;
+          amountToReverse -= toReverseFromThis;
+
+          await prisma.advanceSalary.update({
+            where: { id: advance.id },
+            data: {
+              recoveredAmount: encrypt(recoveredSoFar.toString()),
+              isSettled: false,
+              settledAt: null
+            }
+          });
+        }
+      }
+    }
+  }
+
+  // Delete all salary slips
+  await prisma.salarySlip.deleteMany({
+    where: { payrollRunId: run.id }
+  });
+
+  // Delete the run
+  await prisma.payrollRun.delete({
+    where: { id: run.id }
+  });
+}

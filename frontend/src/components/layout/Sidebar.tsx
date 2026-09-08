@@ -10,6 +10,7 @@ import {
   Settings,
   BarChart3,
   Wallet,
+  Target,
 } from 'lucide-react';
 
 const navItems = [

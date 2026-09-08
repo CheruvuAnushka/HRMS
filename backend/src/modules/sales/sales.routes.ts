@@ -161,6 +161,29 @@ router.delete('/activities/:id', async (req: any, res) => {
 // -----------------------------------------------------
 // Quotations
 // -----------------------------------------------------
+
+// All quotations for a tenant (for the Quotations list page)
+router.get('/quotations', async (req: any, res) => {
+  try {
+    const { PrismaClient } = await import('@prisma/client');
+    const prisma = new PrismaClient();
+    const quotations = await prisma.quotation.findMany({
+      where: { lead: { tenantId: req.user.tenantId } },
+      include: {
+        lineItems: true,
+        template: true,
+        createdBy: { select: { id: true, firstName: true, lastName: true } },
+        lead: { include: { contact: true } }
+      },
+      orderBy: { createdAt: 'desc' }
+    });
+    await prisma.$disconnect();
+    res.json(quotations);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to fetch quotations', error: error.message });
+  }
+});
+
 router.get('/leads/:leadId/quotations', async (req: any, res) => {
   try {
     const quotations = await quotationService.getQuotationsByLead(req.params.leadId);

@@ -1,8 +1,25 @@
 import React, { useState, useEffect } from 'react';
-import { Plus, Search, Filter, Calendar, DollarSign, User as UserIcon } from 'lucide-react';
+import { Plus, Search, Target, Calendar, DollarSign, User as UserIcon, Tag, ChevronRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import api from '../../lib/api';
+import api from '../../services/api';
 import Modal from '../../components/ui/Modal';
+
+const INPUT_CLS = 'block w-full bg-surface border border-border rounded-lg px-3 py-2.5 text-sm text-text-primary placeholder-text-muted focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors';
+const LABEL_CLS = 'block text-sm font-medium text-text-secondary mb-1';
+
+const STATUS_COLORS: Record<string, string> = {
+  OPEN: 'bg-blue-50 text-blue-700 border-blue-200',
+  WON: 'bg-green-50 text-green-700 border-green-200',
+  LOST: 'bg-red-50 text-red-700 border-red-200',
+  ON_HOLD: 'bg-yellow-50 text-yellow-700 border-yellow-200',
+};
+
+const PRIORITY_COLORS: Record<string, string> = {
+  LOW: 'bg-gray-100 text-gray-600',
+  MEDIUM: 'bg-blue-100 text-blue-700',
+  HIGH: 'bg-orange-100 text-orange-700',
+  URGENT: 'bg-red-100 text-red-700',
+};
 
 export default function LeadsPage() {
   const [leads, setLeads] = useState<any[]>([]);
@@ -11,33 +28,37 @@ export default function LeadsPage() {
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
 
-  // Form State
   const [formData, setFormData] = useState({
     title: '',
     contactId: '',
     source: 'REFERRAL',
     priority: 'MEDIUM',
     requiredCapacity: '',
-    budgetOffered: ''
+    budgetOffered: '',
+    kNumber: '',
+    discom: '',
+    connectionType: '',
+    stageId: '',
   });
 
-  useEffect(() => {
-    fetchData();
-  }, []);
+  useEffect(() => { fetchData(); }, []);
 
   const fetchData = async () => {
     try {
       const [leadsRes, contactsRes, configRes] = await Promise.all([
         api.get('/sales/leads'),
         api.get('/sales/contacts'),
-        api.get('/sales/config')
+        api.get('/sales/config'),
       ]);
       setLeads(leadsRes.data);
       setContacts(contactsRes.data);
       setConfig(configRes.data);
-    } catch (error) {
-      console.error('Error fetching leads data:', error);
+    } catch (err) {
+      console.error('Error fetching leads data:', err);
     } finally {
       setLoading(false);
     }
@@ -45,134 +66,193 @@ export default function LeadsPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!formData.contactId) { setError('Please select a contact.'); return; }
+    setSubmitting(true);
+    setError('');
     try {
       const payload = {
         ...formData,
         requiredCapacity: formData.requiredCapacity ? parseFloat(formData.requiredCapacity) : null,
         budgetOffered: formData.budgetOffered ? parseFloat(formData.budgetOffered) : null,
-        stageId: config?.pipelineStages?.[0]?.id // Default to first stage
+        stageId: formData.stageId || config?.pipelineStages?.[0]?.id || null,
       };
-      
       await api.post('/sales/leads', payload);
       setShowModal(false);
+      setFormData({ title: '', contactId: '', source: 'REFERRAL', priority: 'MEDIUM', requiredCapacity: '', budgetOffered: '', kNumber: '', discom: '', connectionType: '', stageId: '' });
       fetchData();
-      setFormData({ title: '', contactId: '', source: 'REFERRAL', priority: 'MEDIUM', requiredCapacity: '', budgetOffered: '' });
-    } catch (error) {
-      console.error('Error creating lead:', error);
+    } catch (err: any) {
+      setError(err?.response?.data?.message || 'Failed to create lead.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const filteredLeads = leads.filter(l => 
-    l.title.toLowerCase().includes(search.toLowerCase()) || 
-    (l.contact?.firstName && l.contact.firstName.toLowerCase().includes(search.toLowerCase()))
-  );
+  const filteredLeads = leads.filter(l => {
+    const matchesSearch = l.title.toLowerCase().includes(search.toLowerCase()) ||
+      (l.contact?.firstName && `${l.contact.firstName} ${l.contact.lastName}`.toLowerCase().includes(search.toLowerCase()));
+    const matchesStatus = !statusFilter || l.status === statusFilter;
+    return matchesSearch && matchesStatus;
+  });
+
+  const handleStatusChange = async (leadId: string, newStatus: string) => {
+    // Optimistic update
+    setLeads(prev => prev.map(l => l.id === leadId ? { ...l, status: newStatus } : l));
+    try {
+      await api.put(`/sales/leads/${leadId}`, { status: newStatus });
+    } catch (err) {
+      console.error('Status update failed:', err);
+      // Revert
+      fetchData();
+    }
+  };
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <h1 className="text-2xl font-bold text-gray-900">Leads & Opportunities</h1>
-        <button 
-          onClick={() => setShowModal(true)}
-          className="flex items-center px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700"
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-text-primary">Leads & Opportunities</h1>
+          <p className="text-sm text-text-muted mt-0.5">{leads.length} total leads</p>
+        </div>
+        <button
+          onClick={() => { setShowModal(true); setError(''); }}
+          className="flex items-center gap-2 px-4 py-2.5 bg-primary-600 text-white rounded-lg hover:bg-primary-700 font-medium text-sm transition-colors shadow-sm"
         >
-          <Plus className="w-5 h-5 mr-2" />
+          <Plus className="w-4 h-4" />
           New Lead
         </button>
       </div>
 
-      <div className="bg-white rounded-lg shadow">
-        <div className="p-4 border-b border-gray-200 flex justify-between items-center">
-          <div className="relative w-64">
-            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-5 w-5 text-gray-400" />
+      {/* Filters */}
+      <div className="bg-surface-card rounded-xl border border-border shadow-sm">
+        <div className="p-4 border-b border-border flex flex-col sm:flex-row gap-3">
+          <div className="relative flex-1 max-w-sm">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-text-muted" />
             <input
               type="text"
-              placeholder="Search leads..."
+              placeholder="Search leads or contacts..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="pl-10 block w-full rounded-md border-gray-300 shadow-sm focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+              onChange={e => setSearch(e.target.value)}
+              className={`${INPUT_CLS} pl-9`}
             />
           </div>
-          <button className="flex items-center text-gray-600 hover:text-gray-900">
-            <Filter className="w-5 h-5 mr-2" />
-            Filter
-          </button>
+          <select
+            value={statusFilter}
+            onChange={e => setStatusFilter(e.target.value)}
+            className={INPUT_CLS + ' sm:w-40'}
+          >
+            <option value="">All Statuses</option>
+            <option value="OPEN">Open</option>
+            <option value="WON">Won</option>
+            <option value="LOST">Lost</option>
+            <option value="ON_HOLD">On Hold</option>
+          </select>
         </div>
-        
+
         {loading ? (
-          <div className="p-8 text-center text-gray-500">Loading leads...</div>
+          <div className="p-12 text-center text-text-muted">Loading leads...</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-gray-200">
-              <thead className="bg-gray-50">
+            <table className="min-w-full divide-y divide-border">
+              <thead className="bg-surface-lighter">
                 <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Lead Details</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Contact</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Stage & Status</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Potential Value</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Assigned To</th>
+                  <th className="px-6 py-3.5 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Lead</th>
+                  <th className="px-6 py-3.5 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Contact</th>
+                  <th className="px-6 py-3.5 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Stage / Status</th>
+                  <th className="px-6 py-3.5 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Solar Details</th>
+                  <th className="px-6 py-3.5 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Assigned To</th>
+                  <th className="px-6 py-3.5"></th>
                 </tr>
               </thead>
-              <tbody className="bg-white divide-y divide-gray-200">
-                {filteredLeads.map((lead) => (
-                  <tr key={lead.id} className="hover:bg-gray-50">
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="flex flex-col">
-                        <Link to={`/sales/leads/${lead.id}`} className="text-sm font-medium text-blue-600 hover:text-blue-900">
-                          {lead.title}
-                        </Link>
-                        <div className="text-xs text-gray-500 flex items-center mt-1">
-                          <Calendar className="w-3 h-3 mr-1" />
-                          {new Date(lead.createdAt).toLocaleDateString()}
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="text-sm font-medium text-gray-900">
-                        {lead.contact?.firstName} {lead.contact?.lastName}
-                      </div>
-                      <div className="text-xs text-gray-500">
-                        {lead.contact?.companyName}
-                      </div>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="flex flex-col space-y-1">
-                        <span 
-                          className="px-2 inline-flex text-xs leading-5 font-semibold rounded-full w-max"
-                          style={{ 
-                            backgroundColor: lead.stage?.colorCode ? `${lead.stage.colorCode}20` : '#f3f4f6', 
-                            color: lead.stage?.colorCode || '#374151' 
-                          }}
-                        >
-                          {lead.stage?.name || 'Unstaged'}
+              <tbody className="divide-y divide-border">
+                {filteredLeads.map(lead => (
+                  <tr key={lead.id} className="hover:bg-surface-hover transition-colors group">
+                    <td className="px-6 py-4">
+                      <Link to={`/sales/leads/${lead.id}`} className="font-medium text-primary-600 hover:text-primary-700 text-sm">
+                        {lead.title}
+                      </Link>
+                      <div className="flex items-center gap-1 mt-1">
+                        <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${PRIORITY_COLORS[lead.priority] || 'bg-gray-100 text-gray-600'}`}>
+                          {lead.priority}
                         </span>
-                        <span className="text-xs text-gray-500 font-medium">
-                          Status: {lead.status}
+                        <span className="text-xs text-text-muted flex items-center gap-1 ml-1">
+                          <Calendar className="w-3 h-3" />
+                          {new Date(lead.createdAt).toLocaleDateString('en-IN')}
                         </span>
                       </div>
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="text-sm text-gray-900 flex items-center">
-                        <DollarSign className="w-4 h-4 text-gray-400 mr-1" />
-                        {lead.budgetOffered ? lead.budgetOffered.toLocaleString('en-IN') : '-'}
+                    <td className="px-6 py-4">
+                      <div className="text-sm font-medium text-text-primary">
+                        {lead.contact ? `${lead.contact.firstName} ${lead.contact.lastName}` : <span className="text-text-muted italic">No contact</span>}
                       </div>
-                      {lead.requiredCapacity && (
-                        <div className="text-xs text-gray-500 mt-1">
-                          Cap: {lead.requiredCapacity} kW
-                        </div>
+                      {lead.contact?.companyName && (
+                        <div className="text-xs text-text-muted mt-0.5">{lead.contact.companyName}</div>
                       )}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                      <div className="flex items-center">
-                        <UserIcon className="w-4 h-4 mr-1.5 text-gray-400" />
-                        {lead.assignedTo ? `${lead.assignedTo.firstName} ${lead.assignedTo.lastName}` : 'Unassigned'}
+                    <td className="px-6 py-4">
+                      <div className="space-y-1.5">
+                        {lead.stage && (
+                          <span
+                            className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
+                            style={{
+                              backgroundColor: lead.stage.colorCode ? `${lead.stage.colorCode}20` : '#f3f4f6',
+                              color: lead.stage.colorCode || '#374151',
+                              border: `1px solid ${lead.stage.colorCode ? `${lead.stage.colorCode}40` : '#e5e7eb'}`
+                            }}
+                          >
+                            {lead.stage.name}
+                          </span>
+                        )}
+                        {/* Inline status changer */}
+                        <select
+                          value={lead.status}
+                          onClick={e => e.stopPropagation()}
+                          onChange={e => { e.stopPropagation(); handleStatusChange(lead.id, e.target.value); }}
+                          className={`text-xs font-semibold rounded-full border px-2 py-0.5 cursor-pointer focus:outline-none appearance-none
+                            ${STATUS_COLORS[lead.status] || 'bg-gray-50 text-gray-700 border-gray-200'}`}
+                        >
+                          <option value="OPEN">Open</option>
+                          <option value="WON">Won ✓</option>
+                          <option value="LOST">Lost</option>
+                          <option value="ON_HOLD">On Hold</option>
+                        </select>
                       </div>
+                    </td>
+                    <td className="px-6 py-4">
+                      {lead.requiredCapacity && (
+                        <div className="text-sm text-text-primary font-medium">{lead.requiredCapacity} kW</div>
+                      )}
+                      {lead.budgetOffered && (
+                        <div className="text-sm text-text-secondary flex items-center gap-1">
+                          <DollarSign className="w-3.5 h-3.5" />
+                          ₹{Number(lead.budgetOffered).toLocaleString('en-IN')}
+                        </div>
+                      )}
+                      {!lead.requiredCapacity && !lead.budgetOffered && <span className="text-text-muted text-sm">—</span>}
+                    </td>
+                    <td className="px-6 py-4">
+                      <div className="flex items-center gap-1.5 text-sm text-text-secondary">
+                        <div className="w-6 h-6 rounded-full bg-primary-100 flex items-center justify-center">
+                          <UserIcon className="w-3.5 h-3.5 text-primary-600" />
+                        </div>
+                        {lead.assignedTo ? `${lead.assignedTo.firstName} ${lead.assignedTo.lastName}` : <span className="text-text-muted italic">Unassigned</span>}
+                      </div>
+                    </td>
+                    <td className="px-6 py-4 text-right">
+                      <Link to={`/sales/leads/${lead.id}`} className="text-text-muted hover:text-primary-600 transition-colors">
+                        <ChevronRight className="w-4 h-4" />
+                      </Link>
                     </td>
                   </tr>
                 ))}
                 {filteredLeads.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="px-6 py-8 text-center text-gray-500">
-                      No leads found. Create a new lead to start selling.
+                    <td colSpan={6} className="px-6 py-16 text-center">
+                      <Target className="w-12 h-12 text-text-muted mx-auto mb-3 opacity-50" />
+                      <p className="text-text-primary font-medium">No leads found</p>
+                      <p className="text-text-muted text-sm mt-1">
+                        {search || statusFilter ? 'Try adjusting your filters.' : 'Create a new lead to start tracking your sales pipeline.'}
+                      </p>
                     </td>
                   </tr>
                 )}
@@ -183,96 +263,143 @@ export default function LeadsPage() {
       </div>
 
       {/* New Lead Modal */}
-      <Modal isOpen={showModal} onClose={() => setShowModal(false)} title="Create New Lead">
-        <form onSubmit={handleSubmit} className="space-y-4">
+      <Modal isOpen={showModal} onClose={() => setShowModal(false)} title="Create New Lead" maxWidth="max-w-2xl">
+        <form onSubmit={handleSubmit} className="space-y-5">
+          {error && (
+            <div className="bg-danger-50 border border-red-200 text-danger-600 rounded-lg px-4 py-3 text-sm">
+              {error}
+            </div>
+          )}
+
+          {contacts.length === 0 && (
+            <div className="bg-warning-50 border border-yellow-200 rounded-lg px-4 py-3 text-sm text-yellow-800">
+              ⚠️ No contacts found. <Link to="/sales/contacts" className="font-medium underline">Add a contact first</Link> before creating a lead.
+            </div>
+          )}
+
           <div>
-            <label className="block text-sm font-medium text-gray-700">Lead Title *</label>
+            <label className={LABEL_CLS}>Lead Title *</label>
             <input
               type="text"
               required
-              placeholder="e.g. 50kW Commercial Rooftop"
+              placeholder="e.g. 50kW Commercial Rooftop – ABC Industries"
               value={formData.title}
-              onChange={e => setFormData({...formData, title: e.target.value})}
-              className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm"
+              onChange={e => setFormData({ ...formData, title: e.target.value })}
+              className={INPUT_CLS}
             />
           </div>
-          <div>
-            <label className="block text-sm font-medium text-gray-700">Client / Contact *</label>
-            <select
-              required
-              value={formData.contactId}
-              onChange={e => setFormData({...formData, contactId: e.target.value})}
-              className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm"
-            >
-              <option value="">Select a contact</option>
-              {contacts.map(c => (
-                <option key={c.id} value={c.id}>{c.firstName} {c.lastName} {c.companyName ? `(${c.companyName})` : ''}</option>
-              ))}
-            </select>
-          </div>
-          <div className="grid grid-cols-2 gap-4">
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700">Required Capacity (kW)</label>
-              <input
-                type="number"
-                step="0.1"
-                value={formData.requiredCapacity}
-                onChange={e => setFormData({...formData, requiredCapacity: e.target.value})}
-                className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700">Estimated Budget (₹)</label>
-              <input
-                type="number"
-                value={formData.budgetOffered}
-                onChange={e => setFormData({...formData, budgetOffered: e.target.value})}
-                className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm"
-              />
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700">Lead Source</label>
+              <label className={LABEL_CLS}>Client / Contact *</label>
               <select
-                value={formData.source}
-                onChange={e => setFormData({...formData, source: e.target.value})}
-                className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm"
+                required
+                value={formData.contactId}
+                onChange={e => setFormData({ ...formData, contactId: e.target.value })}
+                className={INPUT_CLS}
               >
-                <option value="REFERRAL">Referral</option>
-                <option value="ONLINE">Online/Website</option>
-                <option value="WALK_IN">Walk In</option>
-                <option value="COLD_CALL">Cold Call</option>
-                <option value="SOCIAL_MEDIA">Social Media</option>
+                <option value="">Select a contact</option>
+                {contacts.map(c => (
+                  <option key={c.id} value={c.id}>
+                    {c.firstName} {c.lastName}{c.companyName ? ` (${c.companyName})` : ''}
+                  </option>
+                ))}
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700">Priority</label>
+              <label className={LABEL_CLS}>Pipeline Stage</label>
               <select
-                value={formData.priority}
-                onChange={e => setFormData({...formData, priority: e.target.value})}
-                className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm"
+                value={formData.stageId}
+                onChange={e => setFormData({ ...formData, stageId: e.target.value })}
+                className={INPUT_CLS}
               >
-                <option value="LOW">Low</option>
-                <option value="MEDIUM">Medium</option>
-                <option value="HIGH">High</option>
-                <option value="URGENT">Urgent</option>
+                <option value="">Default (first stage)</option>
+                {config?.pipelineStages?.map((s: any) => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
               </select>
             </div>
           </div>
-          <div className="pt-4 flex justify-end space-x-3">
-            <button
-              type="button"
-              onClick={() => setShowModal(false)}
-              className="px-4 py-2 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50"
-            >
+
+          <div className="border-t border-border pt-4">
+            <p className="text-xs font-semibold text-text-muted uppercase tracking-wider mb-3">Solar Requirements</p>
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className={LABEL_CLS}>Required Capacity (kW)</label>
+                <input type="number" step="0.1" placeholder="e.g. 50" value={formData.requiredCapacity}
+                  onChange={e => setFormData({ ...formData, requiredCapacity: e.target.value })}
+                  className={INPUT_CLS} />
+              </div>
+              <div>
+                <label className={LABEL_CLS}>Estimated Budget (₹)</label>
+                <input type="number" placeholder="e.g. 1500000" value={formData.budgetOffered}
+                  onChange={e => setFormData({ ...formData, budgetOffered: e.target.value })}
+                  className={INPUT_CLS} />
+              </div>
+              <div>
+                <label className={LABEL_CLS}>K-Number</label>
+                <input type="text" placeholder="Consumer K-Number" value={formData.kNumber}
+                  onChange={e => setFormData({ ...formData, kNumber: e.target.value })}
+                  className={INPUT_CLS} />
+              </div>
+              <div>
+                <label className={LABEL_CLS}>DISCOM</label>
+                <input type="text" placeholder="e.g. UPPCL, MSEDCL" value={formData.discom}
+                  onChange={e => setFormData({ ...formData, discom: e.target.value })}
+                  className={INPUT_CLS} />
+              </div>
+              <div>
+                <label className={LABEL_CLS}>Connection Type</label>
+                <select value={formData.connectionType}
+                  onChange={e => setFormData({ ...formData, connectionType: e.target.value })}
+                  className={INPUT_CLS}>
+                  <option value="">Select type</option>
+                  <option value="RESIDENTIAL">Residential</option>
+                  <option value="COMMERCIAL">Commercial</option>
+                  <option value="INDUSTRIAL">Industrial</option>
+                  <option value="AGRICULTURAL">Agricultural</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div className="border-t border-border pt-4">
+            <p className="text-xs font-semibold text-text-muted uppercase tracking-wider mb-3">Lead Info</p>
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className={LABEL_CLS}>Lead Source</label>
+                <select value={formData.source}
+                  onChange={e => setFormData({ ...formData, source: e.target.value })}
+                  className={INPUT_CLS}>
+                  <option value="REFERRAL">Referral</option>
+                  <option value="ONLINE">Online / Website</option>
+                  <option value="WALK_IN">Walk In</option>
+                  <option value="COLD_CALL">Cold Call</option>
+                  <option value="SOCIAL_MEDIA">Social Media</option>
+                </select>
+              </div>
+              <div>
+                <label className={LABEL_CLS}>Priority</label>
+                <select value={formData.priority}
+                  onChange={e => setFormData({ ...formData, priority: e.target.value })}
+                  className={INPUT_CLS}>
+                  <option value="LOW">Low</option>
+                  <option value="MEDIUM">Medium</option>
+                  <option value="HIGH">High</option>
+                  <option value="URGENT">Urgent</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-3 pt-2">
+            <button type="button" onClick={() => setShowModal(false)}
+              className="px-4 py-2.5 border border-border rounded-lg text-sm font-medium text-text-secondary bg-surface-card hover:bg-surface-lighter transition-colors">
               Cancel
             </button>
-            <button
-              type="submit"
-              className="px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700"
-            >
-              Create Lead
+            <button type="submit" disabled={submitting}
+              className="px-4 py-2.5 bg-primary-600 text-white rounded-lg text-sm font-medium hover:bg-primary-700 transition-colors disabled:opacity-60 shadow-sm">
+              {submitting ? 'Creating...' : 'Create Lead'}
             </button>
           </div>
         </form>

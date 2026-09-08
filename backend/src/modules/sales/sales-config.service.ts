@@ -54,12 +54,58 @@ export class SalesConfigService {
   }
 
   /**
-   * Update config
+   * Update config general fields + pipeline stages in one transaction
    */
   async updateConfig(tenantId: string, data: any) {
-    return prisma.salesModuleConfig.update({
-      where: { tenantId },
-      data
+    const { pipelineStages, ...configData } = data;
+
+    // Only update allowed scalar fields (strip relations that aren't direct config scalars)
+    const allowedFields = [
+      'quotationPrefix', 'nextQuotationNumber', 'defaultValidityDays',
+      'companyName', 'companyAddress', 'companyPhone', 'companyEmail',
+      'companyWebsite', 'companyLogoUrl', 'gstin', 'panNumber',
+      'bankDetails', 'defaultTerms', 'isActive'
+    ];
+    const safeConfigData: Record<string, any> = {};
+    for (const key of allowedFields) {
+      if (configData[key] !== undefined) safeConfigData[key] = configData[key];
+    }
+
+    // Get current config id
+    const config = await this.getConfig(tenantId);
+
+    return prisma.$transaction(async (tx) => {
+      // Update the main config record
+      const updated = await tx.salesModuleConfig.update({
+        where: { tenantId },
+        data: safeConfigData,
+      });
+
+      // Handle pipeline stages if provided
+      if (Array.isArray(pipelineStages)) {
+        // Delete stages that were removed (not in the new list)
+        const incomingIds = pipelineStages.filter(s => s.id).map((s: any) => s.id);
+        await tx.salesPipelineStage.deleteMany({
+          where: { configId: config.id, id: { notIn: incomingIds } }
+        });
+
+        // Upsert each stage
+        for (let i = 0; i < pipelineStages.length; i++) {
+          const stage = pipelineStages[i];
+          if (stage.id) {
+            await tx.salesPipelineStage.update({
+              where: { id: stage.id },
+              data: { name: stage.name, colorCode: stage.colorCode, order: i }
+            });
+          } else {
+            await tx.salesPipelineStage.create({
+              data: { name: stage.name, colorCode: stage.colorCode, order: i, configId: config.id }
+            });
+          }
+        }
+      }
+
+      return updated;
     });
   }
 
