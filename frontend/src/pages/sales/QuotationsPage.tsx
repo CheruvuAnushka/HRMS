@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Search, FileText, Eye, Printer, ChevronRight, CheckCircle, XCircle, Clock, Send, IndianRupee } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Search, FileText, Eye, CheckCircle, XCircle, Clock, Send, IndianRupee } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import api from '../../services/api';
 
@@ -139,7 +139,7 @@ export default function QuotationsPage() {
                 {filtered.map(quote => {
                   const contact = quote.lead?.contact;
                   const scfg = STATUS_CONFIG[quote.status] || STATUS_CONFIG['DRAFT'];
-                  const SIcon = scfg.icon;
+                  
                   const isExpired = new Date(quote.validUntil) < new Date() && !['ACCEPTED', 'REJECTED'].includes(quote.status);
                   return (
                     <tr key={quote.id} className="hover:bg-surface-lighter transition-colors group">

@@ -1,24 +1,18 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import {
-  Target, Users, TrendingUp, IndianRupee, Percent,
-  Trophy, Clock, AlertCircle, CheckCircle2, Zap,
-  ChevronRight, Phone, Calendar, BarChart3, ArrowUpRight, ArrowDownRight
+  Target, IndianRupee, Percent,
+  Trophy, AlertCircle, CheckCircle2, Zap,
+  ChevronRight, Calendar, BarChart3, ArrowUpRight, ArrowDownRight
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import api from '../../services/api';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
-  ResponsiveContainer, PieChart, Pie, Cell, FunnelChart, Funnel, LabelList
+  ResponsiveContainer, PieChart, Pie, Cell, 
 } from 'recharts';
 
 const STAGE_COLORS = ['#6366f1','#f59e0b','#3b82f6','#8b5cf6','#22c55e','#ef4444','#14b8a6','#f97316'];
 
-const PRIORITY_CLS: Record<string, string> = {
-  LOW:    'bg-gray-100 text-gray-600',
-  MEDIUM: 'bg-blue-100 text-blue-700',
-  HIGH:   'bg-orange-100 text-orange-700',
-  URGENT: 'bg-red-100 text-red-700 animate-pulse',
-};
 const STATUS_CLS: Record<string, string> = {
   OPEN:    'bg-blue-100 text-blue-700',
   WON:     'bg-green-100 text-green-700',

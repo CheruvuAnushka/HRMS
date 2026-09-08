@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Plus, Search, Target, Calendar, DollarSign, User as UserIcon, Tag, ChevronRight } from 'lucide-react';
+import { Plus, Search, Target, Calendar, DollarSign, User as UserIcon, ChevronRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import api from '../../services/api';
 import Modal from '../../components/ui/Modal';

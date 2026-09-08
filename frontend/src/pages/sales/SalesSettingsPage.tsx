@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Settings, Plus, Trash2, Save, CheckCircle, AlertCircle } from 'lucide-react';
 import api from '../../services/api';
 

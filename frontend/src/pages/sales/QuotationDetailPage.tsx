@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { ArrowLeft, Printer, Download, Send, CheckCircle, XCircle, Clock, FileText } from 'lucide-react';
+import { ArrowLeft, Printer, Send, CheckCircle, XCircle, Clock, FileText } from 'lucide-react';
 import api from '../../services/api';
 
 const STATUS_CONFIG: Record<string, { label: string; cls: string; icon: any }> = {
