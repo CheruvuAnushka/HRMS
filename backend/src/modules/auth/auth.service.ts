@@ -12,7 +12,7 @@ export const authService = {
     const whereClause: any = { email: normalizedEmail };
     
     const users = await prisma.user.findMany({
-      where: { email: normalizedEmail, isActive: true },
+      where: { email: { equals: normalizedEmail, mode: 'insensitive' }, isActive: true },
       include: {
         tenant: true,
         employee: { select: { id: true, firstName: true, lastName: true, profileImageUrl: true } },
