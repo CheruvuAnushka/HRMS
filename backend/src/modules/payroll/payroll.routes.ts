@@ -4,7 +4,7 @@ import { loadPermissions, requirePermission } from '../../middleware/rbac';
 import { sendSuccess, sendCreated, sendPaginated } from '../../utils/response';
 import { parsePagination } from '../../utils/pagination';
 import prisma from '../../config/database';
-import { processPayrollForMonth } from './payrollService';
+import { processPayrollForMonth, reversePayroll } from './payrollService';
 import { decrypt, decryptJson } from '../../utils/encryption';
 
 const router = Router();
@@ -175,6 +175,18 @@ router.get('/runs', requirePermission('payroll:manage'), async (req, res) => {
   }));
 
   sendPaginated(res, decryptedRuns, total, pagination.page, pagination.pageSize);
+});
+
+router.delete('/runs/:id', requirePermission('payroll:manage'), async (req, res) => {
+  const runId = req.params.id;
+  const tenantId = req.user!.tenantId;
+
+  try {
+    await reversePayroll(tenantId, runId);
+    sendSuccess(res, { deleted: true });
+  } catch (err: any) {
+    sendSuccess(res, null, 400, err.message);
+  }
 });
 
 router.post('/runs/process', requirePermission('salary:process'), async (req, res) => {

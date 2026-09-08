@@ -113,7 +113,7 @@ export default function SalaryPage() {
           <div className="flex justify-center py-20 print:hidden"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500" /></div>
         ) : (
           <>
-            {tab === 'runs' && <div className="print:hidden"><RunsView runs={runs} onViewSlips={(m) => { setSelectedMonth(m); setTab('slips'); }} /></div>}
+            {tab === 'runs' && <div className="print:hidden"><RunsView runs={runs} onViewSlips={(m) => { setSelectedMonth(m); setTab('slips'); }} onRefresh={fetchData} /></div>}
             {tab === 'assignments' && <div className="print:hidden"><AssignmentsView assignments={assignments} /></div>}
             {tab === 'structures' && <div className="print:hidden"><StructuresView structures={structures} onRefresh={fetchData} /></div>}
             {tab === 'slips' && <SlipsView slips={slips} selectedMonth={selectedMonth} onMonthChange={setSelectedMonth} />}
@@ -184,7 +184,22 @@ function ProcessPayrollModal({ month, setMonth, onClose, onConfirm, processing }
   );
 }
 
-function RunsView({ runs, onViewSlips }: { runs: any[], onViewSlips: (month: string) => void }) {
+function RunsView({ runs, onViewSlips, onRefresh }: { runs: any[], onViewSlips: (month: string) => void, onRefresh: () => void }) {
+  const handleDelete = async (e: React.MouseEvent, runId: string, month: string) => {
+    e.stopPropagation();
+    if (!window.confirm(`Are you sure you want to delete the payroll run for ${month}? This will reverse all associated transactions, including advance salary deductions. This action cannot be undone.`)) {
+      return;
+    }
+    try {
+      await api.delete(`/payroll/runs/${runId}`);
+      alert(`Payroll run for ${month} deleted and transactions reversed.`);
+      onRefresh();
+    } catch (err: any) {
+      console.error('Failed to delete payroll run', err);
+      alert(err.response?.data?.message || 'Failed to delete payroll run');
+    }
+  };
+
   if (runs.length === 0) return <EmptyState icon={Play} text="No payroll runs found. Click 'Process Payroll' to start." />;
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -200,9 +215,18 @@ function RunsView({ runs, onViewSlips }: { runs: any[], onViewSlips: (month: str
                 <p className="text-xs text-text-muted">{run.employeeCount || 0} Employees processed</p>
               </div>
             </div>
-            <span className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${run.status === 'COMPLETED' ? 'bg-green-500/20 text-green-400' : 'bg-blue-500/20 text-blue-400'}`}>
-              {run.status}
-            </span>
+            <div className="flex flex-col items-end gap-2">
+              <span className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${run.status === 'COMPLETED' ? 'bg-green-500/20 text-green-400' : 'bg-blue-500/20 text-blue-400'}`}>
+                {run.status}
+              </span>
+              <button 
+                onClick={(e) => handleDelete(e, run.id, run.month)}
+                className="flex items-center gap-1 text-xs text-red-500 hover:text-red-400 bg-red-500/10 px-2 py-1 rounded transition-colors"
+                title="Delete Payroll"
+              >
+                <Trash2 size={14} /> Delete
+              </button>
+            </div>
           </div>
           <div className="bg-surface rounded-lg p-3 space-y-2 border border-border">
             <div className="flex justify-between text-sm">

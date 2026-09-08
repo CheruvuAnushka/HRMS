@@ -26,8 +26,18 @@ export function encrypt(text: string): string {
 
 /** Decrypt an AES-256-GCM encrypted string */
 export function decrypt(encryptedText: string): string {
+  if (!encryptedText || typeof encryptedText !== 'string' || !encryptedText.includes(':')) {
+    return encryptedText || ''; // Fallback for unencrypted or missing values
+  }
+
+  // Fallback for unencrypted JSON strings that happen to contain colons
+  const trimmed = encryptedText.trim();
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    return encryptedText;
+  }
+
   const parts = encryptedText.split(':');
-  if (parts.length !== 3) throw new Error('Invalid encrypted text format');
+  if (parts.length !== 3) return encryptedText;
 
   const iv = Buffer.from(parts[0], 'hex');
   const authTag = Buffer.from(parts[1], 'hex');
