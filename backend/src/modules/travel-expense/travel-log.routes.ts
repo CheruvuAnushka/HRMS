@@ -65,6 +65,194 @@ const approveLogSchema = z.object({
   rejectionReason: z.string().optional(),
 });
 
+// ─── GET MONTHLY TRAVEL LOGS SUMMARY (For Export & Reporting) ────────
+router.get('/monthly-summary', async (req, res) => {
+  const tenantId = req.user!.tenantId;
+  const now = new Date();
+  const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const targetMonth = (req.query.month as string) || currentMonthStr;
+
+  const [yearStr, monthStr] = targetMonth.split('-');
+  const year = parseInt(yearStr, 10);
+  const monthNum = parseInt(monthStr, 10);
+
+  if (isNaN(year) || isNaN(monthNum) || monthNum < 1 || monthNum > 12) {
+    return res.status(400).json({ success: false, message: 'Invalid month format. Use YYYY-MM' });
+  }
+
+  const startDate = new Date(Date.UTC(year, monthNum - 1, 1, 0, 0, 0, 0));
+  const endDate = new Date(Date.UTC(year, monthNum, 0, 23, 59, 59, 999));
+
+  const perms = (req as any).permissions || {};
+  const currentUserEmployee = await prisma.employee.findUnique({
+    where: { userId: req.user!.userId },
+    select: { id: true }
+  });
+
+  const userRoles = await prisma.userRole.findMany({
+    where: { userId: req.user!.userId },
+    include: { role: true },
+  });
+  const isHR = userRoles.some(ur => ur.role.isSuperHR || ur.role.name.toLowerCase().includes('hr') || ur.role.name.toLowerCase().includes('admin'));
+
+  const where: any = {
+    tenantId,
+    workflowStatus: { in: ['COMPLETED', 'HR_APPROVED', 'RM_APPROVED'] },
+    date: {
+      gte: startDate,
+      lte: endDate,
+    }
+  };
+
+  if (req.query.employeeId) {
+    where.employeeId = req.query.employeeId as string;
+  }
+
+  if (req.query.companyId || req.query.officeId) {
+    where.employee = where.employee || {};
+    if (req.query.officeId) {
+      where.employee.officeId = req.query.officeId as string;
+    } else if (req.query.companyId) {
+      where.employee.office = { companyId: req.query.companyId as string };
+    }
+  }
+
+  if (!perms.isSuperHR && !perms.tenantScoped && !isHR) {
+    if (currentUserEmployee) {
+      where.employee = {
+        ...(where.employee || {}),
+        OR: [
+          { reportingManagerId: currentUserEmployee.id },
+          { id: currentUserEmployee.id }
+        ]
+      };
+    } else {
+      where.employeeId = 'NO_ACCESS';
+    }
+  }
+
+  const logs = await prisma.travelLog.findMany({
+    where,
+    include: {
+      employee: {
+        select: {
+          id: true,
+          employeeCode: true,
+          firstName: true,
+          lastName: true,
+          perKmRate: true,
+          department: { select: { name: true } },
+          designation: { select: { name: true } }
+        }
+      }
+    },
+    orderBy: { date: 'asc' }
+  });
+
+  const empMap = new Map<string, {
+    employeeId: string;
+    employeeCode: string;
+    employeeName: string;
+    department: string;
+    designation: string;
+    perKmRate: number;
+    totalTrips: number;
+    totalKm: number;
+    totalAmount: number;
+    month: string;
+  }>();
+
+  // If includeAll=true is requested, seed with all active employees in scope
+  if (req.query.includeAll === 'true') {
+    const empWhere: any = { tenantId, status: 'ACTIVE' };
+    if (req.query.employeeId) empWhere.id = req.query.employeeId as string;
+    if (req.query.officeId) empWhere.officeId = req.query.officeId as string;
+    else if (req.query.companyId) empWhere.office = { companyId: req.query.companyId as string };
+    
+    if (!perms.isSuperHR && !perms.tenantScoped && !isHR) {
+      if (currentUserEmployee) {
+        empWhere.OR = [
+          { reportingManagerId: currentUserEmployee.id },
+          { id: currentUserEmployee.id }
+        ];
+      } else {
+        empWhere.id = 'NO_ACCESS';
+      }
+    }
+
+    const allEmployees = await prisma.employee.findMany({
+      where: empWhere,
+      select: {
+        id: true,
+        employeeCode: true,
+        firstName: true,
+        lastName: true,
+        perKmRate: true,
+        department: { select: { name: true } },
+        designation: { select: { name: true } }
+      },
+      orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }]
+    });
+
+    for (const emp of allEmployees) {
+      empMap.set(emp.id, {
+        employeeId: emp.id,
+        employeeCode: emp.employeeCode || 'N/A',
+        employeeName: `${emp.firstName} ${emp.lastName || ''}`.trim(),
+        department: emp.department?.name || '-',
+        designation: emp.designation?.name || '-',
+        perKmRate: Number(emp.perKmRate || 0),
+        totalTrips: 0,
+        totalKm: 0,
+        totalAmount: 0,
+        month: targetMonth,
+      });
+    }
+  }
+
+  for (const log of logs) {
+    const emp = log.employee;
+    if (!emp) continue;
+
+    if (!empMap.has(emp.id)) {
+      empMap.set(emp.id, {
+        employeeId: emp.id,
+        employeeCode: emp.employeeCode || 'N/A',
+        employeeName: `${emp.firstName} ${emp.lastName || ''}`.trim(),
+        department: emp.department?.name || '-',
+        designation: emp.designation?.name || '-',
+        perKmRate: Number(emp.perKmRate || 0),
+        totalTrips: 0,
+        totalKm: 0,
+        totalAmount: 0,
+        month: targetMonth,
+      });
+    }
+
+    const record = empMap.get(emp.id)!;
+    record.totalTrips += 1;
+    const km = Number(log.totalKm ?? (log.endKm !== null && log.endKm !== undefined && log.startKm !== null && log.startKm !== undefined ? log.endKm - log.startKm : 0));
+    record.totalKm += km;
+  }
+
+  const result = Array.from(empMap.values()).map(r => {
+    r.totalKm = Math.round(r.totalKm * 100) / 100;
+    r.totalAmount = Math.round((r.totalKm * r.perKmRate) * 100) / 100;
+    return r;
+  });
+
+  // Sort by total KM descending, then name ascending
+  result.sort((a, b) => b.totalKm - a.totalKm || a.employeeName.localeCompare(b.employeeName));
+
+  sendSuccess(res, {
+    month: targetMonth,
+    totalEmployees: result.length,
+    totalApprovedKm: Math.round(result.reduce((acc, curr) => acc + curr.totalKm, 0) * 100) / 100,
+    totalAmount: Math.round(result.reduce((acc, curr) => acc + curr.totalAmount, 0) * 100) / 100,
+    items: result,
+  });
+});
+
 // ─── GET MY TRAVEL LOGS ──────────────────────
 router.get('/my', async (req, res) => {
   const pagination = parsePagination(req.query as any);
@@ -77,7 +265,12 @@ router.get('/my', async (req, res) => {
   const where: any = { tenantId: req.user!.tenantId, employeeId: employee.id };
   if (req.query.status) where.workflowStatus = req.query.status;
   if (req.query.logStatus) where.logStatus = req.query.logStatus;
-  if (req.query.date) {
+  if (req.query.startDate && req.query.endDate) {
+    where.date = {
+      gte: new Date(req.query.startDate as string),
+      lte: new Date((req.query.endDate as string) + 'T23:59:59.999Z')
+    };
+  } else if (req.query.date) {
     const queryDate = new Date(req.query.date as string);
     if (!isNaN(queryDate.getTime())) {
       const nextDay = new Date(queryDate);
@@ -106,7 +299,20 @@ router.get('/team', async (req, res) => {
   if (req.query.employeeId) where.employeeId = req.query.employeeId;
   if (req.query.status) where.workflowStatus = req.query.status;
   if (req.query.logStatus) where.logStatus = req.query.logStatus;
-  if (req.query.date) {
+  if (req.query.companyId || req.query.officeId) {
+    where.employee = where.employee || {};
+    if (req.query.officeId) {
+      where.employee.officeId = req.query.officeId as string;
+    } else if (req.query.companyId) {
+      where.employee.office = { companyId: req.query.companyId as string };
+    }
+  }
+  if (req.query.startDate && req.query.endDate) {
+    where.date = {
+      gte: new Date(req.query.startDate as string),
+      lte: new Date((req.query.endDate as string) + 'T23:59:59.999Z')
+    };
+  } else if (req.query.date) {
     const queryDate = new Date(req.query.date as string);
     if (!isNaN(queryDate.getTime())) {
       const nextDay = new Date(queryDate);
@@ -123,7 +329,7 @@ router.get('/team', async (req, res) => {
 
   if (!perms.isSuperHR && !perms.tenantScoped) {
     if (currentUserEmployee) {
-       where.employee = { reportingManagerId: currentUserEmployee.id };
+       where.employee = { ...(where.employee || {}), reportingManagerId: currentUserEmployee.id };
     } else {
        where.employeeId = 'NO_ACCESS';
     }
@@ -154,7 +360,20 @@ router.get('/all', async (req, res) => {
   if (req.query.employeeId) where.employeeId = req.query.employeeId;
   if (req.query.status) where.workflowStatus = req.query.status;
   if (req.query.logStatus) where.logStatus = req.query.logStatus;
-  if (req.query.date) {
+  if (req.query.companyId || req.query.officeId) {
+    where.employee = where.employee || {};
+    if (req.query.officeId) {
+      where.employee.officeId = req.query.officeId as string;
+    } else if (req.query.companyId) {
+      where.employee.office = { companyId: req.query.companyId as string };
+    }
+  }
+  if (req.query.startDate && req.query.endDate) {
+    where.date = {
+      gte: new Date(req.query.startDate as string),
+      lte: new Date((req.query.endDate as string) + 'T23:59:59.999Z')
+    };
+  } else if (req.query.date) {
     const queryDate = new Date(req.query.date as string);
     if (!isNaN(queryDate.getTime())) {
       const nextDay = new Date(queryDate);

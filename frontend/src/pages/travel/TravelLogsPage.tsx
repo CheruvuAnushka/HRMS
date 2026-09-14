@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
-import { Plus, Check, X, MapPin, Navigation } from 'lucide-react';
+import { Plus, Check, X, MapPin, Navigation, Download } from 'lucide-react';
 import api from "../../services/api";
 import { useAuthStore } from '../../stores/authStore';
+import { exportToCSV } from '../../utils/export';
 
 type TabType = 'my' | 'team' | 'all';
 
@@ -9,17 +10,24 @@ export default function TravelLogsPage() {
   const { user } = useAuthStore();
   const [logs, setLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const [activeTab, setActiveTab] = useState<TabType>('my');
 
-  const [filterDate, setFilterDate] = useState('');
+  const [filterMonth, setFilterMonth] = useState('');
   const [filterEmployeeId, setFilterEmployeeId] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
   const [employees, setEmployees] = useState<any[]>([]);
 
   const roles = user?.roles || [];
-  const isManager = roles.some((r: any) => r.name === 'Manager' || r.isSuperHR || r.name === 'Super Admin' || r.name === 'SuperAdmin');
-  const isHR = roles.some((r: any) => r.isSuperHR || r.name === 'Super Admin' || r.name === 'SuperAdmin');
+  const isManager = roles.some((r: any) => {
+    const name = (r.name || '').toUpperCase();
+    return name === 'MANAGER' || r.isSuperHR || name === 'SUPER ADMIN' || name === 'SUPERADMIN';
+  });
+  const isHR = roles.some((r: any) => {
+    const name = (r.name || '').toUpperCase();
+    return r.isSuperHR || name.includes('HR') || name.includes('ADMIN');
+  });
 
   useEffect(() => {
     if (isManager || isHR) {
@@ -29,7 +37,7 @@ export default function TravelLogsPage() {
 
   useEffect(() => {
     fetchLogs(activeTab);
-  }, [activeTab, filterDate, filterEmployeeId, filterStatus]);
+  }, [activeTab, filterMonth, filterEmployeeId, filterStatus]);
 
   const fetchLogs = async (tab: TabType) => {
     setLoading(true);
@@ -39,7 +47,11 @@ export default function TravelLogsPage() {
       if (tab === 'all') endpoint = '/travel-logs/all?pageSize=100';
       
       const params = new URLSearchParams();
-      if (filterDate) params.append('date', filterDate);
+      if (filterMonth) {
+        const [y, m] = filterMonth.split('-');
+        params.append('startDate', new Date(Number(y), Number(m) - 1, 1).toISOString().split('T')[0]);
+        params.append('endDate', new Date(Number(y), Number(m), 0).toISOString().split('T')[0]);
+      }
       if (filterEmployeeId && tab !== 'my') params.append('employeeId', filterEmployeeId);
       if (filterStatus) {
         if (filterStatus === 'CHECKED_IN') {
@@ -50,7 +62,7 @@ export default function TravelLogsPage() {
       }
       
       const res = await api.get(`${endpoint}${endpoint.includes('?') ? '&' : '?'}${params.toString()}`);
-      setLogs(res.data.data || []);
+      setLogs(res.data.data?.items || res.data.data || []);
     } catch (error) {
       console.error(error);
     }
@@ -77,24 +89,78 @@ export default function TravelLogsPage() {
     }
   };
 
+  const handleExportSummary = async () => {
+    const now = new Date();
+    const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const targetMonth = filterMonth || currentMonthStr;
+
+    setExporting(true);
+    try {
+      const params: any = { month: targetMonth };
+      if (filterEmployeeId && activeTab !== 'my') {
+        params.employeeId = filterEmployeeId;
+      }
+
+      const res = await api.get('/travel-logs/monthly-summary', { params });
+      const summaryItems: any[] = res.data.data?.items || [];
+
+      if (!summaryItems.length) {
+        alert(`No approved travel logs found for ${targetMonth}`);
+        return;
+      }
+
+      const exportData = summaryItems.map(item => ({
+        'Employee Code': item.employeeCode || 'N/A',
+        'Employee Name': item.employeeName,
+        'Department': item.department || '-',
+        'Designation': item.designation || '-',
+        'Month': item.month,
+        'Approved Trips': item.totalTrips,
+        'Total Approved KM': item.totalKm,
+        'Rate Per KM (₹)': item.perKmRate,
+        'Total Amount (₹)': item.totalAmount,
+      }));
+
+      exportToCSV(exportData, `travel_summary_${targetMonth}`);
+    } catch (err: any) {
+      console.error('Failed to export travel summary:', err);
+      alert(err.response?.data?.message || 'Failed to export travel summary. Please try again.');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-text-primary">Travel Logs</h1>
           <p className="text-sm text-text-secondary">Log your daily travel for remote or multi-site work</p>
         </div>
-        <button onClick={() => setShowAddModal(true)} className="px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-500 flex items-center gap-2 text-sm font-medium">
-          <Plus size={16} /> Add Travel Log
-        </button>
+        <div className="flex items-center gap-3">
+          {(isManager || isHR) && (
+            <button 
+              onClick={handleExportSummary} 
+              disabled={exporting}
+              className="flex items-center gap-2 px-3 py-2 bg-surface border border-border rounded-lg text-sm font-medium text-text-secondary hover:text-text-primary hover:bg-surface-hover transition-colors disabled:opacity-50"
+              title={`Export monthly summary for ${filterMonth || 'current month'}`}
+            >
+              <Download size={16} />
+              <span>{exporting ? 'Exporting...' : 'Export Summary'}</span>
+            </button>
+          )}
+          <button onClick={() => setShowAddModal(true)} className="px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-500 flex items-center gap-2 text-sm font-medium">
+            <Plus size={16} /> Add Travel Log
+          </button>
+        </div>
       </div>
 
       <div className="flex flex-col lg:flex-row gap-4 justify-between items-start lg:items-center bg-surface p-2 border border-border rounded-xl">
         <div className="flex flex-wrap gap-3 items-center w-full lg:w-auto">
            <input 
-             type="date" 
-             value={filterDate}
-             onChange={e => setFilterDate(e.target.value)}
+             type="month" 
+             value={filterMonth} 
+             onChange={e => setFilterMonth(e.target.value)} 
              className="px-3 py-2 bg-surface border border-border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 outline-none" 
            />
            
