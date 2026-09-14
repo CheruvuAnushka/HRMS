@@ -16,6 +16,26 @@ export function inferStageType(name: string, index: number = 0): 'NEW' | 'IN_PRO
   return 'IN_PROGRESS';
 }
 
+const KALYAN_DEFAULTS = {
+  companyName: 'SHREE KALYAN SOLAR ENERGY PRIVATE LIMITED',
+  companyAddress: 'S-1, SECOND FLOOR, SHREE VINAYAK COMPLEX, R-9 RIICO, INDUSTRIAL AREA, JAIPUR- 302041',
+  godownAddress: 'Godown:- 76, NA, VIJAYPURA BAS, NANOSAR, PATWAR HALKA, SINWAR POST BINDAYAKA, Jaipur, Rajasthan, 302012',
+  cinNumber: 'U43222RJ2024PTC095938',
+  gstin: '08ABNCS8715P1ZC',
+  panNumber: 'ABNCS8715P',
+  stateCode: '08',
+  stateName: 'Rajasthan',
+  companyEmail: 'sksolarenergy87@gmail.com',
+  companyLogoUrl: '/SK LOGO.png',
+  defaultTerms: '1. Payment: As per agreed terms.\n2. Goods once sold will not be taken back.\n3. Warranty: As per manufacturer warranty terms.\n4. All disputes subject to Jaipur jurisdiction.',
+  bankDetails: {
+    accountHolder: 'SHREE KALYAN SOLAR ENERGY PRIVATE LIMITED',
+    bankName: 'ICICI BANK LTD.',
+    accountNumber: '777705514441',
+    branchAndIfsc: 'Vaishali Nagar & ICIC0005422'
+  }
+};
+
 export class SalesConfigService {
   /**
    * Get or create config for a tenant
@@ -37,6 +57,7 @@ export class SalesConfigService {
       config = await prisma.salesModuleConfig.create({
         data: {
           tenantId,
+          ...KALYAN_DEFAULTS,
           pipelineStages: {
             create: [
               { name: 'Lead in', colorCode: '#3b82f6', stageType: 'NEW', order: 1 },
@@ -63,6 +84,33 @@ export class SalesConfigService {
           quotationTemplates: true
         }
       });
+    } else if (!config.companyName || !config.defaultTerms || !config.cinNumber || !config.godownAddress || !config.bankDetails) {
+      // Backfill missing company defaults
+      const backfillData: any = {};
+      if (!config.companyName) backfillData.companyName = KALYAN_DEFAULTS.companyName;
+      if (!config.companyAddress) backfillData.companyAddress = KALYAN_DEFAULTS.companyAddress;
+      if (!config.godownAddress) backfillData.godownAddress = KALYAN_DEFAULTS.godownAddress;
+      if (!config.cinNumber) backfillData.cinNumber = KALYAN_DEFAULTS.cinNumber;
+      if (!config.gstin) backfillData.gstin = KALYAN_DEFAULTS.gstin;
+      if (!config.panNumber) backfillData.panNumber = KALYAN_DEFAULTS.panNumber;
+      if (!config.stateCode) backfillData.stateCode = KALYAN_DEFAULTS.stateCode;
+      if (!config.stateName) backfillData.stateName = KALYAN_DEFAULTS.stateName;
+      if (!config.companyEmail) backfillData.companyEmail = KALYAN_DEFAULTS.companyEmail;
+      if (!config.companyLogoUrl) backfillData.companyLogoUrl = KALYAN_DEFAULTS.companyLogoUrl;
+      if (!config.defaultTerms) backfillData.defaultTerms = KALYAN_DEFAULTS.defaultTerms;
+      if (!config.bankDetails) backfillData.bankDetails = KALYAN_DEFAULTS.bankDetails;
+
+      if (Object.keys(backfillData).length > 0) {
+        config = await prisma.salesModuleConfig.update({
+          where: { tenantId },
+          data: backfillData,
+          include: {
+            pipelineStages: { orderBy: { order: 'asc' } },
+            products: true,
+            quotationTemplates: true
+          }
+        });
+      }
     }
 
     // Ensure all returned stages have a valid stageType
@@ -91,6 +139,7 @@ export class SalesConfigService {
       'quotationPrefix', 'nextQuotationNumber', 'defaultValidityDays',
       'companyName', 'companyAddress', 'companyPhone', 'companyEmail',
       'companyWebsite', 'companyLogoUrl', 'gstin', 'panNumber',
+      'cinNumber', 'godownAddress', 'stateCode', 'stateName',
       'bankDetails', 'defaultTerms', 'isActive', 'itemCategories'
     ];
     const safeConfigData: Record<string, any> = {};

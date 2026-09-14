@@ -13,11 +13,13 @@ import {
   FileText,
   Video,
   ChevronRight,
-  AlertCircle
+  AlertCircle,
+  Download
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import api from '../../services/api';
 import Modal from '../../components/ui/Modal';
+import { exportToCSV } from '../../utils/export';
 
 const INPUT_CLS = 'block w-full bg-surface border border-border rounded-lg px-3 py-2.5 text-sm text-text-primary placeholder-text-muted focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors';
 const LABEL_CLS = 'block text-sm font-medium text-text-secondary mb-1';
@@ -153,6 +155,24 @@ export default function ActivitiesPage() {
     return matchesSearch && matchesType && matchesOutcome;
   });
 
+  const handleExportActivities = () => {
+    if (!filteredActivities.length) return;
+    const exportData = filteredActivities.map((a: any) => ({
+      'Activity Type': a.type || '',
+      'Subject': a.subject || '',
+      'Lead / Opportunity': a.lead?.title || '',
+      'Client / Firm': a.lead?.firmName || a.lead?.clientName || (a.lead?.contact ? `${a.lead.contact.firstName || ''} ${a.lead.contact.lastName || ''}`.trim() : ''),
+      'Date & Time': a.date ? new Date(a.date).toLocaleString('en-IN') : '',
+      'Outcome': a.outcome || '',
+      'Location / GPS': a.location || '',
+      'Meeting Link': a.meetingLink || '',
+      'Next Follow-up': a.nextFollowUp ? new Date(a.nextFollowUp).toLocaleString('en-IN') : '',
+      'Logged By': a.user ? `${a.user.firstName || ''} ${a.user.lastName || ''}`.trim() : '',
+      'Notes': a.description || '',
+    }));
+    exportToCSV(exportData, `Sales_Activities_Export_${new Date().toISOString().slice(0, 10)}`);
+  };
+
   return (
     <div className="space-y-5">
       {/* Header */}
@@ -170,6 +190,16 @@ export default function ActivitiesPage() {
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportActivities}
+            disabled={filteredActivities.length === 0}
+            className="flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+            title="Export filtered activities to CSV"
+          >
+            <Download className="w-3.5 h-3.5 text-slate-500" />
+            Export CSV
+          </button>
           <button
             onClick={fetchData}
             title="Refresh activities"

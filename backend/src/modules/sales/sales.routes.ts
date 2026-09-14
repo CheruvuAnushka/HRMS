@@ -347,16 +347,9 @@ router.put('/leads/:id/assign', async (req: any, res) => {
   try {
     const { assignedToId } = req.body;
 
-    // Verify user has permission to reassign (Super Admin, or current assignee, or creator)
+    // Verify user has permission to reassign (Only Super Admin)
     if (!req.isSuperAdmin) {
-      const existing = await prisma.salesLead.findFirst({
-        where: { id: req.params.id, tenantId: req.user.tenantId },
-        select: { id: true, assignedToId: true, createdById: true }
-      });
-      if (!existing) return res.status(404).json({ message: 'Lead not found' });
-      if (existing.assignedToId !== req.user.userId && existing.createdById !== req.user.userId) {
-        return res.status(403).json({ message: 'Permission denied: You cannot reassign leads not belonging to you.' });
-      }
+      return res.status(403).json({ message: 'Permission denied: Only Super Admin can reassign leads.' });
     }
 
     const lead = await salesService.assignLead(req.params.id, req.user.tenantId, assignedToId || null, req.user.userId);

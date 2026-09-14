@@ -19,7 +19,8 @@ import {
   ArrowUp,
   ArrowDown,
   Trophy,
-  Check
+  Check,
+  FileText
 } from 'lucide-react';
 import api from '../../services/api';
 import Modal from '../../components/ui/Modal';
@@ -133,10 +134,22 @@ export default function SalesSettingsPage() {
 
   // General Config State
   const [generalForm, setGeneralForm] = useState({
-    quotationPrefix: 'QTN',
-    nextQuotationNumber: 1,
-    companyName: '',
-    gstin: '',
+    quotationPrefix: 'SO',
+    nextQuotationNumber: 6984,
+    companyName: 'SHREE KALYAN SOLAR ENERGY PRIVATE LIMITED',
+    companyAddress: 'S-1, SECOND FLOOR, SHREE VINAYAK COMPLEX, R-9 RIICO, INDUSTRIAL AREA, JAIPUR- 302041',
+    godownAddress: 'Godown:- 76, NA, VIJAYPURA BAS, NANOSAR, PATWAR HALKA, SINWAR POST BINDAYAKA, Jaipur, Rajasthan, 302012',
+    cinNumber: 'U43222RJ2024PTC095938',
+    gstin: '08ABNCS8715P1ZC',
+    stateName: 'Rajasthan',
+    stateCode: '08',
+    companyEmail: 'sksolarenergy87@gmail.com',
+    companyLogoUrl: '/SK LOGO.png',
+    defaultTerms: '1. Payment: As per agreed terms.\n2. Goods once sold will not be taken back.\n3. Warranty: As per manufacturer warranty terms.\n4. All disputes subject to Jaipur jurisdiction.',
+    bankAccountHolder: 'SHREE KALYAN SOLAR ENERGY PRIVATE LIMITED',
+    bankName: 'ICICI BANK LTD.',
+    bankAccountNumber: '777705514441',
+    bankBranchAndIfsc: 'Vaishali Nagar & ICIC0005422',
   });
 
   // Pipeline Stages State
@@ -183,12 +196,25 @@ export default function SalesSettingsPage() {
   const fetchConfig = async () => {
     try {
       const res = await api.get('/sales/config');
-      const data = res.data;
+      const data = res.data?.data || res.data || {};
+      const bank = (data.bankDetails as any) || {};
       setGeneralForm({
-        quotationPrefix: data.quotationPrefix || 'QTN',
-        nextQuotationNumber: data.nextQuotationNumber || 1,
-        companyName: data.companyName || '',
-        gstin: data.gstin || '',
+        quotationPrefix: data.quotationPrefix || 'SO',
+        nextQuotationNumber: data.nextQuotationNumber || 6984,
+        companyName: data.companyName || 'SHREE KALYAN SOLAR ENERGY PRIVATE LIMITED',
+        companyAddress: data.companyAddress || 'S-1, SECOND FLOOR, SHREE VINAYAK COMPLEX, R-9 RIICO, INDUSTRIAL AREA, JAIPUR- 302041',
+        godownAddress: data.godownAddress || 'Godown:- 76, NA, VIJAYPURA BAS, NANOSAR, PATWAR HALKA, SINWAR POST BINDAYAKA, Jaipur, Rajasthan, 302012',
+        cinNumber: data.cinNumber || 'U43222RJ2024PTC095938',
+        gstin: data.gstin || '08ABNCS8715P1ZC',
+        stateName: data.stateName || 'Rajasthan',
+        stateCode: data.stateCode || '08',
+        companyEmail: data.companyEmail || 'sksolarenergy87@gmail.com',
+        companyLogoUrl: data.companyLogoUrl || '/SK LOGO.png',
+        defaultTerms: data.defaultTerms || '1. Payment: As per agreed terms.\n2. Goods once sold will not be taken back.\n3. Warranty: As per manufacturer warranty terms.\n4. All disputes subject to Jaipur jurisdiction.',
+        bankAccountHolder: bank.accountHolder || 'SHREE KALYAN SOLAR ENERGY PRIVATE LIMITED',
+        bankName: bank.bankName || 'ICICI BANK LTD.',
+        bankAccountNumber: bank.accountNumber || '777705514441',
+        bankBranchAndIfsc: bank.branchAndIfsc || 'Vaishali Nagar & ICIC0005422',
       });
 
       if (data.pipelineStages && data.pipelineStages.length > 0) {
@@ -246,7 +272,21 @@ export default function SalesSettingsPage() {
         quotationPrefix: generalForm.quotationPrefix,
         nextQuotationNumber: generalForm.nextQuotationNumber,
         companyName: generalForm.companyName,
+        companyAddress: generalForm.companyAddress,
+        godownAddress: generalForm.godownAddress,
+        cinNumber: generalForm.cinNumber,
         gstin: generalForm.gstin,
+        stateName: generalForm.stateName,
+        stateCode: generalForm.stateCode,
+        companyEmail: generalForm.companyEmail,
+        companyLogoUrl: generalForm.companyLogoUrl,
+        defaultTerms: generalForm.defaultTerms,
+        bankDetails: {
+          accountHolder: generalForm.bankAccountHolder,
+          bankName: generalForm.bankName,
+          accountNumber: generalForm.bankAccountNumber,
+          branchAndIfsc: generalForm.bankBranchAndIfsc,
+        },
         pipelineStages: stages.map((s, i) => ({ 
           ...s, 
           order: i,
@@ -934,58 +974,246 @@ export default function SalesSettingsPage() {
 
       {/* ─── TAB 4: General & Quotation Settings ─── */}
       {activeTab === 'general' && (
-        <div className="bg-white rounded-lg border border-slate-200 shadow-xs overflow-hidden">
-          <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/50">
-            <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
-              <Building className="w-4 h-4 text-emerald-600" />
-              Company & Quotation Defaults
-            </h2>
+        <div className="space-y-6">
+          {/* Company Profile (Invoice Header) */}
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+              <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                <Building className="w-4 h-4 text-emerald-600" />
+                Company Profile & Proforma Invoice Header
+              </h2>
+              <span className="text-[11px] text-slate-500 font-medium">Used in Quotation / Proforma Invoice Header</span>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className={LABEL_CLS}>Company Legal Name *</label>
+                  <input 
+                    type="text" 
+                    value={generalForm.companyName}
+                    onChange={e => setGeneralForm({ ...generalForm, companyName: e.target.value })}
+                    placeholder="SHREE KALYAN SOLAR ENERGY PRIVATE LIMITED"
+                    className={INPUT_CLS} 
+                  />
+                </div>
+
+                <div>
+                  <label className={LABEL_CLS}>GSTIN / UIN *</label>
+                  <input 
+                    type="text" 
+                    value={generalForm.gstin}
+                    onChange={e => setGeneralForm({ ...generalForm, gstin: e.target.value })}
+                    placeholder="08ABNCS8715P1ZC"
+                    className={INPUT_CLS} 
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className={LABEL_CLS}>CIN Number</label>
+                  <input 
+                    type="text" 
+                    value={generalForm.cinNumber}
+                    onChange={e => setGeneralForm({ ...generalForm, cinNumber: e.target.value })}
+                    placeholder="U43222RJ2024PTC095938"
+                    className={INPUT_CLS} 
+                  />
+                </div>
+                <div>
+                  <label className={LABEL_CLS}>State Name</label>
+                  <input 
+                    type="text" 
+                    value={generalForm.stateName}
+                    onChange={e => setGeneralForm({ ...generalForm, stateName: e.target.value })}
+                    placeholder="Rajasthan"
+                    className={INPUT_CLS} 
+                  />
+                </div>
+                <div>
+                  <label className={LABEL_CLS}>State Code</label>
+                  <input 
+                    type="text" 
+                    value={generalForm.stateCode}
+                    onChange={e => setGeneralForm({ ...generalForm, stateCode: e.target.value })}
+                    placeholder="08"
+                    className={INPUT_CLS} 
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className={LABEL_CLS}>Registered Office Address</label>
+                <textarea 
+                  rows={2}
+                  value={generalForm.companyAddress}
+                  onChange={e => setGeneralForm({ ...generalForm, companyAddress: e.target.value })}
+                  placeholder="S-1, SECOND FLOOR, SHREE VINAYAK COMPLEX, R-9 RIICO, INDUSTRIAL AREA, JAIPUR- 302041"
+                  className={INPUT_CLS + ' resize-none'} 
+                />
+              </div>
+
+              <div>
+                <label className={LABEL_CLS}>Godown / Warehouse Address</label>
+                <textarea 
+                  rows={2}
+                  value={generalForm.godownAddress}
+                  onChange={e => setGeneralForm({ ...generalForm, godownAddress: e.target.value })}
+                  placeholder="Godown:- 76, NA, VIJAYPURA BAS, NANOSAR, PATWAR HALKA, SINWAR POST BINDAYAKA, Jaipur, Rajasthan, 302012"
+                  className={INPUT_CLS + ' resize-none'} 
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className={LABEL_CLS}>Official Email</label>
+                  <input 
+                    type="email" 
+                    value={generalForm.companyEmail}
+                    onChange={e => setGeneralForm({ ...generalForm, companyEmail: e.target.value })}
+                    placeholder="sksolarenergy87@gmail.com"
+                    className={INPUT_CLS} 
+                  />
+                </div>
+                <div>
+                  <label className={LABEL_CLS}>Company Logo URL / Path</label>
+                  <input 
+                    type="text" 
+                    value={generalForm.companyLogoUrl}
+                    onChange={e => setGeneralForm({ ...generalForm, companyLogoUrl: e.target.value })}
+                    placeholder="/SK LOGO.png"
+                    className={INPUT_CLS} 
+                  />
+                </div>
+              </div>
+            </div>
           </div>
 
-          <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className={LABEL_CLS}>Quotation Prefix *</label>
-              <input 
-                type="text" 
-                value={generalForm.quotationPrefix}
-                onChange={e => setGeneralForm({ ...generalForm, quotationPrefix: e.target.value })}
-                placeholder="e.g. SKS-QTN"
-                className={INPUT_CLS} 
-              />
-              <p className="text-[11px] text-slate-500 font-medium mt-1">Preview: <strong>{generalForm.quotationPrefix}-{String(generalForm.nextQuotationNumber).padStart(3, '0')}</strong></p>
+          {/* Company Bank Details */}
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+              <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                <Building className="w-4 h-4 text-blue-600" />
+                Company Bank Details (Printed on Quotation)
+              </h2>
             </div>
 
-            <div>
-              <label className={LABEL_CLS}>Next Quotation Number *</label>
-              <input 
-                type="number" 
-                min="1" 
-                value={generalForm.nextQuotationNumber}
-                onChange={e => setGeneralForm({ ...generalForm, nextQuotationNumber: parseInt(e.target.value) || 1 })}
-                className={INPUT_CLS} 
-              />
+            <div className="p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className={LABEL_CLS}>A/c Holder's Name</label>
+                <input 
+                  type="text" 
+                  value={generalForm.bankAccountHolder}
+                  onChange={e => setGeneralForm({ ...generalForm, bankAccountHolder: e.target.value })}
+                  placeholder="SHREE KALYAN SOLAR ENERGY PRIVATE LIMITED"
+                  className={INPUT_CLS} 
+                />
+              </div>
+              <div>
+                <label className={LABEL_CLS}>Bank Name</label>
+                <input 
+                  type="text" 
+                  value={generalForm.bankName}
+                  onChange={e => setGeneralForm({ ...generalForm, bankName: e.target.value })}
+                  placeholder="ICICI BANK LTD."
+                  className={INPUT_CLS} 
+                />
+              </div>
+              <div>
+                <label className={LABEL_CLS}>A/c Number</label>
+                <input 
+                  type="text" 
+                  value={generalForm.bankAccountNumber}
+                  onChange={e => setGeneralForm({ ...generalForm, bankAccountNumber: e.target.value })}
+                  placeholder="777705514441"
+                  className={INPUT_CLS} 
+                />
+              </div>
+              <div>
+                <label className={LABEL_CLS}>Branch & IFS Code</label>
+                <input 
+                  type="text" 
+                  value={generalForm.bankBranchAndIfsc}
+                  onChange={e => setGeneralForm({ ...generalForm, bankBranchAndIfsc: e.target.value })}
+                  placeholder="Vaishali Nagar & ICIC0005422"
+                  className={INPUT_CLS} 
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Numbering & Terms */}
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+              <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                <FileText className="w-4 h-4 text-amber-600" />
+                Quotation Numbering & Default Terms & Conditions
+              </h2>
             </div>
 
-            <div>
-              <label className={LABEL_CLS}>Company Name (Proposals)</label>
-              <input 
-                type="text" 
-                value={generalForm.companyName}
-                onChange={e => setGeneralForm({ ...generalForm, companyName: e.target.value })}
-                placeholder="SK Solar Energy Pvt Ltd"
-                className={INPUT_CLS} 
-              />
+            <div className="p-5 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className={LABEL_CLS}>Quotation / Voucher Prefix *</label>
+                  <input 
+                    type="text" 
+                    value={generalForm.quotationPrefix}
+                    onChange={e => setGeneralForm({ ...generalForm, quotationPrefix: e.target.value })}
+                    placeholder="e.g. SO or SKS"
+                    className={INPUT_CLS} 
+                  />
+                  <p className="text-[11px] text-slate-500 font-medium mt-1">
+                    Preview: <strong>{generalForm.quotationPrefix}-{new Date().getFullYear()}-{String(generalForm.nextQuotationNumber).padStart(4, '0')}</strong>
+                  </p>
+                </div>
+
+                <div>
+                  <label className={LABEL_CLS}>Next Voucher / Quotation Number *</label>
+                  <input 
+                    type="number" 
+                    min="1" 
+                    value={generalForm.nextQuotationNumber}
+                    onChange={e => setGeneralForm({ ...generalForm, nextQuotationNumber: parseInt(e.target.value) || 1 })}
+                    className={INPUT_CLS} 
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className={LABEL_CLS}>Default Terms & Conditions</label>
+                  <span className="text-[11px] text-slate-400 font-medium">Automatically pre-fills into every new quotation</span>
+                </div>
+                <textarea 
+                  rows={4}
+                  value={generalForm.defaultTerms}
+                  onChange={e => setGeneralForm({ ...generalForm, defaultTerms: e.target.value })}
+                  placeholder="1. Payment: As per agreed terms..."
+                  className={INPUT_CLS + ' resize-none'} 
+                />
+              </div>
             </div>
 
-            <div>
-              <label className={LABEL_CLS}>GST Number</label>
-              <input 
-                type="text" 
-                value={generalForm.gstin}
-                onChange={e => setGeneralForm({ ...generalForm, gstin: e.target.value })}
-                placeholder="22AAAAA0000A1Z5"
-                className={INPUT_CLS} 
-              />
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end">
+              <button
+                type="button"
+                onClick={handleSaveAll}
+                disabled={saving}
+                className="px-5 py-2.5 bg-slate-900 text-white rounded-lg text-xs font-bold hover:bg-slate-800 transition-colors shadow-xs flex items-center gap-2"
+              >
+                {saving ? (
+                  <>
+                    <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    Saving Settings...
+                  </>
+                ) : (
+                  <>
+                    <Save className="w-3.5 h-3.5" />
+                    Save General Settings
+                  </>
+                )}
+              </button>
             </div>
           </div>
         </div>

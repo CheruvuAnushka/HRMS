@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
-import { Search, FileText, Eye, CheckCircle, XCircle, Clock, Send, IndianRupee } from 'lucide-react';
+import { Search, FileText, Eye, CheckCircle, XCircle, Clock, Send, IndianRupee, Download } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
+import { exportToCSV } from '../../utils/export';
 
 const INPUT_CLS = 'block w-full bg-surface border border-border rounded-lg px-3 py-2.5 text-sm text-text-primary placeholder-text-muted focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors';
 
@@ -64,11 +65,46 @@ export default function QuotationsPage() {
   const totalValue = quotations.reduce((sum, q) => sum + (q.grandTotal || 0), 0);
   const acceptedValue = quotations.filter(q => q.status === 'ACCEPTED').reduce((sum, q) => sum + (q.grandTotal || 0), 0);
 
+  const handleExportQuotations = () => {
+    if (!filtered.length) return;
+    const exportData = filtered.map((q: any) => ({
+      'Voucher / Quotation No': q.voucherNumber || q.quotationNumber || '',
+      'Buyer / Firm': q.buyerName || q.consigneeName || q.lead?.firmName || q.lead?.clientName || '',
+      'Lead / Project': q.lead?.title || '',
+      'Date': q.date ? new Date(q.date).toLocaleDateString('en-IN') : '',
+      'Valid Until': q.validUntil ? new Date(q.validUntil).toLocaleDateString('en-IN') : '',
+      'Subtotal (INR)': q.subTotal || 0,
+      'Total Discount (INR)': q.totalDiscount || 0,
+      'CGST (INR)': q.cgstAmount || 0,
+      'SGST (INR)': q.sgstAmount || 0,
+      'IGST (INR)': q.igstAmount || 0,
+      'Total Tax (INR)': q.totalTax || 0,
+      'Grand Total (INR)': q.grandTotal || 0,
+      'Payment Terms': q.paymentTerms || '',
+      'Delivery Terms': q.termsOfDelivery || '',
+      'Status': q.status || '',
+      'Created By': q.createdBy ? `${q.createdBy.firstName || ''} ${q.createdBy.lastName || ''}`.trim() : '',
+    }));
+    exportToCSV(exportData, `Quotations_Export_${new Date().toISOString().slice(0, 10)}`);
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-2 border-b border-slate-200">
         <div>
           <h1 className="text-xl font-bold text-slate-900 tracking-tight">Quotations & Proposals</h1>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportQuotations}
+            disabled={filtered.length === 0}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+            title="Export filtered quotations to CSV"
+          >
+            <Download className="w-3.5 h-3.5 text-slate-500" />
+            Export CSV
+          </button>
         </div>
       </div>
 

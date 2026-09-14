@@ -14,11 +14,13 @@ import {
   ExternalLink,
   Phone,
   Mail,
-  AlertCircle
+  AlertCircle,
+  Download
 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
 import Modal from '../../components/ui/Modal';
+import { exportToCSV } from '../../utils/export';
 
 const INPUT_CLS = 'block w-full bg-surface border border-border rounded-lg px-3 py-2.5 text-sm text-text-primary placeholder-text-muted focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors';
 const LABEL_CLS = 'block text-sm font-medium text-text-secondary mb-1';
@@ -338,6 +340,33 @@ export default function LeadsPage() {
     }
   };
 
+  const handleExportLeads = () => {
+    if (!filteredLeads.length) return;
+    const exportData = filteredLeads.map((l: any) => ({
+      'Lead Title': l.title || '',
+      'Client Name': l.clientName || `${l.contact?.firstName || ''} ${l.contact?.lastName || ''}`.trim(),
+      'Firm Name': l.firmName || l.contact?.companyName || '',
+      'Phone': l.contact?.phone || '',
+      'Email': l.contact?.email || '',
+      'GSTIN': l.gstNumber || l.contact?.gstin || '',
+      'Status': l.status || '',
+      'Pipeline Stage': l.stage?.name || '',
+      'Priority': l.priority || '',
+      'Required Capacity (kW)': l.requiredCapacity || '',
+      'Budget Offered (INR)': l.budgetOffered || '',
+      'K-Number': l.kNumber || '',
+      'DISCOM': l.discom || '',
+      'City / District': l.city || '',
+      'Delivery / Site Address': l.deliveryAddress || l.siteLocation || '',
+      'Billing Address': l.billingAddress || '',
+      'Site Latitude': l.siteLatitude || '',
+      'Site Longitude': l.siteLongitude || '',
+      'Assigned Executive': l.assignedTo ? `${l.assignedTo.firstName || ''} ${l.assignedTo.lastName || ''}`.trim() : 'Unassigned',
+      'Created Date': l.createdAt ? new Date(l.createdAt).toLocaleDateString('en-IN') : '',
+    }));
+    exportToCSV(exportData, `Leads_Export_${new Date().toISOString().slice(0, 10)}`);
+  };
+
   return (
     <div className="space-y-4">
       {/* Header */}
@@ -346,13 +375,25 @@ export default function LeadsPage() {
           <h1 className="text-xl font-bold text-slate-900 tracking-tight">Leads & Opportunities</h1>
           <p className="text-xs text-slate-500 mt-0.5">Manage deals, clients, solar project specs & site locations</p>
         </div>
-        <button
-          onClick={() => { setShowModal(true); setError(''); }}
-          className="flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-900 text-white rounded-lg hover:bg-slate-800 font-semibold text-xs transition-colors shadow-xs cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          New Lead
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportLeads}
+            disabled={filteredLeads.length === 0}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+            title="Export filtered leads to CSV"
+          >
+            <Download className="w-3.5 h-3.5 text-slate-500" />
+            Export CSV
+          </button>
+          <button
+            onClick={() => { setShowModal(true); setError(''); }}
+            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-900 text-white rounded-lg hover:bg-slate-800 font-semibold text-xs transition-colors shadow-xs cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            New Lead
+          </button>
+        </div>
       </div>
 
       {/* Filters */}

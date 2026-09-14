@@ -5,7 +5,7 @@ import {
   Plus, CheckCircle, PhoneCall, Video, Users, Mail as MailIcon,
   ClipboardList, Clock, Edit, FileText, TrendingUp, Tag,
   ThumbsUp, ThumbsDown, Minus, Bell, UserCheck, ExternalLink, Link2, X,
-  Building2, Navigation, Trash2, StickyNote, Send
+  Building2, Navigation, Trash2, StickyNote, Send, Package
 } from 'lucide-react';
 import api from '../../services/api';
 import Modal from '../../components/ui/Modal';
@@ -42,7 +42,18 @@ const STATUS_CLS: Record<string, string> = {
   ON_HOLD: 'bg-yellow-100 text-yellow-700 border-yellow-200',
 };
 
-const EMPTY_LINE_ITEM = { description: '', hsnSacCode: '', quantity: 1, unit: 'Nos', unitRate: 0, discount: 0, taxPercentage: 18 };
+const EMPTY_LINE_ITEM = {
+  productId: '',
+  description: '',
+  hsnSacCode: '',
+  dueOn: new Date().toISOString().split('T')[0],
+  quantity: 1,
+  unit: 'Nos',
+  unitRate: 0,
+  discount: 0,
+  discountPercentage: 0,
+  taxPercentage: 18
+};
 
 export default function LeadDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -58,6 +69,7 @@ export default function LeadDetailPage() {
   );
   const [config, setConfig] = useState<any>(null);
   const [teamUsers, setTeamUsers] = useState<any[]>([]);
+  const [products, setProducts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
@@ -113,9 +125,26 @@ export default function LeadDetailPage() {
   const [editData, setEditData] = useState<any>({});
 
   const [quotationData, setQuotationData] = useState({
+    date: new Date().toISOString().split('T')[0],
     validUntil: '',
+    voucherNumber: '',
+    buyersOrderNo: '',
+    paymentTerms: 'Payment: 50% advance, 50% on delivery',
+    dispatchedThrough: 'By Road',
+    destination: '',
+    termsOfDelivery: 'Door Delivery',
+    consigneeName: '',
+    consigneeAddress: '',
+    consigneeGst: '',
+    consigneeState: 'Rajasthan',
+    consigneeStateCode: '08',
+    buyerName: '',
+    buyerAddress: '',
+    buyerGst: '',
+    buyerState: 'Rajasthan',
+    buyerStateCode: '08',
     clientNotes: '',
-    termsConditions: 'Payment: 50% advance, 50% on completion.\nWarranty: As per manufacturer terms.\nInstallation: Included in quoted price.',
+    termsConditions: '',
     internalNotes: '',
     templateId: '',
     lineItems: [{ ...EMPTY_LINE_ITEM }],
@@ -125,14 +154,16 @@ export default function LeadDetailPage() {
 
   const fetchData = async () => {
     try {
-      const [leadRes, configRes, teamRes] = await Promise.all([
+      const [leadRes, configRes, teamRes, prodRes] = await Promise.all([
         api.get(`/sales/leads/${id}`),
         api.get('/sales/config'),
-        api.get('/sales/team/users')
+        api.get('/sales/team/users'),
+        api.get('/sales/products').catch(() => ({ data: [] }))
       ]);
       setLead(leadRes.data);
       setConfig(configRes.data);
       setTeamUsers(teamRes.data.teamUsers || []);
+      setProducts(prodRes.data || []);
       setAssigneeId(leadRes.data.assignedToId || '');
     } catch (err) {
       console.error('Error fetching lead details:', err);
@@ -403,20 +434,76 @@ export default function LeadDetailPage() {
   // --- Create Quotation ---
   const openQuotationModal = () => {
     const defaultValidUntil = new Date();
-    defaultValidUntil.setDate(defaultValidUntil.getDate() + 15);
+    defaultValidUntil.setDate(defaultValidUntil.getDate() + (config?.defaultValidityDays || 15));
     const defaultTemplate = config?.quotationTemplates?.[0];
+
+    const todayStr = new Date().toISOString().split('T')[0];
+    const defaultVoucher = `SO/${new Date().getFullYear().toString().slice(-2)}-${(new Date().getFullYear()+1).toString().slice(-2)}/${config?.nextQuotationNumber || 1001}`;
+
+    const clientFirm = lead?.firmName || lead?.clientName || (lead?.contact ? `${lead.contact.firstName || ''} ${lead.contact.lastName || ''}`.trim() : '');
+    const billingAddr = lead?.billingAddress || lead?.contact?.address || '';
+    const deliveryAddr = lead?.deliveryAddress || lead?.siteLocation || billingAddr;
+    const gstNo = lead?.gstNumber || '';
+
     setQuotationData({
+      date: todayStr,
       validUntil: defaultValidUntil.toISOString().split('T')[0],
+      voucherNumber: defaultVoucher,
+      buyersOrderNo: defaultVoucher,
+      paymentTerms: 'Payment: 50% advance, 50% on delivery',
+      dispatchedThrough: 'By Road',
+      destination: lead?.city || (lead?.billingAddress ? lead.billingAddress.split(',').pop()?.trim() : '') || '',
+      termsOfDelivery: 'Door Delivery',
+      consigneeName: clientFirm,
+      consigneeAddress: deliveryAddr,
+      consigneeGst: gstNo,
+      consigneeState: 'Rajasthan',
+      consigneeStateCode: '08',
+      buyerName: clientFirm,
+      buyerAddress: billingAddr,
+      buyerGst: gstNo,
+      buyerState: 'Rajasthan',
+      buyerStateCode: '08',
       clientNotes: '',
-      termsConditions: 'Payment: 50% advance, 50% on completion.\nWarranty: As per manufacturer terms.\nInstallation: Included in quoted price.',
+      termsConditions: config?.defaultTerms || '1. Payment: As per agreed terms.\n2. Goods once sold will not be taken back.\n3. Warranty: As per manufacturer warranty terms.\n4. All disputes subject to Jaipur jurisdiction.',
       internalNotes: '',
       templateId: defaultTemplate?.id || '',
       lineItems: [
-        { description: 'Solar Panels', hsnSacCode: '85414011', quantity: 1, unit: 'Set', unitRate: lead?.budgetOffered || 0, discount: 0, taxPercentage: 5 },
-        { ...EMPTY_LINE_ITEM, description: 'Installation & Wiring', unit: 'Job', taxPercentage: 18 },
+        { 
+          ...EMPTY_LINE_ITEM, 
+          description: lead?.budgetOffered ? `Solar Installation Package (${lead.requiredCapacity || ''} kW)` : 'Solar Panels',
+          unitRate: lead?.budgetOffered || 0,
+          taxPercentage: 5,
+          unit: 'Nos'
+        },
       ],
     });
     setShowQuotationModal(true);
+  };
+
+  const handleProductSelect = (index: number, productId: string) => {
+    if (!productId || productId === 'CUSTOM') {
+      updateLineItem(index, 'productId', '');
+      return;
+    }
+    const prod = products.find(p => p.id === productId);
+    if (prod) {
+      setQuotationData(prev => ({
+        ...prev,
+        lineItems: prev.lineItems.map((item, idx) => {
+          if (idx !== index) return item;
+          return {
+            ...item,
+            productId: prod.id,
+            description: prod.name,
+            hsnSacCode: prod.hsnSacCode || '',
+            unit: prod.unit || 'Nos',
+            unitRate: prod.sellingRate || 0,
+            taxPercentage: prod.gstPercentage || 18,
+          };
+        })
+      }));
+    }
   };
 
   const addLineItem = () => setQuotationData(prev => ({
@@ -435,12 +522,23 @@ export default function LeadDetailPage() {
   };
 
   const calcLineTotal = (item: any) => {
-    const base = (item.quantity || 0) * (item.unitRate || 0);
-    const afterDiscount = base - (item.discount || 0);
-    return afterDiscount + afterDiscount * ((item.taxPercentage || 0) / 100);
+    const base = (Number(item.quantity) || 0) * (Number(item.unitRate) || 0);
+    const discPct = Number(item.discountPercentage) || 0;
+    const discount = discPct > 0 ? (base * (discPct / 100)) : (Number(item.discount) || 0);
+    const afterDiscount = Math.max(0, base - discount);
+    return afterDiscount + afterDiscount * ((Number(item.taxPercentage) || 0) / 100);
   };
 
+  const calcLineBase = (item: any) => {
+    const base = (Number(item.quantity) || 0) * (Number(item.unitRate) || 0);
+    const discPct = Number(item.discountPercentage) || 0;
+    const discount = discPct > 0 ? (base * (discPct / 100)) : (Number(item.discount) || 0);
+    return Math.max(0, base - discount);
+  };
+
+  const grandSubtotal = quotationData.lineItems.reduce((sum, item) => sum + calcLineBase(item), 0);
   const grandTotal = quotationData.lineItems.reduce((sum, item) => sum + calcLineTotal(item), 0);
+  const totalTaxAmount = grandTotal - grandSubtotal;
 
   const handleQuotationSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -497,13 +595,16 @@ export default function LeadDetailPage() {
 
         {/* Action Buttons */}
         <div className="flex items-center gap-2 flex-wrap sm:flex-shrink-0">
-          <button 
-            onClick={() => setShowAssignModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 border border-slate-300 bg-white text-slate-700 rounded-lg text-xs font-semibold hover:bg-slate-50 transition-colors shadow-xs"
-          >
-            <UserCheck className="w-3.5 h-3.5 text-indigo-600" />
-            Reassign Lead
-          </button>
+          {hasSuperAdmin && (
+            <button 
+              onClick={() => setShowAssignModal(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 border border-slate-300 bg-white text-slate-700 rounded-lg text-xs font-semibold hover:bg-slate-50 transition-colors shadow-xs"
+              title="Super Admin Only: Reassign this lead to another sales executive"
+            >
+              <UserCheck className="w-3.5 h-3.5 text-indigo-600" />
+              Reassign Lead
+            </button>
+          )}
           <button 
             onClick={() => setShowMeetingModal(true)}
             className="flex items-center gap-1.5 px-3 py-1.5 border border-purple-200 bg-purple-50 text-purple-700 rounded-lg text-xs font-semibold hover:bg-purple-100 transition-colors"
@@ -1518,8 +1619,8 @@ export default function LeadDetailPage() {
         </form>
       </Modal>
 
-      {/* ─── Create Quotation Modal ─── */}
-      <Modal isOpen={showQuotationModal} onClose={() => setShowQuotationModal(false)} title="Create Quotation" maxWidth="max-w-3xl">
+      {/* ─── Create Quotation / Proforma Invoice Modal ─── */}
+      <Modal isOpen={showQuotationModal} onClose={() => setShowQuotationModal(false)} title="Create Quotation / Proforma Invoice" maxWidth="max-w-5xl">
         <form onSubmit={handleQuotationSubmit} className="space-y-5">
           {!config?.quotationTemplates?.length && (
             <div className="bg-yellow-50 border border-yellow-200 rounded-xl p-4 text-sm text-yellow-800">
@@ -1527,108 +1628,331 @@ export default function LeadDetailPage() {
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className={LABEL_CLS}>Template *</label>
-              <select required value={quotationData.templateId}
-                onChange={e => setQuotationData({ ...quotationData, templateId: e.target.value })} className={INPUT_CLS}>
-                <option value="">Select template</option>
-                {config?.quotationTemplates?.map((t: any) => (
-                  <option key={t.id} value={t.id}>{t.name}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className={LABEL_CLS}>Valid Until *</label>
-              <input type="date" required value={quotationData.validUntil}
-                onChange={e => setQuotationData({ ...quotationData, validUntil: e.target.value })} className={INPUT_CLS} />
-            </div>
-          </div>
-
-          {/* Line Items */}
-          <div className="border-t border-border pt-4">
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-xs font-semibold text-text-muted uppercase tracking-wider">Line Items</p>
-              <button type="button" onClick={addLineItem}
-                className="flex items-center gap-1.5 text-sm text-blue-600 hover:text-blue-700 font-medium">
-                <Plus className="w-4 h-4" /> Add Item
-              </button>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="min-w-full text-sm">
-                <thead>
-                  <tr className="border-b border-border">
-                    <th className="pb-2 text-left text-xs font-semibold text-text-muted">Description</th>
-                    <th className="pb-2 text-right text-xs font-semibold text-text-muted w-16">Qty</th>
-                    <th className="pb-2 text-right text-xs font-semibold text-text-muted w-28">Rate (₹)</th>
-                    <th className="pb-2 text-right text-xs font-semibold text-text-muted w-20">GST %</th>
-                    <th className="pb-2 text-right text-xs font-semibold text-text-muted w-28">Total (₹)</th>
-                    <th className="pb-2 w-8"></th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {quotationData.lineItems.map((item, i) => (
-                    <tr key={i}>
-                      <td className="py-2 pr-2">
-                        <input type="text" required placeholder="e.g. Solar Panels (415W × 20)" value={item.description}
-                          onChange={e => updateLineItem(i, 'description', e.target.value)}
-                          className={INPUT_CLS + ' text-xs py-2'} />
-                      </td>
-                      <td className="py-2 px-1">
-                        <input type="number" min="0.01" step="0.01" value={item.quantity}
-                          onChange={e => updateLineItem(i, 'quantity', parseFloat(e.target.value))}
-                          className={INPUT_CLS + ' text-xs py-2 text-right'} />
-                      </td>
-                      <td className="py-2 px-1">
-                        <input type="number" min="0" step="1" value={item.unitRate}
-                          onChange={e => updateLineItem(i, 'unitRate', parseFloat(e.target.value))}
-                          className={INPUT_CLS + ' text-xs py-2 text-right'} />
-                      </td>
-                      <td className="py-2 px-1">
-                        <select value={item.taxPercentage}
-                          onChange={e => updateLineItem(i, 'taxPercentage', parseFloat(e.target.value))}
-                          className={INPUT_CLS + ' text-xs py-2'}>
-                          <option value={0}>0%</option>
-                          <option value={5}>5%</option>
-                          <option value={12}>12%</option>
-                          <option value={18}>18%</option>
-                          <option value={28}>28%</option>
-                        </select>
-                      </td>
-                      <td className="py-2 pl-2 text-right font-semibold text-text-primary whitespace-nowrap">
-                        ₹{calcLineTotal(item).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
-                      </td>
-                      <td className="py-2 pl-1">
-                        {quotationData.lineItems.length > 1 && (
-                          <button type="button" onClick={() => removeLineItem(i)}
-                            className="p-1 text-text-muted hover:text-red-500 transition-colors">
-                            <X className="w-4 h-4" />
-                          </button>
-                        )}
-                      </td>
-                    </tr>
+          {/* Top Row: Template, Voucher No., Dates */}
+          <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3">
+            <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+              <FileText className="w-3.5 h-3.5 text-blue-600" />
+              Document & Voucher Reference
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div>
+                <label className={LABEL_CLS}>Template *</label>
+                <select required value={quotationData.templateId}
+                  onChange={e => setQuotationData({ ...quotationData, templateId: e.target.value })} className={INPUT_CLS}>
+                  <option value="">Select template</option>
+                  {config?.quotationTemplates?.map((t: any) => (
+                    <option key={t.id} value={t.id}>{t.name}</option>
                   ))}
-                </tbody>
-              </table>
+                </select>
+              </div>
+              <div>
+                <label className={LABEL_CLS}>Voucher / Quote No. *</label>
+                <input type="text" required value={quotationData.voucherNumber}
+                  onChange={e => setQuotationData({ ...quotationData, voucherNumber: e.target.value })} className={INPUT_CLS} />
+              </div>
+              <div>
+                <label className={LABEL_CLS}>Invoice Date *</label>
+                <input type="date" required value={quotationData.date}
+                  onChange={e => setQuotationData({ ...quotationData, date: e.target.value })} className={INPUT_CLS} />
+              </div>
+              <div>
+                <label className={LABEL_CLS}>Valid Until *</label>
+                <input type="date" required value={quotationData.validUntil}
+                  onChange={e => setQuotationData({ ...quotationData, validUntil: e.target.value })} className={INPUT_CLS} />
+              </div>
             </div>
-            <div className="flex justify-end mt-3">
-              <div className="bg-surface rounded-lg border border-border px-5 py-3 text-right">
-                <p className="text-sm text-text-muted">Grand Total (incl. GST)</p>
-                <p className="text-xl font-bold text-text-primary">₹{grandTotal.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-1">
+              <div>
+                <label className={LABEL_CLS}>Buyer's Ref / Order No.</label>
+                <input type="text" placeholder="e.g. SO/26-27/6984" value={quotationData.buyersOrderNo}
+                  onChange={e => setQuotationData({ ...quotationData, buyersOrderNo: e.target.value })} className={INPUT_CLS} />
+              </div>
+              <div>
+                <label className={LABEL_CLS}>Payment Mode / Terms</label>
+                <input type="text" placeholder="e.g. Ravi Ji Xwatt / 50% Advance" value={quotationData.paymentTerms}
+                  onChange={e => setQuotationData({ ...quotationData, paymentTerms: e.target.value })} className={INPUT_CLS} />
+              </div>
+              <div>
+                <label className={LABEL_CLS}>Dispatched Through</label>
+                <input type="text" placeholder="e.g. By Road / Transport" value={quotationData.dispatchedThrough}
+                  onChange={e => setQuotationData({ ...quotationData, dispatchedThrough: e.target.value })} className={INPUT_CLS} />
+              </div>
+              <div>
+                <label className={LABEL_CLS}>Destination</label>
+                <input type="text" placeholder="e.g. Nawalgarh / Jaipur" value={quotationData.destination}
+                  onChange={e => setQuotationData({ ...quotationData, destination: e.target.value })} className={INPUT_CLS} />
               </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4 border-t border-border pt-4">
+          {/* Consignee (Ship to) & Buyer (Bill to) */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Consignee */}
+            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                  <Navigation className="w-3.5 h-3.5 text-emerald-600" />
+                  Consignee (Ship To)
+                </h3>
+              </div>
+              <div>
+                <label className={LABEL_CLS}>Consignee Name / Firm</label>
+                <input type="text" placeholder="Firm or Client Name" value={quotationData.consigneeName}
+                  onChange={e => setQuotationData({ ...quotationData, consigneeName: e.target.value })} className={INPUT_CLS} />
+              </div>
+              <div>
+                <label className={LABEL_CLS}>Delivery Address</label>
+                <textarea rows={2} placeholder="Complete site / delivery address" value={quotationData.consigneeAddress}
+                  onChange={e => setQuotationData({ ...quotationData, consigneeAddress: e.target.value })} className={INPUT_CLS + ' resize-none'} />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className={LABEL_CLS}>GSTIN / UIN</label>
+                  <input type="text" placeholder="08FHMPK7005P1ZO" value={quotationData.consigneeGst}
+                    onChange={e => setQuotationData({ ...quotationData, consigneeGst: e.target.value })} className={INPUT_CLS} />
+                </div>
+                <div>
+                  <label className={LABEL_CLS}>State & Code</label>
+                  <input type="text" placeholder="Rajasthan (08)" value={`${quotationData.consigneeState} (${quotationData.consigneeStateCode})`}
+                    onChange={e => setQuotationData({ ...quotationData, consigneeState: e.target.value })} className={INPUT_CLS} />
+                </div>
+              </div>
+            </div>
+
+            {/* Buyer */}
+            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                  <Building2 className="w-3.5 h-3.5 text-indigo-600" />
+                  Buyer (Bill To)
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setQuotationData(prev => ({
+                    ...prev,
+                    buyerName: prev.consigneeName,
+                    buyerAddress: prev.consigneeAddress,
+                    buyerGst: prev.consigneeGst,
+                    buyerState: prev.consigneeState,
+                    buyerStateCode: prev.consigneeStateCode
+                  }))}
+                  className="text-[11px] text-indigo-600 hover:text-indigo-700 font-semibold"
+                >
+                  Copy Consignee
+                </button>
+              </div>
+              <div>
+                <label className={LABEL_CLS}>Buyer Name / Firm</label>
+                <input type="text" placeholder="Firm or Client Name" value={quotationData.buyerName}
+                  onChange={e => setQuotationData({ ...quotationData, buyerName: e.target.value })} className={INPUT_CLS} />
+              </div>
+              <div>
+                <label className={LABEL_CLS}>Billing Address</label>
+                <textarea rows={2} placeholder="Complete billing address" value={quotationData.buyerAddress}
+                  onChange={e => setQuotationData({ ...quotationData, buyerAddress: e.target.value })} className={INPUT_CLS + ' resize-none'} />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className={LABEL_CLS}>GSTIN / UIN</label>
+                  <input type="text" placeholder="08FHMPK7005P1ZO" value={quotationData.buyerGst}
+                    onChange={e => setQuotationData({ ...quotationData, buyerGst: e.target.value })} className={INPUT_CLS} />
+                </div>
+                <div>
+                  <label className={LABEL_CLS}>State & Code</label>
+                  <input type="text" placeholder="Rajasthan (08)" value={`${quotationData.buyerState} (${quotationData.buyerStateCode})`}
+                    onChange={e => setQuotationData({ ...quotationData, buyerState: e.target.value })} className={INPUT_CLS} />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Line Items with Item Selector */}
+          <div className="border border-slate-200 rounded-xl p-4 bg-white shadow-2xs space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                  <Package className="w-4 h-4 text-amber-600" />
+                  Line Items & Products Selection
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Select products directly from your catalog or enter custom line items with HSN/SAC codes.
+                </p>
+              </div>
+              <button type="button" onClick={addLineItem}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-xs font-bold transition-colors">
+                <Plus className="w-3.5 h-3.5" /> Add Line Item
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              {quotationData.lineItems.map((item, i) => (
+                <div key={i} className="p-3 bg-slate-50/70 border border-slate-200 rounded-lg space-y-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                    {/* Item Selector */}
+                    <div className="sm:col-span-5">
+                      <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-0.5">
+                        Select Item from Catalog
+                      </label>
+                      <select
+                        value={item.productId || ''}
+                        onChange={e => handleProductSelect(i, e.target.value)}
+                        className={INPUT_CLS + ' text-xs py-1.5 bg-white font-medium'}
+                      >
+                        <option value="">-- Choose Product / Material --</option>
+                        {products.map((p: any) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} {p.itemCode ? `[${p.itemCode}]` : ''} - ₹{p.sellingRate}/{p.unit || 'Nos'} ({p.gstPercentage}% GST)
+                          </option>
+                        ))}
+                        <option value="CUSTOM">✏️ Manual / Custom Item Entry</option>
+                      </select>
+                    </div>
+
+                    {/* Description */}
+                    <div className="sm:col-span-4">
+                      <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-0.5">
+                        Description of Goods *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. 3.6KWP - GTI - 1PH - Xwatt"
+                        value={item.description}
+                        onChange={e => updateLineItem(i, 'description', e.target.value)}
+                        className={INPUT_CLS + ' text-xs py-1.5 bg-white'}
+                      />
+                    </div>
+
+                    {/* HSN/SAC */}
+                    <div className="sm:col-span-3">
+                      <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-0.5">
+                        HSN / SAC
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="85044090"
+                        value={item.hsnSacCode}
+                        onChange={e => updateLineItem(i, 'hsnSacCode', e.target.value)}
+                        className={INPUT_CLS + ' text-xs py-1.5 bg-white'}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Quantity, Unit, Rate, Disc %, GST %, Line Total */}
+                  <div className="grid grid-cols-2 sm:grid-cols-12 gap-2 items-center">
+                    <div className="sm:col-span-2">
+                      <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-0.5">Quantity</label>
+                      <input
+                        type="number"
+                        min="0.001"
+                        step="any"
+                        value={item.quantity}
+                        onChange={e => updateLineItem(i, 'quantity', parseFloat(e.target.value) || 0)}
+                        className={INPUT_CLS + ' text-xs py-1.5 bg-white text-right font-medium'}
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-0.5">Unit (per)</label>
+                      <input
+                        type="text"
+                        placeholder="Nos / Mtr / Set"
+                        value={item.unit}
+                        onChange={e => updateLineItem(i, 'unit', e.target.value)}
+                        className={INPUT_CLS + ' text-xs py-1.5 bg-white'}
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-0.5">Rate (₹)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={item.unitRate}
+                        onChange={e => updateLineItem(i, 'unitRate', parseFloat(e.target.value) || 0)}
+                        className={INPUT_CLS + ' text-xs py-1.5 bg-white text-right font-medium'}
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-0.5">Disc. %</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="0.1"
+                        value={item.discountPercentage}
+                        onChange={e => updateLineItem(i, 'discountPercentage', parseFloat(e.target.value) || 0)}
+                        className={INPUT_CLS + ' text-xs py-1.5 bg-white text-right'}
+                      />
+                    </div>
+
+                    <div className="sm:col-span-1">
+                      <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-0.5">GST %</label>
+                      <select
+                        value={item.taxPercentage}
+                        onChange={e => updateLineItem(i, 'taxPercentage', parseFloat(e.target.value) || 0)}
+                        className={INPUT_CLS + ' text-xs py-1.5 bg-white'}
+                      >
+                        <option value={0}>0%</option>
+                        <option value={5}>5%</option>
+                        <option value={12}>12%</option>
+                        <option value={18}>18%</option>
+                        <option value={28}>28%</option>
+                      </select>
+                    </div>
+
+                    <div className="sm:col-span-2 text-right">
+                      <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-0.5">Amount (₹)</label>
+                      <p className="text-sm font-bold text-slate-900 pt-1">
+                        ₹{calcLineTotal(item).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                      </p>
+                    </div>
+
+                    <div className="sm:col-span-1 text-right pt-4">
+                      {quotationData.lineItems.length > 1 && (
+                        <button type="button" onClick={() => removeLineItem(i)}
+                          className="p-1.5 text-slate-400 hover:text-red-500 transition-colors">
+                          <X className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Calculations & Totals Bar */}
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between pt-3 border-t border-slate-200">
+              <div className="text-xs text-slate-500">
+                <span>Tax Breakdown: </span>
+                <span className="font-semibold text-slate-700">
+                  CGST: ₹{(totalTaxAmount / 2).toLocaleString('en-IN', { maximumFractionDigits: 2 })} + SGST: ₹{(totalTaxAmount / 2).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                </span>
+              </div>
+              <div className="bg-slate-900 text-white rounded-xl px-5 py-3 text-right">
+                <p className="text-xs text-slate-300 uppercase tracking-wider font-semibold">Total Payable (incl. GST)</p>
+                <p className="text-xl font-extrabold tracking-tight">₹{grandTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</p>
+              </div>
+            </div>
+          </div>
+
+          {/* Terms & Conditions (from Settings) & Client Notes */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 border-t border-border pt-4">
             <div>
               <label className={LABEL_CLS}>Client Notes</label>
-              <textarea rows={2} placeholder="Notes visible to the client..." value={quotationData.clientNotes}
+              <textarea rows={3} placeholder="Notes visible to the client on the quotation..." value={quotationData.clientNotes}
                 onChange={e => setQuotationData({ ...quotationData, clientNotes: e.target.value })}
                 className={INPUT_CLS + ' resize-none text-xs'} />
             </div>
             <div>
-              <label className={LABEL_CLS}>Terms & Conditions</label>
-              <textarea rows={2} value={quotationData.termsConditions}
+              <div className="flex items-center justify-between mb-1">
+                <label className={LABEL_CLS}>Terms & Conditions</label>
+                <span className="text-[11px] text-slate-400 font-medium">(Pre-filled from Settings)</span>
+              </div>
+              <textarea rows={3} value={quotationData.termsConditions}
                 onChange={e => setQuotationData({ ...quotationData, termsConditions: e.target.value })}
                 className={INPUT_CLS + ' resize-none text-xs'} />
             </div>
@@ -1638,9 +1962,9 @@ export default function LeadDetailPage() {
             <button type="button" onClick={() => setShowQuotationModal(false)}
               className="px-4 py-2.5 border border-border rounded-lg text-sm font-medium text-text-secondary hover:bg-surface-lighter transition-colors">Cancel</button>
             <button type="submit" disabled={submitting}
-              className="px-4 py-2.5 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors disabled:opacity-60 shadow-sm flex items-center gap-2">
+              className="px-5 py-2.5 bg-blue-600 text-white rounded-lg text-sm font-bold hover:bg-blue-700 transition-colors disabled:opacity-60 shadow-sm flex items-center gap-2">
               <FileText className="w-4 h-4" />
-              {submitting ? 'Creating...' : 'Create Quotation'}
+              {submitting ? 'Generating Quotation...' : 'Create Quotation'}
             </button>
           </div>
         </form>

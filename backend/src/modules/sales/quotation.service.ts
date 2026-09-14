@@ -2,6 +2,30 @@ import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
+// Convert number to Indian Currency Words (Lakhs / Crores)
+function convertNumberToWords(amount: number): string {
+  if (!amount || amount === 0) return 'INR Zero Only';
+  const a = ['', 'One ', 'Two ', 'Three ', 'Four ', 'Five ', 'Six ', 'Seven ', 'Eight ', 'Nine ', 'Ten ', 'Eleven ', 'Twelve ', 'Thirteen ', 'Fourteen ', 'Fifteen ', 'Sixteen ', 'Seventeen ', 'Eighteen ', 'Nineteen '];
+  const b = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+
+  const inWords = (num: number): string => {
+    if (num < 20) return a[num];
+    if (num < 100) return b[Math.floor(num / 10)] + (num % 10 !== 0 ? ' ' + a[num % 10] : ' ');
+    if (num < 1000) return inWords(Math.floor(num / 100)) + 'Hundred ' + (num % 100 !== 0 ? inWords(num % 100) : '');
+    if (num < 100000) return inWords(Math.floor(num / 1000)) + 'Thousand ' + (num % 1000 !== 0 ? inWords(num % 1000) : '');
+    if (num < 10000000) return inWords(Math.floor(num / 100000)) + 'Lakh ' + (num % 100000 !== 0 ? inWords(num % 100000) : '');
+    return inWords(Math.floor(num / 10000000)) + 'Crore ' + (num % 10000000 !== 0 ? inWords(num % 10000000) : '');
+  };
+
+  const whole = Math.floor(amount);
+  const fraction = Math.round((amount - whole) * 100);
+  let res = 'INR ' + inWords(whole).trim();
+  if (fraction > 0) {
+    res += ' and ' + inWords(fraction).trim() + ' Paise';
+  }
+  return res + ' Only';
+}
+
 export class QuotationService {
   async getQuotationsByLead(leadId: string) {
     return prisma.quotation.findMany({
@@ -21,7 +45,9 @@ export class QuotationService {
     return prisma.quotation.findUnique({
       where: { id },
       include: {
-        lineItems: true,
+        lineItems: {
+          orderBy: { order: 'asc' }
+        },
         template: true,
         createdBy: {
           select: { id: true, firstName: true, lastName: true }
@@ -54,8 +80,39 @@ export class QuotationService {
   }
 
   async createQuotation(leadId: string, tenantId: string, userId: string, data: any) {
-    const { lineItems, templateId, validUntil, clientNotes, termsConditions, internalNotes } = data;
+    const {
+      lineItems = [],
+      templateId,
+      date,
+      validUntil,
+      clientNotes,
+      termsConditions,
+      internalNotes,
+      voucherNumber,
+      buyersOrderNo,
+      paymentTerms,
+      otherReferences,
+      dispatchedThrough,
+      destination,
+      termsOfDelivery,
+      consigneeName,
+      consigneeAddress,
+      consigneeGst,
+      consigneeState,
+      consigneeStateCode = '08',
+      buyerName,
+      buyerAddress,
+      buyerGst,
+      buyerState,
+      buyerStateCode = '08',
+      bankHolderName,
+      bankName,
+      bankAccountNo,
+      bankIfsc,
+      bankBranch,
+    } = data;
 
+    const config = await prisma.salesModuleConfig.findUnique({ where: { tenantId } });
     const quotationNumber = await this.generateQuotationNumber(tenantId);
 
     // Calculate totals
@@ -63,24 +120,50 @@ export class QuotationService {
     let totalDiscount = 0;
     let totalTax = 0;
 
-    const processedLineItems = lineItems.map((item: any) => {
-      const amount = item.quantity * item.unitRate;
-      const amountAfterDiscount = amount - (item.discount || 0);
-      const taxAmount = amountAfterDiscount * ((item.taxPercentage || 0) / 100);
+    const processedLineItems = lineItems.map((item: any, idx: number) => {
+      const qty = Number(item.quantity) || 0;
+      const rate = Number(item.unitRate) || 0;
+      const discPct = Number(item.discountPercentage) || 0;
+      const baseAmount = qty * rate;
+      const discount = discPct > 0 ? (baseAmount * (discPct / 100)) : (Number(item.discount) || 0);
+      const amountAfterDiscount = Math.max(0, baseAmount - discount);
+      const taxPercentage = Number(item.taxPercentage) || 0;
+      const taxAmount = amountAfterDiscount * (taxPercentage / 100);
       const totalAmount = amountAfterDiscount + taxAmount;
 
-      subTotal += amount;
-      totalDiscount += (item.discount || 0);
+      subTotal += amountAfterDiscount;
+      totalDiscount += discount;
       totalTax += taxAmount;
 
       return {
-        ...item,
+        order: idx + 1,
+        productId: item.productId || null,
+        description: item.description || 'Solar Goods',
+        hsnSacCode: item.hsnSacCode || null,
+        dueOn: item.dueOn ? new Date(item.dueOn) : null,
+        quantity: qty,
+        unit: item.unit || 'Nos',
+        unitRate: rate,
+        discount,
+        discountPercentage: discPct,
+        taxPercentage,
         taxAmount,
         totalAmount
       };
     });
 
-    const grandTotal = subTotal - totalDiscount + totalTax;
+    const grandTotal = Math.round((subTotal + totalTax) * 100) / 100;
+
+    // Intra-state (Rajasthan 08) vs Inter-state
+    const sellerStateCode = config?.stateCode || '08';
+    const isIntraState = !buyerStateCode || buyerStateCode === sellerStateCode;
+    const cgstAmount = isIntraState ? Math.round((totalTax / 2) * 100) / 100 : 0;
+    const sgstAmount = isIntraState ? Math.round((totalTax / 2) * 100) / 100 : 0;
+    const igstAmount = !isIntraState ? Math.round(totalTax * 100) / 100 : 0;
+
+    const amountInWords = convertNumberToWords(grandTotal);
+
+    const bankDetailsObj = (config?.bankDetails as any) || {};
 
     return prisma.quotation.create({
       data: {
@@ -88,20 +171,54 @@ export class QuotationService {
         templateId,
         createdById: userId,
         quotationNumber,
-        validUntil: new Date(validUntil),
-        subTotal,
-        totalDiscount,
-        totalTax,
+        date: date ? new Date(date) : new Date(),
+        validUntil: validUntil ? new Date(validUntil) : new Date(Date.now() + 15 * 86400000),
+        subTotal: Math.round(subTotal * 100) / 100,
+        totalDiscount: Math.round(totalDiscount * 100) / 100,
+        totalTax: Math.round(totalTax * 100) / 100,
         grandTotal,
-        clientNotes,
-        termsConditions,
-        internalNotes,
+        voucherNumber: voucherNumber || quotationNumber,
+        buyersOrderNo: buyersOrderNo || null,
+        paymentTerms: paymentTerms || 'Payment as agreed',
+        otherReferences: otherReferences || null,
+        dispatchedThrough: dispatchedThrough || null,
+        destination: destination || null,
+        termsOfDelivery: termsOfDelivery || null,
+        consigneeName: consigneeName || null,
+        consigneeAddress: consigneeAddress || null,
+        consigneeGst: consigneeGst || null,
+        consigneeState: consigneeState || 'Rajasthan',
+        consigneeStateCode: consigneeStateCode || '08',
+        buyerName: buyerName || null,
+        buyerAddress: buyerAddress || null,
+        buyerGst: buyerGst || null,
+        buyerState: buyerState || 'Rajasthan',
+        buyerStateCode: buyerStateCode || '08',
+        cgstAmount,
+        sgstAmount,
+        igstAmount,
+        amountInWords,
+        bankHolderName: bankHolderName || bankDetailsObj.accountHolder || 'SHREE KALYAN SOLAR ENERGY PRIVATE LIMITED',
+        bankName: bankName || bankDetailsObj.bankName || 'ICICI BANK LTD.',
+        bankAccountNo: bankAccountNo || bankDetailsObj.accountNumber || '777705514441',
+        bankIfsc: bankIfsc || bankDetailsObj.branchAndIfsc || 'Vaishali Nagar & ICIC0005422',
+        bankBranch: bankBranch || 'Vaishali Nagar, Jaipur',
+        clientNotes: clientNotes || null,
+        termsConditions: termsConditions || config?.defaultTerms || 'Payment: 50% advance, 50% on delivery.\nWarranty: As per manufacturer terms.',
+        internalNotes: internalNotes || null,
         lineItems: {
           create: processedLineItems
         }
       },
       include: {
-        lineItems: true
+        lineItems: true,
+        template: true,
+        createdBy: {
+          select: { id: true, firstName: true, lastName: true }
+        },
+        lead: {
+          include: { contact: true }
+        }
       }
     });
   }

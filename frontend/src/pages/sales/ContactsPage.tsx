@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Search, Mail, Phone, Building2, MoreVertical, User, Briefcase, Calendar, Clock, ArrowUpRight } from 'lucide-react';
+import { Plus, Search, Mail, Phone, Building2, MoreVertical, User, Briefcase, Calendar, Clock, ArrowUpRight, Download } from 'lucide-react';
 import api from '../../services/api';
 import Modal from '../../components/ui/Modal';
+import { exportToCSV } from '../../utils/export';
 
 const INPUT_CLS = 'block w-full bg-surface border border-border rounded-lg px-3 py-2.5 text-sm text-text-primary placeholder-text-muted focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors';
 const LABEL_CLS = 'block text-sm font-medium text-text-secondary mb-1';
@@ -60,6 +61,23 @@ export default function ContactsPage() {
     (c.phone && c.phone.includes(search))
   );
 
+  const handleExportContacts = () => {
+    if (!filteredContacts.length) return;
+    const exportData = filteredContacts.map((c: any) => ({
+      'First Name': c.firstName || '',
+      'Last Name': c.lastName || '',
+      'Company Name': c.companyName || '',
+      'Phone': c.phone || '',
+      'Email': c.email || '',
+      'GSTIN': c.gstin || '',
+      'Address': c.address || '',
+      'Total Leads': c.leads?.length || 0,
+      'Notes': c.notes || '',
+      'Created Date': c.createdAt ? new Date(c.createdAt).toLocaleDateString('en-IN') : '',
+    }));
+    exportToCSV(exportData, `Contacts_Export_${new Date().toISOString().slice(0, 10)}`);
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -68,13 +86,25 @@ export default function ContactsPage() {
           <h1 className="text-2xl font-bold text-text-primary">Contacts</h1>
           <p className="text-sm text-text-muted mt-0.5">{contacts.length} total contacts</p>
         </div>
-        <button
-          onClick={() => { setShowModal(true); setError(''); }}
-          className="flex items-center gap-2 px-4 py-2.5 bg-primary-600 text-white rounded-lg hover:bg-primary-700 font-medium text-sm transition-colors shadow-sm"
-        >
-          <Plus className="w-4 h-4" />
-          Add Contact
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportContacts}
+            disabled={filteredContacts.length === 0}
+            className="flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+            title="Export filtered contacts to CSV"
+          >
+            <Download className="w-3.5 h-3.5 text-slate-500" />
+            Export CSV
+          </button>
+          <button
+            onClick={() => { setShowModal(true); setError(''); }}
+            className="flex items-center gap-2 px-3.5 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 font-semibold text-xs transition-colors shadow-sm cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Add Contact
+          </button>
+        </div>
       </div>
 
       {/* Table */}
