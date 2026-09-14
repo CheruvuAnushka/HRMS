@@ -67,7 +67,7 @@ export default function SalesDashboardPage() {
     { label: 'Lost Deals', count: leads.lost || 0, color: 'red', onClick: () => navigate('/sales/leads?status=LOST') },
     { label: 'On Hold', count: leads.onHold || 0, color: 'yellow', onClick: () => navigate('/sales/leads?status=ON_HOLD') },
     { label: 'Disqualified', count: leads.disqualified || 0, color: 'gray', onClick: () => navigate('/sales/leads?status=DISQUALIFIED') },
-    { label: 'Urgent Priority', count: leads.urgent || 0, color: 'purple', onClick: () => navigate('/sales/leads?priority=URGENT') },
+    { label: 'Urgent Priority', count: leads.urgent || 0, color: 'purple', onClick: () => navigate('/sales/leads?priority=URGENT&status=OPEN') },
   ];
 
   const followUpSubLinks: SubLink[] = [
@@ -117,7 +117,7 @@ export default function SalesDashboardPage() {
       {/* Urgent Leads Alert */}
       {leads.urgent > 0 && (
         <div 
-          onClick={() => navigate('/sales/leads?priority=URGENT')}
+          onClick={() => navigate('/sales/leads?priority=URGENT&status=OPEN')}
           className="bg-purple-50 border border-purple-200 rounded-xl p-4 flex items-center justify-between cursor-pointer hover:bg-purple-100/70 transition-colors"
         >
           <div className="flex items-center gap-3">

@@ -67,10 +67,14 @@ export class SalesConfigService {
 
     // Ensure all returned stages have a valid stageType
     if (config?.pipelineStages) {
-      config.pipelineStages = config.pipelineStages.map((stage, idx) => ({
-        ...stage,
-        stageType: stage.stageType || inferStageType(stage.name, idx)
-      }));
+      config.pipelineStages = config.pipelineStages.map((stage, idx) => {
+        const inferred = inferStageType(stage.name, idx);
+        const resolvedType = (stage.stageType && stage.stageType !== 'IN_PROGRESS') ? stage.stageType : inferred;
+        return {
+          ...stage,
+          stageType: resolvedType
+        };
+      });
     }
 
     return config;

@@ -12,6 +12,7 @@ const STATUS_COLORS: Record<string, string> = {
   WON: 'bg-green-50 text-green-700 border-green-200',
   LOST: 'bg-red-50 text-red-700 border-red-200',
   ON_HOLD: 'bg-yellow-50 text-yellow-700 border-yellow-200',
+  DISQUALIFIED: 'bg-gray-100 text-gray-700 border-gray-200',
 };
 
 const PRIORITY_COLORS: Record<string, string> = {
@@ -198,16 +199,64 @@ export default function LeadsPage() {
             <option value="WON">Won</option>
             <option value="LOST">Lost</option>
             <option value="ON_HOLD">On Hold</option>
+            <option value="DISQUALIFIED">Disqualified</option>
+          </select>
+          <select
+            value={priorityFilter}
+            onChange={e => setPriorityFilter(e.target.value)}
+            className={INPUT_CLS + ' sm:w-36'}
+          >
+            <option value="">All Priorities</option>
+            <option value="LOW">Low</option>
+            <option value="MEDIUM">Medium</option>
+            <option value="HIGH">High</option>
+            <option value="URGENT">Urgent</option>
           </select>
           {(search || stageFilter || statusFilter || priorityFilter) && (
             <button
               onClick={() => { setSearch(''); setStageFilter(''); setStatusFilter(''); setPriorityFilter(''); }}
-              className="text-xs text-slate-500 hover:text-slate-800 underline self-center whitespace-nowrap px-2"
+              className="text-xs text-slate-500 hover:text-slate-800 underline self-center whitespace-nowrap px-2 cursor-pointer"
             >
               Reset filters
             </button>
           )}
         </div>
+
+        {/* Active Filter Chips & Live Result Count */}
+        {(stageFilter || statusFilter || priorityFilter || search) && (
+          <div className="px-4 py-2 bg-slate-50 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-semibold text-slate-500">Filtered by:</span>
+              {stageFilter && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-100/80 text-blue-800 font-medium">
+                  Stage: {config?.pipelineStages?.find((s: any) => s.id === stageFilter)?.name || 'Selected'}
+                  <button onClick={() => setStageFilter('')} className="hover:text-blue-950 font-bold ml-0.5 cursor-pointer">×</button>
+                </span>
+              )}
+              {statusFilter && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100/80 text-emerald-800 font-medium">
+                  Status: {statusFilter}
+                  <button onClick={() => setStatusFilter('')} className="hover:text-emerald-950 font-bold ml-0.5 cursor-pointer">×</button>
+                </span>
+              )}
+              {priorityFilter && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-purple-100/80 text-purple-800 font-medium">
+                  Priority: {priorityFilter}
+                  <button onClick={() => setPriorityFilter('')} className="hover:text-purple-950 font-bold ml-0.5 cursor-pointer">×</button>
+                </span>
+              )}
+              {search && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-200 text-slate-800 font-medium">
+                  Search: "{search}"
+                  <button onClick={() => setSearch('')} className="hover:text-black font-bold ml-0.5 cursor-pointer">×</button>
+                </span>
+              )}
+            </div>
+            <div className="text-slate-500 font-medium">
+              Showing <span className="font-bold text-slate-900">{filteredLeads.length}</span> of {leads.length} leads
+            </div>
+          </div>
+        )}
 
         {loading ? (
           <div className="p-12 text-center text-text-muted">Loading leads...</div>

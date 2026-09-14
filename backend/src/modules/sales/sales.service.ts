@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import { inferStageType } from './sales-config.service';
 
 const prisma = new PrismaClient();
 
@@ -358,11 +359,13 @@ export class SalesService {
       const stageLeads = leads.filter(l => l.stageId === stage.id);
       const count = stageLeads.length;
       const totalValue = stageLeads.reduce((sum, l) => sum + (l.budgetOffered || 0), 0);
+      const inferred = inferStageType(stage.name, stage.order);
+      const resolvedStageType = (stage.stageType && stage.stageType !== 'IN_PROGRESS') ? stage.stageType : inferred;
       return {
         id: stage.id,
         name: stage.name,
         colorCode: stage.colorCode || '#3b82f6',
-        stageType: stage.stageType,
+        stageType: resolvedStageType,
         order: stage.order,
         count,
         totalValue,
