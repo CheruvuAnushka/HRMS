@@ -51,6 +51,7 @@ const SalesDashboardPage = lazy(() => import('./pages/sales/SalesDashboardPage')
 const LeadsPage = lazy(() => import('./pages/sales/LeadsPage'));
 const LeadDetailPage = lazy(() => import('./pages/sales/LeadDetailPage'));
 const ContactsPage = lazy(() => import('./pages/sales/ContactsPage'));
+const ActivitiesPage = lazy(() => import('./pages/sales/ActivitiesPage'));
 const QuotationsPage = lazy(() => import('./pages/sales/QuotationsPage'));
 const QuotationDetailPage = lazy(() => import('./pages/sales/QuotationDetailPage'));
 const SalesItemsPage = lazy(() => import('./pages/sales/SalesItemsPage'));
@@ -240,7 +241,7 @@ export default function App() {
                   <Route path="leads" element={<LeadsPage />} />
                   <Route path="leads/:id" element={<LeadDetailPage />} />
                   <Route path="contacts" element={<ContactsPage />} />
-                  <Route path="activities" element={<LeadsPage />} />
+                  <Route path="activities" element={<ActivitiesPage />} />
                   <Route path="quotations" element={<QuotationsPage />} />
                   <Route path="quotations/:id" element={<QuotationDetailPage />} />
                   <Route path="items" element={<SalesItemsPage />} />

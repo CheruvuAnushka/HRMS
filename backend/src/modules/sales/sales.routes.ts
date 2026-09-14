@@ -232,6 +232,26 @@ router.put('/leads/:id/assign', async (req: any, res) => {
 // -----------------------------------------------------
 // Activities
 // -----------------------------------------------------
+router.get('/activities', async (req: any, res) => {
+  try {
+    const activities = await salesService.getActivities(req.user.tenantId, req.query);
+    res.json(activities);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to fetch activities', error: error.message });
+  }
+});
+
+router.post('/activities', async (req: any, res) => {
+  try {
+    const { leadId, ...rest } = req.body;
+    if (!leadId) return res.status(400).json({ message: 'leadId is required' });
+    const activity = await salesService.createActivity(leadId, req.user.userId, rest);
+    res.status(201).json(activity);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to log activity', error: error.message });
+  }
+});
+
 router.post('/leads/:leadId/activities', async (req: any, res) => {
   try {
     const activity = await salesService.createActivity(req.params.leadId, req.user.userId, req.body);

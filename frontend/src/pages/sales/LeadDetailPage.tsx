@@ -4,7 +4,8 @@ import {
   ArrowLeft, Phone, Mail, MapPin, Zap, IndianRupee,
   Plus, CheckCircle, PhoneCall, Video, Users, Mail as MailIcon,
   ClipboardList, Clock, Edit, FileText, TrendingUp, Tag,
-  ThumbsUp, ThumbsDown, Minus, Bell, UserCheck, ExternalLink, Link2, X
+  ThumbsUp, ThumbsDown, Minus, Bell, UserCheck, ExternalLink, Link2, X,
+  Building2, Navigation
 } from 'lucide-react';
 import api from '../../services/api';
 import Modal from '../../components/ui/Modal';
@@ -225,10 +226,53 @@ export default function LeadDetailPage() {
     finally { setSubmitting(false); }
   };
 
+  const [capturingGps, setCapturingGps] = useState(false);
+
+  // --- Quick Site GPS Update ---
+  const handleQuickUpdateGps = () => {
+    if (!navigator.geolocation) {
+      showToast('Geolocation is not supported by your browser');
+      return;
+    }
+    setCapturingGps(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        const acc = Math.round(pos.coords.accuracy);
+        try {
+          await api.put(`/sales/leads/${id}`, {
+            siteLatitude: lat,
+            siteLongitude: lng,
+            siteLocationAccuracy: acc
+          });
+          fetchData();
+          showToast(`Site GPS pinned: ${lat}, ${lng} (±${acc}m)`);
+        } catch (err) {
+          showToast('Failed to save GPS coordinates.');
+        } finally {
+          setCapturingGps(false);
+        }
+      },
+      (err) => {
+        setCapturingGps(false);
+        showToast('GPS Error: ' + err.message);
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+    );
+  };
+
   // --- Edit Lead ---
   const openEditModal = () => {
     setEditData({
       title: lead.title,
+      clientName: lead.clientName || '',
+      firmName: lead.firmName || '',
+      gstNumber: lead.gstNumber || '',
+      billingAddress: lead.billingAddress || '',
+      deliveryAddress: lead.deliveryAddress || '',
+      siteLatitude: lead.siteLatitude || '',
+      siteLongitude: lead.siteLongitude || '',
       description: lead.description || '',
       status: lead.status,
       priority: lead.priority,
@@ -252,6 +296,8 @@ export default function LeadDetailPage() {
         requiredCapacity: editData.requiredCapacity ? parseFloat(editData.requiredCapacity) : null,
         budgetOffered: editData.budgetOffered ? parseFloat(editData.budgetOffered) : null,
         stageId: editData.stageId || null,
+        siteLatitude: editData.siteLatitude ? parseFloat(editData.siteLatitude) : null,
+        siteLongitude: editData.siteLongitude ? parseFloat(editData.siteLongitude) : null,
       };
       await api.put(`/sales/leads/${id}`, payload);
       setShowEditModal(false);
@@ -464,39 +510,123 @@ export default function LeadDetailPage() {
 
         {/* Left: Info Cards */}
         <div className="space-y-4">
-          {/* Contact */}
+          {/* Client & Firm Details */}
           <div className="bg-surface-card rounded-xl border border-border shadow-sm p-5">
-            <h2 className="text-xs font-semibold text-text-muted uppercase tracking-wider mb-4">Contact</h2>
-            {lead.contact ? (
-              <div className="space-y-3">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-primary-100 flex items-center justify-center flex-shrink-0">
-                    <span className="text-sm font-bold text-primary-700">
-                      {lead.contact.firstName?.[0]}{lead.contact.lastName?.[0]}
-                    </span>
-                  </div>
-                  <div>
-                    <p className="text-sm font-semibold text-text-primary">{lead.contact.firstName} {lead.contact.lastName}</p>
-                    {lead.contact.companyName && <p className="text-xs text-text-muted">{lead.contact.companyName}</p>}
+            <h2 className="text-xs font-semibold text-text-muted uppercase tracking-wider mb-4">Client & Contact</h2>
+            <div className="space-y-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-primary-100 flex items-center justify-center flex-shrink-0">
+                  <span className="text-sm font-bold text-primary-700">
+                    {(lead.clientName || lead.contact?.firstName)?.[0] || 'C'}
+                  </span>
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-text-primary">
+                    {lead.clientName || (lead.contact ? `${lead.contact.firstName} ${lead.contact.lastName || ''}`.trim() : 'Valued Client')}
+                  </p>
+                  {(lead.firmName || lead.contact?.companyName) && (
+                    <p className="text-xs text-text-muted flex items-center gap-1 mt-0.5">
+                      <Building2 className="w-3 h-3 text-slate-400" />
+                      <span>{lead.firmName || lead.contact?.companyName}</span>
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {(lead.gstNumber || lead.contact?.gstin) && (
+                <div className="text-xs text-slate-700 bg-slate-100 px-2.5 py-1 rounded-md font-mono font-semibold inline-block border border-slate-200">
+                  GSTIN: {lead.gstNumber || lead.contact?.gstin}
+                </div>
+              )}
+
+              {lead.contact?.phone && (
+                <a href={`tel:${lead.contact.phone}`} className="flex items-center gap-2 text-sm text-text-secondary hover:text-primary-600 transition-colors">
+                  <Phone className="w-4 h-4 text-text-muted" /> {lead.contact.phone}
+                </a>
+              )}
+              {lead.contact?.email && (
+                <a href={`mailto:${lead.contact.email}`} className="flex items-center gap-2 text-sm text-text-secondary hover:text-primary-600 transition-colors">
+                  <Mail className="w-4 h-4 text-text-muted" /> {lead.contact.email}
+                </a>
+              )}
+
+              {(lead.billingAddress || lead.contact?.address) && (
+                <div className="text-xs text-text-secondary border-t border-border pt-2 mt-2">
+                  <span className="font-semibold text-slate-500 block mb-0.5">Billing Address:</span>
+                  <div className="flex items-start gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-text-muted flex-shrink-0 mt-0.5" />
+                    <span>{lead.billingAddress || lead.contact?.address}</span>
                   </div>
                 </div>
-                {lead.contact.phone && (
-                  <a href={`tel:${lead.contact.phone}`} className="flex items-center gap-2 text-sm text-text-secondary hover:text-primary-600 transition-colors">
-                    <Phone className="w-4 h-4 text-text-muted" /> {lead.contact.phone}
-                  </a>
-                )}
-                {lead.contact.email && (
-                  <a href={`mailto:${lead.contact.email}`} className="flex items-center gap-2 text-sm text-text-secondary hover:text-primary-600 transition-colors">
-                    <Mail className="w-4 h-4 text-text-muted" /> {lead.contact.email}
-                  </a>
-                )}
-                {lead.contact.address && (
-                  <div className="flex items-center gap-2 text-sm text-text-secondary">
-                    <MapPin className="w-4 h-4 text-text-muted" /> {lead.contact.address}
+              )}
+
+              {(lead.deliveryAddress || lead.siteAddress) && (
+                <div className="text-xs text-text-secondary border-t border-border pt-2 mt-2">
+                  <span className="font-semibold text-slate-500 block mb-0.5">Delivery / Site Address:</span>
+                  <div className="flex items-start gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0 mt-0.5" />
+                    <span>{lead.deliveryAddress || lead.siteAddress}</span>
                   </div>
-                )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Site Geolocation Card */}
+          <div className="bg-surface-card rounded-xl border border-border shadow-sm p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xs font-semibold text-text-muted uppercase tracking-wider flex items-center gap-1.5">
+                <Navigation className="w-3.5 h-3.5 text-blue-600" />
+                Site GPS Geolocation
+              </h2>
+              <button
+                type="button"
+                onClick={handleQuickUpdateGps}
+                disabled={capturingGps}
+                className="text-xs font-semibold text-blue-600 hover:text-blue-800 flex items-center gap-1 cursor-pointer disabled:opacity-50"
+              >
+                <MapPin className={`w-3 h-3 ${capturingGps ? 'animate-bounce' : ''}`} />
+                {capturingGps ? 'Capturing...' : 'Update GPS'}
+              </button>
+            </div>
+
+            {lead.siteLatitude && lead.siteLongitude ? (
+              <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-mono font-semibold text-slate-800">
+                    {lead.siteLatitude.toFixed(6)}, {lead.siteLongitude.toFixed(6)}
+                  </span>
+                  {lead.siteLocationAccuracy && (
+                    <span className="text-[10px] text-slate-500 bg-white border border-slate-200 px-1.5 py-0.5 rounded">
+                      ±{Math.round(lead.siteLocationAccuracy)}m
+                    </span>
+                  )}
+                </div>
+
+                <a
+                  href={`https://maps.google.com/?q=${lead.siteLatitude},${lead.siteLongitude}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex items-center justify-center gap-1.5 w-full py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-md text-xs font-semibold transition-colors shadow-xs"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Open in Google Maps
+                </a>
               </div>
-            ) : <p className="text-sm text-text-muted italic">No contact linked</p>}
+            ) : (
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-center space-y-2">
+                <p className="text-xs text-slate-500 italic">No GPS coordinates recorded for this site yet.</p>
+                <button
+                  type="button"
+                  onClick={handleQuickUpdateGps}
+                  disabled={capturingGps}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 text-white rounded-md text-xs font-semibold hover:bg-slate-800 transition-colors cursor-pointer"
+                >
+                  <MapPin className="w-3.5 h-3.5" />
+                  Capture GPS On Site
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Solar Requirements */}
@@ -894,6 +1024,55 @@ export default function LeadDetailPage() {
             <label className={LABEL_CLS}>Lead Title *</label>
             <input type="text" required value={editData.title || ''}
               onChange={e => setEditData({ ...editData, title: e.target.value })} className={INPUT_CLS} />
+          </div>
+
+          <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-3">
+            <p className="text-xs font-bold text-slate-700 uppercase tracking-wider">Client & Firm Details</p>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className={LABEL_CLS}>Client Name</label>
+                <input type="text" value={editData.clientName || ''}
+                  onChange={e => setEditData({ ...editData, clientName: e.target.value })} className={INPUT_CLS} />
+              </div>
+              <div>
+                <label className={LABEL_CLS}>Firm / Company Name</label>
+                <input type="text" value={editData.firmName || ''}
+                  onChange={e => setEditData({ ...editData, firmName: e.target.value })} className={INPUT_CLS} />
+              </div>
+            </div>
+            <div>
+              <label className={LABEL_CLS}>GST Number (GSTIN)</label>
+              <input type="text" value={editData.gstNumber || ''}
+                onChange={e => setEditData({ ...editData, gstNumber: e.target.value.toUpperCase() })} className={`${INPUT_CLS} uppercase font-mono`} />
+            </div>
+          </div>
+
+          <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-3">
+            <p className="text-xs font-bold text-slate-700 uppercase tracking-wider">Addresses & Site Geolocation</p>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className={LABEL_CLS}>Billing Address</label>
+                <textarea rows={2} value={editData.billingAddress || ''}
+                  onChange={e => setEditData({ ...editData, billingAddress: e.target.value })} className={`${INPUT_CLS} resize-none`} />
+              </div>
+              <div>
+                <label className={LABEL_CLS}>Delivery / Site Address</label>
+                <textarea rows={2} value={editData.deliveryAddress || ''}
+                  onChange={e => setEditData({ ...editData, deliveryAddress: e.target.value })} className={`${INPUT_CLS} resize-none`} />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className={LABEL_CLS}>Site Latitude</label>
+                <input type="number" step="any" value={editData.siteLatitude || ''}
+                  onChange={e => setEditData({ ...editData, siteLatitude: e.target.value })} className={`${INPUT_CLS} font-mono`} />
+              </div>
+              <div>
+                <label className={LABEL_CLS}>Site Longitude</label>
+                <input type="number" step="any" value={editData.siteLongitude || ''}
+                  onChange={e => setEditData({ ...editData, siteLongitude: e.target.value })} className={`${INPUT_CLS} font-mono`} />
+              </div>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-4">

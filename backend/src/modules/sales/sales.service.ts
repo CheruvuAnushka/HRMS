@@ -114,6 +114,46 @@ export class SalesService {
   }
 
   async createLead(tenantId: string, data: any) {
+    let contactId = data.contactId;
+
+    // If contactId not provided, or newContact provided, or inline client info provided
+    if (!contactId) {
+      const phone = data.phone || data.newContact?.phone || '';
+      const clientName = data.clientName || data.newContact?.firstName || 'Valued Client';
+      const firmName = data.firmName || data.newContact?.companyName || null;
+      const email = data.email || data.newContact?.email || null;
+      const gstNumber = data.gstNumber || data.newContact?.gstin || null;
+      const billingAddress = data.billingAddress || data.newContact?.address || null;
+
+      // Try to find by phone if phone is provided and not empty
+      let contact = null;
+      if (phone && phone.trim().length > 0) {
+        contact = await prisma.salesContact.findFirst({
+          where: { tenantId, phone: phone.trim() }
+        });
+      }
+
+      if (!contact) {
+        const nameParts = clientName.trim().split(' ');
+        const firstName = nameParts[0] || 'Client';
+        const lastName = nameParts.slice(1).join(' ') || null;
+
+        contact = await prisma.salesContact.create({
+          data: {
+            tenantId,
+            firstName,
+            lastName,
+            companyName: firmName,
+            phone: phone ? phone.trim() : 'N/A',
+            email: email ? email.trim() : null,
+            gstin: gstNumber ? gstNumber.trim() : null,
+            address: billingAddress ? billingAddress.trim() : null,
+          }
+        });
+      }
+      contactId = contact.id;
+    }
+
     let finalStageId = data.stageId;
     let finalStatus = data.status || 'OPEN';
 
@@ -139,9 +179,51 @@ export class SalesService {
       if (defaultStage) finalStageId = defaultStage.id;
     }
 
+    // Clean up auxiliary fields before passing to prisma
+    const {
+      phone,
+      email,
+      newContact,
+      ...leadFields
+    } = data;
+
+    // Convert coordinates and numeric values if present
+    if (leadFields.siteLatitude !== undefined && leadFields.siteLatitude !== null && leadFields.siteLatitude !== '') {
+      leadFields.siteLatitude = parseFloat(leadFields.siteLatitude);
+    } else {
+      leadFields.siteLatitude = null;
+    }
+    if (leadFields.siteLongitude !== undefined && leadFields.siteLongitude !== null && leadFields.siteLongitude !== '') {
+      leadFields.siteLongitude = parseFloat(leadFields.siteLongitude);
+    } else {
+      leadFields.siteLongitude = null;
+    }
+    if (leadFields.siteLocationAccuracy !== undefined && leadFields.siteLocationAccuracy !== null && leadFields.siteLocationAccuracy !== '') {
+      leadFields.siteLocationAccuracy = parseFloat(leadFields.siteLocationAccuracy);
+    } else {
+      leadFields.siteLocationAccuracy = null;
+    }
+
+    if (leadFields.sanctionedLoad !== undefined && leadFields.sanctionedLoad !== null && leadFields.sanctionedLoad !== '') {
+      leadFields.sanctionedLoad = parseFloat(leadFields.sanctionedLoad);
+    }
+    if (leadFields.requiredCapacity !== undefined && leadFields.requiredCapacity !== null && leadFields.requiredCapacity !== '') {
+      leadFields.requiredCapacity = parseFloat(leadFields.requiredCapacity);
+    }
+    if (leadFields.roofArea !== undefined && leadFields.roofArea !== null && leadFields.roofArea !== '') {
+      leadFields.roofArea = parseFloat(leadFields.roofArea);
+    }
+    if (leadFields.budgetOffered !== undefined && leadFields.budgetOffered !== null && leadFields.budgetOffered !== '') {
+      leadFields.budgetOffered = parseFloat(leadFields.budgetOffered);
+    }
+    if (leadFields.electricityBillAmount !== undefined && leadFields.electricityBillAmount !== null && leadFields.electricityBillAmount !== '') {
+      leadFields.electricityBillAmount = parseFloat(leadFields.electricityBillAmount);
+    }
+
     return prisma.salesLead.create({
       data: {
-        ...data,
+        ...leadFields,
+        contactId,
         stageId: finalStageId,
         status: finalStatus,
         tenantId
@@ -155,6 +237,17 @@ export class SalesService {
     if (!existing) throw new Error('Lead not found');
 
     const updateData = { ...data };
+
+    // Format coordinates if passed
+    if (updateData.siteLatitude !== undefined) {
+      updateData.siteLatitude = (updateData.siteLatitude !== null && updateData.siteLatitude !== '') ? parseFloat(updateData.siteLatitude) : null;
+    }
+    if (updateData.siteLongitude !== undefined) {
+      updateData.siteLongitude = (updateData.siteLongitude !== null && updateData.siteLongitude !== '') ? parseFloat(updateData.siteLongitude) : null;
+    }
+    if (updateData.siteLocationAccuracy !== undefined) {
+      updateData.siteLocationAccuracy = (updateData.siteLocationAccuracy !== null && updateData.siteLocationAccuracy !== '') ? parseFloat(updateData.siteLocationAccuracy) : null;
+    }
 
     // If stageId is provided and changed, synchronize status
     if (updateData.stageId !== undefined && updateData.stageId !== existing.stageId) {
@@ -310,6 +403,50 @@ export class SalesService {
     return prisma.salesActivity.update({
       where: { id },
       data
+    });
+  }
+
+  async getActivities(tenantId: string, filters?: { type?: string; outcome?: string; leadId?: string; startDate?: string; endDate?: string }) {
+    const where: any = {
+      lead: { tenantId }
+    };
+    if (filters?.type && filters.type !== 'ALL') where.type = filters.type;
+    if (filters?.outcome && filters.outcome !== 'ALL') where.outcome = filters.outcome;
+    if (filters?.leadId) where.leadId = filters.leadId;
+    if (filters?.startDate || filters?.endDate) {
+      where.date = {};
+      if (filters.startDate) where.date.gte = new Date(filters.startDate);
+      if (filters.endDate) where.date.lte = new Date(filters.endDate);
+    }
+
+    return prisma.salesActivity.findMany({
+      where,
+      include: {
+        performedBy: {
+          select: { id: true, firstName: true, lastName: true, email: true }
+        },
+        lead: {
+          select: {
+            id: true,
+            title: true,
+            status: true,
+            priority: true,
+            clientName: true,
+            firmName: true,
+            billingAddress: true,
+            deliveryAddress: true,
+            siteLatitude: true,
+            siteLongitude: true,
+            contact: {
+              select: { id: true, firstName: true, lastName: true, phone: true, companyName: true, email: true }
+            },
+            stage: {
+              select: { id: true, name: true, colorCode: true, stageType: true }
+            }
+          }
+        }
+      },
+      orderBy: { date: 'desc' }
     });
   }
 

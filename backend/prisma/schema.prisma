@@ -1565,7 +1565,20 @@ model SalesLead {
   netMeteringStatus     NetMeteringStatus?
   phaseType             String?
   electricityBillAmount Float?
-  siteAddress           String?
+  // Client & Firm Details
+  clientName            String?
+  firmName              String?
+  gstNumber             String?
+
+  // Addresses & Site Info
+  billingAddress        String?
+  deliveryAddress       String?
+  siteAddress           String? // Legacy / site description
+
+  // Exact Site Geolocation (captured via GPS)
+  siteLatitude          Float?
+  siteLongitude         Float?
+  siteLocationAccuracy  Float? // In meters
 
   // Win/Loss
   closedAt     DateTime?
