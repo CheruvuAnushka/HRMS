@@ -124,9 +124,13 @@ export default function LeadDetailPage() {
 
   const handleStageChange = async (stageId: string) => {
     try {
-      await api.put(`/sales/leads/${id}`, { stageId });
+      await api.put(`/sales/leads/${id}/stage`, { stageId });
       fetchData();
-    } catch (err) { console.error(err); }
+      showToast('Lead stage updated successfully!');
+    } catch (err: any) {
+      console.error(err);
+      showToast(err?.response?.data?.message || 'Failed to update stage');
+    }
   };
 
   // --- Assign Lead ---
@@ -411,8 +415,10 @@ export default function LeadDetailPage() {
                     >
                       {isCompleted ? <CheckCircle className="w-4 h-4" /> : index + 1}
                     </div>
-                    <span className={`text-xs font-medium whitespace-nowrap ${isCurrent ? 'text-text-primary' : 'text-text-muted'}`}>
+                    <span className={`text-xs font-medium whitespace-nowrap flex items-center gap-1 ${isCurrent ? 'text-slate-900 font-bold' : 'text-slate-500'}`}>
                       {stage.name}
+                      {stage.stageType === 'WON' && <span className="text-[10px] text-emerald-600 font-bold">✓</span>}
+                      {stage.stageType === 'LOST' && <span className="text-[10px] text-rose-500 font-bold">✗</span>}
                     </span>
                   </button>
                   {index < config.pipelineStages.length - 1 && (

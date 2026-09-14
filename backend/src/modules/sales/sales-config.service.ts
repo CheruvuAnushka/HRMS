@@ -2,6 +2,20 @@ import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
+export function inferStageType(name: string, index: number = 0): 'NEW' | 'IN_PROGRESS' | 'WON' | 'LOST' {
+  const lower = (name || '').toLowerCase().trim();
+  if (lower.includes('won') || lower.includes('win') || lower.includes('closed won') || lower.includes('finalized') || lower.includes('success')) {
+    return 'WON';
+  }
+  if (lower.includes('lost') || lower.includes('drop') || lower.includes('reject') || lower.includes('closed lost') || lower.includes('cancel')) {
+    return 'LOST';
+  }
+  if (lower.includes('new') || lower.includes('inquiry') || lower.includes('enquiry') || lower.includes('lead in') || index === 0) {
+    return 'NEW';
+  }
+  return 'IN_PROGRESS';
+}
+
 export class SalesConfigService {
   /**
    * Get or create config for a tenant
@@ -25,12 +39,13 @@ export class SalesConfigService {
           tenantId,
           pipelineStages: {
             create: [
-              { name: 'Lead in', colorCode: '#3b82f6', order: 1 },
-              { name: 'Contact Made', colorCode: '#8b5cf6', order: 2 },
-              { name: 'Site Survey', colorCode: '#eab308', order: 3 },
-              { name: 'Proposal Sent', colorCode: '#f97316', order: 4 },
-              { name: 'Negotiation', colorCode: '#ef4444', order: 5 },
-              { name: 'Won', colorCode: '#22c55e', order: 6 }
+              { name: 'Lead in', colorCode: '#3b82f6', stageType: 'NEW', order: 1 },
+              { name: 'Contact Made', colorCode: '#8b5cf6', stageType: 'IN_PROGRESS', order: 2 },
+              { name: 'Site Survey', colorCode: '#eab308', stageType: 'IN_PROGRESS', order: 3 },
+              { name: 'Proposal Sent', colorCode: '#f97316', stageType: 'IN_PROGRESS', order: 4 },
+              { name: 'Negotiation', colorCode: '#ef4444', stageType: 'IN_PROGRESS', order: 5 },
+              { name: 'Won', colorCode: '#22c55e', stageType: 'WON', order: 6 },
+              { name: 'Lost', colorCode: '#64748b', stageType: 'LOST', order: 7 }
             ]
           },
           quotationTemplates: {
@@ -48,6 +63,14 @@ export class SalesConfigService {
           quotationTemplates: true
         }
       });
+    }
+
+    // Ensure all returned stages have a valid stageType
+    if (config?.pipelineStages) {
+      config.pipelineStages = config.pipelineStages.map((stage, idx) => ({
+        ...stage,
+        stageType: stage.stageType || inferStageType(stage.name, idx)
+      }));
     }
 
     return config;
@@ -92,14 +115,26 @@ export class SalesConfigService {
         // Upsert each stage
         for (let i = 0; i < pipelineStages.length; i++) {
           const stage = pipelineStages[i];
+          const calculatedType = stage.stageType || inferStageType(stage.name, i);
           if (stage.id) {
             await tx.salesPipelineStage.update({
               where: { id: stage.id },
-              data: { name: stage.name, colorCode: stage.colorCode, order: i }
+              data: { 
+                name: stage.name, 
+                colorCode: stage.colorCode, 
+                stageType: calculatedType as any,
+                order: i 
+              }
             });
           } else {
             await tx.salesPipelineStage.create({
-              data: { name: stage.name, colorCode: stage.colorCode, order: i, configId: config.id }
+              data: { 
+                name: stage.name, 
+                colorCode: stage.colorCode, 
+                stageType: calculatedType as any,
+                order: i, 
+                configId: config.id 
+              }
             });
           }
         }
@@ -114,9 +149,11 @@ export class SalesConfigService {
    */
   async createPipelineStage(tenantId: string, data: any) {
     const config = await this.getConfig(tenantId);
+    const stageType = data.stageType || inferStageType(data.name);
     return prisma.salesPipelineStage.create({
       data: {
         ...data,
+        stageType: stageType as any,
         configId: config.id
       }
     });

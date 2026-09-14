@@ -176,6 +176,70 @@ export default function SalesDashboardPage() {
         />
       </div>
 
+      {/* Dynamic Pipeline Stages Funnel & Breakdown */}
+      {stats?.pipelineFunnel && stats.pipelineFunnel.length > 0 && (
+        <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <TrendingUp className="h-4 w-4 text-blue-600" />
+                Live Pipeline Funnel & Stage Breakdown
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Real-time deals and pipeline value categorized across your configured stages
+              </p>
+            </div>
+            <Link
+              to="/sales/settings"
+              className="text-xs font-semibold text-slate-500 hover:text-slate-900 flex items-center gap-1 self-start sm:self-auto"
+            >
+              Configure Stages <ChevronRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+
+          {/* Flow cards grid */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+            {stats.pipelineFunnel.map((stage: any) => {
+              const color = stage.colorCode || '#3b82f6';
+              return (
+                <div
+                  key={stage.id}
+                  onClick={() => navigate(`/sales/leads?stageId=${stage.id}`)}
+                  className="group relative p-3.5 rounded-xl border border-slate-200 bg-white hover:border-slate-400 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
+                  style={{ borderTop: `4px solid ${color}` }}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-1 mb-1">
+                      <span className="text-xs font-bold text-slate-800 truncate" title={stage.name}>
+                        {stage.name}
+                      </span>
+                    </div>
+                    <span className={`inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded uppercase tracking-wider mb-2 ${
+                      stage.stageType === 'WON' ? 'bg-emerald-50 text-emerald-700' :
+                      stage.stageType === 'LOST' ? 'bg-rose-50 text-rose-700' :
+                      stage.stageType === 'NEW' ? 'bg-sky-50 text-sky-700' :
+                      'bg-slate-100 text-slate-600'
+                    }`}>
+                      {stage.stageType === 'WON' ? 'Won ✓' : stage.stageType === 'LOST' ? 'Lost ✗' : stage.stageType === 'NEW' ? 'New' : 'In Progress'}
+                    </span>
+                  </div>
+
+                  <div className="mt-2 pt-2 border-t border-slate-100">
+                    <div className="flex items-baseline justify-between">
+                      <span className="text-lg font-black text-slate-900">{stage.count}</span>
+                      <span className="text-[11px] text-slate-400 font-medium">deals</span>
+                    </div>
+                    <div className="text-[11px] font-semibold text-slate-600 truncate mt-0.5" title={`₹${Number(stage.totalValue || 0).toLocaleString('en-IN')}`}>
+                      ₹{Number(stage.totalValue || 0).toLocaleString('en-IN')}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Recent Leads & Quick Navigation */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Recent Leads Table */}

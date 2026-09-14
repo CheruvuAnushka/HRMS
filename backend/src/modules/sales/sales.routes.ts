@@ -208,6 +208,17 @@ router.put('/leads/:id', async (req: any, res) => {
   }
 });
 
+router.put('/leads/:id/stage', async (req: any, res) => {
+  try {
+    const { stageId } = req.body;
+    if (!stageId) return res.status(400).json({ message: 'stageId is required' });
+    const lead = await salesService.updateLeadStage(req.params.id, req.user.tenantId, stageId, req.user.userId);
+    res.json(lead);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to update lead stage', error: error.message });
+  }
+});
+
 router.put('/leads/:id/assign', async (req: any, res) => {
   try {
     const { assignedToId } = req.body;

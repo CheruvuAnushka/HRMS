@@ -1370,6 +1370,13 @@ enum DealStatus {
   DISQUALIFIED
 }
 
+enum StageType {
+  NEW
+  IN_PROGRESS
+  WON
+  LOST
+}
+
 enum ActivityType {
   PHONE_CALL
   VIRTUAL_MEETING
@@ -1447,15 +1454,16 @@ model SalesModuleConfig {
 }
 
 model SalesPipelineStage {
-  id          String   @id @default(uuid())
+  id          String    @id @default(uuid())
   configId    String
   name        String
   description String?
   colorCode   String?
-  order       Int      @default(0)
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  stageType   StageType @default(IN_PROGRESS)
+  order       Int       @default(0)
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
   config SalesModuleConfig @relation(fields: [configId], references: [id])
   leads  SalesLead[]
