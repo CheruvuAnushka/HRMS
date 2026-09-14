@@ -159,6 +159,16 @@ router.get('/dashboard/stats', async (req: any, res) => {
   }
 });
 
+router.get('/dashboard/team-performance', requireSuperAdmin, async (req: any, res) => {
+  try {
+    const { timeframe } = req.query;
+    const performance = await salesService.getTeamPerformance(req.user.tenantId, timeframe as string);
+    res.json(performance);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to fetch team performance', error: error.message });
+  }
+});
+
 // -----------------------------------------------------
 // Sales Team Access & Users (Settings & Reassign)
 // -----------------------------------------------------
@@ -353,6 +363,36 @@ router.put('/leads/:id/assign', async (req: any, res) => {
     res.json(lead);
   } catch (error: any) {
     res.status(500).json({ message: 'Failed to assign lead', error: error.message });
+  }
+});
+
+router.post('/leads/:id/notes', async (req: any, res) => {
+  try {
+    const { note } = req.body;
+    if (!note || !note.trim()) {
+      return res.status(400).json({ message: 'Note content cannot be empty' });
+    }
+
+    if (!req.isSuperAdmin) {
+      const existing = await prisma.salesLead.findFirst({
+        where: { id: req.params.id, tenantId: req.user.tenantId },
+        select: { id: true, assignedToId: true, createdById: true }
+      });
+      if (!existing) return res.status(404).json({ message: 'Lead not found' });
+      if (existing.assignedToId !== req.user.userId && existing.createdById !== req.user.userId) {
+        return res.status(403).json({ message: 'Permission denied: You cannot add notes to leads not belonging to you.' });
+      }
+    }
+
+    const activity = await salesService.createLeadNote(
+      req.params.id,
+      note.trim(),
+      req.user.userId,
+      req.user.tenantId
+    );
+    res.status(201).json(activity);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to add note to lead', error: error.message });
   }
 });
 

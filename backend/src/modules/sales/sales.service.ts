@@ -616,11 +616,28 @@ export class SalesService {
         select: { id: true, status: true, stageId: true, createdAt: true, assignedToId: true, priority: true, budgetOffered: true }
       }),
       prisma.salesActivity.findMany({
-        where: { lead: { tenantId } },
-        select: { id: true, type: true, date: true, nextFollowUp: true, leadId: true }
+        where: activityWhere,
+        include: {
+          lead: {
+            select: {
+              id: true,
+              title: true,
+              clientName: true,
+              firmName: true,
+              status: true,
+              priority: true,
+              stage: { select: { id: true, name: true, colorCode: true } },
+              contact: { select: { firstName: true, lastName: true, phone: true } }
+            }
+          },
+          performedBy: {
+            select: { id: true, firstName: true, lastName: true, email: true }
+          }
+        },
+        orderBy: { nextFollowUp: 'asc' }
       }),
       prisma.quotation.findMany({
-        where: { lead: { tenantId } },
+        where: quotationWhere,
         select: { id: true, status: true }
       }),
       prisma.salesPipelineStage.findMany({
@@ -656,21 +673,51 @@ export class SalesService {
       };
     });
 
-    // Follow-up / Meeting stats
+    // Format follow-up helper
+    const formatFollowUp = (a: any) => ({
+      id: a.id,
+      type: a.type,
+      date: a.date,
+      nextFollowUp: a.nextFollowUp,
+      subject: a.subject,
+      description: a.description,
+      location: a.location,
+      meetingLink: a.meetingLink,
+      leadId: a.leadId,
+      leadTitle: a.lead?.title || 'Untitled Lead',
+      clientName: a.lead?.clientName || (a.lead?.contact ? `${a.lead.contact.firstName} ${a.lead.contact.lastName}` : 'Valued Client'),
+      firmName: a.lead?.firmName || '',
+      phone: a.lead?.phone || a.lead?.contact?.phone || '',
+      status: a.lead?.status || 'OPEN',
+      priority: a.lead?.priority || 'MEDIUM',
+      stageName: a.lead?.stage?.name || 'New',
+      performedBy: a.performedBy ? `${a.performedBy.firstName} ${a.performedBy.lastName}` : 'Sales Rep',
+    });
+
+    // Follow-up / Meeting stats & detailed lists
     const now = new Date();
-    const followUpsToday = activities.filter(a =>
+    const todaysFollowUps = activities.filter(a =>
       a.nextFollowUp &&
       new Date(a.nextFollowUp) >= todayStart &&
       new Date(a.nextFollowUp) <= todayEnd
-    ).length;
+    );
+    const followUpsToday = todaysFollowUps.length;
+
     const followUpsThisWeek = activities.filter(a =>
       a.nextFollowUp &&
       new Date(a.nextFollowUp) >= weekStart &&
       new Date(a.nextFollowUp) <= weekEnd
     ).length;
-    const followUpsOverdue = activities.filter(a =>
+
+    const pendingFollowUps = activities.filter(a =>
       a.nextFollowUp && new Date(a.nextFollowUp) < todayStart
-    ).length;
+    );
+    const followUpsOverdue = pendingFollowUps.length;
+
+    const upcomingFollowUps = activities.filter(a =>
+      a.nextFollowUp && new Date(a.nextFollowUp) > todayEnd
+    ).slice(0, 15);
+
     const meetingsToday = activities.filter(a =>
       (a.type === 'VIRTUAL_MEETING' || a.type === 'PHYSICAL_MEETING') &&
       new Date(a.date) >= todayStart &&
@@ -693,12 +740,231 @@ export class SalesService {
     return {
       leads: { total: totalLeads, open: openLeads, won: wonLeads, lost: lostLeads, onHold: onHoldLeads, disqualified: disqualifiedLeads, urgent: urgentLeads },
       pipelineFunnel,
-      followUps: { today: followUpsToday, thisWeek: followUpsThisWeek, overdue: followUpsOverdue },
+      followUps: {
+        today: followUpsToday,
+        thisWeek: followUpsThisWeek,
+        overdue: followUpsOverdue,
+        todaysList: todaysFollowUps.map(formatFollowUp),
+        pendingList: pendingFollowUps.map(formatFollowUp),
+        upcomingList: upcomingFollowUps.map(formatFollowUp),
+      },
       meetings: { today: meetingsToday },
       quotations: { total: totalQuotations, draft: draftQuotations, sent: sentQuotations, accepted: acceptedQuotations, rejected: rejectedQuotations },
       activities: { total: totalActivities, today: activitiesToday },
     };
   }
+
+  // -----------------------------------------------------
+  // Team Performance & Field Movement Tracker (Admin Only)
+  // -----------------------------------------------------
+  async getTeamPerformance(tenantId: string, timeframe?: string) {
+    let dateFilter: any = {};
+    const now = new Date();
+    if (timeframe === 'today') {
+      const { start, end } = todayRange();
+      dateFilter = { gte: start, lte: end };
+    } else if (timeframe === 'week') {
+      const { start, end } = weekRange();
+      dateFilter = { gte: start, lte: end };
+    } else if (timeframe === 'month') {
+      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+      const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+      dateFilter = { gte: startOfMonth, lte: endOfMonth };
+    }
+
+    const teamUsers = await prisma.user.findMany({
+      where: { tenantId, isSalesUser: true },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        email: true,
+        employee: {
+          select: {
+            designation: { select: { name: true } },
+            department: { select: { name: true } }
+          }
+        }
+      },
+      orderBy: { firstName: 'asc' }
+    });
+
+    // Fetch all leads in this tenant
+    const leadsWhere: any = { tenantId };
+    if (timeframe && timeframe !== 'all' && Object.keys(dateFilter).length > 0) {
+      leadsWhere.createdAt = dateFilter;
+    }
+    const allLeads = await prisma.salesLead.findMany({
+      where: leadsWhere,
+      select: {
+        id: true,
+        title: true,
+        status: true,
+        assignedToId: true,
+        createdById: true,
+        budgetOffered: true,
+        createdAt: true,
+      }
+    });
+
+    // Fetch all activities in this tenant
+    const actWhere: any = { lead: { tenantId } };
+    if (timeframe && timeframe !== 'all' && Object.keys(dateFilter).length > 0) {
+      actWhere.date = dateFilter;
+    }
+    const allActivities = await prisma.salesActivity.findMany({
+      where: actWhere,
+      include: {
+        lead: {
+          select: {
+            id: true,
+            title: true,
+            clientName: true,
+            firmName: true,
+            status: true,
+            contact: { select: { phone: true } }
+          }
+        },
+        performedBy: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+          }
+        }
+      },
+      orderBy: { date: 'desc' }
+    });
+
+    // Fetch all quotations in this tenant
+    const quoteWhere: any = { lead: { tenantId } };
+    if (timeframe && timeframe !== 'all' && Object.keys(dateFilter).length > 0) {
+      quoteWhere.date = dateFilter;
+    }
+    const allQuotations = await prisma.quotation.findMany({
+      where: quoteWhere,
+      select: {
+        id: true,
+        status: true,
+        grandTotal: true,
+        createdById: true,
+        leadId: true,
+      }
+    });
+
+    // Per-rep performance scorecards
+    const repScorecards = teamUsers.map(u => {
+      const userLeads = allLeads.filter(l => l.assignedToId === u.id || l.createdById === u.id);
+      const wonLeads = userLeads.filter(l => l.status === 'WON');
+      const lostLeads = userLeads.filter(l => l.status === 'LOST');
+      const openLeads = userLeads.filter(l => l.status === 'OPEN');
+      const totalPipelineValue = userLeads.reduce((sum, l) => sum + (l.budgetOffered || 0), 0);
+      const closedDeals = wonLeads.length + lostLeads.length;
+      const conversionRate = closedDeals > 0 ? Math.round((wonLeads.length / closedDeals) * 100) : 0;
+
+      const userActivities = allActivities.filter(a => a.performedById === u.id);
+      const virtualMeetings = userActivities.filter(a => a.type === 'VIRTUAL_MEETING').length;
+      const physicalMeetings = userActivities.filter(a => a.type === 'PHYSICAL_MEETING').length;
+      const siteSurveys = userActivities.filter(a => a.type === 'SITE_SURVEY').length;
+      const calls = userActivities.filter(a => a.type === 'PHONE_CALL' || a.type === 'FOLLOW_UP_CALL').length;
+      const userQuotes = allQuotations.filter(q => q.createdById === u.id);
+
+      return {
+        user: {
+          id: u.id,
+          name: `${u.firstName} ${u.lastName}`,
+          email: u.email,
+          designation: u.employee?.designation?.name || 'Sales Representative',
+          department: u.employee?.department?.name || 'Sales',
+        },
+        leads: {
+          total: userLeads.length,
+          won: wonLeads.length,
+          lost: lostLeads.length,
+          open: openLeads.length,
+          totalValue: totalPipelineValue,
+          conversionRate,
+        },
+        meetings: {
+          total: virtualMeetings + physicalMeetings,
+          virtual: virtualMeetings,
+          physical: physicalMeetings,
+        },
+        siteSurveys,
+        calls,
+        quotationsCount: userQuotes.length,
+        quotationsValue: userQuotes.reduce((sum, q) => sum + (q.grandTotal || 0), 0),
+      };
+    });
+
+    // "Where Did They Go" - Chronological field visits & physical movement logs
+    const fieldVisits = allActivities
+      .filter(a => a.type === 'PHYSICAL_MEETING' || a.type === 'SITE_SURVEY' || (a.location && a.location.trim().length > 0))
+      .map(a => ({
+        id: a.id,
+        date: a.date,
+        type: a.type,
+        subject: a.subject,
+        description: a.description,
+        outcome: a.outcome,
+        location: a.location || 'Site Location Not Specified',
+        meetingLink: a.meetingLink || null,
+        leadId: a.leadId,
+        leadTitle: a.lead?.title || 'Lead Opportunity',
+        clientName: a.lead?.clientName || 'Valued Client',
+        firmName: a.lead?.firmName || '',
+        phone: a.lead?.contact?.phone || '',
+        rep: {
+          id: a.performedById,
+          name: a.performedBy ? `${a.performedBy.firstName} ${a.performedBy.lastName}` : 'Sales Rep',
+          email: a.performedBy?.email || '',
+        }
+      }));
+
+    return {
+      repScorecards,
+      fieldVisits,
+      totals: {
+        totalReps: teamUsers.length,
+        totalLeads: allLeads.length,
+        totalPhysicalMeetings: allActivities.filter(a => a.type === 'PHYSICAL_MEETING').length,
+        totalVirtualMeetings: allActivities.filter(a => a.type === 'VIRTUAL_MEETING').length,
+        totalSiteSurveys: allActivities.filter(a => a.type === 'SITE_SURVEY').length,
+      }
+    };
+  }
+
+  // -----------------------------------------------------
+  // Lead Notes
+  // -----------------------------------------------------
+  async createLeadNote(leadId: string, note: string, userId: string, tenantId: string) {
+    const lead = await prisma.salesLead.findFirst({
+      where: { id: leadId, tenantId },
+      select: { id: true, assignedToId: true, createdById: true }
+    });
+    if (!lead) {
+      throw new Error('Lead not found in this tenant');
+    }
+
+    return prisma.salesActivity.create({
+      data: {
+        leadId,
+        performedById: userId,
+        type: 'SYSTEM_NOTE',
+        subject: 'Internal Note',
+        description: note,
+        outcome: 'NEUTRAL',
+        date: new Date(),
+      },
+      include: {
+        performedBy: {
+          select: { id: true, firstName: true, lastName: true, email: true }
+        }
+      }
+    });
+  }
+
 
   // -----------------------------------------------------
   // Sales Team Management (grant/revoke portal user access)
