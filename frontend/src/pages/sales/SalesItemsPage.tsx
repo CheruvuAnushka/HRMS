@@ -7,7 +7,6 @@ import {
   Trash2, 
   X, 
   AlertCircle,
-  Tag,
   Percent,
   FolderTree,
   ChevronRight

@@ -76,7 +76,7 @@ export default function QuotationsPage() {
       {quotations.length > 0 && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
           {[
-            { label: 'Total', value: quotations.length, sub: 'quotations', color: 'bg-blue-100 text-blue-600' },
+            { label: 'Total', value: quotations.length, sub: `₹${(totalValue / 100000).toFixed(1)}L`, color: 'bg-blue-100 text-blue-600' },
             { label: 'Accepted', value: quotations.filter(q => q.status === 'ACCEPTED').length, sub: `₹${(acceptedValue / 100000).toFixed(1)}L`, color: 'bg-green-100 text-green-600' },
             { label: 'Pending', value: quotations.filter(q => ['DRAFT', 'SENT', 'VIEWED'].includes(q.status)).length, sub: 'awaiting response', color: 'bg-yellow-100 text-yellow-600' },
             { label: 'Rejected', value: quotations.filter(q => q.status === 'REJECTED').length, sub: 'not accepted', color: 'bg-red-100 text-red-600' },

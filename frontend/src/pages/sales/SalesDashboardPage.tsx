@@ -9,11 +9,7 @@ import {
   Plus, 
   ChevronRight, 
   Clock, 
-  CheckCircle2, 
   TrendingUp, 
-  IndianRupee, 
-  Video,
-  PhoneCall,
   UserCheck
 } from 'lucide-react';
 import { useNavigate, Link } from 'react-router-dom';

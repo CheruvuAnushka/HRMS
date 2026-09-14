@@ -4,7 +4,7 @@ import {
   ArrowLeft, Phone, Mail, MapPin, Zap, IndianRupee,
   Plus, CheckCircle, PhoneCall, Video, Users, Mail as MailIcon,
   ClipboardList, Clock, Edit, FileText, TrendingUp, Tag,
-  ThumbsUp, ThumbsDown, Minus, Bell, UserCheck, ExternalLink, Link2
+  ThumbsUp, ThumbsDown, Minus, Bell, UserCheck, ExternalLink, Link2, X
 } from 'lucide-react';
 import api from '../../services/api';
 import Modal from '../../components/ui/Modal';

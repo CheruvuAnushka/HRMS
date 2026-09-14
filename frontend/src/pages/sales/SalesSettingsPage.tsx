@@ -43,7 +43,6 @@ type SettingsTab = 'access' | 'categories' | 'pipeline' | 'general';
 
 export default function SalesSettingsPage() {
   const [activeTab, setActiveTab] = useState<SettingsTab>('access');
-  const [config, setConfig] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
@@ -79,7 +78,6 @@ export default function SalesSettingsPage() {
     try {
       const res = await api.get('/sales/config');
       const data = res.data;
-      setConfig(data);
       setGeneralForm({
         quotationPrefix: data.quotationPrefix || 'QTN',
         nextQuotationNumber: data.nextQuotationNumber || 1,
