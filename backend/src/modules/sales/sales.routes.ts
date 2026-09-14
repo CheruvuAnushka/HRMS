@@ -89,11 +89,91 @@ router.put('/contacts/:id', async (req: any, res) => {
 });
 
 // -----------------------------------------------------
+// Dashboard & Stats
+// -----------------------------------------------------
+router.get('/dashboard/stats', async (req: any, res) => {
+  try {
+    const stats = await salesService.getDashboardStats(req.user.tenantId);
+    res.json(stats);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to fetch dashboard stats', error: error.message });
+  }
+});
+
+// -----------------------------------------------------
+// Sales Team Access & Users (Settings)
+// -----------------------------------------------------
+router.get('/team/users', async (req: any, res) => {
+  try {
+    const teamUsers = await salesService.getSalesTeamUsers(req.user.tenantId);
+    const allUsers = await salesService.getAllPortalUsers(req.user.tenantId);
+    res.json({ teamUsers, allUsers });
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to fetch sales team users', error: error.message });
+  }
+});
+
+router.put('/team/users/:userId', async (req: any, res) => {
+  try {
+    const { grant } = req.body;
+    const result = await salesService.toggleSalesUserAccess(req.params.userId, req.user.tenantId, Boolean(grant));
+    res.json(result);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to toggle sales access', error: error.message });
+  }
+});
+
+// -----------------------------------------------------
+// Products Catalog
+// -----------------------------------------------------
+router.get('/products', async (req: any, res) => {
+  try {
+    const products = await salesService.getProducts(req.user.tenantId);
+    res.json(products);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to fetch products', error: error.message });
+  }
+});
+
+router.post('/products', async (req: any, res) => {
+  try {
+    const product = await salesService.createProduct(req.user.tenantId, req.body);
+    res.status(201).json(product);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to create product', error: error.message });
+  }
+});
+
+router.put('/products/:id', async (req: any, res) => {
+  try {
+    const product = await salesService.updateProduct(req.params.id, req.user.tenantId, req.body);
+    res.json(product);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to update product', error: error.message });
+  }
+});
+
+router.delete('/products/:id', async (req: any, res) => {
+  try {
+    await salesService.deleteProduct(req.params.id, req.user.tenantId);
+    res.status(204).send();
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to delete product', error: error.message });
+  }
+});
+
+// -----------------------------------------------------
 // Leads
 // -----------------------------------------------------
 router.get('/leads', async (req: any, res) => {
   try {
-    const leads = await salesService.getLeads(req.user.tenantId);
+    const { status, stageId, assignedToId, priority } = req.query;
+    const leads = await salesService.getLeads(req.user.tenantId, {
+      status: status as string,
+      stageId: stageId as string,
+      assignedToId: assignedToId as string,
+      priority: priority as string,
+    });
     res.json(leads);
   } catch (error) {
     res.status(500).json({ message: 'Failed to fetch leads' });
@@ -125,6 +205,16 @@ router.put('/leads/:id', async (req: any, res) => {
     res.json(lead);
   } catch (error) {
     res.status(500).json({ message: 'Failed to update lead' });
+  }
+});
+
+router.put('/leads/:id/assign', async (req: any, res) => {
+  try {
+    const { assignedToId } = req.body;
+    const lead = await salesService.assignLead(req.params.id, req.user.tenantId, assignedToId || null, req.user.userId);
+    res.json(lead);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to assign lead', error: error.message });
   }
 });
 
@@ -227,3 +317,4 @@ router.put('/quotations/:id/status', async (req: any, res) => {
 });
 
 export default router;
+

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Search, Target, Calendar, DollarSign, User as UserIcon, ChevronRight } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
 import Modal from '../../components/ui/Modal';
 
@@ -27,10 +27,19 @@ export default function LeadsPage() {
   const [config, setConfig] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
+  const [searchParams] = useSearchParams();
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState(searchParams.get('status') || '');
+  const [priorityFilter, setPriorityFilter] = useState(searchParams.get('priority') || '');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    const s = searchParams.get('status');
+    const p = searchParams.get('priority');
+    if (s !== null) setStatusFilter(s);
+    if (p !== null) setPriorityFilter(p);
+  }, [searchParams]);
 
   const [formData, setFormData] = useState({
     title: '',
@@ -91,7 +100,8 @@ export default function LeadsPage() {
     const matchesSearch = l.title.toLowerCase().includes(search.toLowerCase()) ||
       (l.contact?.firstName && `${l.contact.firstName} ${l.contact.lastName}`.toLowerCase().includes(search.toLowerCase()));
     const matchesStatus = !statusFilter || l.status === statusFilter;
-    return matchesSearch && matchesStatus;
+    const matchesPriority = !priorityFilter || l.priority === priorityFilter;
+    return matchesSearch && matchesStatus && matchesPriority;
   });
 
   const handleStatusChange = async (leadId: string, newStatus: string) => {
@@ -107,18 +117,17 @@ export default function LeadsPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-2 border-b border-slate-200">
         <div>
-          <h1 className="text-2xl font-bold text-text-primary">Leads & Opportunities</h1>
-          <p className="text-sm text-text-muted mt-0.5">{leads.length} total leads</p>
+          <h1 className="text-xl font-bold text-slate-900 tracking-tight">Leads & Opportunities</h1>
         </div>
         <button
           onClick={() => { setShowModal(true); setError(''); }}
-          className="flex items-center gap-2 px-4 py-2.5 bg-primary-600 text-white rounded-lg hover:bg-primary-700 font-medium text-sm transition-colors shadow-sm"
+          className="flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-900 text-white rounded-lg hover:bg-slate-800 font-semibold text-xs transition-colors shadow-xs"
         >
-          <Plus className="w-4 h-4" />
+          <Plus className="w-3.5 h-3.5" />
           New Lead
         </button>
       </div>

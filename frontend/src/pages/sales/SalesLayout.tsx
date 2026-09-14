@@ -5,7 +5,8 @@ import {
   Target, 
   FileText, 
   Settings,
-  Activity
+  Activity,
+  Package
 } from 'lucide-react';
 
 const salesNavItems = [
@@ -14,6 +15,7 @@ const salesNavItems = [
   { path: '/sales/contacts', label: 'Contacts', icon: Users },
   { path: '/sales/activities', label: 'Activities', icon: Activity },
   { path: '/sales/quotations', label: 'Quotations', icon: FileText },
+  { path: '/sales/items', label: 'Items Catalog', icon: Package },
   { path: '/sales/settings', label: 'Settings', icon: Settings },
 ];
 

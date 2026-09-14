@@ -53,6 +53,7 @@ const LeadDetailPage = lazy(() => import('./pages/sales/LeadDetailPage'));
 const ContactsPage = lazy(() => import('./pages/sales/ContactsPage'));
 const QuotationsPage = lazy(() => import('./pages/sales/QuotationsPage'));
 const QuotationDetailPage = lazy(() => import('./pages/sales/QuotationDetailPage'));
+const SalesItemsPage = lazy(() => import('./pages/sales/SalesItemsPage'));
 const SalesSettingsPage = lazy(() => import('./pages/sales/SalesSettingsPage'));
 
 const queryClient = new QueryClient({
@@ -242,6 +243,7 @@ export default function App() {
                   <Route path="activities" element={<LeadsPage />} />
                   <Route path="quotations" element={<QuotationsPage />} />
                   <Route path="quotations/:id" element={<QuotationDetailPage />} />
+                  <Route path="items" element={<SalesItemsPage />} />
                   <Route path="settings" element={<SalesSettingsPage />} />
                 </Route>
 

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Search, FileText, Eye, CheckCircle, XCircle, Clock, Send, IndianRupee } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
 
 const INPUT_CLS = 'block w-full bg-surface border border-border rounded-lg px-3 py-2.5 text-sm text-text-primary placeholder-text-muted focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors';
@@ -16,10 +16,16 @@ const STATUS_CONFIG: Record<string, { label: string; cls: string; icon: any }> =
 };
 
 export default function QuotationsPage() {
+  const [searchParams] = useSearchParams();
   const [quotations, setQuotations] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState(searchParams.get('status') || '');
+
+  useEffect(() => {
+    const s = searchParams.get('status');
+    if (s !== null) setStatusFilter(s);
+  }, [searchParams]);
 
   useEffect(() => { fetchQuotations(); }, []);
 
@@ -59,11 +65,10 @@ export default function QuotationsPage() {
   const acceptedValue = quotations.filter(q => q.status === 'ACCEPTED').reduce((sum, q) => sum + (q.grandTotal || 0), 0);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div className="space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-2 border-b border-slate-200">
         <div>
-          <h1 className="text-2xl font-bold text-text-primary">Quotations</h1>
-          <p className="text-sm text-text-muted mt-0.5">{quotations.length} quotations · ₹{(totalValue / 100000).toFixed(1)}L total pipeline</p>
+          <h1 className="text-xl font-bold text-slate-900 tracking-tight">Quotations & Proposals</h1>
         </div>
       </div>
 

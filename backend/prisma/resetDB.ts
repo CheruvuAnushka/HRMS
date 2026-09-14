@@ -13,6 +13,7 @@ async function resetDB() {
         r RECORD;
       BEGIN
         FOR r IN (SELECT tablename FROM pg_tables WHERE schemaname = current_schema() AND tablename != '_prisma_migrations') LOOP
+          EXECUTE 'ALTER TABLE ' || quote_ident(r.tablename) || ' DISABLE ROW LEVEL SECURITY';
           EXECUTE 'TRUNCATE TABLE ' || quote_ident(r.tablename) || ' CASCADE';
         END LOOP;
       END $$;
@@ -122,7 +123,8 @@ async function resetDB() {
         email: 'admin@shreekalyansolar.com',
         passwordHash: pwHash,
         firstName: 'Super',
-        lastName: 'Admin'
+        lastName: 'Admin',
+        isSalesUser: true
       }
     });
 

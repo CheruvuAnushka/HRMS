@@ -1,25 +1,59 @@
 import { useState, useEffect } from 'react';
-import { Settings, Plus, Trash2, Save, CheckCircle, AlertCircle } from 'lucide-react';
+import { 
+  Settings, 
+  Plus, 
+  Trash2, 
+  Save, 
+  CheckCircle, 
+  AlertCircle, 
+  Shield, 
+  Search, 
+  UserCheck, 
+  FolderTree, 
+  Tag, 
+  X, 
+  ChevronRight,
+  GitMerge,
+  Building
+} from 'lucide-react';
 import api from '../../services/api';
+import Modal from '../../components/ui/Modal';
 
-const INPUT_CLS = 'block w-full bg-surface border border-border rounded-lg px-3 py-2.5 text-sm text-text-primary placeholder-text-muted focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors';
-const LABEL_CLS = 'block text-sm font-medium text-text-secondary mb-1';
+const INPUT_CLS = 'block w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 transition-colors';
+const LABEL_CLS = 'block text-xs font-medium text-slate-700 mb-1';
 
 const DEFAULT_STAGES = [
-  { name: 'New Enquiry', colorCode: '#6366f1' },
-  { name: 'Site Survey', colorCode: '#f59e0b' },
-  { name: 'Proposal Sent', colorCode: '#3b82f6' },
-  { name: 'Negotiation', colorCode: '#8b5cf6' },
-  { name: 'Won', colorCode: '#22c55e' },
-  { name: 'Lost', colorCode: '#ef4444' },
+  { name: 'New Enquiry', colorCode: '#4f46e5' },
+  { name: 'Site Survey', colorCode: '#d97706' },
+  { name: 'Proposal Sent', colorCode: '#2563eb' },
+  { name: 'Negotiation', colorCode: '#7c3aed' },
+  { name: 'Won', colorCode: '#16a34a' },
+  { name: 'Lost', colorCode: '#dc2626' },
 ];
 
+const DEFAULT_ITEM_CATEGORIES = [
+  { id: 'cat-1', name: 'Solar Panels', subCategories: ['Mono PERC', 'Bifacial', 'Polycrystalline', 'Thin Film', 'N-Type TOPCon'] },
+  { id: 'cat-2', name: 'Inverters', subCategories: ['On-Grid String Inverter', 'Hybrid Inverter', 'Off-Grid Inverter', 'Micro Inverter'] },
+  { id: 'cat-3', name: 'Structures & Mounting', subCategories: ['Rooftop Structure', 'Ground Mount Structure', 'Elevated Structure', 'Tin Shade Structure'] },
+  { id: 'cat-4', name: 'Cables & Balance of System', subCategories: ['DC Cables', 'AC Cables', 'Earthing Kit', 'Lightning Arrester', 'Distribution Box (AJB/ACDB)'] },
+  { id: 'cat-5', name: 'Services & Installation', subCategories: ['Installation & Commissioning', 'Site Survey & Design', 'Net Metering Liaisoning', 'O&M Maintenance'] }
+];
+
+type SettingsTab = 'access' | 'categories' | 'pipeline' | 'general';
+
 export default function SalesSettingsPage() {
+  const [activeTab, setActiveTab] = useState<SettingsTab>('access');
   const [config, setConfig] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
 
+  // User Access State
+  const [allUsers, setAllUsers] = useState<any[]>([]);
+  const [userSearch, setUserSearch] = useState('');
+  const [togglingUserId, setTogglingUserId] = useState<string | null>(null);
+
+  // General Config State
   const [generalForm, setGeneralForm] = useState({
     quotationPrefix: 'QTN',
     nextQuotationNumber: 1,
@@ -27,9 +61,19 @@ export default function SalesSettingsPage() {
     gstin: '',
   });
 
+  // Pipeline Stages State
   const [stages, setStages] = useState<{ id?: string; name: string; colorCode: string; order?: number }[]>([]);
 
-  useEffect(() => { fetchConfig(); }, []);
+  // Item Categories State
+  const [itemCategories, setItemCategories] = useState<{ id: string; name: string; subCategories: string[] }[]>([]);
+  const [newSubInputs, setNewSubInputs] = useState<Record<string, string>>({});
+  const [showAddCategoryModal, setShowAddCategoryModal] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
+
+  useEffect(() => { 
+    fetchConfig(); 
+    fetchTeamUsers();
+  }, []);
 
   const fetchConfig = async () => {
     try {
@@ -42,10 +86,17 @@ export default function SalesSettingsPage() {
         companyName: data.companyName || '',
         gstin: data.gstin || '',
       });
+
       if (data.pipelineStages && data.pipelineStages.length > 0) {
         setStages(data.pipelineStages);
       } else {
         setStages(DEFAULT_STAGES.map((s, i) => ({ ...s, order: i })));
+      }
+
+      if (Array.isArray(data.itemCategories) && data.itemCategories.length > 0) {
+        setItemCategories(data.itemCategories);
+      } else {
+        setItemCategories(DEFAULT_ITEM_CATEGORIES);
       }
     } catch (err) {
       console.error('Error fetching config:', err);
@@ -54,12 +105,34 @@ export default function SalesSettingsPage() {
     }
   };
 
-  const showToast = (type: 'success' | 'error', msg: string) => {
-    setToast({ type, msg });
-    setTimeout(() => setToast(null), 3500);
+  const fetchTeamUsers = async () => {
+    try {
+      const res = await api.get('/sales/team/users');
+      setAllUsers(res.data.allUsers || []);
+    } catch (err) {
+      console.error('Error fetching team users:', err);
+    }
   };
 
-  const handleSave = async () => {
+  const handleToggleAccess = async (userId: string, currentAccess: boolean) => {
+    try {
+      setTogglingUserId(userId);
+      const res = await api.put(`/sales/team/users/${userId}`, { grant: !currentAccess });
+      setAllUsers(prev => prev.map(u => u.id === userId ? { ...u, isSalesUser: res.data.isSalesUser } : u));
+      showToast('success', `${res.data.firstName} ${res.data.lastName}'s access updated.`);
+    } catch (err: any) {
+      showToast('error', 'Failed to update access.');
+    } finally {
+      setTogglingUserId(null);
+    }
+  };
+
+  const showToast = (type: 'success' | 'error', msg: string) => {
+    setToast({ type, msg });
+    setTimeout(() => setToast(null), 3000);
+  };
+
+  const handleSaveAll = async () => {
     setSaving(true);
     try {
       await api.put('/sales/config', {
@@ -68,8 +141,9 @@ export default function SalesSettingsPage() {
         companyName: generalForm.companyName,
         gstin: generalForm.gstin,
         pipelineStages: stages.map((s, i) => ({ ...s, order: i })),
+        itemCategories: itemCategories,
       });
-      showToast('success', 'Settings saved successfully!');
+      showToast('success', 'Settings saved successfully');
       fetchConfig();
     } catch (err: any) {
       showToast('error', err?.response?.data?.message || 'Failed to save settings.');
@@ -78,154 +152,487 @@ export default function SalesSettingsPage() {
     }
   };
 
-  const addStage = () => setStages(prev => [...prev, { name: '', colorCode: '#6366f1' }]);
-
+  // Pipeline Stage Helpers
+  const addStage = () => setStages(prev => [...prev, { name: '', colorCode: '#4f46e5' }]);
   const removeStage = (index: number) => setStages(prev => prev.filter((_, i) => i !== index));
-
   const updateStage = (index: number, field: string, value: string) =>
     setStages(prev => prev.map((s, i) => i === index ? { ...s, [field]: value } : s));
 
+  // Category Helpers
+  const handleAddCategorySubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCategoryName.trim()) return;
+    const newId = `cat-${Date.now()}`;
+    setItemCategories(prev => [...prev, { id: newId, name: newCategoryName.trim(), subCategories: [] }]);
+    setNewCategoryName('');
+    setShowAddCategoryModal(false);
+  };
+
+  const updateCategoryName = (id: string, name: string) => {
+    setItemCategories(prev => prev.map(c => c.id === id ? { ...c, name } : c));
+  };
+
+  const removeCategory = (id: string) => {
+    if (!confirm('Delete this category?')) return;
+    setItemCategories(prev => prev.filter(c => c.id !== id));
+  };
+
+  const addSubCategory = (catId: string) => {
+    const val = (newSubInputs[catId] || '').trim();
+    if (!val) return;
+    setItemCategories(prev => prev.map(c => {
+      if (c.id === catId) {
+        if (c.subCategories.includes(val)) return c;
+        return { ...c, subCategories: [...c.subCategories, val] };
+      }
+      return c;
+    }));
+    setNewSubInputs(prev => ({ ...prev, [catId]: '' }));
+  };
+
+  const removeSubCategory = (catId: string, subName: string) => {
+    setItemCategories(prev => prev.map(c => {
+      if (c.id === catId) {
+        return { ...c, subCategories: c.subCategories.filter(s => s !== subName) };
+      }
+      return c;
+    }));
+  };
+
+  const filteredUsers = allUsers.filter(u => {
+    const q = userSearch.toLowerCase();
+    const name = `${u.firstName} ${u.lastName}`.toLowerCase();
+    return name.includes(q) || u.email.toLowerCase().includes(q);
+  });
+
+  const activeSalesUserCount = allUsers.filter(u => u.isSalesUser).length;
+
   if (loading) {
     return (
-      <div className="p-12 text-center text-text-muted">Loading settings...</div>
+      <div className="p-8 text-center text-xs text-slate-500 font-medium">Loading settings...</div>
     );
   }
 
   return (
-    <div className="space-y-6 max-w-3xl">
-      {/* Toast */}
+    <div className="space-y-4">
+      {/* Toast Notification */}
       {toast && (
-        <div className={`fixed top-6 right-6 z-50 flex items-center gap-3 px-4 py-3 rounded-xl shadow-lg text-white text-sm font-medium
-          ${toast.type === 'success' ? 'bg-green-600' : 'bg-red-600'}`}>
-          {toast.type === 'success' ? <CheckCircle className="w-5 h-5" /> : <AlertCircle className="w-5 h-5" />}
+        <div className={`fixed top-4 right-4 z-50 flex items-center gap-2 px-3.5 py-2 rounded-lg shadow-md text-white text-xs font-semibold animate-in fade-in duration-150 ${
+          toast.type === 'success' ? 'bg-emerald-600' : 'bg-rose-600'
+        }`}>
+          {toast.type === 'success' ? <CheckCircle className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
           {toast.msg}
         </div>
       )}
 
-      {/* Header */}
-      <div className="flex items-center justify-between">
+      {/* Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-200">
         <div>
-          <h1 className="text-2xl font-bold text-text-primary">Sales Settings</h1>
-          <p className="text-sm text-text-muted mt-0.5">Configure your sales pipeline, quotation format, and company details.</p>
+          <h1 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
+            <Settings className="w-5 h-5 text-slate-700" />
+            Sales Settings
+          </h1>
         </div>
-        <button onClick={handleSave} disabled={saving}
-          className="flex items-center gap-2 px-4 py-2.5 bg-primary-600 text-white rounded-lg hover:bg-primary-700 font-medium text-sm transition-colors shadow-sm disabled:opacity-60">
-          <Save className="w-4 h-4" />
-          {saving ? 'Saving...' : 'Save Changes'}
+        <button 
+          onClick={handleSaveAll} 
+          disabled={saving}
+          className="inline-flex items-center justify-center px-3.5 py-1.5 bg-slate-900 text-white rounded-lg hover:bg-slate-800 font-semibold text-xs transition-colors shadow-xs disabled:opacity-60 gap-1.5"
+        >
+          <Save className="w-3.5 h-3.5" />
+          {saving ? 'Saving...' : 'Save Settings'}
         </button>
       </div>
 
-      {/* Setup Guide Banner */}
-      {(!config?.pipelineStages || config.pipelineStages.length === 0) && (
-        <div className="bg-primary-50 border border-primary-200 rounded-xl p-5">
-          <div className="flex items-start gap-3">
-            <Settings className="w-5 h-5 text-primary-600 flex-shrink-0 mt-0.5" />
-            <div>
-              <p className="text-sm font-semibold text-primary-800">👋 Welcome! Complete your setup first</p>
-              <p className="text-sm text-primary-700 mt-1">
-                Configure your <strong>Pipeline Stages</strong> below — these define the journey a lead takes from enquiry to close (e.g. "New Enquiry → Site Survey → Won"). We've pre-filled some defaults for you.
-              </p>
+      {/* Tabbed Navigation Bar */}
+      <div className="bg-slate-100/80 rounded-lg p-1 flex items-center gap-1 border border-slate-200 overflow-x-auto">
+        <button
+          onClick={() => setActiveTab('access')}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all whitespace-nowrap ${
+            activeTab === 'access'
+              ? 'bg-white text-slate-900 shadow-xs border border-slate-200/60'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+          }`}
+        >
+          <Shield className="w-3.5 h-3.5 text-indigo-600" />
+          Team Access
+          <span className="px-1.5 py-0.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-md text-[10px] font-bold ml-1">
+            {activeSalesUserCount} Active
+          </span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('categories')}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all whitespace-nowrap ${
+            activeTab === 'categories'
+              ? 'bg-white text-slate-900 shadow-xs border border-slate-200/60'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+          }`}
+        >
+          <FolderTree className="w-3.5 h-3.5 text-purple-600" />
+          Item Categories
+          <span className="px-1.5 py-0.5 bg-purple-50 text-purple-700 border border-purple-200 rounded-md text-[10px] font-bold ml-1">
+            {itemCategories.length}
+          </span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('pipeline')}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all whitespace-nowrap ${
+            activeTab === 'pipeline'
+              ? 'bg-white text-slate-900 shadow-xs border border-slate-200/60'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+          }`}
+        >
+          <GitMerge className="w-3.5 h-3.5 text-blue-600" />
+          Pipeline Stages
+          <span className="px-1.5 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-md text-[10px] font-bold ml-1">
+            {stages.length}
+          </span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('general')}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all whitespace-nowrap ${
+            activeTab === 'general'
+              ? 'bg-white text-slate-900 shadow-xs border border-slate-200/60'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+          }`}
+        >
+          <Building className="w-3.5 h-3.5 text-emerald-600" />
+          Quotation Defaults
+        </button>
+      </div>
+
+      {/* ─── TAB 1: Sales Team Access ─── */}
+      {activeTab === 'access' && (
+        <div className="bg-white rounded-lg border border-slate-200 shadow-xs overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+              <Shield className="w-4 h-4 text-indigo-600" />
+              Sales CRM Access Control
+            </h2>
+            <div className="relative w-full sm:w-64">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Search user..."
+                value={userSearch}
+                onChange={(e) => setUserSearch(e.target.value)}
+                className="w-full pl-8 pr-3 py-1.5 border border-slate-300 rounded-md text-xs text-slate-900 focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 bg-white"
+              />
+            </div>
+          </div>
+
+          <div className="p-4">
+            <div className="divide-y divide-slate-100 max-h-[460px] overflow-y-auto pr-1">
+              {filteredUsers.length === 0 ? (
+                <div className="py-8 text-center text-xs text-slate-400 font-medium">No matching users found.</div>
+              ) : (
+                filteredUsers.map((user) => (
+                  <div key={user.id} className="py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50/80 px-2 rounded-md transition-colors">
+                    <div className="flex items-center gap-2.5">
+                      <div className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs ${
+                        user.isSalesUser ? 'bg-indigo-100 text-indigo-800 border border-indigo-200' : 'bg-slate-100 text-slate-600 border border-slate-200'
+                      }`}>
+                        {user.firstName?.[0]}{user.lastName?.[0]}
+                      </div>
+                      <div>
+                        <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                          {user.firstName} {user.lastName}
+                          {user.isSalesUser && (
+                            <span className="px-1.5 py-0.2 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded text-[10px] font-bold">
+                              Granted
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-500 font-medium">
+                          {user.email} &bull; {typeof user.employee?.designation === 'object' ? user.employee?.designation?.name : (user.employee?.designation || 'Portal User')}
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      onClick={() => handleToggleAccess(user.id, Boolean(user.isSalesUser))}
+                      disabled={togglingUserId === user.id}
+                      className={`px-3 py-1 rounded-md text-xs font-semibold border transition-all flex items-center gap-1 ${
+                        user.isSalesUser
+                          ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                          : 'bg-slate-900 text-white border-slate-900 hover:bg-slate-800 shadow-xs'
+                      }`}
+                    >
+                      {togglingUserId === user.id ? (
+                        <div className="w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                      ) : user.isSalesUser ? (
+                        'Revoke'
+                      ) : (
+                        <>
+                          <UserCheck className="w-3 h-3" />
+                          Grant Access
+                        </>
+                      )}
+                    </button>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>
       )}
 
-      {/* General Settings */}
-      <div className="bg-surface-card rounded-xl border border-border shadow-sm">
-        <div className="px-6 py-4 border-b border-border">
-          <h2 className="text-base font-semibold text-text-primary">General Settings</h2>
-          <p className="text-sm text-text-muted mt-0.5">Quotation numbering and company details for PDF generation</p>
-        </div>
-        <div className="p-6 grid grid-cols-1 sm:grid-cols-2 gap-5">
-          <div>
-            <label className={LABEL_CLS}>Quotation Prefix</label>
-            <input type="text" value={generalForm.quotationPrefix}
-              onChange={e => setGeneralForm({ ...generalForm, quotationPrefix: e.target.value })}
-              placeholder="e.g. SKS-QTN"
-              className={INPUT_CLS} />
-            <p className="text-xs text-text-muted mt-1">Quotations will be numbered like: <strong>{generalForm.quotationPrefix}-{String(generalForm.nextQuotationNumber).padStart(3, '0')}</strong></p>
+      {/* ─── TAB 2: Item Categories & Sub-Categories ─── */}
+      {activeTab === 'categories' && (
+        <div className="bg-white rounded-lg border border-slate-200 shadow-xs overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/50 flex items-center justify-between">
+            <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+              <FolderTree className="w-4 h-4 text-purple-600" />
+              Item Categories & Sub-Categories
+            </h2>
+            <button
+              onClick={() => setShowAddCategoryModal(true)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 bg-purple-600 text-white rounded-md text-xs font-semibold hover:bg-purple-700 transition-colors shadow-xs"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Category
+            </button>
           </div>
-          <div>
-            <label className={LABEL_CLS}>Next Quotation Number</label>
-            <input type="number" min="1" value={generalForm.nextQuotationNumber}
-              onChange={e => setGeneralForm({ ...generalForm, nextQuotationNumber: parseInt(e.target.value) })}
-              className={INPUT_CLS} />
-          </div>
-          <div>
-            <label className={LABEL_CLS}>Company Name (for Quotation)</label>
-            <input type="text" value={generalForm.companyName}
-              onChange={e => setGeneralForm({ ...generalForm, companyName: e.target.value })}
-              placeholder="SK Solar Energy Pvt Ltd"
-              className={INPUT_CLS} />
-          </div>
-          <div>
-            <label className={LABEL_CLS}>GST Number</label>
-            <input type="text" value={generalForm.gstin}
-              onChange={e => setGeneralForm({ ...generalForm, gstin: e.target.value })}
-              placeholder="22AAAAA0000A1Z5"
-              className={INPUT_CLS} />
-          </div>
-        </div>
-      </div>
 
-      {/* Pipeline Stages */}
-      <div className="bg-surface-card rounded-xl border border-border shadow-sm">
-        <div className="px-6 py-4 border-b border-border flex items-center justify-between">
-          <div>
-            <h2 className="text-base font-semibold text-text-primary">Pipeline Stages</h2>
-            <p className="text-sm text-text-muted mt-0.5">Define the stages a lead moves through. Drag to reorder (coming soon).</p>
-          </div>
-          <button onClick={addStage}
-            className="flex items-center gap-1.5 text-sm text-primary-600 hover:text-primary-700 font-medium">
-            <Plus className="w-4 h-4" />
-            Add Stage
-          </button>
-        </div>
-        <div className="p-6 space-y-3">
-          {stages.map((stage, index) => (
-            <div key={index} className="flex items-center gap-3">
-              <div className="flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold text-white"
-                style={{ backgroundColor: stage.colorCode }}>
-                {index + 1}
+          <div className="p-4 space-y-3">
+            {itemCategories.map((cat) => (
+              <div key={cat.id} className="p-3 bg-slate-50/70 border border-slate-200 rounded-lg space-y-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 flex-1">
+                    <span className="p-1 bg-purple-100 text-purple-700 rounded border border-purple-200 shrink-0">
+                      <FolderTree className="w-3.5 h-3.5" />
+                    </span>
+                    <input
+                      type="text"
+                      value={cat.name}
+                      onChange={(e) => updateCategoryName(cat.id, e.target.value)}
+                      placeholder="Category Name"
+                      className="font-bold text-slate-900 bg-white border border-slate-300 rounded-md px-2.5 py-1 text-xs w-full max-w-sm focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500"
+                    />
+                  </div>
+                  <button
+                    onClick={() => removeCategory(cat.id)}
+                    className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors"
+                    title="Delete Category"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {/* Sub Categories List */}
+                <div className="pl-6 space-y-1.5">
+                  <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
+                    <ChevronRight className="w-3 h-3 text-slate-400" />
+                    Sub-Categories ({cat.subCategories.length})
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5 items-center">
+                    {cat.subCategories.map((sub) => (
+                      <span
+                        key={sub}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 bg-white text-slate-800 border border-slate-300 rounded text-xs font-medium"
+                      >
+                        <Tag className="w-3 h-3 text-purple-600" />
+                        {sub}
+                        <button
+                          type="button"
+                          onClick={() => removeSubCategory(cat.id, sub)}
+                          className="text-slate-400 hover:text-rose-600 p-0.5 rounded"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+
+                  {/* Add Sub Category Inline */}
+                  <div className="flex items-center gap-1.5 pt-1 max-w-sm">
+                    <input
+                      type="text"
+                      placeholder="New sub-category..."
+                      value={newSubInputs[cat.id] || ''}
+                      onChange={(e) => setNewSubInputs({ ...newSubInputs, [cat.id]: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          addSubCategory(cat.id);
+                        }
+                      }}
+                      className="flex-1 px-2.5 py-1 border border-slate-300 rounded-md text-xs bg-white text-slate-900 focus:ring-2 focus:ring-purple-500/20"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => addSubCategory(cat.id)}
+                      className="px-2.5 py-1 bg-slate-900 text-white rounded-md text-xs font-semibold hover:bg-slate-800 transition-colors shrink-0"
+                    >
+                      + Add
+                    </button>
+                  </div>
+                </div>
               </div>
+            ))}
+
+            {itemCategories.length === 0 && (
+              <div className="py-8 text-center text-xs text-slate-400 font-medium">
+                No categories defined. Click "+ Add Category" above to create one.
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ─── TAB 3: Pipeline Stages ─── */}
+      {activeTab === 'pipeline' && (
+        <div className="bg-white rounded-lg border border-slate-200 shadow-xs overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/50 flex items-center justify-between">
+            <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+              <GitMerge className="w-4 h-4 text-blue-600" />
+              Pipeline Deal Stages
+            </h2>
+            <button
+              onClick={addStage}
+              className="inline-flex items-center gap-1 px-3 py-1.5 bg-blue-600 text-white rounded-md text-xs font-semibold hover:bg-blue-700 transition-colors shadow-xs"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Stage
+            </button>
+          </div>
+
+          <div className="p-4 space-y-3">
+            {/* Visual Stage Progress Preview */}
+            <div className="bg-slate-50/80 p-3 rounded-lg border border-slate-200 mb-4">
+              <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2">Pipeline Preview</p>
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                {stages.map((stg, i) => (
+                  <div key={i} className="flex items-center gap-1.5 shrink-0">
+                    <span 
+                      className="px-2.5 py-0.5 text-xs font-bold text-white rounded flex items-center gap-1 shadow-2xs"
+                      style={{ backgroundColor: stg.colorCode || '#4f46e5' }}
+                    >
+                      <span>{i + 1}.</span> {stg.name || 'Unnamed'}
+                    </span>
+                    {i < stages.length - 1 && <ChevronRight className="w-3.5 h-3.5 text-slate-400" />}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Stage List inputs */}
+            <div className="space-y-2">
+              {stages.map((stage, index) => (
+                <div key={index} className="flex items-center gap-2 p-1.5 bg-slate-50/80 rounded-md border border-slate-200">
+                  <div className="flex-shrink-0 w-6 h-6 rounded flex items-center justify-center text-xs font-bold text-white shadow-2xs"
+                    style={{ backgroundColor: stage.colorCode }}>
+                    {index + 1}
+                  </div>
+                  <input
+                    type="text"
+                    value={stage.name}
+                    onChange={e => updateStage(index, 'name', e.target.value)}
+                    placeholder="Stage name"
+                    className={INPUT_CLS + ' flex-1 text-xs font-semibold'}
+                  />
+                  <div className="flex items-center gap-1.5 flex-shrink-0">
+                    <input
+                      type="color"
+                      value={stage.colorCode}
+                      onChange={e => updateStage(index, 'colorCode', e.target.value)}
+                      className="h-7 w-8 rounded border border-slate-300 cursor-pointer p-0.5 bg-white"
+                      title="Pick color"
+                    />
+                    <button onClick={() => removeStage(index)}
+                      className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors rounded">
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ─── TAB 4: General & Quotation Settings ─── */}
+      {activeTab === 'general' && (
+        <div className="bg-white rounded-lg border border-slate-200 shadow-xs overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/50">
+            <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+              <Building className="w-4 h-4 text-emerald-600" />
+              Company & Quotation Defaults
+            </h2>
+          </div>
+
+          <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className={LABEL_CLS}>Quotation Prefix *</label>
+              <input 
+                type="text" 
+                value={generalForm.quotationPrefix}
+                onChange={e => setGeneralForm({ ...generalForm, quotationPrefix: e.target.value })}
+                placeholder="e.g. SKS-QTN"
+                className={INPUT_CLS} 
+              />
+              <p className="text-[11px] text-slate-500 font-medium mt-1">Preview: <strong>{generalForm.quotationPrefix}-{String(generalForm.nextQuotationNumber).padStart(3, '0')}</strong></p>
+            </div>
+
+            <div>
+              <label className={LABEL_CLS}>Next Quotation Number *</label>
+              <input 
+                type="number" 
+                min="1" 
+                value={generalForm.nextQuotationNumber}
+                onChange={e => setGeneralForm({ ...generalForm, nextQuotationNumber: parseInt(e.target.value) || 1 })}
+                className={INPUT_CLS} 
+              />
+            </div>
+
+            <div>
+              <label className={LABEL_CLS}>Company Name (Proposals)</label>
+              <input 
+                type="text" 
+                value={generalForm.companyName}
+                onChange={e => setGeneralForm({ ...generalForm, companyName: e.target.value })}
+                placeholder="SK Solar Energy Pvt Ltd"
+                className={INPUT_CLS} 
+              />
+            </div>
+
+            <div>
+              <label className={LABEL_CLS}>GST Number</label>
+              <input 
+                type="text" 
+                value={generalForm.gstin}
+                onChange={e => setGeneralForm({ ...generalForm, gstin: e.target.value })}
+                placeholder="22AAAAA0000A1Z5"
+                className={INPUT_CLS} 
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add Category Modal */}
+      {showAddCategoryModal && (
+        <Modal isOpen={showAddCategoryModal} onClose={() => setShowAddCategoryModal(false)} title="Add Item Category" maxWidth="max-w-sm">
+          <form onSubmit={handleAddCategorySubmit} className="space-y-3">
+            <div>
+              <label className={LABEL_CLS}>Category Name *</label>
               <input
                 type="text"
-                value={stage.name}
-                onChange={e => updateStage(index, 'name', e.target.value)}
-                placeholder="Stage name"
-                className={INPUT_CLS + ' flex-1'}
+                required
+                placeholder="e.g. Solar Modules, Mounting..."
+                value={newCategoryName}
+                onChange={(e) => setNewCategoryName(e.target.value)}
+                className={INPUT_CLS}
               />
-              <div className="flex items-center gap-2 flex-shrink-0">
-                <input
-                  type="color"
-                  value={stage.colorCode}
-                  onChange={e => updateStage(index, 'colorCode', e.target.value)}
-                  className="h-9 w-10 rounded-lg border border-border cursor-pointer p-0.5 bg-surface"
-                  title="Pick stage color"
-                />
-                <button onClick={() => removeStage(index)}
-                  className="p-2 text-text-muted hover:text-red-500 transition-colors rounded-lg hover:bg-red-50">
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
             </div>
-          ))}
-          {stages.length === 0 && (
-            <div className="text-center py-8 text-text-muted">
-              <p className="text-sm">No stages configured. Click "Add Stage" to start.</p>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button type="button" onClick={() => setShowAddCategoryModal(false)} className="px-3 py-1.5 border border-slate-300 text-slate-700 rounded-md text-xs font-semibold hover:bg-slate-50">Cancel</button>
+              <button type="submit" className="px-3 py-1.5 bg-purple-600 text-white rounded-md text-xs font-semibold hover:bg-purple-700">Add Category</button>
             </div>
-          )}
-        </div>
-      </div>
-
-      {/* Save button at bottom too */}
-      <div className="flex justify-end">
-        <button onClick={handleSave} disabled={saving}
-          className="flex items-center gap-2 px-5 py-2.5 bg-primary-600 text-white rounded-lg hover:bg-primary-700 font-medium text-sm transition-colors shadow-sm disabled:opacity-60">
-          <Save className="w-4 h-4" />
-          {saving ? 'Saving...' : 'Save All Settings'}
-        </button>
-      </div>
+          </form>
+        </Modal>
+      )}
     </div>
   );
 }

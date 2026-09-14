@@ -64,7 +64,7 @@ export class SalesConfigService {
       'quotationPrefix', 'nextQuotationNumber', 'defaultValidityDays',
       'companyName', 'companyAddress', 'companyPhone', 'companyEmail',
       'companyWebsite', 'companyLogoUrl', 'gstin', 'panNumber',
-      'bankDetails', 'defaultTerms', 'isActive'
+      'bankDetails', 'defaultTerms', 'isActive', 'itemCategories'
     ];
     const safeConfigData: Record<string, any> = {};
     for (const key of allowedFields) {

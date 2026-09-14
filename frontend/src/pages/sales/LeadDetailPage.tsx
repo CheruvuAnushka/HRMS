@@ -4,7 +4,7 @@ import {
   ArrowLeft, Phone, Mail, MapPin, Zap, IndianRupee,
   Plus, CheckCircle, PhoneCall, Video, Users, Mail as MailIcon,
   ClipboardList, Clock, Edit, FileText, TrendingUp, Tag,
-  ThumbsUp, ThumbsDown, Minus, Bell, X
+  ThumbsUp, ThumbsDown, Minus, Bell, UserCheck, ExternalLink, Link2
 } from 'lucide-react';
 import api from '../../services/api';
 import Modal from '../../components/ui/Modal';
@@ -21,6 +21,7 @@ const ACTIVITY_ICONS: Record<string, { icon: any; color: string; bg: string }> =
   FOLLOW_UP_CALL:   { icon: Bell,          color: 'text-orange-600', bg: 'bg-orange-100' },
   PROPOSAL_SENT:    { icon: FileText,      color: 'text-teal-600',   bg: 'bg-teal-100' },
   NEGOTIATION:      { icon: TrendingUp,    color: 'text-red-600',    bg: 'bg-red-100' },
+  SYSTEM_NOTE:      { icon: UserCheck,     color: 'text-blue-700',   bg: 'bg-blue-50' },
   OTHER:            { icon: Clock,         color: 'text-gray-600',   bg: 'bg-gray-100' },
 };
 
@@ -45,12 +46,15 @@ export default function LeadDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [lead, setLead] = useState<any>(null);
   const [config, setConfig] = useState<any>(null);
+  const [teamUsers, setTeamUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
 
   // Modal toggles
   const [showActivityModal, setShowActivityModal] = useState(false);
+  const [showMeetingModal, setShowMeetingModal] = useState(false);
+  const [showAssignModal, setShowAssignModal] = useState(false);
   const [showReminderModal, setShowReminderModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showQuotationModal, setShowQuotationModal] = useState(false);
@@ -63,7 +67,18 @@ export default function LeadDetailPage() {
     description: '',
     outcome: 'NEUTRAL',
     nextFollowUp: '',
+    meetingLink: '',
   });
+
+  const [meetingData, setMeetingData] = useState({
+    subject: '',
+    date: new Date().toISOString().slice(0, 16),
+    location: 'Google Meet',
+    meetingLink: '',
+    description: '',
+  });
+
+  const [assigneeId, setAssigneeId] = useState<string>('');
 
   const [reminderData, setReminderData] = useState({
     reminderDate: '',
@@ -86,12 +101,15 @@ export default function LeadDetailPage() {
 
   const fetchData = async () => {
     try {
-      const [leadRes, configRes] = await Promise.all([
+      const [leadRes, configRes, teamRes] = await Promise.all([
         api.get(`/sales/leads/${id}`),
         api.get('/sales/config'),
+        api.get('/sales/team/users')
       ]);
       setLead(leadRes.data);
       setConfig(configRes.data);
+      setTeamUsers(teamRes.data.allUsers || []);
+      setAssigneeId(leadRes.data.assignedToId || '');
     } catch (err) {
       console.error('Error fetching lead details:', err);
     } finally {
@@ -111,18 +129,70 @@ export default function LeadDetailPage() {
     } catch (err) { console.error(err); }
   };
 
+  // --- Assign Lead ---
+  const handleAssignSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitting(true);
+    try {
+      await api.put(`/sales/leads/${id}/assign`, { assignedToId: assigneeId || null });
+      setShowAssignModal(false);
+      fetchData();
+      showToast('Lead reassigned successfully!');
+    } catch (err: any) {
+      showToast('Failed to assign lead.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // --- Schedule Meeting ---
+  const handleMeetingSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitting(true);
+    try {
+      let formattedLink = meetingData.meetingLink.trim();
+      if (formattedLink && !formattedLink.startsWith('http://') && !formattedLink.startsWith('https://')) {
+        formattedLink = `https://${formattedLink}`;
+      }
+
+      await api.post(`/sales/leads/${id}/activities`, {
+        type: 'VIRTUAL_MEETING',
+        date: new Date(meetingData.date).toISOString(),
+        subject: meetingData.subject || 'Sales Meeting / Presentation',
+        description: meetingData.description,
+        location: meetingData.location,
+        meetingLink: formattedLink || undefined,
+        outcome: 'NEUTRAL',
+      });
+      setShowMeetingModal(false);
+      setMeetingData({ subject: '', date: new Date().toISOString().slice(0, 16), location: 'Google Meet', meetingLink: '', description: '' });
+      fetchData();
+      showToast('Meeting scheduled!');
+    } catch (err: any) {
+      showToast('Failed to schedule meeting.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   // --- Log Activity ---
   const handleActivitySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
     try {
+      let formattedLink = activityData.meetingLink.trim();
+      if (formattedLink && !formattedLink.startsWith('http://') && !formattedLink.startsWith('https://')) {
+        formattedLink = `https://${formattedLink}`;
+      }
+
       await api.post(`/sales/leads/${id}/activities`, {
         ...activityData,
         date: new Date(activityData.date).toISOString(),
         nextFollowUp: activityData.nextFollowUp ? new Date(activityData.nextFollowUp).toISOString() : undefined,
+        meetingLink: formattedLink || undefined,
       });
       setShowActivityModal(false);
-      setActivityData({ type: 'PHONE_CALL', date: new Date().toISOString().slice(0, 16), subject: '', description: '', outcome: 'NEUTRAL', nextFollowUp: '' });
+      setActivityData({ type: 'PHONE_CALL', date: new Date().toISOString().slice(0, 16), subject: '', description: '', outcome: 'NEUTRAL', nextFollowUp: '', meetingLink: '' });
       fetchData();
       showToast('Activity logged successfully!');
     } catch (err) { console.error(err); }
@@ -281,21 +351,37 @@ export default function LeadDetailPage() {
             </p>
           </div>
         </div>
+
+        {/* Action Buttons */}
         <div className="flex items-center gap-2 flex-wrap sm:flex-shrink-0">
+          <button 
+            onClick={() => setShowAssignModal(true)}
+            className="flex items-center gap-1.5 px-3 py-1.5 border border-slate-300 bg-white text-slate-700 rounded-lg text-xs font-semibold hover:bg-slate-50 transition-colors shadow-xs"
+          >
+            <UserCheck className="w-3.5 h-3.5 text-indigo-600" />
+            Reassign Lead
+          </button>
+          <button 
+            onClick={() => setShowMeetingModal(true)}
+            className="flex items-center gap-1.5 px-3 py-1.5 border border-purple-200 bg-purple-50 text-purple-700 rounded-lg text-xs font-semibold hover:bg-purple-100 transition-colors"
+          >
+            <Video className="w-3.5 h-3.5" />
+            Schedule Meeting
+          </button>
           <button onClick={() => setShowReminderModal(true)}
-            className="flex items-center gap-2 px-3 py-2.5 border border-border rounded-lg text-sm font-medium text-text-secondary hover:bg-surface-lighter transition-colors">
-            <Bell className="w-4 h-4 text-orange-500" />
-            Set Reminder
+            className="flex items-center gap-1.5 px-3 py-1.5 border border-slate-300 bg-white rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors shadow-xs">
+            <Bell className="w-3.5 h-3.5 text-amber-600" />
+            Reminder
           </button>
           <button onClick={openEditModal}
-            className="flex items-center gap-2 px-3 py-2.5 border border-border rounded-lg text-sm font-medium text-text-secondary hover:bg-surface-lighter transition-colors">
-            <Edit className="w-4 h-4" />
-            Edit Lead
+            className="flex items-center gap-1.5 px-3 py-1.5 border border-slate-300 bg-white rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors shadow-xs">
+            <Edit className="w-3.5 h-3.5" />
+            Edit
           </button>
           <button onClick={openQuotationModal}
-            className="flex items-center gap-2 px-4 py-2.5 bg-primary-600 text-white rounded-lg text-sm font-medium hover:bg-primary-700 transition-colors shadow-sm">
-            <FileText className="w-4 h-4" />
-            Create Quotation
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 text-white rounded-lg text-xs font-semibold hover:bg-slate-800 transition-colors shadow-xs">
+            <FileText className="w-3.5 h-3.5" />
+            Quotation
           </button>
         </div>
       </div>
@@ -340,7 +426,7 @@ export default function LeadDetailPage() {
         </div>
       )}
 
-      {/* Quotations list (if any) */}
+      {/* Quotations list */}
       {lead.quotations?.length > 0 && (
         <div className="bg-surface-card rounded-xl border border-border shadow-sm p-5">
           <h2 className="text-sm font-semibold text-text-primary uppercase tracking-wide mb-3">Quotations</h2>
@@ -429,44 +515,62 @@ export default function LeadDetailPage() {
             </div>
           </div>
 
-          {lead.assignedTo && (
-            <div className="bg-surface-card rounded-xl border border-border shadow-sm p-5">
-              <h2 className="text-xs font-semibold text-text-muted uppercase tracking-wider mb-3">Assigned To</h2>
+          {/* Assigned Sales Representative */}
+          <div className="bg-surface-card rounded-xl border border-border shadow-sm p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xs font-semibold text-text-muted uppercase tracking-wider">Lead Assignee</h2>
+              <button 
+                onClick={() => setShowAssignModal(true)}
+                className="text-xs font-semibold text-blue-600 hover:text-blue-700"
+              >
+                Change
+              </button>
+            </div>
+            {lead.assignedTo ? (
               <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-full bg-surface-lighter border border-border flex items-center justify-center">
-                  <span className="text-xs font-bold text-text-secondary">
-                    {lead.assignedTo.firstName?.[0]}{lead.assignedTo.lastName?.[0]}
-                  </span>
+                <div className="w-9 h-9 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-xs">
+                  {lead.assignedTo.firstName?.[0]}{lead.assignedTo.lastName?.[0]}
                 </div>
                 <div>
-                  <p className="text-sm font-medium text-text-primary">{lead.assignedTo.firstName} {lead.assignedTo.lastName}</p>
-                  <p className="text-xs text-text-muted">{lead.assignedTo.email}</p>
+                  <p className="text-sm font-semibold text-gray-900">{lead.assignedTo.firstName} {lead.assignedTo.lastName}</p>
+                  <p className="text-xs text-gray-500">{lead.assignedTo.email}</p>
                 </div>
               </div>
-            </div>
-          )}
+            ) : (
+              <div className="p-3 bg-yellow-50 border border-yellow-200 rounded-lg text-xs text-yellow-800 flex items-center justify-between">
+                <span>Unassigned lead</span>
+                <button onClick={() => setShowAssignModal(true)} className="font-bold underline">Assign</button>
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Right: Activities Timeline */}
+        {/* Right: Lead History & Activities Timeline */}
         <div className="lg:col-span-2">
           <div className="bg-surface-card rounded-xl border border-border shadow-sm">
             <div className="px-6 py-4 border-b border-border flex items-center justify-between">
               <div>
-                <h2 className="text-base font-semibold text-text-primary">Activity & Follow-ups</h2>
-                <p className="text-xs text-text-muted mt-0.5">{lead.activities?.length || 0} activities logged</p>
+                <h2 className="text-base font-semibold text-text-primary">Lead History & Timeline</h2>
+                <p className="text-xs text-text-muted mt-0.5">{lead.activities?.length || 0} activities & updates logged</p>
               </div>
-              <button onClick={() => setShowActivityModal(true)}
-                className="flex items-center gap-2 px-3 py-2 bg-primary-600 text-white rounded-lg text-sm font-medium hover:bg-primary-700 transition-colors shadow-sm">
-                <Plus className="w-4 h-4" /> Log Activity
-              </button>
+              <div className="flex items-center gap-2">
+                <button onClick={() => setShowMeetingModal(true)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-purple-50 text-purple-700 border border-purple-200 rounded-lg text-xs font-semibold hover:bg-purple-100 transition-colors">
+                  <Video className="w-3.5 h-3.5" /> Meeting Link
+                </button>
+                <button onClick={() => setShowActivityModal(true)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white rounded-lg text-xs font-semibold hover:bg-blue-700 transition-colors shadow-sm">
+                  <Plus className="w-3.5 h-3.5" /> Log Activity
+                </button>
+              </div>
             </div>
 
             <div className="p-6">
               {!lead.activities || lead.activities.length === 0 ? (
                 <div className="text-center py-12">
                   <Clock className="w-12 h-12 text-text-muted mx-auto mb-3 opacity-40" />
-                  <p className="text-text-primary font-medium">No activities yet</p>
-                  <p className="text-text-muted text-sm mt-1">Log your first call, meeting or follow-up above.</p>
+                  <p className="text-text-primary font-medium">No activity history yet</p>
+                  <p className="text-text-muted text-sm mt-1">Log your first meeting, call, or assignment update.</p>
                 </div>
               ) : (
                 <ol className="relative border-l-2 border-border ml-4 space-y-6">
@@ -497,9 +601,27 @@ export default function LeadDetailPage() {
                               </span>
                             )}
                           </div>
+                          
                           {activity.description && (
                             <p className="text-sm text-text-secondary mt-2 leading-relaxed">{activity.description}</p>
                           )}
+
+                          {/* Meeting Link display */}
+                          {activity.meetingLink && (
+                            <div className="mt-3">
+                              <a
+                                href={activity.meetingLink}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-2 px-3 py-1.5 bg-purple-50 text-purple-700 border border-purple-200 rounded-lg text-xs font-bold hover:bg-purple-100 transition-colors"
+                              >
+                                <Video className="w-3.5 h-3.5 text-purple-600" />
+                                <span>Open Saved Meeting Link</span>
+                                <ExternalLink className="w-3 h-3 text-purple-500" />
+                              </a>
+                            </div>
+                          )}
+
                           {activity.nextFollowUp && (
                             <div className={`mt-3 flex items-center gap-1.5 text-xs rounded-lg px-3 py-1.5 w-fit
                               ${isPastFollowUp ? 'bg-red-50 text-red-700' : 'bg-yellow-50 text-yellow-700'}`}>
@@ -518,6 +640,108 @@ export default function LeadDetailPage() {
           </div>
         </div>
       </div>
+
+      {/* ─── Reassign Lead Modal ─── */}
+      <Modal isOpen={showAssignModal} onClose={() => setShowAssignModal(false)} title="Reassign Lead" maxWidth="max-w-md">
+        <form onSubmit={handleAssignSubmit} className="space-y-4">
+          <p className="text-sm text-gray-600">Select a team member to assign responsibility for this lead:</p>
+          <div>
+            <label className={LABEL_CLS}>Sales Representative</label>
+            <select
+              value={assigneeId}
+              onChange={(e) => setAssigneeId(e.target.value)}
+              className={INPUT_CLS}
+            >
+              <option value="">-- Unassigned --</option>
+              {teamUsers.map((user: any) => (
+                <option key={user.id} value={user.id}>
+                  {user.firstName} {user.lastName} ({user.email})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex justify-end gap-3 pt-3 border-t border-gray-100">
+            <button type="button" onClick={() => setShowAssignModal(false)} className="px-4 py-2 border border-gray-300 rounded-lg text-sm">Cancel</button>
+            <button type="submit" disabled={submitting} className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700">
+              {submitting ? 'Reassigning...' : 'Save Assignment'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* ─── Schedule Meeting Modal ─── */}
+      <Modal isOpen={showMeetingModal} onClose={() => setShowMeetingModal(false)} title="Schedule Meeting with Client" maxWidth="max-w-lg">
+        <form onSubmit={handleMeetingSubmit} className="space-y-4">
+          <div>
+            <label className={LABEL_CLS}>Meeting Title / Subject *</label>
+            <input 
+              type="text" 
+              required 
+              placeholder="e.g. Solar System Proposal Review & Site Discussion"
+              value={meetingData.subject} 
+              onChange={e => setMeetingData({ ...meetingData, subject: e.target.value })} 
+              className={INPUT_CLS} 
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className={LABEL_CLS}>Date & Time *</label>
+              <input 
+                type="datetime-local" 
+                required 
+                value={meetingData.date}
+                onChange={e => setMeetingData({ ...meetingData, date: e.target.value })} 
+                className={INPUT_CLS} 
+              />
+            </div>
+            <div>
+              <label className={LABEL_CLS}>Platform / Location</label>
+              <input 
+                type="text" 
+                placeholder="Google Meet, Zoom, Client Site..."
+                value={meetingData.location}
+                onChange={e => setMeetingData({ ...meetingData, location: e.target.value })} 
+                className={INPUT_CLS} 
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className={LABEL_CLS}>Meeting Link (Google Meet / Zoom URL)</label>
+            <div className="relative">
+              <Link2 className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+              <input 
+                type="text" 
+                placeholder="meet.google.com/abc-defg-hij or zoom.us/j/123456"
+                value={meetingData.meetingLink}
+                onChange={e => setMeetingData({ ...meetingData, meetingLink: e.target.value })} 
+                className={INPUT_CLS + ' pl-9'} 
+              />
+            </div>
+            <p className="text-[11px] text-gray-500 mt-1">Users can click directly on this link from the Lead Timeline to join.</p>
+          </div>
+
+          <div>
+            <label className={LABEL_CLS}>Agenda / Notes</label>
+            <textarea 
+              rows={3} 
+              placeholder="Key discussion points, required documents to share..."
+              value={meetingData.description} 
+              onChange={e => setMeetingData({ ...meetingData, description: e.target.value })}
+              className={INPUT_CLS + ' resize-none'} 
+            />
+          </div>
+
+          <div className="flex justify-end gap-3 pt-2">
+            <button type="button" onClick={() => setShowMeetingModal(false)} className="px-4 py-2 border border-gray-300 rounded-lg text-sm">Cancel</button>
+            <button type="submit" disabled={submitting} className="px-4 py-2 bg-purple-600 text-white rounded-lg text-sm font-medium hover:bg-purple-700 flex items-center gap-2">
+              <Video className="w-4 h-4" />
+              {submitting ? 'Saving...' : 'Save & Schedule Meeting'}
+            </button>
+          </div>
+        </form>
+      </Modal>
 
       {/* ─── Log Activity Modal ─── */}
       <Modal isOpen={showActivityModal} onClose={() => setShowActivityModal(false)} title="Log Follow-up Activity" maxWidth="max-w-lg">
@@ -563,6 +787,13 @@ export default function LeadDetailPage() {
             <input type="text" required placeholder="e.g. Discussed budget and rooftop feasibility"
               value={activityData.subject} onChange={e => setActivityData({ ...activityData, subject: e.target.value })} className={INPUT_CLS} />
           </div>
+
+          <div>
+            <label className={LABEL_CLS}>Meeting Link (Optional URL)</label>
+            <input type="text" placeholder="meet.google.com/..."
+              value={activityData.meetingLink} onChange={e => setActivityData({ ...activityData, meetingLink: e.target.value })} className={INPUT_CLS} />
+          </div>
+
           <div>
             <label className={LABEL_CLS}>Notes / Description</label>
             <textarea rows={3} placeholder="Key discussion points, concerns, next steps..."
@@ -596,7 +827,7 @@ export default function LeadDetailPage() {
             <button type="button" onClick={() => setShowActivityModal(false)}
               className="px-4 py-2.5 border border-border rounded-lg text-sm font-medium text-text-secondary hover:bg-surface-lighter transition-colors">Cancel</button>
             <button type="submit" disabled={submitting}
-              className="px-4 py-2.5 bg-primary-600 text-white rounded-lg text-sm font-medium hover:bg-primary-700 transition-colors disabled:opacity-60 shadow-sm">
+              className="px-4 py-2.5 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors disabled:opacity-60 shadow-sm">
               {submitting ? 'Saving...' : 'Log Activity'}
             </button>
           </div>
@@ -747,7 +978,7 @@ export default function LeadDetailPage() {
             <button type="button" onClick={() => setShowEditModal(false)}
               className="px-4 py-2.5 border border-border rounded-lg text-sm font-medium text-text-secondary hover:bg-surface-lighter transition-colors">Cancel</button>
             <button type="submit" disabled={submitting}
-              className="px-4 py-2.5 bg-primary-600 text-white rounded-lg text-sm font-medium hover:bg-primary-700 transition-colors disabled:opacity-60 shadow-sm">
+              className="px-4 py-2.5 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors disabled:opacity-60 shadow-sm">
               {submitting ? 'Saving...' : 'Save Changes'}
             </button>
           </div>
@@ -786,7 +1017,7 @@ export default function LeadDetailPage() {
             <div className="flex items-center justify-between mb-3">
               <p className="text-xs font-semibold text-text-muted uppercase tracking-wider">Line Items</p>
               <button type="button" onClick={addLineItem}
-                className="flex items-center gap-1.5 text-sm text-primary-600 hover:text-primary-700 font-medium">
+                className="flex items-center gap-1.5 text-sm text-blue-600 hover:text-blue-700 font-medium">
                 <Plus className="w-4 h-4" /> Add Item
               </button>
             </div>
@@ -874,7 +1105,7 @@ export default function LeadDetailPage() {
             <button type="button" onClick={() => setShowQuotationModal(false)}
               className="px-4 py-2.5 border border-border rounded-lg text-sm font-medium text-text-secondary hover:bg-surface-lighter transition-colors">Cancel</button>
             <button type="submit" disabled={submitting}
-              className="px-4 py-2.5 bg-primary-600 text-white rounded-lg text-sm font-medium hover:bg-primary-700 transition-colors disabled:opacity-60 shadow-sm flex items-center gap-2">
+              className="px-4 py-2.5 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors disabled:opacity-60 shadow-sm flex items-center gap-2">
               <FileText className="w-4 h-4" />
               {submitting ? 'Creating...' : 'Create Quotation'}
             </button>
