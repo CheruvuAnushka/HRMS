@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Outlet, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { 
   LayoutDashboard, 
@@ -14,6 +14,7 @@ import {
   PanelLeft,
   ChevronRight
 } from 'lucide-react';
+import { useAuthStore } from '../../stores/authStore';
 
 const salesNavItems = [
   { path: '/sales/dashboard', label: 'Dashboard', shortLabel: 'Dashboard', desc: 'KPIs & Funnel Breakdown', icon: LayoutDashboard },
@@ -28,6 +29,24 @@ const salesNavItems = [
 export default function SalesLayout() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { isSuperAdmin, canAccessSalesCrm } = useAuthStore();
+
+  const hasSuperAdmin = isSuperAdmin();
+  const hasAccess = canAccessSalesCrm();
+
+  // Navigation guard
+  useEffect(() => {
+    if (!hasAccess) {
+      navigate('/');
+    } else if (location.pathname.startsWith('/sales/settings') && !hasSuperAdmin) {
+      navigate('/sales/dashboard');
+    }
+  }, [location.pathname, hasAccess, hasSuperAdmin, navigate]);
+
+  // Filter out Settings for non-super admins
+  const visibleNavItems = salesNavItems.filter(item => 
+    item.path !== '/sales/settings' || hasSuperAdmin
+  );
 
   // Load pinned state from localStorage (default to false for max workspace space)
   const [isPinned, setIsPinned] = useState<boolean>(() => {
@@ -53,9 +72,9 @@ export default function SalesLayout() {
   };
 
   // Current active item
-  const currentItem = salesNavItems.find(item => 
+  const currentItem = visibleNavItems.find(item => 
     location.pathname === item.path || (item.path !== '/sales/dashboard' && location.pathname.startsWith(item.path))
-  ) || salesNavItems[0];
+  ) || visibleNavItems[0] || salesNavItems[0];
 
   return (
     <div className="-m-4 lg:-m-6 flex flex-col min-h-[calc(100vh-4rem)] bg-slate-50/60">
@@ -76,7 +95,7 @@ export default function SalesLayout() {
 
           {/* Quick Tabs Bar (Horizontal Pills) */}
           <nav className="hidden md:flex items-center gap-1 overflow-x-auto py-0.5 max-w-2xl">
-            {salesNavItems.map((item) => {
+            {visibleNavItems.map((item) => {
               const isActive = location.pathname === item.path || 
                 (item.path !== '/sales/dashboard' && location.pathname.startsWith(item.path));
               const Icon = item.icon;
@@ -142,7 +161,7 @@ export default function SalesLayout() {
               </button>
             </div>
             <nav className="flex-1 p-2 space-y-0.5 overflow-y-auto">
-              {salesNavItems.map((item) => {
+              {visibleNavItems.map((item) => {
                 const isActive = location.pathname === item.path || 
                   (item.path !== '/sales/dashboard' && location.pathname.startsWith(item.path));
                 const Icon = item.icon;
@@ -200,7 +219,7 @@ export default function SalesLayout() {
 
             {/* Nav Items List */}
             <div className="flex-1 overflow-y-auto p-3 space-y-1">
-              {salesNavItems.map((item) => {
+              {visibleNavItems.map((item) => {
                 const isActive = location.pathname === item.path || 
                   (item.path !== '/sales/dashboard' && location.pathname.startsWith(item.path));
                 const Icon = item.icon;

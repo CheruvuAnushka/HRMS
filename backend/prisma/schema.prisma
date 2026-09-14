@@ -279,9 +279,11 @@ model User {
   auditLogs         AuditLog[]
   interviewFeedback InterviewFeedback[]
 
-  salesLeadsAssigned SalesLead[]     @relation("LeadAssignee")
-  salesActivities    SalesActivity[] @relation("ActivityPerformer")
-  salesQuotations    Quotation[]     @relation("QuotationCreator")
+  salesLeadsAssigned   SalesLead[]     @relation("LeadAssignee")
+  salesLeadsCreated    SalesLead[]     @relation("LeadCreator")
+  salesContactsCreated SalesContact[]  @relation("ContactCreator")
+  salesActivities      SalesActivity[] @relation("ActivityPerformer")
+  salesQuotations      Quotation[]     @relation("QuotationCreator")
 
   @@unique([tenantId, email])
   @@index([tenantId])
@@ -1532,11 +1534,14 @@ model SalesContact {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  tenant Tenant      @relation(fields: [tenantId], references: [id])
-  leads  SalesLead[]
+  createdById String?
+  createdBy   User?        @relation("ContactCreator", fields: [createdById], references: [id])
+  tenant      Tenant       @relation(fields: [tenantId], references: [id])
+  leads       SalesLead[]
 
   @@index([tenantId])
   @@index([phone])
+  @@index([createdById])
   @@map("sales_contacts")
 }
 
@@ -1588,10 +1593,12 @@ model SalesLead {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  tenant     Tenant              @relation(fields: [tenantId], references: [id])
-  contact    SalesContact        @relation(fields: [contactId], references: [id])
-  assignedTo User?               @relation("LeadAssignee", fields: [assignedToId], references: [id])
-  stage      SalesPipelineStage? @relation(fields: [stageId], references: [id])
+  createdById  String?
+  createdBy    User?               @relation("LeadCreator", fields: [createdById], references: [id])
+  tenant       Tenant              @relation(fields: [tenantId], references: [id])
+  contact      SalesContact        @relation(fields: [contactId], references: [id])
+  assignedTo   User?               @relation("LeadAssignee", fields: [assignedToId], references: [id])
+  stage        SalesPipelineStage? @relation(fields: [stageId], references: [id])
 
   activities SalesActivity[]
   quotations Quotation[]
@@ -1599,6 +1606,7 @@ model SalesLead {
   @@index([tenantId])
   @@index([contactId])
   @@index([assignedToId])
+  @@index([createdById])
   @@index([stageId])
   @@map("sales_leads")
 }

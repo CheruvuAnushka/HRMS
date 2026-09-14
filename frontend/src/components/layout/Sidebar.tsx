@@ -51,7 +51,7 @@ export default function Sidebar({
   isOpen,
   onClose,
 }: SidebarProps) {
-  const { hasPermission } = useAuthStore();
+  const { hasPermission, canAccessSalesCrm } = useAuthStore();
   return (
     <>
       {isOpen && (
@@ -93,6 +93,7 @@ export default function Sidebar({
         <nav className="p-3 overflow-y-auto h-[calc(100%-4rem)]">
           <ul className="space-y-1">
             {navItems.filter(item => {
+              if (item.label === 'Sales CRM') return canAccessSalesCrm();
               if (item.label === 'Organization') return hasPermission('company:edit');
               if (item.label === 'Settings') return hasPermission('tenant:manage') || hasPermission('company:edit');
               if (item.label === 'Employees') return true;

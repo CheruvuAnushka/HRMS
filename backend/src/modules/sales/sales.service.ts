@@ -27,25 +27,102 @@ export class SalesService {
   // -----------------------------------------------------
   // Contacts
   // -----------------------------------------------------
-  async getContacts(tenantId: string) {
-    return prisma.salesContact.findMany({
-      where: { tenantId, isActive: true },
+  async getContacts(tenantId: string, userContext?: { isSuperAdmin: boolean; userId: string }) {
+    const where: any = { tenantId, isActive: true };
+
+    if (userContext && !userContext.isSuperAdmin) {
+      where.OR = [
+        { createdById: userContext.userId },
+        { leads: { some: { OR: [{ assignedToId: userContext.userId }, { createdById: userContext.userId }] } } }
+      ];
+    }
+
+    const contacts = await prisma.salesContact.findMany({
+      where,
+      include: {
+        createdBy: {
+          select: { id: true, firstName: true, lastName: true }
+        },
+        leads: {
+          select: {
+            id: true,
+            title: true,
+            status: true,
+            budgetOffered: true,
+            stage: {
+              select: { id: true, name: true, colorCode: true, stageType: true }
+            },
+            assignedTo: {
+              select: { id: true, firstName: true, lastName: true }
+            },
+            activities: {
+              where: { nextFollowUp: { not: null } },
+              orderBy: { nextFollowUp: 'asc' },
+              select: {
+                id: true,
+                type: true,
+                subject: true,
+                nextFollowUp: true,
+                performedBy: {
+                  select: { id: true, firstName: true, lastName: true }
+                }
+              }
+            }
+          },
+          orderBy: { createdAt: 'desc' }
+        }
+      },
       orderBy: { createdAt: 'desc' }
+    });
+
+    return contacts.map(c => {
+      let upcomingFollowUp: any = null;
+      for (const lead of c.leads) {
+        if (lead.activities && lead.activities.length > 0) {
+          for (const act of lead.activities) {
+            if (act.nextFollowUp) {
+              const actDate = new Date(act.nextFollowUp);
+              if (!upcomingFollowUp || actDate < new Date(upcomingFollowUp.nextFollowUp)) {
+                upcomingFollowUp = {
+                  ...act,
+                  leadId: lead.id,
+                  leadTitle: lead.title
+                };
+              }
+            }
+          }
+        }
+      }
+
+      return {
+        ...c,
+        leadCount: c.leads.length,
+        upcomingFollowUp
+      };
     });
   }
 
   async getContactById(id: string, tenantId: string) {
     return prisma.salesContact.findFirst({
       where: { id, tenantId },
-      include: { leads: true }
+      include: {
+        leads: {
+          include: {
+            stage: true,
+            assignedTo: { select: { id: true, firstName: true, lastName: true } }
+          }
+        },
+        createdBy: { select: { id: true, firstName: true, lastName: true } }
+      }
     });
   }
 
-  async createContact(tenantId: string, data: any) {
+  async createContact(tenantId: string, data: any, userId?: string) {
     return prisma.salesContact.create({
       data: {
         ...data,
-        tenantId
+        tenantId,
+        createdById: userId || data.createdById || null
       }
     });
   }
@@ -69,18 +146,28 @@ export class SalesService {
   // -----------------------------------------------------
   // Leads
   // -----------------------------------------------------
-  async getLeads(tenantId: string, filters?: { status?: string; stageId?: string; assignedToId?: string; priority?: string }) {
+  async getLeads(tenantId: string, filters?: { status?: string; stageId?: string; assignedToId?: string; priority?: string }, userContext?: { isSuperAdmin: boolean; userId: string }) {
     const where: any = { tenantId };
     if (filters?.status) where.status = filters.status;
     if (filters?.stageId) where.stageId = filters.stageId;
     if (filters?.assignedToId) where.assignedToId = filters.assignedToId;
     if (filters?.priority) where.priority = filters.priority;
 
+    if (userContext && !userContext.isSuperAdmin) {
+      where.OR = [
+        { assignedToId: userContext.userId },
+        { createdById: userContext.userId }
+      ];
+    }
+
     return prisma.salesLead.findMany({
       where,
       include: {
         contact: true,
         assignedTo: {
+          select: { id: true, firstName: true, lastName: true, email: true }
+        },
+        createdBy: {
           select: { id: true, firstName: true, lastName: true, email: true }
         },
         stage: true
@@ -95,6 +182,9 @@ export class SalesService {
       include: {
         contact: true,
         assignedTo: {
+          select: { id: true, firstName: true, lastName: true, email: true }
+        },
+        createdBy: {
           select: { id: true, firstName: true, lastName: true, email: true }
         },
         stage: true,
@@ -113,7 +203,7 @@ export class SalesService {
     });
   }
 
-  async createLead(tenantId: string, data: any) {
+  async createLead(tenantId: string, data: any, userId?: string) {
     let contactId = data.contactId;
 
     // If contactId not provided, or newContact provided, or inline client info provided
@@ -148,6 +238,7 @@ export class SalesService {
             email: email ? email.trim() : null,
             gstin: gstNumber ? gstNumber.trim() : null,
             address: billingAddress ? billingAddress.trim() : null,
+            createdById: userId || null
           }
         });
       }
@@ -226,9 +317,15 @@ export class SalesService {
         contactId,
         stageId: finalStageId,
         status: finalStatus,
-        tenantId
+        tenantId,
+        createdById: userId || data.createdById || null
       },
-      include: { contact: true, stage: true, assignedTo: { select: { id: true, firstName: true, lastName: true, email: true } } }
+      include: {
+        contact: true,
+        stage: true,
+        assignedTo: { select: { id: true, firstName: true, lastName: true, email: true } },
+        createdBy: { select: { id: true, firstName: true, lastName: true, email: true } }
+      }
     });
   }
 
@@ -298,7 +395,21 @@ export class SalesService {
     return prisma.salesLead.update({
       where: { id },
       data: updateData,
-      include: { contact: true, stage: true, assignedTo: { select: { id: true, firstName: true, lastName: true, email: true } } }
+      include: {
+        contact: true,
+        stage: true,
+        assignedTo: { select: { id: true, firstName: true, lastName: true, email: true } },
+        createdBy: { select: { id: true, firstName: true, lastName: true, email: true } }
+      }
+    });
+  }
+
+  async deleteLead(id: string, tenantId: string) {
+    const existing = await prisma.salesLead.findFirst({ where: { id, tenantId } });
+    if (!existing) throw new Error('Lead not found');
+
+    return prisma.salesLead.delete({
+      where: { id }
     });
   }
 
@@ -327,7 +438,12 @@ export class SalesService {
     const updated = await prisma.salesLead.update({
       where: { id },
       data: updateData,
-      include: { contact: true, stage: true, assignedTo: { select: { id: true, firstName: true, lastName: true, email: true } } }
+      include: {
+        contact: true,
+        stage: true,
+        assignedTo: { select: { id: true, firstName: true, lastName: true, email: true } },
+        createdBy: { select: { id: true, firstName: true, lastName: true, email: true } }
+      }
     });
 
     if (existing.stageId !== stageId && performedByUserId) {
@@ -406,7 +522,11 @@ export class SalesService {
     });
   }
 
-  async getActivities(tenantId: string, filters?: { type?: string; outcome?: string; leadId?: string; startDate?: string; endDate?: string }) {
+  async getActivities(
+    tenantId: string,
+    filters?: { type?: string; outcome?: string; leadId?: string; startDate?: string; endDate?: string },
+    userContext?: { isSuperAdmin: boolean; userId: string }
+  ) {
     const where: any = {
       lead: { tenantId }
     };
@@ -417,6 +537,14 @@ export class SalesService {
       where.date = {};
       if (filters.startDate) where.date.gte = new Date(filters.startDate);
       if (filters.endDate) where.date.lte = new Date(filters.endDate);
+    }
+
+    if (userContext && !userContext.isSuperAdmin) {
+      where.OR = [
+        { performedById: userContext.userId },
+        { lead: { assignedToId: userContext.userId } },
+        { lead: { createdById: userContext.userId } }
+      ];
     }
 
     return prisma.salesActivity.findMany({
@@ -459,13 +587,32 @@ export class SalesService {
   // -----------------------------------------------------
   // Dashboard Stats
   // -----------------------------------------------------
-  async getDashboardStats(tenantId: string) {
+  async getDashboardStats(tenantId: string, userContext?: { isSuperAdmin: boolean; userId: string }) {
     const { start: todayStart, end: todayEnd } = todayRange();
     const { start: weekStart, end: weekEnd } = weekRange();
 
+    const leadWhere: any = { tenantId };
+    const activityWhere: any = { lead: { tenantId } };
+    const quotationWhere: any = { lead: { tenantId } };
+
+    if (userContext && !userContext.isSuperAdmin) {
+      leadWhere.OR = [
+        { assignedToId: userContext.userId },
+        { createdById: userContext.userId }
+      ];
+      activityWhere.lead.OR = [
+        { assignedToId: userContext.userId },
+        { createdById: userContext.userId }
+      ];
+      quotationWhere.lead.OR = [
+        { assignedToId: userContext.userId },
+        { createdById: userContext.userId }
+      ];
+    }
+
     const [leads, activities, quotations, stages] = await Promise.all([
       prisma.salesLead.findMany({
-        where: { tenantId },
+        where: leadWhere,
         select: { id: true, status: true, stageId: true, createdAt: true, assignedToId: true, priority: true, budgetOffered: true }
       }),
       prisma.salesActivity.findMany({

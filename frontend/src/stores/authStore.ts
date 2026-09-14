@@ -19,6 +19,7 @@ interface UserProfile {
   tenantName: string;
   employeeId?: string;
   profileImageUrl?: string;
+  isSalesUser?: boolean;
   roles: UserRole[];
   permissions?: string[];
   employee?: {
@@ -53,6 +54,8 @@ interface AuthState {
   loadProfile: () => Promise<void>;
   hasPermission: (perm: string) => boolean;
   isSuperHR: () => boolean;
+  isSuperAdmin: () => boolean;
+  canAccessSalesCrm: () => boolean;
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({
@@ -102,6 +105,19 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   isSuperHR: () => {
     const user = get().user;
     if (!user) return false;
-    return user.roles.some((r) => r.isSuperHR);
+    return user.roles?.some((r) => r.isSuperHR) || false;
+  },
+
+  isSuperAdmin: () => {
+    const user = get().user;
+    if (!user) return false;
+    return user.roles?.some((r) => r.name === 'Super Admin' || r.name === 'SuperAdmin') || false;
+  },
+
+  canAccessSalesCrm: () => {
+    const user = get().user;
+    if (!user) return false;
+    const isSuper = user.roles?.some((r) => r.name === 'Super Admin' || r.name === 'SuperAdmin');
+    return isSuper || Boolean(user.isSalesUser);
   },
 }));

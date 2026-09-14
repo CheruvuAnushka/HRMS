@@ -12,6 +12,7 @@ import {
   ChevronRight
 } from 'lucide-react';
 import api from '../../services/api';
+import { useAuthStore } from '../../stores/authStore';
 
 interface ProductItem {
   id: string;
@@ -52,6 +53,9 @@ const DEFAULT_CATEGORIES_CONFIG = [
 const COMMON_GST_RATES = [0, 5, 12, 18, 28];
 
 export default function SalesItemsPage() {
+  const { isSuperAdmin } = useAuthStore();
+  const hasSuperAdmin = isSuperAdmin();
+
   const [items, setItems] = useState<ProductItem[]>([]);
   const [configuredCategories, setConfiguredCategories] = useState<{ id: string; name: string; subCategories: string[] }[]>(DEFAULT_CATEGORIES_CONFIG);
   const [loading, setLoading] = useState(true);
@@ -221,13 +225,19 @@ export default function SalesItemsPage() {
             Product Items Catalog
           </h1>
         </div>
-        <button
-          onClick={() => handleOpenModal()}
-          className="inline-flex items-center justify-center px-3.5 py-1.5 bg-slate-900 text-white font-semibold text-xs rounded-lg hover:bg-slate-800 shadow-xs transition-colors gap-1.5"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          Add Item
-        </button>
+        {hasSuperAdmin ? (
+          <button
+            onClick={() => handleOpenModal()}
+            className="inline-flex items-center justify-center px-3.5 py-1.5 bg-slate-900 text-white font-semibold text-xs rounded-lg hover:bg-slate-800 shadow-xs transition-colors gap-1.5"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Add Item
+          </button>
+        ) : (
+          <span className="inline-flex items-center px-2.5 py-1 bg-slate-100 text-slate-600 rounded-md text-xs font-medium border border-slate-200">
+            Catalog (Read Only)
+          </span>
+        )}
       </div>
 
       {/* Summary Cards */}
@@ -317,7 +327,7 @@ export default function SalesItemsPage() {
                   <th className="px-6 py-3">UOM</th>
                   <th className="px-6 py-3">Rate (excl. Tax)</th>
                   <th className="px-6 py-3">GST Rate</th>
-                  <th className="px-6 py-3 text-right">Actions</th>
+                  {hasSuperAdmin && <th className="px-6 py-3 text-right">Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 bg-white text-gray-800">
@@ -376,22 +386,24 @@ export default function SalesItemsPage() {
                         </span>
                       </div>
                     </td>
-                    <td className="px-6 py-4 text-right space-x-2">
-                      <button
-                        onClick={() => handleOpenModal(item)}
-                        className="p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
-                        title="Edit Item"
-                      >
-                        <Edit className="h-4 w-4" />
-                      </button>
-                      <button
-                        onClick={() => handleDelete(item.id)}
-                        className="p-1.5 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors"
-                        title="Delete Item"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </td>
+                    {hasSuperAdmin && (
+                      <td className="px-6 py-4 text-right space-x-2">
+                        <button
+                          onClick={() => handleOpenModal(item)}
+                          className="p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
+                          title="Edit Item"
+                        >
+                          <Edit className="h-4 w-4" />
+                        </button>
+                        <button
+                          onClick={() => handleDelete(item.id)}
+                          className="p-1.5 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors"
+                          title="Delete Item"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

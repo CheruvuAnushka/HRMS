@@ -73,6 +73,7 @@ export const authService = {
           officeId: ur.officeId,
         })),
         permissions: [...new Set(user.userRoles.flatMap((ur) => Array.isArray(ur.role.permissions) ? (ur.role.permissions as string[]) : []))],
+        isSalesUser: Boolean(user.isSalesUser),
       },
     };
   },
@@ -169,6 +170,7 @@ export const authService = {
         officeId: ur.officeId,
       })),
       permissions: [...new Set(user.userRoles.flatMap((ur) => Array.isArray(ur.role.permissions) ? (ur.role.permissions as string[]) : []))],
+      isSalesUser: Boolean(user.isSalesUser),
     };
   },
 };
