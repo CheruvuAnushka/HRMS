@@ -14,7 +14,8 @@ import {
   X, 
   ChevronRight,
   GitMerge,
-  Building
+  Building,
+  Edit2
 } from 'lucide-react';
 import api from '../../services/api';
 import Modal from '../../components/ui/Modal';
@@ -67,9 +68,21 @@ export default function SalesSettingsPage() {
 
   // Item Categories State
   const [itemCategories, setItemCategories] = useState<{ id: string; name: string; subCategories: string[] }[]>([]);
-  const [newSubInputs, setNewSubInputs] = useState<Record<string, string>>({});
-  const [showAddCategoryModal, setShowAddCategoryModal] = useState(false);
-  const [newCategoryName, setNewCategoryName] = useState('');
+  const [categorySearch, setCategorySearch] = useState('');
+  const [categoryModal, setCategoryModal] = useState<{
+    isOpen: boolean;
+    isEditing: boolean;
+    catId?: string;
+    name: string;
+    subCategories: string[];
+    subInput: string;
+  }>({
+    isOpen: false,
+    isEditing: false,
+    name: '',
+    subCategories: [],
+    subInput: '',
+  });
 
   useEffect(() => { 
     fetchConfig(); 
@@ -159,45 +172,102 @@ export default function SalesSettingsPage() {
     setStages(prev => prev.map((s, i) => i === index ? { ...s, [field]: value } : s));
 
   // Category Helpers
-  const handleAddCategorySubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newCategoryName.trim()) return;
-    const newId = `cat-${Date.now()}`;
-    setItemCategories(prev => [...prev, { id: newId, name: newCategoryName.trim(), subCategories: [] }]);
-    setNewCategoryName('');
-    setShowAddCategoryModal(false);
+  const openAddCategoryModal = () => {
+    setCategoryModal({
+      isOpen: true,
+      isEditing: false,
+      name: '',
+      subCategories: [],
+      subInput: '',
+    });
   };
 
-  const updateCategoryName = (id: string, name: string) => {
-    setItemCategories(prev => prev.map(c => c.id === id ? { ...c, name } : c));
+  const openEditCategoryModal = (cat: { id: string; name: string; subCategories: string[] }) => {
+    setCategoryModal({
+      isOpen: true,
+      isEditing: true,
+      catId: cat.id,
+      name: cat.name,
+      subCategories: [...(cat.subCategories || [])],
+      subInput: '',
+    });
   };
 
-  const removeCategory = (id: string) => {
-    if (!confirm('Delete this category?')) return;
-    setItemCategories(prev => prev.filter(c => c.id !== id));
-  };
-
-  const addSubCategory = (catId: string) => {
-    const val = (newSubInputs[catId] || '').trim();
+  const handleAddSubInModal = () => {
+    const val = categoryModal.subInput.trim();
     if (!val) return;
-    setItemCategories(prev => prev.map(c => {
-      if (c.id === catId) {
-        if (c.subCategories.includes(val)) return c;
-        return { ...c, subCategories: [...c.subCategories, val] };
-      }
-      return c;
+    if (categoryModal.subCategories.includes(val)) {
+      showToast('error', 'Sub-category already exists.');
+      return;
+    }
+    setCategoryModal(prev => ({
+      ...prev,
+      subCategories: [...prev.subCategories, val],
+      subInput: '',
     }));
-    setNewSubInputs(prev => ({ ...prev, [catId]: '' }));
   };
 
-  const removeSubCategory = (catId: string, subName: string) => {
-    setItemCategories(prev => prev.map(c => {
-      if (c.id === catId) {
-        return { ...c, subCategories: c.subCategories.filter(s => s !== subName) };
-      }
-      return c;
+  const handleRemoveSubInModal = (subName: string) => {
+    setCategoryModal(prev => ({
+      ...prev,
+      subCategories: prev.subCategories.filter(s => s !== subName),
     }));
   };
+
+  const handleSaveCategoryModal = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const trimmedName = categoryModal.name.trim();
+    if (!trimmedName) {
+      showToast('error', 'Category name is required.');
+      return;
+    }
+
+    let finalSubs = [...categoryModal.subCategories];
+    const pendingSub = categoryModal.subInput.trim();
+    if (pendingSub && !finalSubs.includes(pendingSub)) {
+      finalSubs.push(pendingSub);
+    }
+
+    if (categoryModal.isEditing && categoryModal.catId) {
+      setItemCategories(prev =>
+        prev.map(c =>
+          c.id === categoryModal.catId
+            ? { ...c, name: trimmedName, subCategories: finalSubs }
+            : c
+        )
+      );
+      showToast('success', `Category "${trimmedName}" updated.`);
+    } else {
+      const newId = `cat-${Date.now()}`;
+      setItemCategories(prev => [
+        ...prev,
+        { id: newId, name: trimmedName, subCategories: finalSubs },
+      ]);
+      showToast('success', `Category "${trimmedName}" added.`);
+    }
+
+    setCategoryModal({
+      isOpen: false,
+      isEditing: false,
+      name: '',
+      subCategories: [],
+      subInput: '',
+    });
+  };
+
+  const removeCategory = (id: string, name: string) => {
+    if (!confirm(`Are you sure you want to delete the category "${name}"?`)) return;
+    setItemCategories(prev => prev.filter(c => c.id !== id));
+    showToast('success', `Category "${name}" deleted.`);
+  };
+
+  const filteredCategories = itemCategories.filter(cat => {
+    if (!categorySearch.trim()) return true;
+    const q = categorySearch.toLowerCase().trim();
+    const nameMatch = cat.name.toLowerCase().includes(q);
+    const subMatch = cat.subCategories?.some(s => s.toLowerCase().includes(q));
+    return nameMatch || subMatch;
+  });
 
   const activeSalesUsers = allUsers.filter(u => u.isSalesUser);
   const filteredActiveUsers = activeSalesUsers.filter(u => {
@@ -412,100 +482,126 @@ export default function SalesSettingsPage() {
       {/* ─── TAB 2: Item Categories & Sub-Categories ─── */}
       {activeTab === 'categories' && (
         <div className="bg-white rounded-lg border border-slate-200 shadow-xs overflow-hidden">
-          <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/50 flex items-center justify-between">
-            <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
-              <FolderTree className="w-4 h-4 text-purple-600" />
-              Item Categories & Sub-Categories
-            </h2>
-            <button
-              onClick={() => setShowAddCategoryModal(true)}
-              className="inline-flex items-center gap-1 px-3 py-1.5 bg-purple-600 text-white rounded-md text-xs font-semibold hover:bg-purple-700 transition-colors shadow-xs"
-            >
-              <Plus className="w-3.5 h-3.5" /> Add Category
-            </button>
+          <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                <FolderTree className="w-4 h-4 text-purple-600" />
+                Item Categories & Sub-Categories
+              </h2>
+              <span className="px-2 py-0.5 bg-purple-50 text-purple-700 border border-purple-200 rounded-md text-[11px] font-bold">
+                {itemCategories.length} Categor{itemCategories.length === 1 ? 'y' : 'ies'}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <div className="relative flex-1 sm:w-64">
+                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Search categories or sub-categories..."
+                  value={categorySearch}
+                  onChange={(e) => setCategorySearch(e.target.value)}
+                  className="w-full pl-8 pr-3 py-1.5 border border-slate-300 rounded-md text-xs text-slate-900 focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 bg-white"
+                />
+              </div>
+              <button
+                onClick={openAddCategoryModal}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-purple-600 text-white rounded-md text-xs font-semibold hover:bg-purple-700 transition-colors shadow-xs whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add Category
+              </button>
+            </div>
           </div>
 
-          <div className="p-4 space-y-3">
-            {itemCategories.map((cat) => (
-              <div key={cat.id} className="p-3 bg-slate-50/70 border border-slate-200 rounded-lg space-y-2.5">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2 flex-1">
-                    <span className="p-1 bg-purple-100 text-purple-700 rounded border border-purple-200 shrink-0">
-                      <FolderTree className="w-3.5 h-3.5" />
-                    </span>
-                    <input
-                      type="text"
-                      value={cat.name}
-                      onChange={(e) => updateCategoryName(cat.id, e.target.value)}
-                      placeholder="Category Name"
-                      className="font-bold text-slate-900 bg-white border border-slate-300 rounded-md px-2.5 py-1 text-xs w-full max-w-sm focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500"
-                    />
-                  </div>
-                  <button
-                    onClick={() => removeCategory(cat.id)}
-                    className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors"
-                    title="Delete Category"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+          <div className="p-4">
+            {itemCategories.length === 0 ? (
+              <div className="py-12 px-4 text-center">
+                <div className="w-12 h-12 rounded-full bg-purple-50 text-purple-600 border border-purple-100 flex items-center justify-center mx-auto mb-3">
+                  <FolderTree className="w-6 h-6" />
                 </div>
+                <h3 className="text-sm font-bold text-slate-900 mb-1">No Item Categories Configured</h3>
+                <p className="text-xs text-slate-500 max-w-sm mx-auto mb-4">
+                  Define categories and sub-categories to organize solar modules, inverters, structures, and accessories for quotation line items.
+                </p>
+                <button
+                  onClick={openAddCategoryModal}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-purple-600 text-white rounded-md text-xs font-semibold hover:bg-purple-700 shadow-xs"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Add First Category
+                </button>
+              </div>
+            ) : filteredCategories.length === 0 ? (
+              <div className="py-8 text-center text-xs text-slate-400 font-medium">
+                No item categories match "{categorySearch}".
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {filteredCategories.map((cat) => (
+                  <div
+                    key={cat.id}
+                    className="p-3.5 bg-slate-50/70 hover:bg-slate-50 border border-slate-200 rounded-lg space-y-2.5 transition-colors shadow-2xs"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="p-1.5 bg-purple-100 text-purple-700 rounded-md border border-purple-200 shrink-0">
+                          <FolderTree className="w-4 h-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-bold text-slate-900 truncate">
+                              {cat.name}
+                            </span>
+                            <span className="px-1.5 py-0.5 bg-purple-50 text-purple-700 border border-purple-200 rounded text-[10px] font-semibold shrink-0">
+                              {cat.subCategories.length} Sub-categor{cat.subCategories.length === 1 ? 'y' : 'ies'}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
 
-                {/* Sub Categories List */}
-                <div className="pl-6 space-y-1.5">
-                  <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
-                    <ChevronRight className="w-3 h-3 text-slate-400" />
-                    Sub-Categories ({cat.subCategories.length})
-                  </div>
-
-                  <div className="flex flex-wrap gap-1.5 items-center">
-                    {cat.subCategories.map((sub) => (
-                      <span
-                        key={sub}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 bg-white text-slate-800 border border-slate-300 rounded text-xs font-medium"
-                      >
-                        <Tag className="w-3 h-3 text-purple-600" />
-                        {sub}
+                      <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
-                          onClick={() => removeSubCategory(cat.id, sub)}
-                          className="text-slate-400 hover:text-rose-600 p-0.5 rounded"
+                          onClick={() => openEditCategoryModal(cat)}
+                          className="px-2.5 py-1 bg-white text-slate-700 border border-slate-300 hover:bg-slate-100 hover:text-slate-900 rounded-md text-xs font-medium transition-colors shadow-2xs inline-flex items-center gap-1"
                         >
-                          <X className="w-3 h-3" />
+                          <Edit2 className="w-3 h-3 text-slate-600" />
+                          Edit
                         </button>
-                      </span>
-                    ))}
-                  </div>
+                        <button
+                          type="button"
+                          onClick={() => removeCategory(cat.id, cat.name)}
+                          className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors"
+                          title="Delete Category"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
 
-                  {/* Add Sub Category Inline */}
-                  <div className="flex items-center gap-1.5 pt-1 max-w-sm">
-                    <input
-                      type="text"
-                      placeholder="New sub-category..."
-                      value={newSubInputs[cat.id] || ''}
-                      onChange={(e) => setNewSubInputs({ ...newSubInputs, [cat.id]: e.target.value })}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          addSubCategory(cat.id);
-                        }
-                      }}
-                      className="flex-1 px-2.5 py-1 border border-slate-300 rounded-md text-xs bg-white text-slate-900 focus:ring-2 focus:ring-purple-500/20"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => addSubCategory(cat.id)}
-                      className="px-2.5 py-1 bg-slate-900 text-white rounded-md text-xs font-semibold hover:bg-slate-800 transition-colors shrink-0"
-                    >
-                      + Add
-                    </button>
+                    {/* Sub-Categories Chips */}
+                    <div className="pl-8 pt-0.5">
+                      {cat.subCategories.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5 items-center">
+                          {cat.subCategories.map((sub) => (
+                            <span
+                              key={sub}
+                              className="inline-flex items-center gap-1 px-2.5 py-0.5 bg-white text-slate-800 border border-slate-200 rounded text-xs font-medium shadow-2xs"
+                            >
+                              <Tag className="w-3 h-3 text-purple-600 shrink-0" />
+                              {sub}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-slate-400 italic">
+                          No sub-categories defined. Click Edit to add some.
+                        </span>
+                      )}
+                    </div>
                   </div>
-                </div>
-              </div>
-            ))}
-
-            {itemCategories.length === 0 && (
-              <div className="py-8 text-center text-xs text-slate-400 font-medium">
-                No categories defined. Click "+ Add Category" above to create one.
+                ))}
               </div>
             )}
           </div>
@@ -641,24 +737,107 @@ export default function SalesSettingsPage() {
         </div>
       )}
 
-      {/* Add Category Modal */}
-      {showAddCategoryModal && (
-        <Modal isOpen={showAddCategoryModal} onClose={() => setShowAddCategoryModal(false)} title="Add Item Category" maxWidth="max-w-sm">
-          <form onSubmit={handleAddCategorySubmit} className="space-y-3">
+      {/* Add / Edit Category Modal */}
+      {categoryModal.isOpen && (
+        <Modal
+          isOpen={categoryModal.isOpen}
+          onClose={() => setCategoryModal(prev => ({ ...prev, isOpen: false }))}
+          title={categoryModal.isEditing ? "Edit Item Category" : "Add Item Category"}
+          maxWidth="max-w-md"
+        >
+          <form onSubmit={handleSaveCategoryModal} className="space-y-4">
             <div>
               <label className={LABEL_CLS}>Category Name *</label>
               <input
                 type="text"
                 required
-                placeholder="e.g. Solar Modules, Mounting..."
-                value={newCategoryName}
-                onChange={(e) => setNewCategoryName(e.target.value)}
+                placeholder="e.g. Solar Modules, Inverters, Mounting..."
+                value={categoryModal.name}
+                onChange={(e) => setCategoryModal(prev => ({ ...prev, name: e.target.value }))}
                 className={INPUT_CLS}
+                autoFocus
               />
             </div>
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-              <button type="button" onClick={() => setShowAddCategoryModal(false)} className="px-3 py-1.5 border border-slate-300 text-slate-700 rounded-md text-xs font-semibold hover:bg-slate-50">Cancel</button>
-              <button type="submit" className="px-3 py-1.5 bg-purple-600 text-white rounded-md text-xs font-semibold hover:bg-purple-700">Add Category</button>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className={LABEL_CLS}>Sub-Categories</label>
+                <span className="text-[11px] text-slate-400 font-medium">
+                  {categoryModal.subCategories.length} added
+                </span>
+              </div>
+
+              {/* Existing Sub-Categories Chips in Modal */}
+              <div className="min-h-[50px] p-2.5 bg-slate-50 border border-slate-200 rounded-lg mb-2">
+                {categoryModal.subCategories.length === 0 ? (
+                  <p className="text-xs text-slate-400 italic py-2 text-center">
+                    No sub-categories added yet. Type below and press Enter or click + Add.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {categoryModal.subCategories.map((sub) => (
+                      <span
+                        key={sub}
+                        className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 bg-white text-slate-800 border border-purple-200 rounded text-xs font-medium shadow-2xs group"
+                      >
+                        <Tag className="w-3 h-3 text-purple-600 shrink-0" />
+                        <span>{sub}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveSubInModal(sub)}
+                          className="text-slate-400 hover:text-rose-600 p-0.5 rounded hover:bg-rose-50 transition-colors"
+                          title={`Remove ${sub}`}
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Sub-Category Input Box */}
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  placeholder="Type sub-category (e.g. Mono PERC) and press Enter..."
+                  value={categoryModal.subInput}
+                  onChange={(e) => setCategoryModal(prev => ({ ...prev, subInput: e.target.value }))}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddSubInModal();
+                    }
+                  }}
+                  className="flex-1 px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white text-slate-900 focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddSubInModal}
+                  className="px-3 py-1.5 bg-slate-900 text-white rounded-lg text-xs font-semibold hover:bg-slate-800 transition-colors shrink-0"
+                >
+                  + Add
+                </button>
+              </div>
+              <p className="text-[11px] text-slate-500 mt-1">
+                Tip: Press <kbd className="px-1 py-0.5 bg-slate-100 border border-slate-300 rounded text-[10px] font-mono">Enter</kbd> or click <strong>+ Add</strong> to attach each sub-category chip.
+              </p>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setCategoryModal(prev => ({ ...prev, isOpen: false }))}
+                className="px-3.5 py-1.5 border border-slate-300 text-slate-700 rounded-lg text-xs font-semibold hover:bg-slate-50 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-1.5 bg-purple-600 text-white rounded-lg text-xs font-semibold hover:bg-purple-700 transition-colors shadow-xs"
+              >
+                {categoryModal.isEditing ? 'Save Changes' : 'Create Category'}
+              </button>
             </div>
           </form>
         </Modal>
