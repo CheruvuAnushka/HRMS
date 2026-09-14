@@ -9,6 +9,7 @@
     "db:migrate": "npx prisma migrate dev",
     "db:push": "npx prisma db push",
     "db:seed": "cross-env TZ=Asia/Kolkata tsx prisma/seedKalyan.ts",
+    "db:seed-travel": "cross-env TZ=Asia/Kolkata tsx prisma/seedTravelLogs.ts",
     "db:studio": "npx prisma studio",
     "db:generate": "npx prisma generate"
   },
