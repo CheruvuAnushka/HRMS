@@ -8,7 +8,7 @@ import {
   AlertCircle, 
   Shield, 
   Search, 
-  UserCheck, 
+  UserPlus,
   FolderTree, 
   Tag, 
   X, 
@@ -50,6 +50,8 @@ export default function SalesSettingsPage() {
   // User Access State
   const [allUsers, setAllUsers] = useState<any[]>([]);
   const [userSearch, setUserSearch] = useState('');
+  const [modalUserSearch, setModalUserSearch] = useState('');
+  const [showAddUserModal, setShowAddUserModal] = useState(false);
   const [togglingUserId, setTogglingUserId] = useState<string | null>(null);
 
   // General Config State
@@ -197,13 +199,22 @@ export default function SalesSettingsPage() {
     }));
   };
 
-  const filteredUsers = allUsers.filter(u => {
+  const activeSalesUsers = allUsers.filter(u => u.isSalesUser);
+  const filteredActiveUsers = activeSalesUsers.filter(u => {
+    if (!userSearch) return true;
     const q = userSearch.toLowerCase();
     const name = `${u.firstName} ${u.lastName}`.toLowerCase();
     return name.includes(q) || u.email.toLowerCase().includes(q);
   });
 
-  const activeSalesUserCount = allUsers.filter(u => u.isSalesUser).length;
+  const unassignedUsers = allUsers.filter(u => !u.isSalesUser).filter(u => {
+    if (!modalUserSearch) return true;
+    const q = modalUserSearch.toLowerCase();
+    const name = `${u.firstName} ${u.lastName}`.toLowerCase();
+    return name.includes(q) || u.email.toLowerCase().includes(q);
+  });
+
+  const activeSalesUserCount = activeSalesUsers.length;
 
   if (loading) {
     return (
@@ -305,43 +316,73 @@ export default function SalesSettingsPage() {
       {activeTab === 'access' && (
         <div className="bg-white rounded-lg border border-slate-200 shadow-xs overflow-hidden">
           <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
-              <Shield className="w-4 h-4 text-indigo-600" />
-              Sales CRM Access Control
-            </h2>
-            <div className="relative w-full sm:w-64">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Search user..."
-                value={userSearch}
-                onChange={(e) => setUserSearch(e.target.value)}
-                className="w-full pl-8 pr-3 py-1.5 border border-slate-300 rounded-md text-xs text-slate-900 focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 bg-white"
-              />
+            <div className="flex items-center gap-2">
+              <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                <Shield className="w-4 h-4 text-indigo-600" />
+                Sales CRM Access Control
+              </h2>
+              <span className="px-2 py-0.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-md text-[11px] font-bold">
+                {activeSalesUsers.length} Active Member{activeSalesUsers.length === 1 ? '' : 's'}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <div className="relative flex-1 sm:w-64">
+                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Search active members..."
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                  className="w-full pl-8 pr-3 py-1.5 border border-slate-300 rounded-md text-xs text-slate-900 focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 bg-white"
+                />
+              </div>
+              <button
+                onClick={() => { setModalUserSearch(''); setShowAddUserModal(true); }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 text-white rounded-md text-xs font-semibold hover:bg-slate-800 transition-colors shadow-xs whitespace-nowrap"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                Add User
+              </button>
             </div>
           </div>
 
           <div className="p-4">
-            <div className="divide-y divide-slate-100 max-h-[460px] overflow-y-auto pr-1">
-              {filteredUsers.length === 0 ? (
-                <div className="py-8 text-center text-xs text-slate-400 font-medium">No matching users found.</div>
-              ) : (
-                filteredUsers.map((user) => (
+            {activeSalesUsers.length === 0 ? (
+              <div className="py-12 px-4 text-center">
+                <div className="w-12 h-12 rounded-full bg-indigo-50 text-indigo-600 border border-indigo-100 flex items-center justify-center mx-auto mb-3">
+                  <Shield className="w-6 h-6" />
+                </div>
+                <h3 className="text-sm font-bold text-slate-900 mb-1">No Team Members with Access</h3>
+                <p className="text-xs text-slate-500 max-w-sm mx-auto mb-4">
+                  Currently, no users have access to the Sales CRM module. Grant access to employees who manage leads, pipeline, and quotations.
+                </p>
+                <button
+                  onClick={() => { setModalUserSearch(''); setShowAddUserModal(true); }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-900 text-white rounded-md text-xs font-semibold hover:bg-slate-800 shadow-xs"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  Add Team Member
+                </button>
+              </div>
+            ) : filteredActiveUsers.length === 0 ? (
+              <div className="py-8 text-center text-xs text-slate-400 font-medium">
+                No active team members match "{userSearch}".
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100 max-h-[460px] overflow-y-auto pr-1">
+                {filteredActiveUsers.map((user) => (
                   <div key={user.id} className="py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50/80 px-2 rounded-md transition-colors">
                     <div className="flex items-center gap-2.5">
-                      <div className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs ${
-                        user.isSalesUser ? 'bg-indigo-100 text-indigo-800 border border-indigo-200' : 'bg-slate-100 text-slate-600 border border-slate-200'
-                      }`}>
+                      <div className="w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs bg-indigo-100 text-indigo-800 border border-indigo-200">
                         {user.firstName?.[0]}{user.lastName?.[0]}
                       </div>
                       <div>
                         <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                           {user.firstName} {user.lastName}
-                          {user.isSalesUser && (
-                            <span className="px-1.5 py-0.2 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded text-[10px] font-bold">
-                              Granted
-                            </span>
-                          )}
+                          <span className="px-1.5 py-0.2 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded text-[10px] font-bold">
+                            Active
+                          </span>
                         </div>
                         <div className="text-[11px] text-slate-500 font-medium">
                           {user.email} &bull; {typeof user.employee?.designation === 'object' ? user.employee?.designation?.name : (user.employee?.designation || 'Portal User')}
@@ -350,29 +391,20 @@ export default function SalesSettingsPage() {
                     </div>
 
                     <button
-                      onClick={() => handleToggleAccess(user.id, Boolean(user.isSalesUser))}
+                      onClick={() => handleToggleAccess(user.id, true)}
                       disabled={togglingUserId === user.id}
-                      className={`px-3 py-1 rounded-md text-xs font-semibold border transition-all flex items-center gap-1 ${
-                        user.isSalesUser
-                          ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
-                          : 'bg-slate-900 text-white border-slate-900 hover:bg-slate-800 shadow-xs'
-                      }`}
+                      className="px-3 py-1 rounded-md text-xs font-semibold border transition-all flex items-center gap-1 bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100"
                     >
                       {togglingUserId === user.id ? (
                         <div className="w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" />
-                      ) : user.isSalesUser ? (
-                        'Revoke'
                       ) : (
-                        <>
-                          <UserCheck className="w-3 h-3" />
-                          Grant Access
-                        </>
+                        'Revoke Access'
                       )}
                     </button>
                   </div>
-                ))
-              )}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -629,6 +661,87 @@ export default function SalesSettingsPage() {
               <button type="submit" className="px-3 py-1.5 bg-purple-600 text-white rounded-md text-xs font-semibold hover:bg-purple-700">Add Category</button>
             </div>
           </form>
+        </Modal>
+      )}
+
+      {/* Add User Access Modal */}
+      {showAddUserModal && (
+        <Modal 
+          isOpen={showAddUserModal} 
+          onClose={() => setShowAddUserModal(false)} 
+          title="Grant Sales CRM Access" 
+          maxWidth="max-w-lg"
+        >
+          <div className="space-y-3">
+            <p className="text-xs text-slate-500">
+              Select users from your organization to grant access to the Sales CRM module.
+            </p>
+
+            <div className="relative">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Search by employee name or email..."
+                value={modalUserSearch}
+                onChange={(e) => setModalUserSearch(e.target.value)}
+                className="w-full pl-8 pr-3 py-1.5 border border-slate-300 rounded-md text-xs text-slate-900 focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 bg-white"
+                autoFocus
+              />
+            </div>
+
+            <div className="divide-y divide-slate-100 max-h-[340px] overflow-y-auto pr-1 border border-slate-100 rounded-md p-1">
+              {unassignedUsers.length === 0 ? (
+                <div className="py-8 text-center text-xs text-slate-400 font-medium">
+                  {allUsers.filter(u => !u.isSalesUser).length === 0 
+                    ? "All organization users already have Sales CRM access." 
+                    : `No users found matching "${modalUserSearch}".`}
+                </div>
+              ) : (
+                unassignedUsers.map((user) => (
+                  <div key={user.id} className="py-2.5 px-2 flex items-center justify-between gap-3 hover:bg-slate-50/80 rounded-md transition-colors">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-full bg-slate-100 text-slate-700 border border-slate-200 flex items-center justify-center font-bold text-xs flex-shrink-0">
+                        {user.firstName?.[0]}{user.lastName?.[0]}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-900 truncate">
+                          {user.firstName} {user.lastName}
+                        </div>
+                        <div className="text-[11px] text-slate-500 truncate font-medium">
+                          {user.email} &bull; {typeof user.employee?.designation === 'object' ? user.employee?.designation?.name : (user.employee?.designation || 'Portal User')}
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      onClick={() => handleToggleAccess(user.id, false)}
+                      disabled={togglingUserId === user.id}
+                      className="px-3 py-1 bg-slate-900 text-white border border-slate-900 hover:bg-slate-800 rounded-md text-xs font-semibold transition-all flex items-center gap-1 shadow-xs flex-shrink-0"
+                    >
+                      {togglingUserId === user.id ? (
+                        <div className="w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                      ) : (
+                        <>
+                          <UserPlus className="w-3 h-3" />
+                          Grant Access
+                        </>
+                      )}
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="flex justify-end pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowAddUserModal(false)}
+                className="px-4 py-1.5 bg-slate-900 text-white rounded-md text-xs font-semibold hover:bg-slate-800 transition-colors"
+              >
+                Done
+              </button>
+            </div>
+          </div>
         </Modal>
       )}
     </div>
