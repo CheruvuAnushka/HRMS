@@ -33,6 +33,7 @@ export class QuotationService {
       include: {
         lineItems: true,
         template: true,
+        company: true,
         createdBy: {
           select: { id: true, firstName: true, lastName: true }
         }
@@ -49,6 +50,7 @@ export class QuotationService {
           orderBy: { order: 'asc' }
         },
         template: true,
+        company: true,
         createdBy: {
           select: { id: true, firstName: true, lastName: true }
         },
@@ -81,6 +83,7 @@ export class QuotationService {
 
   async createQuotation(leadId: string, tenantId: string, userId: string, data: any) {
     const {
+      companyId: explicitCompanyId,
       lineItems = [],
       templateId,
       date,
@@ -114,6 +117,34 @@ export class QuotationService {
 
     const config = await prisma.salesModuleConfig.findUnique({ where: { tenantId } });
     const quotationNumber = await this.generateQuotationNumber(tenantId);
+
+    // Resolve issuing Company:
+    // 1. Explicitly selected companyId
+    // 2. Logged-in employee's primaryCompanyId or assigned company
+    // 3. Fallback to null (uses tenant-wide config defaults)
+    let company: any = null;
+    if (explicitCompanyId) {
+      company = await prisma.company.findFirst({ where: { id: explicitCompanyId, tenantId, isActive: true } });
+    }
+    if (!company) {
+      const employee = await prisma.employee.findFirst({ where: { userId, tenantId } });
+      if (employee?.primaryCompanyId) {
+        company = await prisma.company.findFirst({ where: { id: employee.primaryCompanyId, tenantId, isActive: true } });
+      }
+      if (!company && employee) {
+        const empComp = await prisma.employeeCompany.findFirst({
+          where: { employeeId: employee.id },
+          include: { company: true }
+        });
+        if (empComp?.company && empComp.company.isActive) {
+          company = empComp.company;
+        }
+      }
+    }
+
+    const compBank = (company?.bankDetails as any) || (config?.bankDetails as any) || {};
+    const compTerms = company?.defaultTerms || config?.defaultTerms || 'Payment: 50% advance, 50% on delivery.\nWarranty: As per manufacturer terms.';
+    const sellerStateCode = company?.stateCode || config?.stateCode || '08';
 
     // Calculate totals
     let subTotal = 0;
@@ -154,8 +185,7 @@ export class QuotationService {
 
     const grandTotal = Math.round((subTotal + totalTax) * 100) / 100;
 
-    // Intra-state (Rajasthan 08) vs Inter-state
-    const sellerStateCode = config?.stateCode || '08';
+    // Intra-state vs Inter-state calculation
     const isIntraState = !buyerStateCode || buyerStateCode === sellerStateCode;
     const cgstAmount = isIntraState ? Math.round((totalTax / 2) * 100) / 100 : 0;
     const sgstAmount = isIntraState ? Math.round((totalTax / 2) * 100) / 100 : 0;
@@ -163,12 +193,11 @@ export class QuotationService {
 
     const amountInWords = convertNumberToWords(grandTotal);
 
-    const bankDetailsObj = (config?.bankDetails as any) || {};
-
     return prisma.quotation.create({
       data: {
         leadId,
         templateId,
+        companyId: company?.id || null,
         createdById: userId,
         quotationNumber,
         date: date ? new Date(date) : new Date(),
@@ -198,13 +227,13 @@ export class QuotationService {
         sgstAmount,
         igstAmount,
         amountInWords,
-        bankHolderName: bankHolderName || bankDetailsObj.accountHolder || 'SHREE KALYAN SOLAR ENERGY PRIVATE LIMITED',
-        bankName: bankName || bankDetailsObj.bankName || 'ICICI BANK LTD.',
-        bankAccountNo: bankAccountNo || bankDetailsObj.accountNumber || '777705514441',
-        bankIfsc: bankIfsc || bankDetailsObj.branchAndIfsc || 'Vaishali Nagar & ICIC0005422',
+        bankHolderName: bankHolderName || compBank.accountHolder || company?.name || config?.companyName || 'SHREE KALYAN SOLAR ENERGY PRIVATE LIMITED',
+        bankName: bankName || compBank.bankName || 'ICICI BANK LTD.',
+        bankAccountNo: bankAccountNo || compBank.accountNumber || '777705514441',
+        bankIfsc: bankIfsc || compBank.branchAndIfsc || 'Vaishali Nagar & ICIC0005422',
         bankBranch: bankBranch || 'Vaishali Nagar, Jaipur',
         clientNotes: clientNotes || null,
-        termsConditions: termsConditions || config?.defaultTerms || 'Payment: 50% advance, 50% on delivery.\nWarranty: As per manufacturer terms.',
+        termsConditions: termsConditions || compTerms,
         internalNotes: internalNotes || null,
         lineItems: {
           create: processedLineItems
@@ -213,6 +242,7 @@ export class QuotationService {
       include: {
         lineItems: true,
         template: true,
+        company: true,
         createdBy: {
           select: { id: true, firstName: true, lastName: true }
         },

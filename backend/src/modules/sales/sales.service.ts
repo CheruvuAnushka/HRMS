@@ -1,5 +1,4 @@
 import { PrismaClient } from '@prisma/client';
-import { inferStageType } from './sales-config.service';
 
 const prisma = new PrismaClient();
 
@@ -146,10 +145,9 @@ export class SalesService {
   // -----------------------------------------------------
   // Leads
   // -----------------------------------------------------
-  async getLeads(tenantId: string, filters?: { status?: string; stageId?: string; assignedToId?: string; priority?: string }, userContext?: { isSuperAdmin: boolean; userId: string }) {
+  async getLeads(tenantId: string, filters?: { status?: string; assignedToId?: string; priority?: string }, userContext?: { isSuperAdmin: boolean; userId: string }) {
     const where: any = { tenantId };
     if (filters?.status) where.status = filters.status;
-    if (filters?.stageId) where.stageId = filters.stageId;
     if (filters?.assignedToId) where.assignedToId = filters.assignedToId;
     if (filters?.priority) where.priority = filters.priority;
 
@@ -169,8 +167,7 @@ export class SalesService {
         },
         createdBy: {
           select: { id: true, firstName: true, lastName: true, email: true }
-        },
-        stage: true
+        }
       },
       orderBy: { createdAt: 'desc' }
     });
@@ -245,29 +242,9 @@ export class SalesService {
       contactId = contact.id;
     }
 
-    let finalStageId = data.stageId;
     let finalStatus = data.status || 'OPEN';
-
-    if (finalStageId) {
-      const stage = await prisma.salesPipelineStage.findUnique({ where: { id: finalStageId } });
-      if (stage) {
-        if (stage.stageType === 'WON') {
-          finalStatus = 'WON';
-          data.closedAt = data.closedAt || new Date();
-        } else if (stage.stageType === 'LOST') {
-          finalStatus = 'LOST';
-          data.closedAt = data.closedAt || new Date();
-        } else {
-          finalStatus = 'OPEN';
-        }
-      }
-    } else {
-      // Find first default stage for tenant
-      const defaultStage = await prisma.salesPipelineStage.findFirst({
-        where: { config: { tenantId } },
-        orderBy: { order: 'asc' }
-      });
-      if (defaultStage) finalStageId = defaultStage.id;
+    if (finalStatus === 'WON' || finalStatus === 'LOST') {
+      data.closedAt = data.closedAt || new Date();
     }
 
     // Clean up auxiliary fields before passing to prisma
@@ -275,6 +252,7 @@ export class SalesService {
       phone,
       email,
       newContact,
+      stageId,
       ...leadFields
     } = data;
 
@@ -315,14 +293,12 @@ export class SalesService {
       data: {
         ...leadFields,
         contactId,
-        stageId: finalStageId,
         status: finalStatus,
         tenantId,
         createdById: userId || data.createdById || null
       },
       include: {
         contact: true,
-        stage: true,
         assignedTo: { select: { id: true, firstName: true, lastName: true, email: true } },
         createdBy: { select: { id: true, firstName: true, lastName: true, email: true } }
       }
@@ -346,58 +322,20 @@ export class SalesService {
       updateData.siteLocationAccuracy = (updateData.siteLocationAccuracy !== null && updateData.siteLocationAccuracy !== '') ? parseFloat(updateData.siteLocationAccuracy) : null;
     }
 
-    // If stageId is provided and changed, synchronize status
-    if (updateData.stageId !== undefined && updateData.stageId !== existing.stageId) {
-      if (updateData.stageId) {
-        const stage = await prisma.salesPipelineStage.findUnique({ where: { id: updateData.stageId } });
-        if (stage) {
-          if (stage.stageType === 'WON') {
-            updateData.status = 'WON';
-            updateData.closedAt = updateData.closedAt || new Date();
-          } else if (stage.stageType === 'LOST') {
-            updateData.status = 'LOST';
-            updateData.closedAt = updateData.closedAt || new Date();
-          } else {
-            updateData.status = 'OPEN';
-            updateData.closedAt = null;
-          }
-        }
-      }
-    } else if (updateData.status !== undefined && updateData.status !== existing.status && !updateData.stageId) {
-      // If status changed without explicit stageId, auto-advance to matching stage type
-      if (updateData.status === 'WON') {
-        const wonStage = await prisma.salesPipelineStage.findFirst({
-          where: { config: { tenantId }, stageType: 'WON' },
-          orderBy: { order: 'asc' }
-        });
-        if (wonStage) updateData.stageId = wonStage.id;
-        updateData.closedAt = updateData.closedAt || new Date();
-      } else if (updateData.status === 'LOST') {
-        const lostStage = await prisma.salesPipelineStage.findFirst({
-          where: { config: { tenantId }, stageType: 'LOST' },
-          orderBy: { order: 'asc' }
-        });
-        if (lostStage) updateData.stageId = lostStage.id;
+    if (updateData.status) {
+      if (updateData.status === 'WON' || updateData.status === 'LOST') {
         updateData.closedAt = updateData.closedAt || new Date();
       } else if (updateData.status === 'OPEN') {
-        // If reopening from WON or LOST, move to first NEW or IN_PROGRESS stage
-        if (existing.status === 'WON' || existing.status === 'LOST') {
-          const openStage = await prisma.salesPipelineStage.findFirst({
-            where: { config: { tenantId }, stageType: { in: ['NEW', 'IN_PROGRESS'] } },
-            orderBy: { order: 'asc' }
-          });
-          if (openStage) updateData.stageId = openStage.id;
-          updateData.closedAt = null;
-        }
+        updateData.closedAt = null;
       }
     }
+    delete updateData.stageId;
 
     return prisma.salesLead.update({
       where: { id },
       data: updateData,
       include: {
         contact: true,
-        stage: true,
         assignedTo: { select: { id: true, firstName: true, lastName: true, email: true } },
         createdBy: { select: { id: true, firstName: true, lastName: true, email: true } }
       }
@@ -414,24 +352,16 @@ export class SalesService {
   }
 
   /**
-   * Directly update a lead's stage and record a stage-transition activity note.
+   * Directly update a lead's status and record an activity note.
    */
-  async updateLeadStage(id: string, tenantId: string, stageId: string, performedByUserId?: string) {
-    const existing = await prisma.salesLead.findFirst({ where: { id, tenantId }, include: { stage: true } });
+  async updateLeadStatus(id: string, tenantId: string, status: any, performedByUserId?: string) {
+    const existing = await prisma.salesLead.findFirst({ where: { id, tenantId } });
     if (!existing) throw new Error('Lead not found');
 
-    const targetStage = await prisma.salesPipelineStage.findUnique({ where: { id: stageId } });
-    if (!targetStage) throw new Error('Stage not found');
-
-    const updateData: any = { stageId };
-    if (targetStage.stageType === 'WON') {
-      updateData.status = 'WON';
+    const updateData: any = { status };
+    if (status === 'WON' || status === 'LOST') {
       updateData.closedAt = existing.closedAt || new Date();
-    } else if (targetStage.stageType === 'LOST') {
-      updateData.status = 'LOST';
-      updateData.closedAt = existing.closedAt || new Date();
-    } else {
-      updateData.status = 'OPEN';
+    } else if (status === 'OPEN') {
       updateData.closedAt = null;
     }
 
@@ -440,28 +370,30 @@ export class SalesService {
       data: updateData,
       include: {
         contact: true,
-        stage: true,
         assignedTo: { select: { id: true, firstName: true, lastName: true, email: true } },
         createdBy: { select: { id: true, firstName: true, lastName: true, email: true } }
       }
     });
 
-    if (existing.stageId !== stageId && performedByUserId) {
-      const oldStageName = existing.stage?.name || 'Initial';
+    if (existing.status !== status && performedByUserId) {
       await prisma.salesActivity.create({
         data: {
           leadId: id,
           performedById: performedByUserId,
           type: 'OTHER',
           date: new Date(),
-          subject: `Stage updated: ${oldStageName} → ${targetStage.name}`,
-          description: `Lead moved to stage "${targetStage.name}" (${targetStage.stageType}). Deal status is now ${updateData.status}.`,
-          outcome: targetStage.stageType === 'WON' ? 'POSITIVE' : targetStage.stageType === 'LOST' ? 'NEGATIVE' : 'NEUTRAL',
+          subject: `Deal status changed to ${status}`,
+          description: `Lead status updated from ${existing.status} to ${status}.`,
+          outcome: status === 'WON' ? 'POSITIVE' : status === 'LOST' ? 'NEGATIVE' : 'NEUTRAL',
         }
       });
     }
 
     return updated;
+  }
+
+  async updateLeadStage(id: string, tenantId: string, stageOrStatus: string, performedByUserId?: string) {
+    return this.updateLeadStatus(id, tenantId, stageOrStatus, performedByUserId);
   }
 
   /**
@@ -610,10 +542,10 @@ export class SalesService {
       ];
     }
 
-    const [leads, activities, quotations, stages] = await Promise.all([
+    const [leads, activities, quotations] = await Promise.all([
       prisma.salesLead.findMany({
         where: leadWhere,
-        select: { id: true, status: true, stageId: true, createdAt: true, assignedToId: true, priority: true, budgetOffered: true }
+        select: { id: true, status: true, createdAt: true, assignedToId: true, priority: true, budgetOffered: true }
       }),
       prisma.salesActivity.findMany({
         where: activityWhere,
@@ -626,7 +558,6 @@ export class SalesService {
               firmName: true,
               status: true,
               priority: true,
-              stage: { select: { id: true, name: true, colorCode: true } },
               contact: { select: { firstName: true, lastName: true, phone: true } }
             }
           },
@@ -639,10 +570,6 @@ export class SalesService {
       prisma.quotation.findMany({
         where: quotationWhere,
         select: { id: true, status: true }
-      }),
-      prisma.salesPipelineStage.findMany({
-        where: { config: { tenantId } },
-        orderBy: { order: 'asc' }
       })
     ]);
 
@@ -655,23 +582,18 @@ export class SalesService {
     const disqualifiedLeads = leads.filter(l => l.status === 'DISQUALIFIED').length;
     const urgentLeads = leads.filter(l => l.priority === 'URGENT' && l.status === 'OPEN').length;
 
-    // Build dynamic pipeline funnel
-    const pipelineFunnel = stages.map(stage => {
-      const stageLeads = leads.filter(l => l.stageId === stage.id);
-      const count = stageLeads.length;
-      const totalValue = stageLeads.reduce((sum, l) => sum + (l.budgetOffered || 0), 0);
-      const inferred = inferStageType(stage.name, stage.order);
-      const resolvedStageType = (stage.stageType && stage.stageType !== 'IN_PROGRESS') ? stage.stageType : inferred;
-      return {
-        id: stage.id,
-        name: stage.name,
-        colorCode: stage.colorCode || '#3b82f6',
-        stageType: resolvedStageType,
-        order: stage.order,
-        count,
-        totalValue,
-      };
-    });
+    // Deal Value breakdown by status
+    const openValue = leads.filter(l => l.status === 'OPEN').reduce((sum, l) => sum + (l.budgetOffered || 0), 0);
+    const wonValue = leads.filter(l => l.status === 'WON').reduce((sum, l) => sum + (l.budgetOffered || 0), 0);
+    const lostValue = leads.filter(l => l.status === 'LOST').reduce((sum, l) => sum + (l.budgetOffered || 0), 0);
+    const onHoldValue = leads.filter(l => l.status === 'ON_HOLD').reduce((sum, l) => sum + (l.budgetOffered || 0), 0);
+
+    const dealBreakdown = [
+      { status: 'OPEN', label: 'Open Deals', count: openLeads, totalValue: openValue, color: '#3b82f6' },
+      { status: 'WON', label: 'Won Deals', count: wonLeads, totalValue: wonValue, color: '#22c55e' },
+      { status: 'LOST', label: 'Lost Deals', count: lostLeads, totalValue: lostValue, color: '#ef4444' },
+      { status: 'ON_HOLD', label: 'On Hold', count: onHoldLeads, totalValue: onHoldValue, color: '#f59e0b' },
+    ];
 
     // Format follow-up helper
     const formatFollowUp = (a: any) => ({
@@ -690,7 +612,7 @@ export class SalesService {
       phone: a.lead?.phone || a.lead?.contact?.phone || '',
       status: a.lead?.status || 'OPEN',
       priority: a.lead?.priority || 'MEDIUM',
-      stageName: a.lead?.stage?.name || 'New',
+      stageName: a.lead?.status || 'Open',
       performedBy: a.performedBy ? `${a.performedBy.firstName} ${a.performedBy.lastName}` : 'Sales Rep',
     });
 
@@ -739,7 +661,8 @@ export class SalesService {
 
     return {
       leads: { total: totalLeads, open: openLeads, won: wonLeads, lost: lostLeads, onHold: onHoldLeads, disqualified: disqualifiedLeads, urgent: urgentLeads },
-      pipelineFunnel,
+      dealBreakdown,
+      pipelineFunnel: [],
       followUps: {
         today: followUpsToday,
         thisWeek: followUpsThisWeek,

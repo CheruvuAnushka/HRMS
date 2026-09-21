@@ -43,14 +43,12 @@ const PRIORITY_COLORS: Record<string, string> = {
 export default function LeadsPage() {
   const [leads, setLeads] = useState<any[]>([]);
   const [contacts, setContacts] = useState<any[]>([]);
-  const [config, setConfig] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [searchParams] = useSearchParams();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState(searchParams.get('status') || '');
   const [priorityFilter, setPriorityFilter] = useState(searchParams.get('priority') || '');
-  const [stageFilter, setStageFilter] = useState(searchParams.get('stageId') || '');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -64,10 +62,8 @@ export default function LeadsPage() {
   useEffect(() => {
     const s = searchParams.get('status');
     const p = searchParams.get('priority');
-    const stg = searchParams.get('stageId');
     if (s !== null) setStatusFilter(s);
     if (p !== null) setPriorityFilter(p);
-    if (stg !== null) setStageFilter(stg);
   }, [searchParams]);
 
   const [formData, setFormData] = useState({
@@ -94,21 +90,18 @@ export default function LeadsPage() {
     kNumber: '',
     discom: '',
     connectionType: '',
-    stageId: '',
   });
 
   useEffect(() => { fetchData(); }, []);
 
   const fetchData = async () => {
     try {
-      const [leadsRes, contactsRes, configRes] = await Promise.all([
+      const [leadsRes, contactsRes] = await Promise.all([
         api.get('/sales/leads'),
         api.get('/sales/contacts'),
-        api.get('/sales/config'),
       ]);
       setLeads(leadsRes.data || []);
       setContacts(contactsRes.data || []);
-      setConfig(configRes.data);
       if (contactsRes.data?.length === 0) {
         setContactMode('NEW');
       }
@@ -249,7 +242,6 @@ export default function LeadsPage() {
         kNumber: formData.kNumber.trim() || null,
         discom: formData.discom.trim() || null,
         connectionType: formData.connectionType || null,
-        stageId: formData.stageId || config?.pipelineStages?.[0]?.id || null,
       };
 
       await api.post('/sales/leads', payload);
@@ -275,7 +267,6 @@ export default function LeadsPage() {
         kNumber: '',
         discom: '',
         connectionType: '',
-        stageId: '',
       });
       setIsSameClientAndFirm(false);
       setIsSameAddress(false);
@@ -300,34 +291,9 @@ export default function LeadsPage() {
 
     const matchesStatus = !statusFilter || l.status === statusFilter;
     const matchesPriority = !priorityFilter || l.priority === priorityFilter;
-    const matchesStage = !stageFilter || l.stageId === stageFilter;
 
-    return matchesSearch && matchesStatus && matchesPriority && matchesStage;
+    return matchesSearch && matchesStatus && matchesPriority;
   });
-
-  const handleStageChange = async (leadId: string, newStageId: string) => {
-    const selectedStage = config?.pipelineStages?.find((st: any) => st.id === newStageId);
-    let inferredStatus: string | undefined;
-    if (selectedStage) {
-      if (selectedStage.stageType === 'WON') inferredStatus = 'WON';
-      else if (selectedStage.stageType === 'LOST') inferredStatus = 'LOST';
-      else inferredStatus = 'OPEN';
-    }
-
-    setLeads(prev => prev.map(l => l.id === leadId ? {
-      ...l,
-      stageId: newStageId,
-      stage: selectedStage || l.stage,
-      status: inferredStatus || l.status
-    } : l));
-
-    try {
-      await api.put(`/sales/leads/${leadId}/stage`, { stageId: newStageId });
-    } catch (err) {
-      console.error('Stage update failed:', err);
-      fetchData();
-    }
-  };
 
   const handleStatusChange = async (leadId: string, newStatus: string) => {
     setLeads(prev => prev.map(l => l.id === leadId ? { ...l, status: newStatus } : l));
@@ -350,7 +316,6 @@ export default function LeadsPage() {
       'Email': l.contact?.email || '',
       'GSTIN': l.gstNumber || l.contact?.gstin || '',
       'Status': l.status || '',
-      'Pipeline Stage': l.stage?.name || '',
       'Priority': l.priority || '',
       'Required Capacity (kW)': l.requiredCapacity || '',
       'Budget Offered (INR)': l.budgetOffered || '',
@@ -410,18 +375,6 @@ export default function LeadsPage() {
             />
           </div>
           <select
-            value={stageFilter}
-            onChange={e => setStageFilter(e.target.value)}
-            className={INPUT_CLS + ' sm:w-48'}
-          >
-            <option value="">All Pipeline Stages</option>
-            {config?.pipelineStages?.map((s: any) => (
-              <option key={s.id} value={s.id}>
-                {s.name} {s.stageType === 'WON' ? '(Won)' : s.stageType === 'LOST' ? '(Lost)' : ''}
-              </option>
-            ))}
-          </select>
-          <select
             value={statusFilter}
             onChange={e => setStatusFilter(e.target.value)}
             className={INPUT_CLS + ' sm:w-36'}
@@ -444,9 +397,9 @@ export default function LeadsPage() {
             <option value="HIGH">High</option>
             <option value="URGENT">Urgent</option>
           </select>
-          {(search || stageFilter || statusFilter || priorityFilter) && (
+          {(search || statusFilter || priorityFilter) && (
             <button
-              onClick={() => { setSearch(''); setStageFilter(''); setStatusFilter(''); setPriorityFilter(''); }}
+              onClick={() => { setSearch(''); setStatusFilter(''); setPriorityFilter(''); }}
               className="text-xs text-slate-500 hover:text-slate-800 underline self-center whitespace-nowrap px-2 cursor-pointer"
             >
               Reset filters
@@ -455,16 +408,10 @@ export default function LeadsPage() {
         </div>
 
         {/* Active Filter Chips & Live Result Count */}
-        {(stageFilter || statusFilter || priorityFilter || search) && (
+        {(statusFilter || priorityFilter || search) && (
           <div className="px-4 py-2 bg-slate-50 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="font-semibold text-slate-500">Filtered by:</span>
-              {stageFilter && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-100/80 text-blue-800 font-medium">
-                  Stage: {config?.pipelineStages?.find((s: any) => s.id === stageFilter)?.name || 'Selected'}
-                  <button onClick={() => setStageFilter('')} className="hover:text-blue-950 font-bold ml-0.5 cursor-pointer">×</button>
-                </span>
-              )}
               {statusFilter && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100/80 text-emerald-800 font-medium">
                   Status: {statusFilter}
@@ -500,7 +447,7 @@ export default function LeadsPage() {
                 <tr className="border-b border-border bg-surface-hover/50">
                   <th className="px-6 py-3.5 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Lead / Project</th>
                   <th className="px-6 py-3.5 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Client & Firm</th>
-                  <th className="px-6 py-3.5 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Stage & Status</th>
+                  <th className="px-6 py-3.5 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Deal Status</th>
                   <th className="px-6 py-3.5 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Solar Details</th>
                   <th className="px-6 py-3.5 text-left text-xs font-semibold text-text-muted uppercase tracking-wider">Assigned To</th>
                   <th className="px-6 py-3.5"></th>
@@ -551,45 +498,21 @@ export default function LeadsPage() {
                     </td>
 
                     <td className="px-6 py-4">
-                      <div className="flex flex-col gap-1.5">
-                        {/* Interactive Stage Selector */}
-                        <div className="relative inline-block">
-                          <select
-                            value={lead.stageId || ''}
-                            onClick={e => e.stopPropagation()}
-                            onChange={e => { e.stopPropagation(); handleStageChange(lead.id, e.target.value); }}
-                            className="text-xs font-medium rounded-md px-2.5 py-1 pr-6 cursor-pointer focus:outline-none transition-all shadow-xs border"
-                            style={{
-                              backgroundColor: lead.stage?.colorCode ? `${lead.stage.colorCode}15` : '#f1f5f9',
-                              color: lead.stage?.colorCode || '#334155',
-                              borderColor: lead.stage?.colorCode ? `${lead.stage.colorCode}40` : '#cbd5e1'
-                            }}
-                          >
-                            <option value="" disabled>Select Stage</option>
-                            {config?.pipelineStages?.map((st: any) => (
-                              <option key={st.id} value={st.id} className="bg-white text-slate-800">
-                                {st.name} {st.stageType === 'WON' ? '✓ (Won)' : st.stageType === 'LOST' ? '✗ (Lost)' : ''}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        {/* Inline status changer */}
-                        <div className="flex items-center gap-1">
-                          <select
-                            value={lead.status}
-                            onClick={e => e.stopPropagation()}
-                            onChange={e => { e.stopPropagation(); handleStatusChange(lead.id, e.target.value); }}
-                            className={`text-[11px] font-semibold rounded px-2 py-0.5 cursor-pointer focus:outline-none border
-                              ${STATUS_COLORS[lead.status] || 'bg-gray-50 text-gray-700 border-gray-200'}`}
-                          >
-                            <option value="OPEN">Open</option>
-                            <option value="WON">Won ✓</option>
-                            <option value="LOST">Lost ✗</option>
-                            <option value="ON_HOLD">On Hold</option>
-                          </select>
-                        </div>
-                      </div>
+                      {/* Inline status changer */}
+                      <select
+                        value={lead.status}
+                        onClick={e => e.stopPropagation()}
+                        onChange={e => { e.stopPropagation(); handleStatusChange(lead.id, e.target.value); }}
+                        className={`text-xs font-semibold rounded-lg px-2.5 py-1 cursor-pointer focus:outline-none border shadow-2xs transition-all ${
+                          STATUS_COLORS[lead.status] || 'bg-gray-50 text-gray-700 border-gray-200'
+                        }`}
+                      >
+                        <option value="OPEN">Open Deal</option>
+                        <option value="WON">Won Deal ✓</option>
+                        <option value="LOST">Lost Deal ✗</option>
+                        <option value="ON_HOLD">On Hold</option>
+                        <option value="DISQUALIFIED">Disqualified</option>
+                      </select>
                     </td>
 
                     <td className="px-6 py-4">
@@ -918,34 +841,17 @@ export default function LeadsPage() {
             </div>
           </div>
 
-          {/* Section 3: Project Title & Pipeline Stage */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className={LABEL_CLS}>Lead / Project Title *</label>
-              <input
-                type="text"
-                required
-                placeholder="e.g. 50kW Commercial Rooftop Solar"
-                value={formData.title}
-                onChange={e => setFormData({ ...formData, title: e.target.value })}
-                className={INPUT_CLS}
-              />
-            </div>
-            <div>
-              <label className={LABEL_CLS}>Pipeline Stage</label>
-              <select
-                value={formData.stageId}
-                onChange={e => setFormData({ ...formData, stageId: e.target.value })}
-                className={INPUT_CLS}
-              >
-                <option value="">Default (first stage)</option>
-                {config?.pipelineStages?.map((s: any) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} {s.stageType === 'WON' ? '(Won)' : s.stageType === 'LOST' ? '(Lost)' : s.stageType === 'NEW' ? '(New)' : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
+          {/* Section 3: Project Title */}
+          <div>
+            <label className={LABEL_CLS}>Lead / Project Title *</label>
+            <input
+              type="text"
+              required
+              placeholder="e.g. 50kW Commercial Rooftop Solar"
+              value={formData.title}
+              onChange={e => setFormData({ ...formData, title: e.target.value })}
+              className={INPUT_CLS}
+            />
           </div>
 
           {/* Section 4: Solar Requirements */}

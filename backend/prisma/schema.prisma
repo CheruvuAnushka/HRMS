@@ -154,10 +154,12 @@ model Tenant {
   notifications     Notification[]
   auditLogs         AuditLog[]
   assets            Asset[]
-  reviewCycles      PerformanceReview[]
   SalesModuleConfig SalesModuleConfig?
   SalesContact      SalesContact[]
   SalesLead         SalesLead[]
+  dealers           Dealer[]
+  dealerMeetings    DealerMeeting[]
+  quotationPayments QuotationPayment[]
 
   @@map("tenants")
 }
@@ -173,6 +175,20 @@ model Company {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  // Billing & Quotation Defaults (Inherited by Quotations created by employees of this company)
+  logoUrl       String?
+  email         String?
+  phone         String?
+  website       String?
+  gstin         String?
+  panNumber     String?
+  cinNumber     String?
+  godownAddress String?
+  stateCode     String?  @default("08")
+  stateName     String?  @default("Rajasthan")
+  bankDetails   Json?
+  defaultTerms  String?
+
   tenant           Tenant            @relation(fields: [tenantId], references: [id])
   manager          Employee?         @relation("CompanyManager", fields: [managerId], references: [id])
   offices          Office[]
@@ -183,6 +199,7 @@ model Company {
   shifts           Shift[]
   salaryStructures SalaryStructure[]
   leaveTypes       LeaveType[]
+  quotations       Quotation[]
 
   @@unique([tenantId, code])
   @@index([tenantId])
@@ -1644,6 +1661,7 @@ model Quotation {
   id              String          @id @default(uuid())
   leadId          String
   templateId      String
+  companyId       String? // Company that issued this quotation
   createdById     String // User ID
   quotationNumber String          @unique
   date            DateTime        @default(now())
@@ -1699,11 +1717,13 @@ model Quotation {
 
   lead      SalesLead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
   template  QuotationTemplate   @relation(fields: [templateId], references: [id])
+  company   Company?            @relation(fields: [companyId], references: [id])
   createdBy User                @relation("QuotationCreator", fields: [createdById], references: [id])
   lineItems QuotationLineItem[]
 
   @@index([leadId])
   @@index([templateId])
+  @@index([companyId])
   @@index([createdById])
   @@map("sales_quotations")
 }

@@ -2,9 +2,21 @@ import { z } from 'zod';
 
 export const createCompanySchema = z.object({
   name: z.string().min(1, 'Name is required').max(200),
-  code: z.string().max(20).optional(),
-  address: z.string().optional(),
-  managerId: z.string().uuid().optional(),
+  code: z.string().max(20).optional().nullable(),
+  address: z.string().optional().nullable(),
+  managerId: z.string().uuid().optional().nullable(),
+  logoUrl: z.string().optional().nullable(),
+  email: z.string().email('Invalid email').optional().nullable().or(z.literal('')),
+  phone: z.string().optional().nullable(),
+  website: z.string().optional().nullable(),
+  gstin: z.string().max(30).optional().nullable(),
+  panNumber: z.string().max(30).optional().nullable(),
+  cinNumber: z.string().max(50).optional().nullable(),
+  godownAddress: z.string().optional().nullable(),
+  stateCode: z.string().max(10).optional().nullable(),
+  stateName: z.string().max(100).optional().nullable(),
+  bankDetails: z.any().optional().nullable(),
+  defaultTerms: z.string().optional().nullable(),
 });
 
 export const updateCompanySchema = createCompanySchema.partial();

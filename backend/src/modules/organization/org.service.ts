@@ -4,7 +4,7 @@ import { PaginationParams } from '../../utils/pagination';
 
 export const orgService = {
   // ─── COMPANY ───────────────────────────────
-  async createCompany(tenantId: string, data: { name: string; code?: string; address?: string }) {
+  async createCompany(tenantId: string, data: any) {
     return prisma.company.create({
       data: { tenantId, ...data },
     });
@@ -43,7 +43,7 @@ export const orgService = {
     return company;
   },
 
-  async updateCompany(tenantId: string, id: string, data: Partial<{ name: string; code: string; address: string }>) {
+  async updateCompany(tenantId: string, id: string, data: any) {
     return prisma.company.update({
       where: { id },
       data,

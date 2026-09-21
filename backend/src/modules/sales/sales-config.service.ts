@@ -2,20 +2,6 @@ import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
-export function inferStageType(name: string, index: number = 0): 'NEW' | 'IN_PROGRESS' | 'WON' | 'LOST' {
-  const lower = (name || '').toLowerCase().trim();
-  if (lower.includes('won') || lower.includes('win') || lower.includes('closed won') || lower.includes('finalized') || lower.includes('success')) {
-    return 'WON';
-  }
-  if (lower.includes('lost') || lower.includes('drop') || lower.includes('reject') || lower.includes('closed lost') || lower.includes('cancel')) {
-    return 'LOST';
-  }
-  if (lower.includes('new') || lower.includes('inquiry') || lower.includes('enquiry') || lower.includes('lead in') || index === 0) {
-    return 'NEW';
-  }
-  return 'IN_PROGRESS';
-}
-
 const KALYAN_DEFAULTS = {
   companyName: 'SHREE KALYAN SOLAR ENERGY PRIVATE LIMITED',
   companyAddress: 'S-1, SECOND FLOOR, SHREE VINAYAK COMPLEX, R-9 RIICO, INDUSTRIAL AREA, JAIPUR- 302041',
@@ -38,37 +24,22 @@ const KALYAN_DEFAULTS = {
 
 export class SalesConfigService {
   /**
-   * Get or create config for a tenant
+   * Get or create config for a tenant, resolving the requesting user's assigned organization company
    */
-  async getConfig(tenantId: string) {
+  async getConfig(tenantId: string, userId?: string) {
     let config = await prisma.salesModuleConfig.findUnique({
       where: { tenantId },
       include: {
-        pipelineStages: {
-          orderBy: { order: 'asc' }
-        },
         products: true,
         quotationTemplates: true
       }
     });
 
     if (!config) {
-      // Initialize default config if it doesn't exist
       config = await prisma.salesModuleConfig.create({
         data: {
           tenantId,
           ...KALYAN_DEFAULTS,
-          pipelineStages: {
-            create: [
-              { name: 'Lead in', colorCode: '#3b82f6', stageType: 'NEW', order: 1 },
-              { name: 'Contact Made', colorCode: '#8b5cf6', stageType: 'IN_PROGRESS', order: 2 },
-              { name: 'Site Survey', colorCode: '#eab308', stageType: 'IN_PROGRESS', order: 3 },
-              { name: 'Proposal Sent', colorCode: '#f97316', stageType: 'IN_PROGRESS', order: 4 },
-              { name: 'Negotiation', colorCode: '#ef4444', stageType: 'IN_PROGRESS', order: 5 },
-              { name: 'Won', colorCode: '#22c55e', stageType: 'WON', order: 6 },
-              { name: 'Lost', colorCode: '#64748b', stageType: 'LOST', order: 7 }
-            ]
-          },
           quotationTemplates: {
             create: [
               { templateKey: 'solar_standard', name: 'Standard Solar System' },
@@ -77,15 +48,11 @@ export class SalesConfigService {
           }
         },
         include: {
-          pipelineStages: {
-            orderBy: { order: 'asc' }
-          },
           products: true,
           quotationTemplates: true
         }
       });
     } else if (!config.companyName || !config.defaultTerms || !config.cinNumber || !config.godownAddress || !config.bankDetails) {
-      // Backfill missing company defaults
       const backfillData: any = {};
       if (!config.companyName) backfillData.companyName = KALYAN_DEFAULTS.companyName;
       if (!config.companyAddress) backfillData.companyAddress = KALYAN_DEFAULTS.companyAddress;
@@ -105,7 +72,6 @@ export class SalesConfigService {
           where: { tenantId },
           data: backfillData,
           include: {
-            pipelineStages: { orderBy: { order: 'asc' } },
             products: true,
             quotationTemplates: true
           }
@@ -113,28 +79,43 @@ export class SalesConfigService {
       }
     }
 
-    // Ensure all returned stages have a valid stageType
-    if (config?.pipelineStages) {
-      config.pipelineStages = config.pipelineStages.map((stage, idx) => {
-        const inferred = inferStageType(stage.name, idx);
-        const resolvedType = (stage.stageType && stage.stageType !== 'IN_PROGRESS') ? stage.stageType : inferred;
-        return {
-          ...stage,
-          stageType: resolvedType
-        };
+    // Fetch active companies for this tenant
+    const companies = await prisma.company.findMany({
+      where: { tenantId, isActive: true },
+      orderBy: { name: 'asc' }
+    });
+
+    // Resolve user's assigned company if userId provided
+    let userCompany: any = null;
+    if (userId) {
+      const employee = await prisma.employee.findFirst({
+        where: { userId, tenantId }
       });
+      if (employee?.primaryCompanyId) {
+        userCompany = companies.find(c => c.id === employee.primaryCompanyId) || null;
+      }
+      if (!userCompany && employee) {
+        const empComp = await prisma.employeeCompany.findFirst({
+          where: { employeeId: employee.id }
+        });
+        if (empComp) {
+          userCompany = companies.find(c => c.id === empComp.companyId) || null;
+        }
+      }
     }
 
-    return config;
+    return {
+      ...config,
+      pipelineStages: [],
+      companies,
+      userCompany
+    };
   }
 
   /**
-   * Update config general fields + pipeline stages in one transaction
+   * Update config general fields
    */
   async updateConfig(tenantId: string, data: any) {
-    const { pipelineStages, ...configData } = data;
-
-    // Only update allowed scalar fields (strip relations that aren't direct config scalars)
     const allowedFields = [
       'quotationPrefix', 'nextQuotationNumber', 'defaultValidityDays',
       'companyName', 'companyAddress', 'companyPhone', 'companyEmail',
@@ -144,78 +125,15 @@ export class SalesConfigService {
     ];
     const safeConfigData: Record<string, any> = {};
     for (const key of allowedFields) {
-      if (configData[key] !== undefined) safeConfigData[key] = configData[key];
+      if (data[key] !== undefined) safeConfigData[key] = data[key];
     }
 
-    // Get current config id
-    const config = await this.getConfig(tenantId);
+    // Ensure config exists
+    await this.getConfig(tenantId);
 
-    return prisma.$transaction(async (tx) => {
-      // Update the main config record
-      const updated = await tx.salesModuleConfig.update({
-        where: { tenantId },
-        data: safeConfigData,
-      });
-
-      // Handle pipeline stages if provided
-      if (Array.isArray(pipelineStages)) {
-        // Delete stages that were removed (not in the new list)
-        const incomingIds = pipelineStages.filter(s => s.id).map((s: any) => s.id);
-        await tx.salesPipelineStage.deleteMany({
-          where: { configId: config.id, id: { notIn: incomingIds } }
-        });
-
-        // Upsert each stage
-        for (let i = 0; i < pipelineStages.length; i++) {
-          const stage = pipelineStages[i];
-          const calculatedType = stage.stageType || inferStageType(stage.name, i);
-          if (stage.id) {
-            await tx.salesPipelineStage.update({
-              where: { id: stage.id },
-              data: { 
-                name: stage.name, 
-                colorCode: stage.colorCode, 
-                stageType: calculatedType as any,
-                order: i 
-              }
-            });
-          } else {
-            await tx.salesPipelineStage.create({
-              data: { 
-                name: stage.name, 
-                colorCode: stage.colorCode, 
-                stageType: calculatedType as any,
-                order: i, 
-                configId: config.id 
-              }
-            });
-          }
-        }
-      }
-
-      return updated;
-    });
-  }
-
-  /**
-   * Pipeline Stages
-   */
-  async createPipelineStage(tenantId: string, data: any) {
-    const config = await this.getConfig(tenantId);
-    const stageType = data.stageType || inferStageType(data.name);
-    return prisma.salesPipelineStage.create({
-      data: {
-        ...data,
-        stageType: stageType as any,
-        configId: config.id
-      }
-    });
-  }
-
-  async updatePipelineStage(id: string, data: any) {
-    return prisma.salesPipelineStage.update({
-      where: { id },
-      data
+    return prisma.salesModuleConfig.update({
+      where: { tenantId },
+      data: safeConfigData,
     });
   }
 

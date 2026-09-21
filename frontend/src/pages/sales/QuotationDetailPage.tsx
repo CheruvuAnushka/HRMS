@@ -115,8 +115,11 @@ export default function QuotationDetailPage() {
     return `${day}-${month}-${year}`;
   };
 
+  // Organization Company Entity (Priority: quotation.company -> config.userCompany -> config global defaults)
+  const comp = quotation.company || config?.userCompany;
+
   // Tax calculations
-  const sellerStateCode = config?.stateCode || '08';
+  const sellerStateCode = comp?.stateCode || config?.stateCode || '08';
   const buyerCode = quotation.buyerStateCode || quotation.consigneeStateCode || '08';
   const isIntraState = buyerCode === sellerStateCode;
 
@@ -127,14 +130,15 @@ export default function QuotationDetailPage() {
   const igstAmount = quotation.igstAmount !== null && quotation.igstAmount !== undefined ? quotation.igstAmount : (!isIntraState ? totalTax : 0);
   const grandTotal = Number(quotation.grandTotal) || 0;
 
-  // Authentic defaults from Surya Enterprises (Nawalgahr) 6984.pdf
-  const companyName = config?.companyName || 'SHREE KALYAN SOLAR ENERGY PRIVATE LIMITED';
-  const regAddress = config?.companyAddress || 'S-1, SECOND FLOOR, SHREE VINAYAK COMPLEX, R-9 RIICO, INDUSTRIAL AREA, JAIPUR- 302041';
-  const godownAddress = config?.godownAddress || 'Godown:- 76, NA, VIJAYPURA BAS, NANOSAR, PATWAR HALKA, SINWAR POST BINDAYAKA, Jaipur, Rajasthan, 302012';
-  const cinNumber = config?.cinNumber || 'U43222RJ2024PTC095938';
-  const gstin = config?.gstin || '08ABNCS8715P1ZC';
-  const stateName = config?.stateName || 'Rajasthan';
-  const email = config?.companyEmail || 'sksolarenergy87@gmail.com';
+  // Authentic defaults from Surya Enterprises (Nawalgarh) 6984.pdf
+  const companyName = comp?.name || config?.companyName || 'SHREE KALYAN SOLAR ENERGY PRIVATE LIMITED';
+  const regAddress = comp?.address || config?.companyAddress || 'S-1, SECOND FLOOR, SHREE VINAYAK COMPLEX, R-9 RIICO, INDUSTRIAL AREA, JAIPUR- 302041';
+  const godownAddress = comp?.godownAddress || config?.godownAddress || 'Godown:- 76, NA, VIJAYPURA BAS, NANOSAR, PATWAR HALKA, SINWAR POST BINDAYAKA, Jaipur, Rajasthan, 302012';
+  const cinNumber = comp?.cinNumber || config?.cinNumber || 'U43222RJ2024PTC095938';
+  const gstin = comp?.gstin || config?.gstin || '08ABNCS8715P1ZC';
+  const stateName = comp?.stateName || config?.stateName || 'Rajasthan';
+  const email = comp?.email || config?.companyEmail || 'sksolarenergy87@gmail.com';
+  const logoUrl = comp?.logoUrl || config?.companyLogoUrl || '/SK LOGO.png';
 
   // Consignee & Buyer info
   const clientFirm = lead?.firmName || lead?.clientName || (contact ? `${contact.firstName || ''} ${contact.lastName || ''}`.trim() : 'Surya Enterprises');
@@ -151,10 +155,12 @@ export default function QuotationDetailPage() {
   const buyerStateCode = quotation.buyerStateCode || consigneeStateCode;
 
   // Bank info
-  const bankHolder = quotation.bankHolderName || (config?.bankDetails as any)?.accountHolder || companyName;
-  const bankName = quotation.bankName || (config?.bankDetails as any)?.bankName || 'ICICI BANK LTD.';
-  const bankAccount = quotation.bankAccountNo || (config?.bankDetails as any)?.accountNumber || '777705514441';
-  const bankBranchIfsc = quotation.bankIfsc || (config?.bankDetails as any)?.branchAndIfsc || 'Vaishali Nagar & ICIC0005422';
+  const compBank = comp?.bankDetails as any;
+  const cfgBank = config?.bankDetails as any;
+  const bankHolder = quotation.bankHolderName || compBank?.accountHolder || cfgBank?.accountHolder || companyName;
+  const bankName = quotation.bankName || compBank?.bankName || cfgBank?.bankName || 'ICICI BANK LTD.';
+  const bankAccount = quotation.bankAccountNo || compBank?.accountNumber || cfgBank?.accountNumber || '777705514441';
+  const bankBranchIfsc = quotation.bankIfsc || compBank?.branchAndIfsc || cfgBank?.branchAndIfsc || 'Vaishali Nagar & ICIC0005422';
 
   const words = quotation.amountInWords || numberToWords(grandTotal);
 
@@ -222,8 +228,8 @@ export default function QuotationDetailPage() {
             <div className="p-2.5 border-b border-black flex gap-2.5 items-start">
               <div className="flex-shrink-0 pt-0.5">
                 <img 
-                  src={config?.companyLogoUrl || '/SK LOGO.png'} 
-                  alt="Kalyan Solar Logo" 
+                  src={logoUrl} 
+                  alt="Company Logo" 
                   className="h-11 w-auto object-contain"
                 />
               </div>

@@ -67,7 +67,7 @@ router.use(requireSalesAccess);
 // -----------------------------------------------------
 router.get('/config', async (req: any, res) => {
   try {
-    const config = await salesConfigService.getConfig(req.user.tenantId);
+    const config = await salesConfigService.getConfig(req.user.tenantId, req.user.userId);
     res.json(config);
   } catch (error) {
     res.status(500).json({ message: 'Failed to fetch sales config' });
@@ -80,24 +80,6 @@ router.put('/config', requireSuperAdmin, async (req: any, res) => {
     res.json(config);
   } catch (error) {
     res.status(500).json({ message: 'Failed to update sales config' });
-  }
-});
-
-router.post('/config/pipeline-stages', requireSuperAdmin, async (req: any, res) => {
-  try {
-    const stage = await salesConfigService.createPipelineStage(req.user.tenantId, req.body);
-    res.json(stage);
-  } catch (error) {
-    res.status(500).json({ message: 'Failed to create pipeline stage' });
-  }
-});
-
-router.put('/config/pipeline-stages/:id', requireSuperAdmin, async (req: any, res) => {
-  try {
-    const stage = await salesConfigService.updatePipelineStage(req.params.id, req.body);
-    res.json(stage);
-  } catch (error) {
-    res.status(500).json({ message: 'Failed to update pipeline stage' });
   }
 });
 
@@ -238,12 +220,11 @@ router.delete('/products/:id', requireSuperAdmin, async (req: any, res) => {
 // -----------------------------------------------------
 router.get('/leads', async (req: any, res) => {
   try {
-    const { status, stageId, assignedToId, priority } = req.query;
+    const { status, assignedToId, priority } = req.query;
     const leads = await salesService.getLeads(
       req.user.tenantId,
       {
         status: status as string,
-        stageId: stageId as string,
         assignedToId: assignedToId as string,
         priority: priority as string,
       },
@@ -320,10 +301,10 @@ router.delete('/leads/:id', requireSuperAdmin, async (req: any, res) => {
   }
 });
 
-router.put('/leads/:id/stage', async (req: any, res) => {
+router.put('/leads/:id/status', async (req: any, res) => {
   try {
-    const { stageId } = req.body;
-    if (!stageId) return res.status(400).json({ message: 'stageId is required' });
+    const status = req.body.status || req.body.stageId;
+    if (!status) return res.status(400).json({ message: 'status is required' });
 
     if (!req.isSuperAdmin) {
       const existing = await prisma.salesLead.findFirst({
@@ -332,11 +313,34 @@ router.put('/leads/:id/stage', async (req: any, res) => {
       });
       if (!existing) return res.status(404).json({ message: 'Lead not found' });
       if (existing.assignedToId !== req.user.userId && existing.createdById !== req.user.userId) {
-        return res.status(403).json({ message: 'Permission denied: You cannot advance stages on leads not belonging to you.' });
+        return res.status(403).json({ message: 'Permission denied: You cannot update status on leads not belonging to you.' });
       }
     }
 
-    const lead = await salesService.updateLeadStage(req.params.id, req.user.tenantId, stageId, req.user.userId);
+    const lead = await salesService.updateLeadStatus(req.params.id, req.user.tenantId, status, req.user.userId);
+    res.json(lead);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to update lead status', error: error.message });
+  }
+});
+
+router.put('/leads/:id/stage', async (req: any, res) => {
+  try {
+    const status = req.body.status || req.body.stageId;
+    if (!status) return res.status(400).json({ message: 'status or stageId is required' });
+
+    if (!req.isSuperAdmin) {
+      const existing = await prisma.salesLead.findFirst({
+        where: { id: req.params.id, tenantId: req.user.tenantId },
+        select: { id: true, assignedToId: true, createdById: true }
+      });
+      if (!existing) return res.status(404).json({ message: 'Lead not found' });
+      if (existing.assignedToId !== req.user.userId && existing.createdById !== req.user.userId) {
+        return res.status(403).json({ message: 'Permission denied: You cannot update status on leads not belonging to you.' });
+      }
+    }
+
+    const lead = await salesService.updateLeadStatus(req.params.id, req.user.tenantId, status, req.user.userId);
     res.json(lead);
   } catch (error: any) {
     res.status(500).json({ message: 'Failed to update lead stage', error: error.message });

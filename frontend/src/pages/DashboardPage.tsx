@@ -45,7 +45,7 @@ export default function DashboardPage() {
   const user = useAuthStore((s) => s.user);
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
-  const [timeFilter, setTimeFilter] = useState('all');
+  const [timeFilter, setTimeFilter] = useState('custom_month');
   const [customMonth, setCustomMonth] = useState(() => {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
@@ -54,124 +54,164 @@ export default function DashboardPage() {
   const [officeId, setOfficeId] = useState('');
   const [companies, setCompanies] = useState<any[]>([]);
   const [offices, setOffices] = useState<any[]>([]);
+  const [attendanceViewMode, setAttendanceViewMode] = useState<'today' | 'monthly'>('today');
   
   const isAdminLevel = user?.roles?.some((r: any) => r.isSuperHR || r.name === 'HR Manager' || r.name === 'Admin' || r.name === 'CEO' || r.scope === 'TENANT' || r.scope === 'COMPANY');
 
   const handleExport = async () => {
     try {
       setLoading(true);
-      // Determine date ranges based on filters
       const [year, m] = customMonth.split('-').map(Number);
       const monthStartDate = new Date(year, m - 1, 1).toISOString().split('T')[0];
       const monthEndDate = new Date(year, m, 0).toISOString().split('T')[0];
       
-      const p1 = api.get('/employees?pageSize=1000').then(res => res.data.data);
-      const p2 = api.get('/attendance', { params: { startDate: monthStartDate, endDate: monthEndDate, pageSize: 2000 } }).then(res => res.data.data);
-      const p3 = api.get('/leaves/requests/all', { params: { startDate: monthStartDate, endDate: monthEndDate, pageSize: 1000 } }).then(res => res.data.data).catch(() => []);
-      const p4 = api.get('/travel/requests', { params: { startDate: monthStartDate, endDate: monthEndDate, pageSize: 1000 } }).then(res => res.data.data).catch(() => []);
-      const p5 = api.get('/expenses/claims', { params: { startDate: monthStartDate, endDate: monthEndDate, pageSize: 1000 } }).then(res => res.data.data).catch(() => []);
-      const p6 = api.get('/travel/logs', { params: { startDate: monthStartDate, endDate: monthEndDate, pageSize: 1000 } }).then(res => res.data.data).catch(() => []);
-      const p7 = api.get('/payroll/slips', { params: { month: customMonth, pageSize: 1000 } }).then(res => res.data.data).catch(() => []);
+      const filterParams = {
+        ...(companyId ? { companyId } : {}),
+        ...(officeId ? { officeId } : {})
+      };
 
-      const [employees, attendance, leaves, travelReqs, expenses, travelLogs, payroll] = await Promise.all([p1, p2, p3, p4, p5, p6, p7]);
+      // 1. Fetch the Master Aggregated Employee Monthly Summary from backend
+      const summaryPromise = api.get('/dashboard/export-monthly-summary', {
+        params: { month: customMonth, ...filterParams }
+      }).then(res => res.data.data);
 
+      // 2. Fetch details for drill-down tabs in parallel
+      const attPromise = api.get('/attendance', { params: { startDate: monthStartDate, endDate: monthEndDate, pageSize: 2000, ...filterParams } }).then(res => res.data.data).catch(() => []);
+      const leavesPromise = api.get('/leaves/requests/all', { params: { startDate: monthStartDate, endDate: monthEndDate, pageSize: 1000, ...filterParams } }).then(res => res.data.data).catch(() => []);
+      const expensesPromise = api.get('/expenses/claims', { params: { startDate: monthStartDate, endDate: monthEndDate, pageSize: 1000, ...filterParams } }).then(res => res.data.data).catch(() => []);
+      const travelLogsPromise = api.get('/travel/logs', { params: { startDate: monthStartDate, endDate: monthEndDate, pageSize: 1000, ...filterParams } }).then(res => res.data.data).catch(() => []);
+
+      const [summaryData, attendance, leaves, expenses, travelLogs] = await Promise.all([
+        summaryPromise,
+        attPromise,
+        leavesPromise,
+        expensesPromise,
+        travelLogsPromise
+      ]);
+
+      const records = summaryData?.records || [];
       const wb = XLSX.utils.book_new();
 
-      // Employees Sheet
-      const empData = (Array.isArray(employees) ? employees : (employees?.items || [])).map((e: any) => ({
-        'Employee ID': e.employeeCode,
-        'Name': `${e.firstName} ${e.lastName}`,
-        'Email': e.user?.email || '',
-        'Department': e.department?.name || '',
-        'Designation': e.designation || '',
-        'Office': e.office?.name || '',
-        'Company': e.office?.company?.name || ''
+      // Sheet 1: Master Monthly Employee Summary (All requested columns)
+      const summarySheetData = records.map((r: any) => ({
+        'Employee Code': r.employeeCode || 'N/A',
+        'Employee Name': r.employeeName,
+        'Company': r.company || 'N/A',
+        'Office': r.office || 'N/A',
+        'Department': r.department || 'N/A',
+        'Month Working Days': r.totalWorkingDaysInMonth,
+        'Working Days Till Date': r.totalWorkingDaysTillNow,
+        'Present Days': r.presentDays,
+        'Absent Days': r.absentDays,
+        'Leaves (Approved)': r.approvedLeaves,
+        'Leaves (Pending Approval)': r.pendingLeaves,
+        'Sundays / Holidays Worked': r.totalSundaysWorking,
+        'Travel Logs KM (Added)': r.travelKmAdded,
+        'Travel Logs KM (Approved)': r.travelKmApproved,
+        'Travel Amount Approved (₹)': r.travelAmountApproved,
+        'Expense Claims Total (₹)': r.expenseClaimsTotal,
+        'Expense Claims Approved (₹)': r.expenseClaimsApproved,
+        'Travel Request Requested (₹)': r.travelRequestsRequested,
+        'Travel Request Approved (₹)': r.travelRequestsApproved,
+        'Advance Taken (₹)': r.advanceTaken,
+        'Advance Reverted (₹)': r.advanceReverted,
+        'Gross / Base Salary (₹)': r.grossSalary,
+        'Cut in Leaves & Absents (LOP ₹)': r.cutInLeavesAndAbsents,
+        'Adds on Sunday Workings (₹)': r.addsOnSundayWorkings,
+        'Total Additions (₹)': r.totalAdditions,
+        'Total Deductions (₹)': r.totalDeductions,
+        'Net Salary (₹)': r.netSalary
       }));
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(empData), 'Employees');
 
-      // Attendance Sheet
-      const attData = (attendance || []).map((a: any) => ({
-        'Date': new Date(a.date).toLocaleDateString(),
-        'Employee': `${a.employee?.firstName} ${a.employee?.lastName}`,
-        'Status': a.status,
-        'Check In': a.checkInTime ? new Date(a.checkInTime).toLocaleTimeString() : '',
-        'Check Out': a.checkOutTime ? new Date(a.checkOutTime).toLocaleTimeString() : '',
-        'Hours': a.workingHours || '',
-        'Remarks': a.remarks || ''
-      }));
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(attData), 'Attendance');
+      const summarySheet = XLSX.utils.json_to_sheet(summarySheetData);
+      summarySheet['!cols'] = [
+        { wch: 15 }, // Code
+        { wch: 22 }, // Name
+        { wch: 18 }, // Company
+        { wch: 18 }, // Office
+        { wch: 18 }, // Dept
+        { wch: 18 }, // Month Working Days
+        { wch: 20 }, // Working Days Till Date
+        { wch: 14 }, // Present Days
+        { wch: 14 }, // Absent Days
+        { wch: 16 }, // Leaves Approved
+        { wch: 20 }, // Leaves Pending
+        { wch: 22 }, // Sundays Worked
+        { wch: 20 }, // KM Added
+        { wch: 22 }, // KM Approved
+        { wch: 24 }, // Travel Amount Approved
+        { wch: 20 }, // Expenses Total
+        { wch: 22 }, // Expenses Approved
+        { wch: 24 }, // Travel Req Requested
+        { wch: 24 }, // Travel Req Approved
+        { wch: 16 }, // Advance Taken
+        { wch: 18 }, // Advance Reverted
+        { wch: 20 }, // Gross Salary
+        { wch: 26 }, // Cut in Leaves
+        { wch: 24 }, // Adds on Sunday
+        { wch: 18 }, // Total Additions
+        { wch: 18 }, // Total Deductions
+        { wch: 16 }  // Net Salary
+      ];
+      XLSX.utils.book_append_sheet(wb, summarySheet, 'Monthly Summary');
 
-      // Leaves Sheet
-      const leaveData = (leaves || []).map((l: any) => ({
-        'Employee': `${l.employee?.firstName} ${l.employee?.lastName}`,
-        'Type': l.leaveType?.name || '',
-        'Start Date': new Date(l.startDate).toLocaleDateString(),
-        'End Date': new Date(l.endDate).toLocaleDateString(),
-        'Days': l.daysCount,
-        'Status': l.status,
-        'Reason': l.reason
-      }));
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(leaveData), 'Leaves');
+      // Sheet 2: Attendance Details
+      if (Array.isArray(attendance) && attendance.length > 0) {
+        const attData = attendance.map((a: any) => ({
+          'Date': new Date(a.date).toLocaleDateString(),
+          'Employee': `${a.employee?.firstName || ''} ${a.employee?.lastName || ''}`.trim(),
+          'Status': a.status,
+          'Check In': a.checkInTime ? new Date(a.checkInTime).toLocaleTimeString() : '',
+          'Check Out': a.checkOutTime ? new Date(a.checkOutTime).toLocaleTimeString() : '',
+          'Hours': a.workingHours || '',
+          'Remarks': a.remarks || ''
+        }));
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(attData), 'Attendance Details');
+      }
 
-      // Travel Requests
-      const trData = (travelReqs || []).map((t: any) => ({
-        'Employee': `${t.employee?.firstName} ${t.employee?.lastName}`,
-        'Purpose': t.purpose,
-        'Destination': t.destination,
-        'Start Date': new Date(t.startDate).toLocaleDateString(),
-        'End Date': new Date(t.endDate).toLocaleDateString(),
-        'Estimated Cost': t.estimatedCost,
-        'Status': t.status
-      }));
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(trData), 'Travel Requests');
+      // Sheet 3: Leaves Details
+      if (Array.isArray(leaves) && leaves.length > 0) {
+        const leaveData = leaves.map((l: any) => ({
+          'Employee': `${l.employee?.firstName || ''} ${l.employee?.lastName || ''}`.trim(),
+          'Type': l.leaveType?.name || '',
+          'Start Date': new Date(l.startDate).toLocaleDateString(),
+          'End Date': new Date(l.endDate).toLocaleDateString(),
+          'Days': l.totalDays || l.daysCount || 0,
+          'Status': l.workflowStatus || l.status,
+          'Reason': l.reason || ''
+        }));
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(leaveData), 'Leaves Details');
+      }
 
-      // Expense Claims
-      const expData = (expenses || []).map((e: any) => ({
-        'Employee': `${e.employee?.firstName} ${e.employee?.lastName}`,
-        'Date': new Date(e.date).toLocaleDateString(),
-        'Category': e.category?.name || '',
-        'Amount': e.amount,
-        'Status': e.status,
-        'Description': e.description
-      }));
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(expData), 'Expense Claims');
+      // Sheet 4: Travel Logs
+      if (Array.isArray(travelLogs) && travelLogs.length > 0) {
+        const tlData = travelLogs.map((l: any) => ({
+          'Employee': `${l.employee?.firstName || ''} ${l.employee?.lastName || ''}`.trim(),
+          'Date': new Date(l.date).toLocaleDateString(),
+          'From': l.fromLocation || '',
+          'To': l.toLocation || '',
+          'Distance (km)': l.totalKm || l.distanceKm || 0,
+          'Status': l.workflowStatus || l.status
+        }));
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(tlData), 'Travel Logs');
+      }
 
-      // Travel Logs
-      const tlData = (travelLogs || []).map((l: any) => ({
-        'Employee': `${l.employee?.firstName} ${l.employee?.lastName}`,
-        'Date': new Date(l.date).toLocaleDateString(),
-        'Start Location': l.startLocation,
-        'End Location': l.endLocation,
-        'Distance (km)': l.distanceKm,
-        'Status': l.status
-      }));
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(tlData), 'Travel Logs');
+      // Sheet 5: Expense Claims
+      if (Array.isArray(expenses) && expenses.length > 0) {
+        const expData = expenses.map((e: any) => ({
+          'Employee': `${e.employee?.firstName || ''} ${e.employee?.lastName || ''}`.trim(),
+          'Title': e.title || '',
+          'Total Amount (₹)': e.totalAmount || 0,
+          'Approved Amount (₹)': e.approvedAmount || 0,
+          'Status': e.workflowStatus || e.status
+        }));
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(expData), 'Expense Claims');
+      }
 
-      // Payroll
-      const prData = (payroll || []).map((p: any) => {
-        let meta = { travelKm: 0, travelCost: 0 };
-        try {
-          if (p.metadata) meta = JSON.parse(p.metadata);
-        } catch (e) {}
-        
-        return {
-          'Employee': `${p.employee?.firstName} ${p.employee?.lastName}`,
-          'Month': p.month,
-          'Basic Salary': p.basicSalary,
-          'Gross Salary': p.grossSalary,
-          'Net Salary': p.netSalary,
-          'Travel Km': meta.travelKm || 0,
-          'Travel Cost': meta.travelCost || 0,
-          'Status': p.status
-        };
-      });
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(prData), 'Payroll');
-
-      XLSX.writeFile(wb, `Dashboard_Export_${customMonth}.xlsx`);
-
+      XLSX.writeFile(wb, `Monthly_Employee_Summary_${customMonth}.xlsx`);
     } catch (error) {
       console.error('Export failed:', error);
-      alert('Failed to export data');
+      alert('Failed to export monthly summary data');
     } finally {
       setLoading(false);
     }
@@ -179,10 +219,34 @@ export default function DashboardPage() {
 
   useEffect(() => {
     if (isAdminLevel) {
-      api.get('/org/companies').then(res => setCompanies(res.data.data || [])).catch(() => {});
-      api.get('/org/offices').then(res => setOffices(res.data.data || [])).catch(() => {});
+      api.get('/org/companies').then(res => {
+        const comps = res.data.data || [];
+        setCompanies(comps);
+        if (comps.length === 1) {
+          setCompanyId(comps[0].id);
+        }
+      }).catch(() => {});
+
+      api.get('/org/offices').then(res => {
+        const offs = res.data.data || [];
+        setOffices(offs);
+        if (offs.length === 1) {
+          setOfficeId(offs[0].id);
+        }
+      }).catch(() => {});
     }
   }, [isAdminLevel]);
+
+  // Auto-select office if only 1 office is available for the selected company
+  useEffect(() => {
+    if (!offices || offices.length === 0) return;
+    const availableOffices = offices.filter(o => !companyId || o.companyId === companyId);
+    if (availableOffices.length === 1) {
+      setOfficeId(availableOffices[0].id);
+    } else if (officeId && !availableOffices.some(o => o.id === officeId)) {
+      setOfficeId('');
+    }
+  }, [companyId, offices]);
   const [attendanceDate, setAttendanceDate] = useState(() => {
     return new Intl.DateTimeFormat('en-CA', {
       timeZone: 'Asia/Kolkata',
@@ -241,93 +305,174 @@ export default function DashboardPage() {
         </div>
 
         <div className="relative">
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between mb-6">
-            <div className="flex items-center space-x-4 mb-4 lg:mb-0">
-              <div className="w-12 h-12 bg-gradient-to-r from-yellow-400 to-orange-500 rounded-xl flex items-center justify-center shadow-lg">
-                <TrendingUp className="w-7 h-7 text-white" />
-              </div>
-              <div>
-                <h1 className="text-3xl font-bold mb-1">{dashboardTitle}</h1>
-                <p className="text-primary-100 text-lg">
-                  Welcome back, {user?.firstName}
-                </p>
-              </div>
+          {/* Top: Full-width Tenant Name & Welcome Greeting */}
+          <div className="flex items-center space-x-4 mb-6">
+            <div className="w-12 h-12 flex-shrink-0 bg-gradient-to-r from-yellow-400 to-orange-500 rounded-xl flex items-center justify-center shadow-lg">
+              <TrendingUp className="w-7 h-7 text-white" />
             </div>
-
-            <div className="flex items-center space-x-4">
-               <div className="flex items-center space-x-2">
-                {isAdminLevel && (
-                  <>
-                    <select
-                      value={companyId}
-                      onChange={(e) => { setCompanyId(e.target.value); setOfficeId(''); }}
-                      className="bg-white/10 backdrop-blur-sm text-white border border-white/20 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-white/30 hover:bg-white/20 transition-all duration-200"
-                    >
-                      <option value="" className="text-gray-900">All Companies</option>
-                      {companies.map(c => <option key={c.id} value={c.id} className="text-gray-900">{c.name}</option>)}
-                    </select>
-
-                    <select
-                      value={officeId}
-                      onChange={(e) => setOfficeId(e.target.value)}
-                      className="bg-white/10 backdrop-blur-sm text-white border border-white/20 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-white/30 hover:bg-white/20 transition-all duration-200"
-                    >
-                      <option value="" className="text-gray-900">All Offices</option>
-                      {offices.filter(o => !companyId || o.companyId === companyId).map(o => <option key={o.id} value={o.id} className="text-gray-900">{o.name}</option>)}
-                    </select>
-                  </>
-                )}
-
-                <select
-                  value={timeFilter}
-                  onChange={(e) => setTimeFilter(e.target.value)}
-                  className="bg-white/10 backdrop-blur-sm text-white border border-white/20 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-white/30 hover:bg-white/20 transition-all duration-200"
-                >
-                  <option value="all" className="text-gray-900">All Time</option>
-                  <option value="7days" className="text-gray-900">Last 7 Days</option>
-                  <option value="30days" className="text-gray-900">Last 30 Days</option>
-                  <option value="3months" className="text-gray-900">Last 3 Months</option>
-                  <option value="custom_month" className="text-gray-900">Select Month</option>
-                </select>
-                
-                {timeFilter === 'custom_month' && (
-                  <input 
-                    type="month" 
-                    value={customMonth}
-                    onChange={(e) => setCustomMonth(e.target.value)}
-                    className="bg-white/10 backdrop-blur-sm text-white border border-white/20 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-white/30 hover:bg-white/20 transition-all duration-200"
-                  />
-                )}
-              </div>
-              <button
-                className="bg-white/10 backdrop-blur-sm text-white border border-white/20 rounded-xl px-4 py-3 text-sm hover:bg-white/20 transition-all duration-200 flex items-center space-x-2"
-                onClick={handleExport}
-              >
-                <Download className="w-4 h-4" />
-                <span>Export</span>
-              </button>
+            <div className="min-w-0 flex-1">
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white break-words">
+                {dashboardTitle}
+              </h1>
+              <p className="text-primary-100 text-sm sm:text-base">
+                Welcome back, {user?.firstName}
+              </p>
             </div>
           </div>
 
-          {/* Quick Insights */}
+          {/* Dedicated Filter & Action Toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-6 border-b border-white/15">
+            <div className="flex flex-wrap items-center gap-2.5">
+              {isAdminLevel && (
+                <>
+                  <select
+                    value={companyId}
+                    onChange={(e) => { setCompanyId(e.target.value); setOfficeId(''); }}
+                    className="bg-white/10 backdrop-blur-sm text-white border border-white/20 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-white/30 hover:bg-white/20 transition-all duration-200"
+                  >
+                    <option value="" className="text-gray-900">All Companies</option>
+                    {companies.map(c => <option key={c.id} value={c.id} className="text-gray-900">{c.name}</option>)}
+                  </select>
+
+                  <select
+                    value={officeId}
+                    onChange={(e) => setOfficeId(e.target.value)}
+                    className="bg-white/10 backdrop-blur-sm text-white border border-white/20 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-white/30 hover:bg-white/20 transition-all duration-200"
+                  >
+                    <option value="" className="text-gray-900">All Offices</option>
+                    {offices.filter(o => !companyId || o.companyId === companyId).map(o => <option key={o.id} value={o.id} className="text-gray-900">{o.name}</option>)}
+                  </select>
+                </>
+              )}
+
+              <select
+                value={timeFilter}
+                onChange={(e) => setTimeFilter(e.target.value)}
+                className="bg-white/10 backdrop-blur-sm text-white border border-white/20 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-white/30 hover:bg-white/20 transition-all duration-200"
+              >
+                <option value="all" className="text-gray-900">All Time</option>
+                <option value="7days" className="text-gray-900">Last 7 Days</option>
+                <option value="30days" className="text-gray-900">Last 30 Days</option>
+                <option value="3months" className="text-gray-900">Last 3 Months</option>
+                <option value="custom_month" className="text-gray-900">Select Month</option>
+              </select>
+              
+              {timeFilter === 'custom_month' && (
+                <input 
+                  type="month" 
+                  value={customMonth}
+                  onChange={(e) => setCustomMonth(e.target.value)}
+                  className="bg-white/10 backdrop-blur-sm text-white border border-white/20 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-white/30 hover:bg-white/20 transition-all duration-200"
+                />
+              )}
+            </div>
+
+            <button
+              className="bg-white/10 backdrop-blur-sm text-white border border-white/20 rounded-xl px-4 py-2.5 text-sm hover:bg-white/20 transition-all duration-200 flex items-center space-x-2"
+              onClick={handleExport}
+            >
+              <Download className="w-4 h-4" />
+              <span>Export</span>
+            </button>
+          </div>
+
+          {/* Quick Insights - 4 Transparent Cards with Breakdown */}
           {isAdminLevel && (
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-6">
-               <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20">
-                  <p className="text-primary-100 text-sm">Total Employees</p>
-                  <p className="text-2xl font-bold">{stats?.employees?.total || 0}</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-6">
+              {/* Card 1: Total Employees */}
+              <div className="bg-white/10 hover:bg-white/[0.14] backdrop-blur-md rounded-2xl p-5 border border-white/20 shadow-lg transition-all duration-200 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-primary-100">Total Employees</span>
+                    <div className="w-8 h-8 rounded-lg bg-white/15 flex items-center justify-center text-white">
+                      <UserCheck className="w-4 h-4" />
+                    </div>
+                  </div>
+                  <p className="text-3xl font-extrabold text-white tracking-tight">
+                    {stats?.employees?.total || 0}
+                  </p>
                 </div>
-                <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20">
-                  <p className="text-primary-100 text-sm">Total Payouts (Expenses)</p>
-                  <p className="text-2xl font-bold">{formatINR(stats?.expenses?.totalPayout)}</p>
+                <div className="mt-3 pt-3 border-t border-white/10 flex items-center justify-between text-xs text-primary-100">
+                  <span>Active Workforce</span>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-400/20 text-emerald-200 font-medium">Active</span>
                 </div>
-                <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20">
-                  <p className="text-primary-100 text-sm">Total Payroll Run</p>
-                  <p className="text-2xl font-bold">{formatINR(stats?.payroll?.totalGross)}</p>
+              </div>
+
+              {/* Card 2: Total Payouts (Expenses & Travel breakdown) */}
+              <div className="bg-white/10 hover:bg-white/[0.14] backdrop-blur-md rounded-2xl p-5 border border-white/20 shadow-lg transition-all duration-200 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-primary-100">Total Payouts</span>
+                    <div className="w-8 h-8 rounded-lg bg-white/15 flex items-center justify-center text-white">
+                      <CreditCard className="w-4 h-4" />
+                    </div>
+                  </div>
+                  <p className="text-3xl font-extrabold text-white tracking-tight">
+                    {formatINR((stats?.expenses?.totalPayout || 0) + (stats?.travelLogs?.approvedCost || 0))}
+                  </p>
                 </div>
-                <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20">
-                  <p className="text-primary-100 text-sm">Avg Daily Attendance</p>
-                  <p className="text-2xl font-bold">{stats?.attendance?.avgDailyAttendance || 0}</p>
+                <div className="mt-3 pt-3 border-t border-white/10 flex items-center justify-between text-xs text-primary-100">
+                  <div className="flex items-center gap-1.5" title="Regular Expenses">
+                    <span className="text-white/70">Exp:</span>
+                    <span className="font-semibold text-white">{formatINR(stats?.expenses?.totalPayout)}</span>
+                  </div>
+                  <div className="h-3 w-px bg-white/20"></div>
+                  <div className="flex items-center gap-1.5" title="Travel Reimbursements">
+                    <span className="text-white/70">Travel:</span>
+                    <span className="font-semibold text-white">{formatINR(stats?.travelLogs?.approvedCost)}</span>
+                  </div>
                 </div>
+              </div>
+
+              {/* Card 3: Total Travel Log (Approved KM & Amount) */}
+              <div className="bg-white/10 hover:bg-white/[0.14] backdrop-blur-md rounded-2xl p-5 border border-white/20 shadow-lg transition-all duration-200 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-primary-100">Total Travel Log</span>
+                    <div className="w-8 h-8 rounded-lg bg-white/15 flex items-center justify-center text-white">
+                      <MapPin className="w-4 h-4" />
+                    </div>
+                  </div>
+                  <p className="text-3xl font-extrabold text-white tracking-tight">
+                    {(stats?.travelLogs?.approvedKm || 0).toLocaleString()} <span className="text-lg font-medium text-primary-100">km</span>
+                  </p>
+                </div>
+                <div className="mt-3 pt-3 border-t border-white/10 flex items-center justify-between text-xs text-primary-100">
+                  <div className="flex items-center gap-1.5" title="Approved Travel Reimbursement Amount">
+                    <span className="text-white/70">Amount:</span>
+                    <span className="font-semibold text-white">{formatINR(stats?.travelLogs?.approvedCost)}</span>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full bg-blue-400/20 text-blue-200 font-medium">
+                    {stats?.travelLogs?.approved || 0} approved
+                  </span>
+                </div>
+              </div>
+
+              {/* Card 4: Total Payroll Run (Account Transfer Match) */}
+              <div className="bg-white/10 hover:bg-white/[0.14] backdrop-blur-md rounded-2xl p-5 border border-white/20 shadow-lg transition-all duration-200 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-primary-100">Total Payroll Run</span>
+                    <div className="w-8 h-8 rounded-lg bg-white/15 flex items-center justify-center text-white">
+                      <Wallet className="w-4 h-4" />
+                    </div>
+                  </div>
+                  <p className="text-3xl font-extrabold text-white tracking-tight">
+                    {formatINR(stats?.payroll?.totalNet)}
+                  </p>
+                </div>
+                <div className="mt-3 pt-3 border-t border-white/10 flex items-center justify-between text-xs text-primary-100">
+                  <div className="flex items-center gap-1.5" title="Gross Salary">
+                    <span className="text-white/70">Gross:</span>
+                    <span className="font-semibold text-white">{formatINR(stats?.payroll?.totalGross)}</span>
+                  </div>
+                  <div className="h-3 w-px bg-white/20"></div>
+                  <div className="flex items-center gap-1.5" title="Total Deductions">
+                    <span className="text-white/70">Ded:</span>
+                    <span className="font-semibold text-rose-200">-{formatINR(stats?.payroll?.totalDeductions)}</span>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
         </div>
@@ -342,40 +487,16 @@ export default function DashboardPage() {
       ) : (
         <>
           {/* Employee-Specific Widgets */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
-             {user?.employee?.id && (
-               <>
-                 <div className="lg:col-span-1">
-                   <CheckInWidget />
-                 </div>
-                 <div className="lg:col-span-1">
-                   <PersonalStatsWidget />
-                 </div>
-               </>
-             )}
-             <div className="lg:col-span-1">
-               {stats?.upcomingHolidays && stats.upcomingHolidays.length > 0 && (
-                 <div className="bg-surface-card border border-border rounded-xl p-6 h-full shadow-sm hover:shadow-md transition-all">
-                   <h3 className="font-bold text-text-primary mb-4 flex items-center gap-2">
-                     <CalendarDays size={18} className="text-primary-500" /> Upcoming Holidays
-                   </h3>
-                   <div className="space-y-4">
-                     {stats.upcomingHolidays.map((holiday, idx) => (
-                       <div key={idx} className="flex justify-between items-center bg-surface border border-border rounded-lg p-3">
-                         <div>
-                           <p className="text-sm font-semibold text-text-primary">{holiday.name}</p>
-                           <p className="text-xs text-text-secondary">{new Date(holiday.date).toLocaleDateString('en', { weekday: 'long' })}</p>
-                         </div>
-                         <div className="text-right">
-                           <p className="text-sm font-bold text-primary-500">{new Date(holiday.date).toLocaleDateString('en', { day: 'numeric', month: 'short' })}</p>
-                         </div>
-                       </div>
-                     ))}
-                   </div>
-                 </div>
-               )}
-             </div>
-          </div>
+          {user?.employee?.id && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+              <div>
+                <CheckInWidget />
+              </div>
+              <div>
+                <PersonalStatsWidget />
+              </div>
+            </div>
+          )}
 
           {/* Main Stats Grid */}
           {stats && (
@@ -390,90 +511,134 @@ export default function DashboardPage() {
                 </div>
               )}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                {timeFilter === 'all' ? (
-                  stats.employees.total === 1 ? (() => {
-                    let selfStatus = attendanceDate === new Date().toISOString().split('T')[0] ? 'Not Checked In' : 'Absent';
-                    let selfColor = 'red';
-                    if (stats.attendance.today.present > 0) { selfStatus = 'Present'; selfColor = 'green'; }
-                    else if (stats.attendance.today.late > 0) { selfStatus = 'Late'; selfColor = 'yellow'; }
-                    else if ((stats.attendance.today.onLeave || 0) > 0) { selfStatus = 'On Leave'; selfColor = 'indigo'; }
-                    
+                {/* Attendance Card with In-Card View Toggle */}
+                {(() => {
+                  const isSingleEmployee = stats.employees.total === 1;
+                  const isTodayView = attendanceViewMode === 'today';
+                  const isCurrentDay = attendanceDate === new Date().toISOString().split('T')[0];
+                  
+                  const formattedMonthBadge = customMonth 
+                    ? new Date(`${customMonth}-01T00:00:00`).toLocaleDateString('en', { month: 'short', year: 'numeric' })
+                    : 'This Month';
+
+                  const attendanceHeaderControls = (
+                    <div className="flex items-center justify-between gap-1.5 w-full" onClick={(e) => e.stopPropagation()}>
+                      <div className="inline-flex p-0.5 rounded-lg bg-surface border border-border text-[11px] font-medium shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setAttendanceViewMode('today')}
+                          className={`px-2 py-0.5 rounded-md font-medium transition-all ${
+                            isTodayView
+                              ? 'bg-primary-500 text-white font-semibold shadow-xs'
+                              : 'text-text-muted hover:text-text-primary'
+                          }`}
+                        >
+                          Today
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAttendanceViewMode('monthly')}
+                          className={`px-2 py-0.5 rounded-md font-medium transition-all ${
+                            !isTodayView
+                              ? 'bg-primary-500 text-white font-semibold shadow-xs'
+                              : 'text-text-muted hover:text-text-primary'
+                          }`}
+                        >
+                          Month
+                        </button>
+                      </div>
+
+                      {isTodayView ? (
+                        <input
+                          type="date"
+                          value={attendanceDate}
+                          onChange={(e) => setAttendanceDate(e.target.value)}
+                          className="text-[11px] bg-surface border border-border rounded-md px-1.5 py-0.5 text-text-secondary focus:outline-none focus:ring-1 focus:ring-primary-500 w-[114px] shrink-0"
+                        />
+                      ) : (
+                        <span className="text-[11px] font-medium text-text-muted bg-surface border border-border px-2 py-0.5 rounded-md shrink-0">
+                          {formattedMonthBadge}
+                        </span>
+                      )}
+                    </div>
+                  );
+
+                  if (isSingleEmployee) {
+                    if (isTodayView) {
+                      let selfStatus = isCurrentDay ? 'Not Checked In' : 'Absent';
+                      let selfColor = 'red';
+                      if (stats.attendance.today.present > 0) { selfStatus = 'Present'; selfColor = 'green'; }
+                      else if (stats.attendance.today.late > 0) { selfStatus = 'Late'; selfColor = 'yellow'; }
+                      else if ((stats.attendance.today.onLeave || 0) > 0) { selfStatus = 'On Leave'; selfColor = 'indigo'; }
+
+                      return (
+                        <StatusCard
+                          title="Attendance"
+                          headerRight={attendanceHeaderControls}
+                          count={selfStatus}
+                          color={selfColor as any}
+                          icon={UserCheck}
+                          onClick={() => navigate(`/attendance?tab=my-attendance&startDate=${attendanceDate}&endDate=${attendanceDate}`)}
+                        />
+                      );
+                    } else {
+                      return (
+                        <StatusCard
+                          title="Attendance"
+                          headerRight={attendanceHeaderControls}
+                          count={stats.attendance.total || 0}
+                          color="blue"
+                          icon={UserCheck}
+                          onClick={() => navigate(`/attendance${qString}&tab=my-records`)}
+                          subLinks={[
+                            { label: "Days Present", count: stats.attendance.present || 0, color: "green", onClick: () => navigate(`/attendance${qString}&tab=my-records&status=PRESENT`) },
+                            { label: "Days Late", count: stats.attendance.late || 0, color: "yellow", onClick: () => navigate(`/attendance${qString}&tab=my-records&status=PRESENT`) },
+                            { label: "Days Absent", count: stats.attendance.absent || 0, color: "red", onClick: () => navigate(`/attendance${qString}&tab=my-records&status=ABSENT`) },
+                          ]}
+                        />
+                      );
+                    }
+                  }
+
+                  // Multi-employee mode
+                  if (isTodayView) {
                     return (
                       <StatusCard
-                        title={attendanceDate === new Date().toISOString().split('T')[0] ? "Today's Status" : "Daily Status"}
-                        headerRight={
-                          <input
-                            type="date"
-                            value={attendanceDate}
-                            onChange={(e) => setAttendanceDate(e.target.value)}
-                            className="text-xs bg-surface border border-border rounded px-2 py-1 text-text-secondary focus:outline-none focus:ring-1 focus:ring-primary-500 w-[120px]"
-                            onClick={(e) => e.stopPropagation()}
-                          />
-                        }
-                        count={selfStatus}
-                        color={selfColor as any}
+                        title="Attendance"
+                        headerRight={attendanceHeaderControls}
+                        count={stats.attendance.today.present}
+                        total={stats.employees.total}
+                        color="blue"
                         icon={UserCheck}
-                        onClick={() => navigate(`/attendance?tab=my-attendance&startDate=${attendanceDate}&endDate=${attendanceDate}`)}
+                        onClick={() => navigate('/attendance' + qString)}
+                        subLinks={[
+                          { label: "Present", count: stats.attendance.today.present, color: "green", onClick: () => navigate(`/attendance${qString}&tab=all-records&status=PRESENT&startDate=${attendanceDate}&endDate=${attendanceDate}`) },
+                          { label: "Late", count: stats.attendance.today.late, color: "yellow", onClick: () => navigate(`/attendance${qString}&tab=all-records&status=LATE&startDate=${attendanceDate}&endDate=${attendanceDate}`) },
+                          { label: isCurrentDay ? "Not Checked In" : "Absent", count: stats.attendance.today.absent, color: "red", onClick: () => navigate(`/attendance${qString}&tab=all-records&status=${isCurrentDay ? 'NOT_CHECKED_IN' : 'ABSENT'}&startDate=${attendanceDate}&endDate=${attendanceDate}`) },
+                          { label: "On Leave", count: stats.attendance.today.onLeave || 0, color: "indigo", onClick: () => navigate(`/attendance${qString}&tab=all-records&status=ON_LEAVE&startDate=${attendanceDate}&endDate=${attendanceDate}`) }
+                        ]}
                       />
                     );
-                  })() : (
-                  <StatusCard
-                    title={attendanceDate === new Date().toISOString().split('T')[0] ? "Today's Attendance" : "Daily Attendance"}
-                    headerRight={
-                      <input
-                        type="date"
-                        value={attendanceDate}
-                        onChange={(e) => setAttendanceDate(e.target.value)}
-                        className="text-xs bg-surface border border-border rounded px-2 py-1 text-text-secondary focus:outline-none focus:ring-1 focus:ring-primary-500 w-[120px]"
-                        onClick={(e) => e.stopPropagation()}
+                  } else {
+                    return (
+                      <StatusCard
+                        title="Attendance"
+                        headerRight={attendanceHeaderControls}
+                        count={stats.attendance.avgDailyAttendance || 0}
+                        total={stats.employees.total}
+                        color="blue"
+                        icon={UserCheck}
+                        onClick={() => navigate('/attendance' + qString + '&tab=all-records')}
+                        subLinks={[
+                          { label: "Avg Present", count: stats.attendance.avgDailyAttendance || 0, color: "green", onClick: () => navigate('/attendance' + qString + '&tab=all-records') },
+                          { label: "Total Late", count: stats.attendance.late || 0, color: "yellow", onClick: () => navigate('/attendance' + qString + '&tab=all-records') },
+                          { label: "Total Absent", count: stats.attendance.absent || 0, color: "red", onClick: () => navigate('/attendance' + qString + '&tab=all-records') },
+                          { label: "Punches", count: stats.attendance.total || 0, color: "blue", onClick: () => navigate('/attendance' + qString + '&tab=all-records') }
+                        ]}
                       />
-                    }
-                    count={stats.attendance.today.present}
-                    total={stats.employees.total}
-                    color="blue"
-                    icon={UserCheck}
-                    onClick={() => navigate('/attendance' + qString)}
-                    subLinks={[
-                      { label: "Present", count: stats.attendance.today.present, color: "green", onClick: () => navigate(`/attendance${qString}&tab=all-records&status=PRESENT&startDate=${attendanceDate}&endDate=${attendanceDate}`) },
-                      { label: "Late", count: stats.attendance.today.late, color: "yellow", onClick: () => navigate(`/attendance${qString}&tab=all-records&status=LATE&startDate=${attendanceDate}&endDate=${attendanceDate}`) },
-                      { label: attendanceDate === new Date().toISOString().split('T')[0] ? "Not Checked In" : "Absent", count: stats.attendance.today.absent, color: "red", onClick: () => navigate(`/attendance${qString}&tab=all-records&status=${attendanceDate === new Date().toISOString().split('T')[0] ? 'NOT_CHECKED_IN' : 'ABSENT'}&startDate=${attendanceDate}&endDate=${attendanceDate}`) },
-                      { label: "On Leave", count: stats.attendance.today.onLeave || 0, color: "indigo", onClick: () => navigate(`/attendance${qString}&tab=all-records&status=ON_LEAVE&startDate=${attendanceDate}&endDate=${attendanceDate}`) }
-                    ]}
-                  />
-                  )
-                ) : (
-                  stats.employees.total === 1 ? (
-                    <StatusCard
-                      title="Period Attendance"
-                      headerRight={<span className="text-xs font-medium text-text-muted">Total Punches</span>}
-                      count={stats.attendance.total || 0}
-                      color="blue"
-                      icon={UserCheck}
-                      onClick={() => navigate(`/attendance${qString}&tab=my-records`)}
-                      subLinks={[
-                        { label: "Days Present", count: stats.attendance.present || 0, color: "green", onClick: () => navigate(`/attendance${qString}&tab=my-records&status=PRESENT`) },
-                        { label: "Days Late", count: stats.attendance.late || 0, color: "yellow", onClick: () => navigate(`/attendance${qString}&tab=my-records&status=PRESENT`) },
-                        { label: "Days Absent", count: stats.attendance.absent || 0, color: "red", onClick: () => navigate(`/attendance${qString}&tab=my-records&status=ABSENT`) },
-                      ]}
-                    />
-                  ) : (
-                  <StatusCard
-                    title="Period Attendance"
-                    headerRight={<span className="text-xs font-medium text-text-muted">Avg Daily</span>}
-                    count={stats.attendance.avgDailyAttendance || 0}
-                    total={stats.employees.total}
-                    color="blue"
-                    icon={UserCheck}
-                    onClick={() => navigate('/attendance' + qString + '&tab=all-records')}
-                    subLinks={[
-                      { label: "Avg Present", count: stats.attendance.avgDailyAttendance || 0, color: "green", onClick: () => navigate('/attendance' + qString + '&tab=all-records') },
-                      { label: "Total Late", count: stats.attendance.late || 0, color: "yellow", onClick: () => navigate('/attendance' + qString + '&tab=all-records') },
-                      { label: "Total Absent", count: stats.attendance.absent || 0, color: "red", onClick: () => navigate('/attendance' + qString + '&tab=all-records') },
-                      { label: "Punches", count: stats.attendance.total || 0, color: "blue", onClick: () => navigate('/attendance' + qString + '&tab=all-records') }
-                    ]}
-                  />
-                  )
-                )}
+                    );
+                  }
+                })()}
               
               <StatusCard
                 title="Leave Requests"
@@ -546,6 +711,31 @@ export default function DashboardPage() {
               )}
             </div>
           </div>
+          )}
+
+          {/* Upcoming Holidays Section at the bottom */}
+          {stats?.upcomingHolidays && stats.upcomingHolidays.length > 0 && (
+            <div className="bg-surface-card border border-border rounded-xl p-6 shadow-sm hover:shadow-md transition-all">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="font-bold text-text-primary flex items-center gap-2">
+                  <CalendarDays size={18} className="text-primary-500" /> Upcoming Holidays
+                </h3>
+                <span className="text-xs text-text-muted">Next upcoming holidays</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+                {stats.upcomingHolidays.map((holiday, idx) => (
+                  <div key={idx} className="flex justify-between items-center bg-surface border border-border rounded-lg p-3">
+                    <div>
+                      <p className="text-sm font-semibold text-text-primary">{holiday.name}</p>
+                      <p className="text-xs text-text-secondary">{new Date(holiday.date).toLocaleDateString('en', { weekday: 'long' })}</p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-sm font-bold text-primary-500">{new Date(holiday.date).toLocaleDateString('en', { day: 'numeric', month: 'short' })}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
           )}
 
         </>

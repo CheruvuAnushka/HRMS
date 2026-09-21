@@ -69,6 +69,7 @@ export default function QuotationsPage() {
     if (!filtered.length) return;
     const exportData = filtered.map((q: any) => ({
       'Voucher / Quotation No': q.voucherNumber || q.quotationNumber || '',
+      'Issuing Company': q.company?.name || '',
       'Buyer / Firm': q.buyerName || q.consigneeName || q.lead?.firmName || q.lead?.clientName || '',
       'Lead / Project': q.lead?.title || '',
       'Date': q.date ? new Date(q.date).toLocaleDateString('en-IN') : '',
@@ -194,8 +195,13 @@ export default function QuotationsPage() {
                               className="text-sm font-semibold text-primary-600 hover:text-primary-700 transition-colors">
                               {quote.quotationNumber}
                             </Link>
-                            <p className="text-xs text-text-muted mt-0.5">
-                              {new Date(quote.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                            <p className="text-xs text-text-muted mt-0.5 flex items-center gap-1.5 flex-wrap">
+                              <span>{new Date(quote.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+                              {quote.company?.name && (
+                                <span className="inline-block text-[10px] font-semibold text-slate-600 bg-slate-100 border border-slate-200 px-1.5 py-0.2 rounded">
+                                  {quote.company.name}
+                                </span>
+                              )}
                             </p>
                           </div>
                         </div>

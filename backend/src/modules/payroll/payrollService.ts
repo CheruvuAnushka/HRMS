@@ -94,14 +94,26 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
     });
     const attendanceMap = new Map(attendances.map(a => [a.date.toISOString().split('T')[0], a.status]));
 
-    // 4. Calculate LOP
+    // 4. Calculate LOP and Sunday/Holiday Working
     let lopDays = 0;
+    let sundayHolidayWorkDays = 0;
+
     for (let d = 1; d <= daysInMonth; d++) {
       const dateObj = new Date(year, month - 1, d);
       const dateStr = dateObj.toISOString().split('T')[0];
 
-      if (isWeekend(dateObj)) continue;
-      if (holidayDates.has(dateStr)) continue;
+      const isWknd = isWeekend(dateObj);
+      const isHol = holidayDates.has(dateStr);
+      const attStatus = attendanceMap.get(dateStr);
+
+      if (isWknd || isHol) {
+        if (attStatus === 'PRESENT') {
+          sundayHolidayWorkDays += 1;
+        } else if (attStatus === 'HALF_DAY') {
+          sundayHolidayWorkDays += 0.5;
+        }
+        continue;
+      }
 
       const leave = leaveDaysMap.get(dateStr);
       if (leave) {
@@ -111,7 +123,6 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
         continue; // Handled by leave
       }
 
-      const attStatus = attendanceMap.get(dateStr);
       if (attStatus === 'PRESENT') {
         // all good
       } else if (attStatus === 'HALF_DAY') {
@@ -122,14 +133,18 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
       }
     }
 
-    // Deduct LOP from Base linearly based on working days (or calendar days)
-    // As per usual payroll, LOP is deducted from the Monthly Gross.
-    // LOP Amount = (Base Salary / Total Calendar Days) * LOP Days
+    // Deduct LOP from Base linearly based on calendar days in month (Salary / daysInMonth * lopDays)
     let lopDeductionAmount = 0;
     if (!(emp as any).ignoreAttendance) {
       lopDeductionAmount = (baseNum / daysInMonth) * lopDays;
     }
-    const adjustedBaseNum = baseNum - lopDeductionAmount;
+    const adjustedBaseNum = Math.max(0, baseNum - lopDeductionAmount);
+
+    // Calculate Sunday / Holiday Working Addition based on calendar days in month (Salary / daysInMonth * extraDays)
+    let sundayHolidayAddition = 0;
+    if (sundayHolidayWorkDays > 0) {
+      sundayHolidayAddition = (baseNum / daysInMonth) * sundayHolidayWorkDays;
+    }
 
     // 5. Apply Allowances/Deductions
     const struct = assign.salaryStructure;
@@ -169,6 +184,13 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
 
       earningsMap[comp.name] = amount;
       empEarnings += amount;
+    }
+
+    // 5a.1 Sunday / Holiday Work Addition
+    if (sundayHolidayAddition > 0) {
+      const roundedAddition = parseFloat(sundayHolidayAddition.toFixed(2));
+      earningsMap['Sunday/Holiday Work Addition'] = roundedAddition;
+      empEarnings += roundedAddition;
     }
 
     // 5b. Calculate Deductions
@@ -272,12 +294,23 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
     }
 
     // Upsert salary slip
+    const slipMetadata = {
+      lopDays,
+      absentDays: lopDays,
+      workingDays: daysInMonth - lopDays,
+      totalDays: daysInMonth,
+      sundayHolidayWorkDays,
+      sundayHolidayAddition: parseFloat(sundayHolidayAddition.toFixed(2)),
+      travelKm: totalKm,
+      travelCost: travelCost
+    };
+
     await prisma.salarySlip.upsert({
       where: { payrollRunId_employeeId: { payrollRunId: run.id, employeeId: assign.employeeId } },
       update: {
         earnings: JSON.stringify(earningsMap),
         deductions: JSON.stringify(deductionsMap),
-        metadata: JSON.stringify({ lopDays, absentDays: lopDays, workingDays: daysInMonth - lopDays, totalDays: daysInMonth, travelKm: totalKm, travelCost: travelCost }),
+        metadata: JSON.stringify(slipMetadata),
         grossSalary: empEarnings.toFixed(2),
         totalDeductions: empDeductions.toFixed(2),
         netSalary: (empEarnings - empDeductions).toFixed(2),
@@ -289,7 +322,7 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
         month: monthStr,
         earnings: JSON.stringify(earningsMap),
         deductions: JSON.stringify(deductionsMap),
-        metadata: JSON.stringify({ lopDays, absentDays: lopDays, workingDays: daysInMonth - lopDays, totalDays: daysInMonth, travelKm: totalKm, travelCost: travelCost }),
+        metadata: JSON.stringify(slipMetadata),
         grossSalary: empEarnings.toFixed(2),
         totalDeductions: empDeductions.toFixed(2),
         netSalary: (empEarnings - empDeductions).toFixed(2),

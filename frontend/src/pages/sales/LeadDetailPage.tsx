@@ -125,6 +125,7 @@ export default function LeadDetailPage() {
   const [editData, setEditData] = useState<any>({});
 
   const [quotationData, setQuotationData] = useState({
+    companyId: '',
     date: new Date().toISOString().split('T')[0],
     validUntil: '',
     voucherNumber: '',
@@ -177,14 +178,14 @@ export default function LeadDetailPage() {
     setTimeout(() => setToastMsg(''), 3000);
   };
 
-  const handleStageChange = async (stageId: string) => {
+  const handleStatusChange = async (newStatus: string) => {
     try {
-      await api.put(`/sales/leads/${id}/stage`, { stageId });
+      await api.put(`/sales/leads/${id}`, { status: newStatus });
       fetchData();
-      showToast('Lead stage updated successfully!');
+      showToast(`Deal status updated to ${newStatus.replace('_', ' ')}!`);
     } catch (err: any) {
       console.error(err);
-      showToast(err?.response?.data?.message || 'Failed to update stage');
+      showToast(err?.response?.data?.message || 'Failed to update deal status');
     }
   };
 
@@ -401,7 +402,6 @@ export default function LeadDetailPage() {
       status: lead.status,
       priority: lead.priority,
       source: lead.source || 'REFERRAL',
-      stageId: lead.stageId || '',
       requiredCapacity: lead.requiredCapacity || '',
       budgetOffered: lead.budgetOffered || '',
       kNumber: lead.kNumber || '',
@@ -419,7 +419,6 @@ export default function LeadDetailPage() {
         ...editData,
         requiredCapacity: editData.requiredCapacity ? parseFloat(editData.requiredCapacity) : null,
         budgetOffered: editData.budgetOffered ? parseFloat(editData.budgetOffered) : null,
-        stageId: editData.stageId || null,
         siteLatitude: editData.siteLatitude ? parseFloat(editData.siteLatitude) : null,
         siteLongitude: editData.siteLongitude ? parseFloat(editData.siteLongitude) : null,
       };
@@ -445,7 +444,11 @@ export default function LeadDetailPage() {
     const deliveryAddr = lead?.deliveryAddress || lead?.siteLocation || billingAddr;
     const gstNo = lead?.gstNumber || '';
 
+    const issuingCompany = config?.userCompany || config?.companies?.[0];
+    const defaultTerms = issuingCompany?.defaultTerms || config?.defaultTerms || '1. Payment: As per agreed terms.\n2. Goods once sold will not be taken back.\n3. Warranty: As per manufacturer warranty terms.\n4. All disputes subject to Jaipur jurisdiction.';
+
     setQuotationData({
+      companyId: issuingCompany?.id || '',
       date: todayStr,
       validUntil: defaultValidUntil.toISOString().split('T')[0],
       voucherNumber: defaultVoucher,
@@ -465,7 +468,7 @@ export default function LeadDetailPage() {
       buyerState: 'Rajasthan',
       buyerStateCode: '08',
       clientNotes: '',
-      termsConditions: config?.defaultTerms || '1. Payment: As per agreed terms.\n2. Goods once sold will not be taken back.\n3. Warranty: As per manufacturer warranty terms.\n4. All disputes subject to Jaipur jurisdiction.',
+      termsConditions: defaultTerms,
       internalNotes: '',
       templateId: defaultTemplate?.id || '',
       lineItems: [
@@ -562,8 +565,6 @@ export default function LeadDetailPage() {
     </div>
   );
 
-  const currentStageIndex = config?.pipelineStages?.findIndex((s: any) => s.id === lead.stageId) ?? -1;
-
   return (
     <div className="space-y-6">
       {/* Toast */}
@@ -582,9 +583,19 @@ export default function LeadDetailPage() {
           <div>
             <div className="flex items-center gap-3 flex-wrap">
               <h1 className="text-2xl font-bold text-text-primary">{lead.title}</h1>
-              <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${STATUS_CLS[lead.status] || 'bg-gray-100 text-gray-700 border-gray-200'}`}>
-                {lead.status.replace('_', ' ')}
-              </span>
+              <select
+                value={lead.status}
+                onChange={e => handleStatusChange(e.target.value)}
+                className={`text-xs font-bold rounded-lg px-2.5 py-1 cursor-pointer focus:outline-none border shadow-2xs transition-all ${
+                  STATUS_CLS[lead.status] || 'bg-gray-100 text-gray-700 border-gray-200'
+                }`}
+              >
+                <option value="OPEN">Open Deal</option>
+                <option value="WON">Won Deal ✓</option>
+                <option value="LOST">Lost Deal ✗</option>
+                <option value="ON_HOLD">On Hold</option>
+                <option value="DISQUALIFIED">Disqualified</option>
+              </select>
             </div>
             <p className="text-sm text-text-muted mt-1">
               {lead.contact?.companyName && <span>{lead.contact.companyName} &bull; </span>}
@@ -647,48 +658,6 @@ export default function LeadDetailPage() {
           )}
         </div>
       </div>
-
-      {/* Pipeline Stage Track */}
-      {config?.pipelineStages?.length > 0 && (
-        <div className="bg-surface-card rounded-xl border border-border shadow-sm p-5">
-          <p className="text-xs font-semibold text-text-muted uppercase tracking-wider mb-4">Pipeline Stage</p>
-          <div className="flex items-center w-full overflow-x-auto pb-1">
-            {config.pipelineStages.map((stage: any, index: number) => {
-              const isCurrent = lead.stageId === stage.id;
-              const isCompleted = index < currentStageIndex;
-              return (
-                <React.Fragment key={stage.id}>
-                  <button onClick={() => handleStageChange(stage.id)} title={stage.name}
-                    className="flex flex-col items-center gap-1.5 group flex-shrink-0">
-                    <div
-                      className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold border-2 transition-all
-                        ${isCurrent ? 'ring-2 ring-offset-2 scale-110 shadow-md' : ''}
-                        ${!isCurrent && !isCompleted ? 'border-border bg-surface text-text-muted group-hover:border-gray-400' : ''}
-                      `}
-                      style={{
-                        backgroundColor: isCurrent || isCompleted ? stage.colorCode : undefined,
-                        borderColor: isCurrent || isCompleted ? stage.colorCode : undefined,
-                        color: isCurrent || isCompleted ? '#fff' : undefined,
-                      }}
-                    >
-                      {isCompleted ? <CheckCircle className="w-4 h-4" /> : index + 1}
-                    </div>
-                    <span className={`text-xs font-medium whitespace-nowrap flex items-center gap-1 ${isCurrent ? 'text-slate-900 font-bold' : 'text-slate-500'}`}>
-                      {stage.name}
-                      {stage.stageType === 'WON' && <span className="text-[10px] text-emerald-600 font-bold">✓</span>}
-                      {stage.stageType === 'LOST' && <span className="text-[10px] text-rose-500 font-bold">✗</span>}
-                    </span>
-                  </button>
-                  {index < config.pipelineStages.length - 1 && (
-                    <div className="flex-1 h-0.5 mx-2 rounded-full min-w-[16px]"
-                      style={{ backgroundColor: isCompleted ? stage.colorCode : 'var(--color-border)' }} />
-                  )}
-                </React.Fragment>
-              );
-            })}
-          </div>
-        </div>
-      )}
 
       {/* Quotations list */}
       {lead.quotations?.length > 0 && (
@@ -1524,7 +1493,7 @@ export default function LeadDetailPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label className={LABEL_CLS}>Status</label>
               <select value={editData.status || ''} onChange={e => setEditData({ ...editData, status: e.target.value })} className={INPUT_CLS}>
@@ -1532,6 +1501,7 @@ export default function LeadDetailPage() {
                 <option value="WON">Won</option>
                 <option value="LOST">Lost</option>
                 <option value="ON_HOLD">On Hold</option>
+                <option value="DISQUALIFIED">Disqualified</option>
               </select>
             </div>
             <div>
@@ -1544,15 +1514,6 @@ export default function LeadDetailPage() {
               </select>
             </div>
             <div>
-              <label className={LABEL_CLS}>Pipeline Stage</label>
-              <select value={editData.stageId || ''} onChange={e => setEditData({ ...editData, stageId: e.target.value })} className={INPUT_CLS}>
-                <option value="">— Unstaged —</option>
-                {config?.pipelineStages?.map((s: any) => (
-                  <option key={s.id} value={s.id}>{s.name}</option>
-                ))}
-              </select>
-            </div>
-            <div>
               <label className={LABEL_CLS}>Lead Source</label>
               <select value={editData.source || ''} onChange={e => setEditData({ ...editData, source: e.target.value })} className={INPUT_CLS}>
                 <option value="REFERRAL">Referral</option>
@@ -1560,6 +1521,7 @@ export default function LeadDetailPage() {
                 <option value="WALK_IN">Walk In</option>
                 <option value="COLD_CALL">Cold Call</option>
                 <option value="SOCIAL_MEDIA">Social Media</option>
+                <option value="OTHER">Other</option>
               </select>
             </div>
           </div>
@@ -1630,10 +1592,37 @@ export default function LeadDetailPage() {
 
           {/* Top Row: Template, Voucher No., Dates */}
           <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3">
-            <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-              <FileText className="w-3.5 h-3.5 text-blue-600" />
-              Document & Voucher Reference
-            </h3>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
+              <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                <FileText className="w-3.5 h-3.5 text-blue-600" />
+                Document & Voucher Reference
+              </h3>
+              {config?.companies && config.companies.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-text-muted font-medium whitespace-nowrap">Issuing Company:</span>
+                  <select
+                    value={quotationData.companyId || ''}
+                    onChange={e => {
+                      const compId = e.target.value;
+                      const selectedComp = config.companies.find((c: any) => c.id === compId);
+                      setQuotationData({
+                        ...quotationData,
+                        companyId: compId,
+                        termsConditions: selectedComp?.defaultTerms || quotationData.termsConditions
+                      });
+                    }}
+                    className="text-xs font-semibold px-2.5 py-1 rounded-lg border border-border bg-white text-text-main focus:ring-1 focus:ring-primary shadow-xs"
+                  >
+                    <option value="">Default (Global Settings Fallback)</option>
+                    {config.companies.map((c: any) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} {c.id === config?.userCompany?.id ? '★ (Your Assigned Company)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               <div>
                 <label className={LABEL_CLS}>Template *</label>

@@ -3,7 +3,7 @@ import { authenticate } from '../../middleware/auth';
 import { loadPermissions } from '../../middleware/rbac';
 import { sendSuccess } from '../../utils/response';
 import prisma from '../../config/database';
-import { decrypt } from '../../utils/encryption';
+import { decrypt, decryptJson } from '../../utils/encryption';
 
 const router = Router();
 router.use(authenticate, loadPermissions);
@@ -72,8 +72,8 @@ router.get('/stats', async (req, res) => {
     endDate = now;
   } else if (timeFilter === 'custom_month' && customMonth) {
     const [y, m] = (customMonth as string).split('-');
-    startDate = new Date(Number(y), Number(m) - 1, 1);
-    endDate = new Date(Number(y), Number(m), 0, 23, 59, 59, 999);
+    startDate = new Date(Date.UTC(Number(y), Number(m) - 1, 1));
+    endDate = new Date(Date.UTC(Number(y), Number(m), 0, 23, 59, 59, 999));
   }
 
   try {
@@ -111,6 +111,8 @@ router.get('/stats', async (req, res) => {
       // Apply office/company filters if they exist for team view
       if (officeId && officeId !== '') {
         empDirectFilter.officeId = officeId as string;
+      } else if (companyId && companyId !== '') {
+        empDirectFilter.office = { companyId: companyId as string };
       }
     } else if (currEmp) {
       // Regular employee or manager without reportees
@@ -143,6 +145,9 @@ router.get('/stats', async (req, res) => {
         where: { 
           tenantId, 
           date: targetDate,
+          ...(officeId ? { OR: [{ officeId: officeId as string }, { officeId: null, companyId: null }] }
+            : companyId ? { OR: [{ companyId: companyId as string }, { officeId: null, companyId: null }] }
+            : {}),
           ...(currEmp?.holidayGroupId ? { OR: [{ holidayGroupId: currEmp.holidayGroupId }, { holidayGroupId: null }] } : {})
         } 
       }),
@@ -161,6 +166,9 @@ router.get('/stats', async (req, res) => {
         where: { 
           tenantId, 
           date: { gte: now },
+          ...(officeId ? { OR: [{ officeId: officeId as string }, { officeId: null, companyId: null }] }
+            : companyId ? { OR: [{ companyId: companyId as string }, { officeId: null, companyId: null }] }
+            : {}),
           ...(currEmp?.holidayGroupId ? { OR: [{ holidayGroupId: currEmp.holidayGroupId }, { holidayGroupId: null }] } : {})
         }, 
         orderBy: { date: 'asc' }, take: 3 
@@ -178,8 +186,20 @@ router.get('/stats', async (req, res) => {
       }),
       prisma.travelLog.findMany({ where: { tenantId, date: targetDate, ...empRelFilter } }),
       prisma.payrollRun.findMany({
-        where: { tenantId, createdAt: { gte: startDate, lte: endDate } },
-        include: { salarySlips: true }
+        where: {
+          tenantId,
+          ...(timeFilter === 'custom_month' && customMonth
+            ? { month: customMonth as string }
+            : { createdAt: { gte: startDate, lte: endDate } }),
+          ...(companyId && companyId !== '' ? { companyId: companyId as string } : {})
+        },
+        include: {
+          salarySlips: {
+            where: {
+              ...empRelFilter
+            }
+          }
+        }
       }),
       prisma.employee.findUnique({ where: { userId: req.user!.userId } }),
       prisma.travelLog.findMany({ 
@@ -259,7 +279,9 @@ router.get('/stats', async (req, res) => {
     let totalGross = 0;
     let totalNet = 0;
     let totalDeductions = 0;
+    let matchingRunsCount = 0;
     payrollRuns.forEach(run => {
+      if (run.salarySlips.length > 0) matchingRunsCount++;
       run.salarySlips.forEach(slip => {
         try { totalGross += parseFloat(decrypt(slip.grossSalary || '')) || 0; } catch (e) {}
         try { totalNet += parseFloat(decrypt(slip.netSalary || '')) || 0; } catch (e) {}
@@ -297,7 +319,7 @@ router.get('/stats', async (req, res) => {
       expenses: { total: expenses.length, pending: pendingExpenses, approved: approvedExpenses, totalPayout: totalExpensePayout },
       travelRequests: { total: travelRequests.length, pending: pendingTravelRequests, approved: approvedTravelRequests, rejected: rejectedTravelRequests },
       travelLogs: { total: travelLogs.length, pending: pendingTravelLogs, pendingKm, pendingCost, approved: approvedTravelLogs, approvedKm, approvedCost, rejected: rejectedTravelLogs, rejectedKm, rejectedCost, totalKm: totalTravelLogsKm, totalCost: totalTravelLogsCost },
-      payroll: { runs: payrollRuns.length, totalGross, totalNet, totalDeductions },
+      payroll: { runs: matchingRunsCount, totalGross, totalNet, totalDeductions },
       upcomingHolidays,
       userLeaveBalances
     });
@@ -404,6 +426,328 @@ router.get('/my-stats', async (req, res) => {
     });
   } catch (error) {
     res.status(500).json({ success: false, message: 'Failed to fetch personal stats' });
+  }
+});
+
+router.get('/export-monthly-summary', async (req, res) => {
+  try {
+    let tenantId: string | undefined = req.user!.tenantId;
+    const { month, companyId, officeId } = req.query;
+
+    const user = await prisma.user.findFirst({
+      where: { id: req.user!.userId },
+      include: { userRoles: { include: { role: true } } }
+    });
+
+    const isSuperAdmin = req.user!.email === 'admin@mk.com' || user?.email === 'admin@mk.com' || user?.userRoles?.some((ur: any) => ur.role.name === 'SUPER_ADMIN' || ur.role.name === 'SYSTEM_ADMIN');
+
+    if (isSuperAdmin) {
+      if (companyId && companyId !== '') {
+        const comp = await prisma.company.findUnique({ where: { id: companyId as string } });
+        tenantId = comp ? comp.tenantId : undefined;
+      } else {
+        tenantId = undefined;
+      }
+    } else if (!tenantId) {
+      if (companyId) {
+        const comp = await prisma.company.findUnique({ where: { id: companyId as string } });
+        if (comp) tenantId = comp.tenantId;
+      }
+      if (!tenantId) {
+        const firstComp = await prisma.company.findFirst();
+        if (firstComp) tenantId = firstComp.tenantId;
+      }
+    }
+
+    const monthStr = (month as string) || new Date().toISOString().slice(0, 7);
+    const [yearStr, monthNumStr] = monthStr.split('-');
+    const year = parseInt(yearStr, 10);
+    const monthNum = parseInt(monthNumStr, 10);
+    const daysInMonth = new Date(year, monthNum, 0).getDate();
+    const startDate = new Date(Date.UTC(year, monthNum - 1, 1, 0, 0, 0));
+    const endDate = new Date(Date.UTC(year, monthNum - 1, daysInMonth, 23, 59, 59, 999));
+    const todayStr = new Date().toISOString().split('T')[0];
+
+    // 1. Fetch active employees matching filters
+    const employeeWhere: any = {
+      status: 'ACTIVE',
+      ...(tenantId ? { tenantId } : {}),
+      ...(companyId && companyId !== '' ? { primaryCompanyId: companyId as string } : {}),
+      ...(officeId && officeId !== '' ? { officeId: officeId as string } : {})
+    };
+
+    const employees = await prisma.employee.findMany({
+      where: employeeWhere,
+      include: {
+        office: {
+          include: { company: true }
+        },
+        department: true,
+        salaryAssignments: {
+          where: { isActive: true },
+          take: 1
+        }
+      },
+      orderBy: [{ employeeCode: 'asc' }, { firstName: 'asc' }]
+    });
+
+    if (employees.length === 0) {
+      return sendSuccess(res, { month: monthStr, daysInMonth, totalEmployees: 0, records: [] });
+    }
+
+    const empIds = employees.map(e => e.id);
+
+    // 2. Fetch all related entities in parallel
+    const [
+      holidays,
+      attendances,
+      leaves,
+      travelLogs,
+      expenseClaims,
+      travelRequests,
+      advanceSalaries,
+      salarySlips
+    ] = await Promise.all([
+      prisma.holiday.findMany({
+        where: {
+          ...(tenantId ? { tenantId } : {}),
+          date: { gte: startDate, lte: endDate }
+        }
+      }),
+      prisma.attendance.findMany({
+        where: {
+          employeeId: { in: empIds },
+          date: { gte: startDate, lte: endDate }
+        }
+      }),
+      prisma.leaveApplication.findMany({
+        where: {
+          employeeId: { in: empIds },
+          startDate: { lte: endDate },
+          endDate: { gte: startDate }
+        },
+        include: { leaveType: true }
+      }),
+      prisma.travelLog.findMany({
+        where: {
+          employeeId: { in: empIds },
+          date: { gte: startDate, lte: endDate }
+        }
+      }),
+      prisma.expenseClaim.findMany({
+        where: {
+          employeeId: { in: empIds },
+          createdAt: { gte: startDate, lte: endDate }
+        }
+      }),
+      prisma.travelRequest.findMany({
+        where: {
+          employeeId: { in: empIds },
+          travelStartDate: { gte: startDate, lte: endDate }
+        }
+      }),
+      prisma.advanceSalary.findMany({
+        where: {
+          employeeId: { in: empIds },
+          createdAt: { gte: startDate, lte: endDate }
+        }
+      }),
+      prisma.salarySlip.findMany({
+        where: {
+          employeeId: { in: empIds },
+          month: monthStr
+        }
+      })
+    ]);
+
+    // 3. Process each employee
+    const records = employees.map(emp => {
+      // Holidays applicable to this employee
+      const empHolidays = holidays.filter(h => 
+        (h.officeId === emp.officeId) || 
+        (h.companyId === emp.primaryCompanyId) || 
+        (!h.officeId && !h.companyId)
+      );
+      const holidaySet = new Set(empHolidays.map(h => h.date.toISOString().split('T')[0]));
+
+      // Attendance map
+      const empAttendances = attendances.filter(a => a.employeeId === emp.id);
+      const attMap = new Map<string, string>();
+      empAttendances.forEach(a => {
+        attMap.set(a.date.toISOString().split('T')[0], a.status);
+      });
+
+      let presentDays = 0;
+      let absentDays = 0;
+      let sundaysHolidaysWorked = 0;
+      let totalWorkingDays = 0;
+      let workingDaysTillNow = 0;
+
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dObj = new Date(Date.UTC(year, monthNum - 1, d));
+        const dStr = dObj.toISOString().split('T')[0];
+        const dayOfWeek = dObj.getUTCDay(); // 0 = Sunday, 6 = Saturday
+        const isWknd = dayOfWeek === 0 || dayOfWeek === 6;
+        const isHol = holidaySet.has(dStr);
+        const status = attMap.get(dStr);
+
+        if (isWknd || isHol) {
+          if (status === 'PRESENT') {
+            sundaysHolidaysWorked += 1;
+          } else if (status === 'HALF_DAY') {
+            sundaysHolidaysWorked += 0.5;
+          }
+        } else {
+          totalWorkingDays++;
+          if (dStr <= todayStr) {
+            workingDaysTillNow++;
+          }
+
+          if (status === 'PRESENT') {
+            presentDays += 1;
+          } else if (status === 'HALF_DAY') {
+            presentDays += 0.5;
+            absentDays += 0.5;
+          } else {
+            absentDays += 1;
+          }
+        }
+      }
+
+      // Leaves
+      const empLeaves = leaves.filter(l => l.employeeId === emp.id);
+      let approvedLeaves = 0;
+      let pendingLeaves = 0;
+      for (const l of empLeaves) {
+        const lStart = new Date(Math.max(new Date(l.startDate).getTime(), startDate.getTime()));
+        const lEnd = new Date(Math.min(new Date(l.endDate).getTime(), endDate.getTime()));
+        const diffDays = Math.max(0, Math.ceil((lEnd.getTime() - lStart.getTime()) / (1000 * 60 * 60 * 24)) + 1);
+        const effectiveDays = l.leaveUnit === 'FULL_DAY' ? diffDays : 0.5 * diffDays;
+
+        if (l.workflowStatus === 'COMPLETED' || l.workflowStatus === 'HR_APPROVED') {
+          approvedLeaves += effectiveDays;
+        } else if (l.workflowStatus === 'SUBMITTED' || l.workflowStatus === 'RM_APPROVED') {
+          pendingLeaves += effectiveDays;
+        }
+      }
+
+      // Travel Logs
+      const empTravelLogs = travelLogs.filter(t => t.employeeId === emp.id);
+      const travelKmAdded = parseFloat(empTravelLogs.reduce((sum, t) => sum + (t.totalKm || 0), 0).toFixed(2));
+      const approvedLogs = empTravelLogs.filter(t => t.workflowStatus === 'COMPLETED' || t.workflowStatus === 'HR_APPROVED');
+      const travelKmApproved = parseFloat(approvedLogs.reduce((sum, t) => sum + (t.totalKm || 0), 0).toFixed(2));
+      const perKmRate = emp.perKmRate ? parseFloat(emp.perKmRate.toString()) : 0;
+      const travelAmountApproved = parseFloat((travelKmApproved * perKmRate).toFixed(2));
+
+      // Expense Claims
+      const empExpenses = expenseClaims.filter(e => e.employeeId === emp.id);
+      const expenseClaimsTotal = parseFloat(empExpenses.reduce((sum, e) => sum + (e.totalAmount || 0), 0).toFixed(2));
+      const approvedExpenses = empExpenses.filter(e => e.workflowStatus === 'COMPLETED' || e.workflowStatus === 'HR_APPROVED');
+      const expenseClaimsApproved = parseFloat(approvedExpenses.reduce((sum, e) => sum + (e.approvedAmount || e.totalAmount || 0), 0).toFixed(2));
+
+      // Travel Requests
+      const empTravelReqs = travelRequests.filter(t => t.employeeId === emp.id);
+      const travelRequestsRequested = parseFloat(empTravelReqs.reduce((sum, t) => sum + (t.advanceRequested || t.estimatedCost || 0), 0).toFixed(2));
+      const approvedTravelReqs = empTravelReqs.filter(t => t.workflowStatus === 'COMPLETED' || t.workflowStatus === 'HR_APPROVED');
+      const travelRequestsApproved = parseFloat(approvedTravelReqs.reduce((sum, t) => sum + (t.approvedAmount || 0), 0).toFixed(2));
+
+      // Advances
+      const empAdvances = advanceSalaries.filter(a => a.employeeId === emp.id);
+      let advanceTaken = 0;
+      let advanceReverted = 0;
+      for (const adv of empAdvances) {
+        if (adv.workflowStatus === 'COMPLETED') {
+          try {
+            const appAmt = adv.approvedAmount ? parseFloat(decryptJson(adv.approvedAmount) || decrypt(adv.approvedAmount) || '0') : 0;
+            advanceTaken += appAmt;
+          } catch (e) {}
+        }
+        try {
+          const recAmt = adv.recoveredAmount ? parseFloat(decryptJson(adv.recoveredAmount) || decrypt(adv.recoveredAmount) || '0') : 0;
+          advanceReverted += recAmt;
+        } catch (e) {}
+      }
+      advanceTaken = parseFloat(advanceTaken.toFixed(2));
+      advanceReverted = parseFloat(advanceReverted.toFixed(2));
+
+      // Salary Components
+      const empSlip = salarySlips.find(s => s.employeeId === emp.id);
+      let baseSalary = 0;
+      if (emp.salaryAssignments && emp.salaryAssignments.length > 0) {
+        try {
+          baseSalary = parseFloat(emp.salaryAssignments[0].baseSalary || '0');
+        } catch (e) {}
+      }
+
+      let grossSalary = 0;
+      let netSalary = 0;
+      let totalDeductions = 0;
+      let cutInLeavesAndAbsents = 0;
+      let addsOnSundayWorkings = 0;
+      let totalAdditions = 0;
+
+      if (empSlip) {
+        grossSalary = parseFloat(empSlip.grossSalary || '0');
+        netSalary = parseFloat(empSlip.netSalary || '0');
+        totalDeductions = parseFloat(empSlip.totalDeductions || '0');
+        try {
+          const meta = JSON.parse(empSlip.metadata || '{}');
+          const lopDays = meta.lopDays || 0;
+          cutInLeavesAndAbsents = parseFloat(((baseSalary / daysInMonth) * lopDays).toFixed(2));
+          addsOnSundayWorkings = meta.sundayHolidayAddition || parseFloat(((baseSalary / daysInMonth) * (meta.sundayHolidayWorkDays || 0)).toFixed(2));
+        } catch (e) {}
+        totalAdditions = parseFloat(Math.max(0, grossSalary - (baseSalary - cutInLeavesAndAbsents)).toFixed(2));
+      } else {
+        const perDayRate = baseSalary / daysInMonth;
+        const unexcusedAbsence = Math.max(0, absentDays - approvedLeaves);
+        cutInLeavesAndAbsents = parseFloat((perDayRate * unexcusedAbsence).toFixed(2));
+        addsOnSundayWorkings = parseFloat((perDayRate * sundaysHolidaysWorked).toFixed(2));
+        grossSalary = parseFloat(Math.max(0, baseSalary - cutInLeavesAndAbsents + addsOnSundayWorkings).toFixed(2));
+        netSalary = grossSalary;
+        totalAdditions = addsOnSundayWorkings;
+      }
+
+      return {
+        employeeId: emp.id,
+        employeeCode: emp.employeeCode,
+        employeeName: `${emp.firstName} ${emp.lastName}`.trim(),
+        company: emp.office?.company?.name || '',
+        office: emp.office?.name || '',
+        department: emp.department?.name || '',
+        totalWorkingDaysInMonth: totalWorkingDays,
+        totalWorkingDaysTillNow: workingDaysTillNow,
+        presentDays,
+        absentDays,
+        approvedLeaves,
+        pendingLeaves,
+        totalSundaysWorking: sundaysHolidaysWorked,
+        travelKmAdded,
+        travelKmApproved,
+        travelAmountApproved,
+        expenseClaimsTotal,
+        expenseClaimsApproved,
+        travelRequestsRequested,
+        travelRequestsApproved,
+        advanceTaken,
+        advanceReverted,
+        baseSalary,
+        grossSalary,
+        cutInLeavesAndAbsents,
+        addsOnSundayWorkings,
+        totalAdditions,
+        totalDeductions,
+        netSalary
+      };
+    });
+
+    sendSuccess(res, {
+      month: monthStr,
+      daysInMonth,
+      totalEmployees: records.length,
+      records
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message || 'Failed to generate monthly summary export' });
   }
 });
 

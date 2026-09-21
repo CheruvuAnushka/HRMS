@@ -1,12 +1,31 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
-import { Building2, MapPin, Users, Plus, Calendar, Clock, Trash2, Laptop, MoreVertical, Edit2, AlertTriangle } from 'lucide-react';
+import { Building2, MapPin, Users, Plus, Calendar, Clock, Trash2, Laptop, MoreVertical, Edit2, AlertTriangle, Upload, Image, Phone, Mail } from 'lucide-react';
 import { useToast } from '../../contexts/ToastContext';
 import LocationPickerMap from '../../components/common/LocationPickerMap';
 import { useAuthStore } from '../../stores/authStore';
 
-interface Company { id: string; name: string; code: string; address?: string; manager?: { id: string; firstName: string; lastName: string; }; _count?: { offices: number; departments: number } }
+interface Company { 
+  id: string; 
+  name: string; 
+  code: string; 
+  address?: string; 
+  logoUrl?: string;
+  email?: string;
+  phone?: string;
+  website?: string;
+  gstin?: string;
+  panNumber?: string;
+  cinNumber?: string;
+  godownAddress?: string;
+  stateCode?: string;
+  stateName?: string;
+  bankDetails?: any;
+  defaultTerms?: string;
+  manager?: { id: string; firstName: string; lastName: string; }; 
+  _count?: { offices: number; departments: number } 
+}
 interface Office { id: string; name: string; code: string; city?: string; state?: string; geofenceRadius?: number; company?: { id: string; name: string }; manager?: { id: string; firstName: string; lastName: string; } }
 interface Department { id: string; name: string; code: string; companies?: { id: string; name: string }[]; company?: { id: string; name: string }; office?: { id: string; name: string }; manager?: { id: string; firstName: string; lastName: string; }; _count?: { employees: number } }
 
@@ -130,18 +149,58 @@ export default function OrganizationPage() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {tab === 'companies' && companies.map((c) => (
-            <div key={c.id} className="bg-surface-card border border-border rounded-xl p-5 hover:border-primary-500/50 transition-colors">
+            <div key={c.id} className="bg-surface-card border border-border rounded-xl p-5 hover:border-primary-500/50 transition-colors space-y-3.5 shadow-2xs">
               <div className="flex items-start gap-3">
-                <div className="p-2 rounded-lg bg-primary-500/10"><Building2 size={20} className="text-primary-500" /></div>
-                <div className="flex-1">
-                  <h3 className="font-semibold text-text-primary">{c.name}</h3>
-                  <p className="text-xs text-text-muted">{c.code}{c.address ? ` · ${c.address}` : ''}</p>
+                <div className="w-11 h-11 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center p-1 overflow-hidden flex-shrink-0">
+                  {c.logoUrl ? (
+                    <img src={c.logoUrl} alt={c.name} className="w-full h-full object-contain" />
+                  ) : (
+                    <Building2 size={22} className="text-slate-600 dark:text-slate-300" />
+                  )}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <h3 className="font-bold text-base text-text-primary truncate">{c.name}</h3>
+                  <p className="text-xs text-text-secondary mt-0.5 leading-relaxed line-clamp-2">
+                    <span className="font-semibold text-text-primary">{c.code}</span>
+                    {c.address ? ` · ${c.address}` : ''}
+                  </p>
                 </div>
                 <ActionMenu show={hasPermission('company:edit')} onEdit={() => setEditItem(c)} onDelete={() => setDeleteItem(c)} />
               </div>
-              <div className="flex gap-4 mt-3 text-xs text-text-muted">
-                <span>{c._count?.offices || 0} offices</span>
-                <span>{c._count?.departments || 0} depts</span>
+
+              {(c.gstin || c.email || c.phone) && (
+                <div className="pt-2.5 border-t border-border flex flex-wrap items-center gap-2.5 text-xs text-text-primary">
+                  {c.gstin && (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-900 text-white rounded-md font-mono text-[11px] font-bold shadow-xs">
+                      <span className="text-slate-400 font-normal text-[10px]">GSTIN:</span>
+                      {c.gstin}
+                    </span>
+                  )}
+                  {c.phone && (
+                    <span className="inline-flex items-center gap-1 text-text-primary font-medium">
+                      <Phone size={13} className="text-text-muted" />
+                      {c.phone}
+                    </span>
+                  )}
+                  {c.email && (
+                    <span className="inline-flex items-center gap-1 text-text-primary font-medium truncate max-w-[220px]">
+                      <Mail size={13} className="text-text-muted flex-shrink-0" />
+                      {c.email}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              <div className="flex items-center justify-between pt-2.5 border-t border-border text-xs text-text-secondary font-medium">
+                <div className="flex gap-3">
+                  <span>{c._count?.offices || 0} offices</span>
+                  <span>{c._count?.departments || 0} depts</span>
+                </div>
+                {c.godownAddress && (
+                  <span className="inline-flex items-center gap-1 text-[11px] text-emerald-800 dark:text-emerald-200 bg-emerald-100 dark:bg-emerald-950/80 border border-emerald-300 dark:border-emerald-800 px-2 py-0.5 rounded-md font-semibold">
+                    ✓ Godown Linked
+                  </span>
+                )}
               </div>
             </div>
           ))}
@@ -356,27 +415,285 @@ export default function OrganizationPage() {
 // ─── CREATE MODALS ───────────────────────────
 
 function CreateCompanyModal({ initialData, onClose, onSuccess }: { initialData?: any; onClose: () => void; onSuccess: () => void }) {
-  const [form, setForm] = useState(initialData || { name: '', code: '', address: '' });
+  const [form, setForm] = useState({
+    name: initialData?.name || '',
+    code: initialData?.code || '',
+    address: initialData?.address || '',
+    logoUrl: initialData?.logoUrl || '',
+    email: initialData?.email || '',
+    phone: initialData?.phone || '',
+    website: initialData?.website || '',
+    gstin: initialData?.gstin || '',
+    panNumber: initialData?.panNumber || '',
+    cinNumber: initialData?.cinNumber || '',
+    godownAddress: initialData?.godownAddress || '',
+    stateCode: initialData?.stateCode || '',
+    stateName: initialData?.stateName || '',
+    defaultTerms: initialData?.defaultTerms || '',
+    bankAccountHolder: initialData?.bankDetails?.accountHolder || '',
+    bankName: initialData?.bankDetails?.bankName || '',
+    bankAccountNumber: initialData?.bankDetails?.accountNumber || '',
+    bankBranchAndIfsc: initialData?.bankDetails?.branchAndIfsc || '',
+  });
   const [loading, setLoading] = useState(false);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [showUrlInput, setShowUrlInput] = useState(false);
   const { addToast } = useToast();
+
+  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      addToast('error', 'Please select a valid image file (PNG, JPG, SVG, WebP)');
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      addToast('error', 'File size exceeds 5MB limit');
+      return;
+    }
+
+    setUploadingLogo(true);
+    const formData = new FormData();
+    formData.append('logo', file);
+
+    try {
+      const res = await api.post('/org/companies/upload-logo', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+      });
+      const url = res.data?.data?.url || res.data?.url;
+      if (url) {
+        setForm(prev => ({ ...prev, logoUrl: url }));
+        addToast('success', 'Company logo uploaded successfully');
+      }
+    } catch (err: any) {
+      console.error('Logo upload error:', err);
+      addToast('error', err.response?.data?.message || 'Failed to upload logo');
+    } finally {
+      setUploadingLogo(false);
+      e.target.value = '';
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault(); setLoading(true);
+    e.preventDefault();
+    setLoading(true);
     try { 
-      const payload = stripNulls(form);
+      const bankDetails = (form.bankAccountHolder || form.bankName || form.bankAccountNumber || form.bankBranchAndIfsc) ? {
+        accountHolder: form.bankAccountHolder || undefined,
+        bankName: form.bankName || undefined,
+        accountNumber: form.bankAccountNumber || undefined,
+        branchAndIfsc: form.bankBranchAndIfsc || undefined,
+      } : undefined;
+
+      const payload = stripNulls({
+        name: form.name,
+        code: form.code || undefined,
+        address: form.address || undefined,
+        logoUrl: form.logoUrl || undefined,
+        email: form.email || undefined,
+        phone: form.phone || undefined,
+        website: form.website || undefined,
+        gstin: form.gstin || undefined,
+        panNumber: form.panNumber || undefined,
+        cinNumber: form.cinNumber || undefined,
+        godownAddress: form.godownAddress || undefined,
+        stateCode: form.stateCode || undefined,
+        stateName: form.stateName || undefined,
+        defaultTerms: form.defaultTerms || undefined,
+        bankDetails,
+      });
+
       if (initialData) await api.put(`/org/companies/${initialData.id}`, payload);
       else await api.post('/org/companies', payload); 
       onSuccess(); 
-    } catch (err: any) { addToast('error', err.response?.data?.message || 'Failed'); }
-    setLoading(false);
+    } catch (err: any) { 
+      addToast('error', err.response?.data?.message || 'Failed to save company details'); 
+    } finally {
+      setLoading(false);
+    }
   };
+
   return (
-    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <h2 className="text-lg font-bold text-text-primary mb-4">{initialData ? 'Edit' : 'Create'} Company</h2>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <InputField label="Name *" required value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
-          <InputField label="Code" value={form.code} onChange={(v) => setForm({ ...form, code: v })} />
-          <InputField label="Address" value={form.address} onChange={(v) => setForm({ ...form, address: v })} />
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 overflow-y-auto" onClick={onClose}>
+      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 shadow-2xl relative" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between pb-3 border-b border-border mb-4">
+          <div>
+            <h2 className="text-lg font-bold text-text-primary">{initialData ? 'Edit' : 'Create'} Company Profile</h2>
+            <p className="text-xs text-text-muted mt-0.5">Used across Quotations, HRMS, and Organization structure</p>
+          </div>
+          <button onClick={onClose} className="p-1.5 text-text-muted hover:text-text-primary rounded-lg hover:bg-surface-hover transition-colors">
+            ✕
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-5">
+          {/* Section 1: General Info */}
+          <div className="space-y-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-text-primary flex items-center gap-1.5">
+              <Building2 size={14} className="text-primary-600" />
+              General Profile
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <InputField label="Company Legal Name *" required value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
+              <InputField label="Short Code" value={form.code} onChange={(v) => setForm({ ...form, code: v })} />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <InputField label="Email Address" value={form.email} onChange={(v) => setForm({ ...form, email: v })} />
+              <InputField label="Phone Number" value={form.phone} onChange={(v) => setForm({ ...form, phone: v })} />
+              <InputField label="Website" value={form.website} onChange={(v) => setForm({ ...form, website: v })} />
+            </div>
+
+            {/* Logo Upload Section */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="block text-xs font-semibold text-text-primary">
+                  Company Brand Logo
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowUrlInput(!showUrlInput)}
+                  className="text-xs text-primary-600 dark:text-primary-400 hover:underline font-medium cursor-pointer"
+                >
+                  {showUrlInput ? 'Hide manual path' : 'Enter path / URL manually'}
+                </button>
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3.5 p-3.5 bg-surface border border-border rounded-xl">
+                {/* Logo Preview */}
+                <div className="w-16 h-16 rounded-xl bg-white dark:bg-slate-900 border border-border flex items-center justify-center p-1.5 overflow-hidden shadow-2xs flex-shrink-0">
+                  {form.logoUrl ? (
+                    <img
+                      src={form.logoUrl}
+                      alt="Company Logo Preview"
+                      className="w-full h-full object-contain"
+                      onError={(e) => {
+                        (e.target as HTMLElement).style.display = 'none';
+                      }}
+                    />
+                  ) : (
+                    <Image size={24} className="text-text-muted opacity-40" />
+                  )}
+                </div>
+
+                {/* Upload action and metadata */}
+                <div className="flex-1 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white transition-all shadow-xs cursor-pointer ${
+                      uploadingLogo
+                        ? 'bg-slate-400 cursor-not-allowed'
+                        : 'bg-slate-900 hover:bg-slate-800 dark:bg-primary-600 dark:hover:bg-primary-700'
+                    }`}>
+                      <Upload size={14} className={uploadingLogo ? 'animate-spin' : ''} />
+                      {uploadingLogo ? 'Uploading Logo...' : form.logoUrl ? 'Replace Logo' : 'Upload Logo File'}
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/svg+xml,image/webp"
+                        className="hidden"
+                        disabled={uploadingLogo}
+                        onChange={handleLogoUpload}
+                      />
+                    </label>
+
+                    {form.logoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setForm({ ...form, logoUrl: '' })}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-danger-600 hover:bg-danger-50 dark:hover:bg-danger-950/40 border border-danger-200 transition-colors cursor-pointer"
+                      >
+                        <Trash2 size={13} />
+                        Remove Logo
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-text-muted">
+                    Supports PNG, JPG, SVG, WebP up to 5MB. Applied automatically on Quotations and Proforma Invoices.
+                  </p>
+                </div>
+              </div>
+
+              {/* Manual URL Input */}
+              {showUrlInput && (
+                <div className="pt-1">
+                  <InputField
+                    label="Direct Logo Public Path or URL"
+                    placeholder="e.g. /SK LOGO.png or https://example.com/logo.png"
+                    value={form.logoUrl}
+                    onChange={(v) => setForm({ ...form, logoUrl: v })}
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Section 2: Statutory & Tax */}
+          <div className="space-y-3 pt-3 border-t border-border">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-text-primary">Tax & Statutory Numbers</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <InputField label="GSTIN / UIN" value={form.gstin} onChange={(v) => setForm({ ...form, gstin: v })} />
+              <InputField label="PAN Number" value={form.panNumber} onChange={(v) => setForm({ ...form, panNumber: v })} />
+              <InputField label="CIN Number" value={form.cinNumber} onChange={(v) => setForm({ ...form, cinNumber: v })} />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <InputField label="State Name" value={form.stateName} onChange={(v) => setForm({ ...form, stateName: v })} />
+              <InputField label="State Code" value={form.stateCode} onChange={(v) => setForm({ ...form, stateCode: v })} />
+            </div>
+          </div>
+
+          {/* Section 3: Addresses */}
+          <div className="space-y-3 pt-3 border-t border-border">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-text-primary">Addresses</h3>
+            <div>
+              <label className="block text-xs font-semibold text-text-primary mb-1">Registered Office Address</label>
+              <textarea
+                rows={2}
+                value={form.address}
+                onChange={(e) => setForm({ ...form, address: e.target.value })}
+                placeholder="Full registered office address..."
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none resize-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-text-primary mb-1">Godown / Warehouse Address</label>
+              <textarea
+                rows={2}
+                value={form.godownAddress}
+                onChange={(e) => setForm({ ...form, godownAddress: e.target.value })}
+                placeholder="Warehouse / godown dispatch address..."
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none resize-none"
+              />
+            </div>
+          </div>
+
+          {/* Section 4: Bank Details */}
+          <div className="space-y-3 pt-3 border-t border-border">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-text-primary">Bank Account Details (Printed on Quotation)</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <InputField label="Account Holder Name" value={form.bankAccountHolder} onChange={(v) => setForm({ ...form, bankAccountHolder: v })} />
+              <InputField label="Bank Name" value={form.bankName} onChange={(v) => setForm({ ...form, bankName: v })} />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <InputField label="Account Number" value={form.bankAccountNumber} onChange={(v) => setForm({ ...form, bankAccountNumber: v })} />
+              <InputField label="Branch & IFSC Code" value={form.bankBranchAndIfsc} onChange={(v) => setForm({ ...form, bankBranchAndIfsc: v })} />
+            </div>
+          </div>
+
+          {/* Section 5: Terms & Conditions */}
+          <div className="space-y-3 pt-3 border-t border-border">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-text-primary">Quotation Terms & Conditions</h3>
+            <div>
+              <label className="block text-xs font-semibold text-text-primary mb-1">Default Terms & Conditions</label>
+              <textarea
+                rows={3}
+                value={form.defaultTerms}
+                onChange={(e) => setForm({ ...form, defaultTerms: e.target.value })}
+                placeholder="1. Payment terms...&#10;2. Warranty terms..."
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none resize-none"
+              />
+            </div>
+          </div>
+
           <ModalActions loading={loading} onClose={onClose} label={initialData ? 'Save Changes' : 'Create Company'} />
         </form>
       </div>
@@ -949,12 +1266,12 @@ function CreateAssetModal({ initialData, onClose, onSuccess }: { initialData?: a
 
 // ─── SHARED COMPONENTS ──────────────────────
 
-function InputField({ label, value, onChange, required }: { label: string; value: string; onChange: (v: string) => void; required?: boolean }) {
+function InputField({ label, value, onChange, required, placeholder }: { label: string; value: string; onChange: (v: string) => void; required?: boolean; placeholder?: string }) {
   return (
     <div>
-      <label className="block text-sm text-text-secondary mb-1">{label}</label>
-      <input required={required} value={value} onChange={(e) => onChange(e.target.value)}
-        className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+      <label className="block text-xs font-semibold text-text-secondary mb-1">{label}</label>
+      <input required={required} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)}
+        className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary placeholder:text-text-muted focus:ring-2 focus:ring-primary-500 focus:outline-none transition-colors" />
     </div>
   );
 }

@@ -1,4 +1,7 @@
 import { Router } from 'express';
+import multer from 'multer';
+import path from 'path';
+import fs from 'fs';
 import { authenticate } from '../../middleware/auth';
 import { loadPermissions, requirePermission, getTenantFilter } from '../../middleware/rbac';
 import { validate } from '../../middleware/validate';
@@ -11,6 +14,18 @@ import {
   createDepartmentSchema, updateDepartmentSchema,
   createDesignationSchema, updateDesignationSchema,
 } from './org.validators';
+
+const logoUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB limit
+  fileFilter: (_req, file, cb) => {
+    if (file.mimetype.startsWith('image/')) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only image files (PNG, JPG, SVG, WebP) are allowed'));
+    }
+  }
+});
 
 const router = Router();
 router.use(authenticate, loadPermissions);
@@ -38,6 +53,22 @@ router.get('/companies', async (req, res) => {
 router.post('/companies', requirePermission('company:create'), validate(createCompanySchema), async (req, res) => {
   const company = await orgService.createCompany(req.user!.tenantId, req.body);
   sendCreated(res, company);
+});
+
+router.post('/companies/upload-logo', requirePermission('company:edit'), logoUpload.single('logo'), async (req, res) => {
+  if (!req.file) {
+    return res.status(400).json({ success: false, message: 'No logo file provided' });
+  }
+  const tenantId = req.user!.tenantId;
+  const dir = path.resolve(__dirname, `../../../uploads/${tenantId}/company-logos`);
+  await fs.promises.mkdir(dir, { recursive: true });
+  const ext = path.extname(req.file.originalname) || '.png';
+  const cleanBase = path.basename(req.file.originalname, ext).replace(/[^a-zA-Z0-9_-]/g, '_');
+  const filename = `${cleanBase}-${Date.now()}${ext}`;
+  const fullPath = path.join(dir, filename);
+  await fs.promises.writeFile(fullPath, req.file.buffer);
+  const url = `/uploads/${tenantId}/company-logos/${filename}`;
+  sendSuccess(res, { url, filename });
 });
 
 router.get('/companies/:id', async (req, res) => {
