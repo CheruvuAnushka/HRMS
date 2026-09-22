@@ -2,11 +2,10 @@ import { useState, useEffect } from 'react';
 import { Outlet, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { 
   LayoutDashboard, 
-  Users, 
-  Target, 
+  Building2, 
+  CalendarCheck, 
   FileText, 
   Settings,
-  Activity,
   Package,
   Menu,
   X,
@@ -17,13 +16,12 @@ import {
 import { useAuthStore } from '../../stores/authStore';
 
 const salesNavItems = [
-  { path: '/sales/dashboard', label: 'Dashboard', shortLabel: 'Dashboard', desc: 'KPIs & Funnel Breakdown', icon: LayoutDashboard },
-  { path: '/sales/leads', label: 'Leads & Deals', shortLabel: 'Leads', desc: 'Manage opportunities & stages', icon: Target },
-  { path: '/sales/contacts', label: 'Contacts', shortLabel: 'Contacts', desc: 'Clients & prospects directory', icon: Users },
-  { path: '/sales/activities', label: 'Activities', shortLabel: 'Activities', desc: 'Meetings & follow-ups', icon: Activity },
-  { path: '/sales/quotations', label: 'Quotations', shortLabel: 'Quotations', desc: 'Proposals, solar estimates & GST', icon: FileText },
-  { path: '/sales/items', label: 'Items Catalog', shortLabel: 'Items', desc: 'Products, solar specs & prices', icon: Package },
-  { path: '/sales/settings', label: 'Settings', shortLabel: 'Settings', desc: 'Stages, categories & permissions', icon: Settings },
+  { path: '/sales/dashboard', label: 'Dashboard', shortLabel: 'Dashboard', desc: 'Field stats & executive analytics', icon: LayoutDashboard },
+  { path: '/sales/dealers', label: 'Dealers Directory', shortLabel: 'Dealers', desc: 'State, district & area registry', icon: Building2 },
+  { path: '/sales/meetings', label: 'Field Visits & Meetings', shortLabel: 'Visits', desc: 'Daily routes, check-ins & follow-ups', icon: CalendarCheck },
+  { path: '/sales/quotations', label: 'Quotations & Invoicing', shortLabel: 'Quotations', desc: 'Proposals, estimates & payment ledger', icon: FileText },
+  { path: '/sales/items', label: 'Items Catalog', shortLabel: 'Items', desc: 'Solar modules, inverters & prices', icon: Package },
+  { path: '/sales/settings', label: 'Settings', shortLabel: 'Settings', desc: 'Quotation defaults & team access', icon: Settings },
 ];
 
 export default function SalesLayout() {

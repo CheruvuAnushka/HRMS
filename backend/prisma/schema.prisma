@@ -154,6 +154,7 @@ model Tenant {
   notifications     Notification[]
   auditLogs         AuditLog[]
   assets            Asset[]
+  reviewCycles      PerformanceReview[]
   SalesModuleConfig SalesModuleConfig?
   SalesContact      SalesContact[]
   SalesLead         SalesLead[]
@@ -301,6 +302,13 @@ model User {
   salesContactsCreated SalesContact[]  @relation("ContactCreator")
   salesActivities      SalesActivity[] @relation("ActivityPerformer")
   salesQuotations      Quotation[]     @relation("QuotationCreator")
+
+  dealersAssigned      Dealer[]           @relation("DealerAssignee")
+  dealersCreated       Dealer[]           @relation("DealerCreator")
+  meetingsAssigned     DealerMeeting[]    @relation("MeetingAssignee")
+  meetingsScheduled    DealerMeeting[]    @relation("MeetingScheduler")
+  paymentsReceived     QuotationPayment[] @relation("PaymentReceiver")
+  notifications        Notification[]
 
   @@unique([tenantId, email])
   @@index([tenantId])
@@ -1261,6 +1269,7 @@ model EmployeeAsset {
 model Notification {
   id         String           @id @default(uuid())
   tenantId   String
+  userId     String?
   employeeId String?
   type       NotificationType @default(INFO)
   title      String
@@ -1271,9 +1280,11 @@ model Notification {
   createdAt  DateTime         @default(now())
 
   tenant   Tenant    @relation(fields: [tenantId], references: [id])
+  user     User?     @relation(fields: [userId], references: [id])
   employee Employee? @relation(fields: [employeeId], references: [id])
 
   @@index([tenantId])
+  @@index([userId, isRead])
   @@index([employeeId, isRead])
   @@map("notifications")
 }
@@ -1419,12 +1430,29 @@ enum ActivityOutcome {
 
 enum QuotationStatus {
   DRAFT
+  SUBMITTED
   SENT
   VIEWED
   ACCEPTED
   REJECTED
   EXPIRED
   REVISED
+  DELIVERED
+}
+
+enum DealerMeetingStatus {
+  SCHEDULED
+  COMPLETED
+  RESCHEDULED
+  CANCELLED
+}
+
+enum PaymentMode {
+  UPI
+  NEFT_RTGS
+  CHEQUE
+  CASH
+  OTHER
 }
 
 enum ConnectionType {
@@ -1659,10 +1687,11 @@ model SalesActivity {
 
 model Quotation {
   id              String          @id @default(uuid())
-  leadId          String
+  leadId          String?         // Optional: for legacy or direct lead quotes
+  dealerId        String?         // Dealer this quotation is issued for
   templateId      String
-  companyId       String? // Company that issued this quotation
-  createdById     String // User ID
+  companyId       String?         // Company that issued this quotation
+  createdById     String          // User ID
   quotationNumber String          @unique
   date            DateTime        @default(now())
   validUntil      DateTime
@@ -1715,13 +1744,16 @@ model Quotation {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  lead      SalesLead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  lead      SalesLead?          @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  dealer    Dealer?             @relation(fields: [dealerId], references: [id], onDelete: SetNull)
   template  QuotationTemplate   @relation(fields: [templateId], references: [id])
   company   Company?            @relation(fields: [companyId], references: [id])
   createdBy User                @relation("QuotationCreator", fields: [createdById], references: [id])
   lineItems QuotationLineItem[]
+  payments  QuotationPayment[]
 
   @@index([leadId])
+  @@index([dealerId])
   @@index([templateId])
   @@index([companyId])
   @@index([createdById])
@@ -1754,3 +1786,110 @@ model QuotationLineItem {
   @@index([productId])
   @@map("sales_quotation_line_items")
 }
+
+model Dealer {
+  id            String   @id @default(uuid())
+  tenantId      String
+  name          String   // Firm / Business Name
+  contactPerson String?  // Contact Person Name
+  phone         String
+  altPhone      String?
+  email         String?
+  gstin         String?
+  address       String?
+  state         String   // e.g. "Rajasthan"
+  district      String   // e.g. "Jaipur"
+  area          String?  // e.g. "Mansarovar"
+  pincode       String?  // e.g. "302020"
+  category      String?  @default("Dealer") // e.g. "Solar Dealer", "Distributor", "Retailer", "EPC Contractor"
+  isActive      Boolean  @default(true)
+  notes         String?
+  
+  createdById   String?
+  assignedToId  String?  // Assigned Sales Executive User ID
+  
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant        Tenant          @relation(fields: [tenantId], references: [id])
+  createdBy     User?           @relation("DealerCreator", fields: [createdById], references: [id])
+  assignedTo    User?           @relation("DealerAssignee", fields: [assignedToId], references: [id])
+  meetings      DealerMeeting[]
+  quotations    Quotation[]
+
+  @@index([tenantId])
+  @@index([state, district])
+  @@index([area])
+  @@index([pincode])
+  @@index([phone])
+  @@index([assignedToId])
+  @@map("dealers")
+}
+
+model DealerMeeting {
+  id                  String              @id @default(uuid())
+  tenantId            String
+  dealerId            String
+  assignedToId        String              // User conducting the meeting
+  scheduledById       String              // User who scheduled the meeting (Admin or self)
+  scheduledDate       DateTime            // Date of the meeting
+  scheduledTime       String?             // e.g. "10:30 AM" or "14:00"
+  agenda              String?
+  remarks             String?             // Admin / scheduler remarks or agenda items
+  status              DealerMeetingStatus @default(SCHEDULED)
+  
+  // Execution & GPS Verification
+  completedAt         DateTime?
+  completionLatitude  Float?
+  completionLongitude Float?
+  completionAccuracy  Float?              // In meters
+  googleMapsLink      String?
+  meetingNotes        String?
+  outcome             String?             // e.g. "POSITIVE", "INTERESTED", "FOLLOW_UP_NEEDED", "NOT_INTERESTED", "ORDER_CLOSED"
+  
+  // Follow-up info created from this meeting
+  followUpDate        DateTime?
+  followUpType        String?             // e.g. "CALL", "MEETING"
+  followUpNotes       String?
+  followUpCompleted   Boolean             @default(false)
+
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+
+  tenant              Tenant              @relation(fields: [tenantId], references: [id])
+  dealer              Dealer              @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+  assignedTo          User                @relation("MeetingAssignee", fields: [assignedToId], references: [id])
+  scheduledBy         User                @relation("MeetingScheduler", fields: [scheduledById], references: [id])
+
+  @@index([tenantId])
+  @@index([dealerId])
+  @@index([assignedToId])
+  @@index([scheduledDate])
+  @@index([status])
+  @@map("dealer_meetings")
+}
+
+model QuotationPayment {
+  id              String      @id @default(uuid())
+  tenantId        String
+  quotationId     String
+  amount          Float
+  paymentDate     DateTime    @default(now())
+  paymentMode     PaymentMode @default(UPI)
+  referenceNumber String?     // UTR, Cheque No, Transaction ID
+  notes           String?
+  receivedById    String      // User ID who recorded the payment
+
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  tenant          Tenant      @relation(fields: [tenantId], references: [id])
+  quotation       Quotation   @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  receivedBy      User        @relation("PaymentReceiver", fields: [receivedById], references: [id])
+
+  @@index([tenantId])
+  @@index([quotationId])
+  @@index([paymentDate])
+  @@map("sales_quotation_payments")
+}
+

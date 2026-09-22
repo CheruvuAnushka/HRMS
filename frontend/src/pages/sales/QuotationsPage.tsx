@@ -1,22 +1,25 @@
 import { useState, useEffect } from 'react';
-import { Search, FileText, Eye, CheckCircle, XCircle, Clock, Send, IndianRupee, Download } from 'lucide-react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Search, FileText, Eye, CheckCircle, XCircle, Clock, Send, IndianRupee, Download, Plus } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
 import { exportToCSV } from '../../utils/export';
 
 const INPUT_CLS = 'block w-full bg-surface border border-border rounded-lg px-3 py-2.5 text-sm text-text-primary placeholder-text-muted focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors';
 
 const STATUS_CONFIG: Record<string, { label: string; cls: string; icon: any }> = {
-  DRAFT:    { label: 'Draft',    cls: 'bg-gray-100 text-gray-700 border border-gray-200',       icon: FileText },
-  SENT:     { label: 'Sent',     cls: 'bg-blue-100 text-blue-700 border border-blue-200',       icon: Send },
-  VIEWED:   { label: 'Viewed',   cls: 'bg-purple-100 text-purple-700 border border-purple-200', icon: Clock },
-  ACCEPTED: { label: 'Accepted', cls: 'bg-green-100 text-green-700 border border-green-200',    icon: CheckCircle },
-  REJECTED: { label: 'Rejected', cls: 'bg-red-100 text-red-700 border border-red-200',         icon: XCircle },
-  EXPIRED:  { label: 'Expired',  cls: 'bg-orange-100 text-orange-700 border border-orange-200',icon: Clock },
-  REVISED:  { label: 'Revised',  cls: 'bg-yellow-100 text-yellow-700 border border-yellow-200', icon: FileText },
+  DRAFT:     { label: 'Draft',     cls: 'bg-gray-100 text-gray-700 border border-gray-200',       icon: FileText },
+  SUBMITTED: { label: 'Submitted', cls: 'bg-indigo-100 text-indigo-700 border border-indigo-200', icon: Send },
+  SENT:      { label: 'Sent',      cls: 'bg-blue-100 text-blue-700 border border-blue-200',       icon: Send },
+  VIEWED:    { label: 'Viewed',    cls: 'bg-purple-100 text-purple-700 border border-purple-200', icon: Clock },
+  ACCEPTED:  { label: 'Accepted',  cls: 'bg-green-100 text-green-700 border border-green-200',    icon: CheckCircle },
+  DELIVERED: { label: 'Delivered', cls: 'bg-teal-100 text-teal-700 border border-teal-200',       icon: CheckCircle },
+  REJECTED:  { label: 'Rejected',  cls: 'bg-red-100 text-red-700 border border-red-200',         icon: XCircle },
+  EXPIRED:   { label: 'Expired',   cls: 'bg-orange-100 text-orange-700 border border-orange-200',icon: Clock },
+  REVISED:   { label: 'Revised',   cls: 'bg-yellow-100 text-yellow-700 border border-yellow-200', icon: FileText },
 };
 
 export default function QuotationsPage() {
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [quotations, setQuotations] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -27,6 +30,14 @@ export default function QuotationsPage() {
     const s = searchParams.get('status');
     if (s !== null) setStatusFilter(s);
   }, [searchParams]);
+
+  // Handle URL param newForDealerId -> redirect to /sales/quotations/new?dealerId=...
+  useEffect(() => {
+    const dealerId = searchParams.get('newForDealerId');
+    if (dealerId) {
+      navigate(`/sales/quotations/new?dealerId=${dealerId}`, { replace: true });
+    }
+  }, [searchParams, navigate]);
 
   useEffect(() => { fetchQuotations(); }, []);
 
@@ -54,10 +65,15 @@ export default function QuotationsPage() {
   const filtered = quotations.filter(q => {
     const contact = q.lead?.contact;
     const contactName = contact ? `${contact.firstName} ${contact.lastName}` : '';
+    const dealerName = q.dealer?.name || '';
+    const buyerFirm = q.buyerName || q.consigneeName || '';
     const matchSearch = !search ||
-      q.quotationNumber.toLowerCase().includes(search.toLowerCase()) ||
-      q.lead?.title?.toLowerCase().includes(search.toLowerCase()) ||
-      contactName.toLowerCase().includes(search.toLowerCase());
+      (q.quotationNumber && q.quotationNumber.toLowerCase().includes(search.toLowerCase())) ||
+      (q.voucherNumber && q.voucherNumber.toLowerCase().includes(search.toLowerCase())) ||
+      (q.lead?.title && q.lead.title.toLowerCase().includes(search.toLowerCase())) ||
+      contactName.toLowerCase().includes(search.toLowerCase()) ||
+      dealerName.toLowerCase().includes(search.toLowerCase()) ||
+      buyerFirm.toLowerCase().includes(search.toLowerCase());
     const matchStatus = !statusFilter || q.status === statusFilter;
     return matchSearch && matchStatus;
   });
@@ -96,6 +112,14 @@ export default function QuotationsPage() {
           <h1 className="text-xl font-bold text-slate-900 tracking-tight">Quotations & Proposals</h1>
         </div>
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => navigate('/sales/quotations/new')}
+            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-primary-600 hover:bg-primary-500 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>+ Create Quotation</span>
+          </button>
           <button
             type="button"
             onClick={handleExportQuotations}
@@ -208,12 +232,17 @@ export default function QuotationsPage() {
                       </td>
                       <td className="px-6 py-4">
                         <p className="text-sm font-medium text-text-primary">
-                          {contact ? `${contact.firstName} ${contact.lastName}` : 'Unknown'}
+                          {quote.dealer?.name || (contact ? `${contact.firstName} ${contact.lastName}` : quote.buyerName || quote.consigneeName || 'Dealer / Buyer')}
                         </p>
-                        <Link to={`/sales/leads/${quote.lead?.id}`}
-                          className="text-xs text-text-muted hover:text-primary-600 transition-colors mt-0.5 block truncate max-w-[200px]">
-                          {quote.lead?.title}
-                        </Link>
+                        {quote.dealer ? (
+                          <span className="text-xs text-text-muted mt-0.5 block truncate max-w-[200px]">
+                            {quote.dealer.area ? `${quote.dealer.area}, ` : ''}{quote.dealer.district || ''} ({quote.dealer.state})
+                          </span>
+                        ) : quote.lead ? (
+                          <span className="text-xs text-text-muted mt-0.5 block truncate max-w-[200px]">
+                            {quote.lead.title}
+                          </span>
+                        ) : null}
                       </td>
                       <td className="px-6 py-4 text-right">
                         <p className="text-sm font-bold text-text-primary">
@@ -255,6 +284,7 @@ export default function QuotationsPage() {
           </div>
         )}
       </div>
+
     </div>
   );
 }

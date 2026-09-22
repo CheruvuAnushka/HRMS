@@ -1,16 +1,32 @@
-import { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { ArrowLeft, Printer, Send, CheckCircle, XCircle, Clock, FileText, Download } from 'lucide-react';
+import { 
+  ArrowLeft, 
+  Printer, 
+  Send, 
+  CheckCircle, 
+  XCircle, 
+  Clock, 
+  FileText, 
+  Download,
+  CreditCard,
+  Plus,
+  Receipt,
+  X
+} from 'lucide-react';
 import api from '../../services/api';
 import { exportToCSV } from '../../utils/export';
+import { getLocalDateStr } from '../../utils/date';
 
 const STATUS_CONFIG: Record<string, { label: string; cls: string; icon: any }> = {
-  DRAFT:    { label: 'Draft',    cls: 'bg-gray-100 text-gray-700 border-gray-200',    icon: FileText },
-  SENT:     { label: 'Sent',     cls: 'bg-blue-100 text-blue-700 border-blue-200',    icon: Send },
-  VIEWED:   { label: 'Viewed',   cls: 'bg-purple-100 text-purple-700 border-purple-200', icon: Clock },
-  ACCEPTED: { label: 'Accepted', cls: 'bg-green-100 text-green-700 border-green-200', icon: CheckCircle },
-  REJECTED: { label: 'Rejected', cls: 'bg-red-100 text-red-700 border-red-200',       icon: XCircle },
-  EXPIRED:  { label: 'Expired',  cls: 'bg-orange-100 text-orange-700 border-orange-200', icon: Clock },
+  DRAFT:     { label: 'Draft',     cls: 'bg-gray-100 text-gray-700 border-gray-200',     icon: FileText },
+  SUBMITTED: { label: 'Submitted', cls: 'bg-indigo-100 text-indigo-700 border-indigo-200', icon: Send },
+  SENT:      { label: 'Sent',      cls: 'bg-blue-100 text-blue-700 border-blue-200',     icon: Send },
+  VIEWED:    { label: 'Viewed',    cls: 'bg-purple-100 text-purple-700 border-purple-200', icon: Clock },
+  ACCEPTED:  { label: 'Accepted',  cls: 'bg-green-100 text-green-700 border-green-200',  icon: CheckCircle },
+  REJECTED:  { label: 'Rejected',  cls: 'bg-red-100 text-red-700 border-red-200',        icon: XCircle },
+  DELIVERED: { label: 'Delivered', cls: 'bg-emerald-100 text-emerald-800 border-emerald-300', icon: CheckCircle },
+  EXPIRED:   { label: 'Expired',   cls: 'bg-orange-100 text-orange-700 border-orange-200', icon: Clock },
 };
 
 // Fallback Indian currency number-to-words
@@ -45,6 +61,17 @@ export default function QuotationDetailPage() {
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const printRef = useRef<HTMLDivElement>(null);
 
+  // Payment Ledger modal state
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [recordingPayment, setRecordingPayment] = useState(false);
+  const [paymentForm, setPaymentForm] = useState({
+    amount: '',
+    paymentDate: getLocalDateStr(),
+    paymentMode: 'UPI',
+    referenceNo: '',
+    notes: ''
+  });
+
   useEffect(() => { fetchData(); }, [id]);
 
   const fetchData = async () => {
@@ -59,6 +86,34 @@ export default function QuotationDetailPage() {
       console.error('Error fetching quotation:', err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleRecordPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!paymentForm.amount || Number(paymentForm.amount) <= 0) return;
+    setRecordingPayment(true);
+    try {
+      await api.post(`/sales/quotations/${id}/payments`, {
+        amount: Number(paymentForm.amount),
+        paymentDate: paymentForm.paymentDate,
+        paymentMode: paymentForm.paymentMode,
+        referenceNo: paymentForm.referenceNo,
+        notes: paymentForm.notes
+      });
+      setShowPaymentModal(false);
+      setPaymentForm({
+        amount: '',
+        paymentDate: getLocalDateStr(),
+        paymentMode: 'UPI',
+        referenceNo: '',
+        notes: ''
+      });
+      fetchData();
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed to record installment payment');
+    } finally {
+      setRecordingPayment(false);
     }
   };
 
@@ -130,6 +185,11 @@ export default function QuotationDetailPage() {
   const igstAmount = quotation.igstAmount !== null && quotation.igstAmount !== undefined ? quotation.igstAmount : (!isIntraState ? totalTax : 0);
   const grandTotal = Number(quotation.grandTotal) || 0;
 
+  const totalPaid = Number(quotation.totalPaid) || 0;
+  const balanceDue = quotation.balanceDue !== undefined && quotation.balanceDue !== null ? Number(quotation.balanceDue) : Math.max(0, grandTotal - totalPaid);
+  const paymentStatus = quotation.paymentStatus || (totalPaid >= grandTotal && grandTotal > 0 ? 'PAID' : totalPaid > 0 ? 'PARTIAL' : 'UNPAID');
+  const paymentsList = quotation.payments || [];
+
   // Authentic defaults from Surya Enterprises (Nawalgarh) 6984.pdf
   const companyName = comp?.name || config?.companyName || 'SHREE KALYAN SOLAR ENERGY PRIVATE LIMITED';
   const regAddress = comp?.address || config?.companyAddress || 'S-1, SECOND FLOOR, SHREE VINAYAK COMPLEX, R-9 RIICO, INDUSTRIAL AREA, JAIPUR- 302041';
@@ -140,12 +200,12 @@ export default function QuotationDetailPage() {
   const email = comp?.email || config?.companyEmail || 'sksolarenergy87@gmail.com';
   const logoUrl = comp?.logoUrl || config?.companyLogoUrl || '/SK LOGO.png';
 
-  // Consignee & Buyer info
-  const clientFirm = lead?.firmName || lead?.clientName || (contact ? `${contact.firstName || ''} ${contact.lastName || ''}`.trim() : 'Surya Enterprises');
+  // Consignee & Buyer info (Checking Dealer -> Lead -> Contact)
+  const clientFirm = quotation.dealer?.name || lead?.firmName || lead?.clientName || (contact ? `${contact.firstName || ''} ${contact.lastName || ''}`.trim() : 'Surya Enterprises');
   const consigneeName = quotation.consigneeName || clientFirm;
-  const consigneeAddress = quotation.consigneeAddress || lead?.deliveryAddress || lead?.siteLocation || lead?.billingAddress || contact?.address || '—';
-  const consigneeGst = quotation.consigneeGst || lead?.gstNumber || '08FHMPK7005P1ZO';
-  const consigneeState = quotation.consigneeState || 'Rajasthan';
+  const consigneeAddress = quotation.consigneeAddress || quotation.dealer?.address || lead?.deliveryAddress || lead?.siteLocation || lead?.billingAddress || contact?.address || '—';
+  const consigneeGst = quotation.consigneeGst || quotation.dealer?.gstin || lead?.gstNumber || '08FHMPK7005P1ZO';
+  const consigneeState = quotation.consigneeState || quotation.dealer?.state || 'Rajasthan';
   const consigneeStateCode = quotation.consigneeStateCode || '08';
 
   const buyerName = quotation.buyerName || consigneeName;
@@ -207,6 +267,238 @@ export default function QuotationDetailPage() {
           </button>
         </div>
       </div>
+
+      {/* Payment & Installments Ledger (Hidden in Print) */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-2xs p-5 print:hidden">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold">
+              <Receipt className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-base font-bold text-slate-900">Payment & Installment Ledger</h2>
+                <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${
+                  paymentStatus === 'PAID' 
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : paymentStatus === 'PARTIAL'
+                    ? 'bg-amber-50 text-amber-700 border-amber-200'
+                    : 'bg-rose-50 text-rose-700 border-rose-200'
+                }`}>
+                  {paymentStatus}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500">Track advances, partial installments, and outstanding balances</p>
+            </div>
+          </div>
+
+          <button
+            onClick={() => setShowPaymentModal(true)}
+            className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-colors shadow-xs"
+          >
+            <Plus className="w-4 h-4" /> Record Installment
+          </button>
+        </div>
+
+        {/* 3 Metric Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-4">
+          <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
+            <span className="text-xs font-semibold text-slate-500 block">Total Quotation Value</span>
+            <span className="text-lg font-extrabold text-slate-900 mt-1 block">
+              ₹{grandTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+            </span>
+          </div>
+          <div className="bg-emerald-50/60 p-4 rounded-xl border border-emerald-200">
+            <span className="text-xs font-semibold text-emerald-700 block">Total Amount Received</span>
+            <span className="text-lg font-extrabold text-emerald-700 mt-1 block">
+              ₹{totalPaid.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+            </span>
+          </div>
+          <div className={`p-4 rounded-xl border ${
+            balanceDue <= 0 
+              ? 'bg-slate-50 border-slate-200 text-slate-700' 
+              : 'bg-rose-50/60 border-rose-200 text-rose-700'
+          }`}>
+            <span className="text-xs font-semibold block">Balance Outstanding</span>
+            <span className="text-lg font-extrabold mt-1 block">
+              ₹{balanceDue.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+            </span>
+          </div>
+        </div>
+
+        {/* Payment History List */}
+        <div className="mt-5">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">Installment History</h3>
+          {paymentsList.length === 0 ? (
+            <div className="text-center py-6 border border-dashed border-slate-200 rounded-xl bg-slate-50/50">
+              <p className="text-xs text-slate-500">No installments recorded yet. Click "+ Record Installment" when an advance is received.</p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-lg border border-slate-200">
+              <table className="w-full text-left text-xs text-slate-700">
+                <thead className="bg-slate-50 font-bold text-slate-600 border-b border-slate-200">
+                  <tr>
+                    <th className="py-2.5 px-3">Date</th>
+                    <th className="py-2.5 px-3">Mode</th>
+                    <th className="py-2.5 px-3">Reference / UTR</th>
+                    <th className="py-2.5 px-3">Remarks / Notes</th>
+                    <th className="py-2.5 px-3">Received By</th>
+                    <th className="py-2.5 px-3 text-right">Amount (₹)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {paymentsList.map((p: any) => (
+                    <tr key={p.id} className="hover:bg-slate-50/50">
+                      <td className="py-2.5 px-3 font-medium">
+                        {p.paymentDate ? new Date(p.paymentDate).toLocaleDateString('en-IN') : '—'}
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <span className="px-2 py-0.5 rounded bg-slate-100 font-semibold text-slate-700">
+                          {p.paymentMode}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 font-mono text-[11px] text-slate-600">
+                        {p.referenceNo || '—'}
+                      </td>
+                      <td className="py-2.5 px-3 text-slate-600">
+                        {p.notes || '—'}
+                      </td>
+                      <td className="py-2.5 px-3 text-slate-600">
+                        {p.receivedBy ? `${p.receivedBy.firstName || ''} ${p.receivedBy.lastName || ''}`.trim() : '—'}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-bold text-emerald-700">
+                        ₹{Number(p.amount).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Record Payment Modal */}
+      {showPaymentModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 print:hidden">
+          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between p-4 border-b border-slate-100 bg-slate-50">
+              <div className="flex items-center gap-2">
+                <CreditCard className="w-5 h-5 text-emerald-600" />
+                <h3 className="font-bold text-slate-900 text-sm">Record Installment Payment</h3>
+              </div>
+              <button
+                onClick={() => setShowPaymentModal(false)}
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleRecordPayment} className="p-4 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Installment Amount (₹) <span className="text-red-500">*</span>
+                </label>
+                <div className="relative">
+                  <span className="absolute left-3 top-2.5 text-slate-400 font-bold text-xs">₹</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    required
+                    min="1"
+                    max={balanceDue > 0 ? balanceDue : undefined}
+                    value={paymentForm.amount}
+                    onChange={(e) => setPaymentForm({ ...paymentForm, amount: e.target.value })}
+                    placeholder={`e.g. ${balanceDue > 0 ? balanceDue : 50000}`}
+                    className="w-full pl-7 pr-3 py-2 border border-slate-300 rounded-lg text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                {balanceDue > 0 && (
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Balance remaining on this quotation: <strong className="text-slate-700">₹{balanceDue.toLocaleString('en-IN')}</strong>
+                  </p>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Payment Date <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={paymentForm.paymentDate}
+                    onChange={(e) => setPaymentForm({ ...paymentForm, paymentDate: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Payment Mode <span className="text-red-500">*</span>
+                  </label>
+                  <select
+                    value={paymentForm.paymentMode}
+                    onChange={(e) => setPaymentForm({ ...paymentForm, paymentMode: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  >
+                    <option value="UPI">UPI</option>
+                    <option value="NEFT_RTGS">NEFT / RTGS</option>
+                    <option value="CHEQUE">Cheque</option>
+                    <option value="CASH">Cash</option>
+                    <option value="OTHER">Other</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Reference / UTR / Cheque Number
+                </label>
+                <input
+                  type="text"
+                  value={paymentForm.referenceNo}
+                  onChange={(e) => setPaymentForm({ ...paymentForm, referenceNo: e.target.value })}
+                  placeholder="e.g. UTR492819284 / Cheque #10291"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Notes / Remarks
+                </label>
+                <textarea
+                  rows={2}
+                  value={paymentForm.notes}
+                  onChange={(e) => setPaymentForm({ ...paymentForm, notes: e.target.value })}
+                  placeholder="e.g. 30% Advance payment received via Google Pay"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowPaymentModal(false)}
+                  className="px-4 py-2 border border-slate-300 text-slate-700 rounded-lg text-xs font-semibold hover:bg-slate-50 transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={recordingPayment}
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg text-xs font-bold transition-colors shadow-xs"
+                >
+                  {recordingPayment ? 'Recording...' : 'Confirm Payment'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* ─── 1:1 Authentic Proforma Invoice Container ─── */}
       <div 

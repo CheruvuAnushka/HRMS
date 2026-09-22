@@ -48,11 +48,11 @@ const SalaryPage = lazy(() => import('./pages/payroll/SalaryPage'));
 // Sales Module
 const SalesLayout = lazy(() => import('./pages/sales/SalesLayout'));
 const SalesDashboardPage = lazy(() => import('./pages/sales/SalesDashboardPage'));
-const LeadsPage = lazy(() => import('./pages/sales/LeadsPage'));
-const LeadDetailPage = lazy(() => import('./pages/sales/LeadDetailPage'));
-const ContactsPage = lazy(() => import('./pages/sales/ContactsPage'));
-const ActivitiesPage = lazy(() => import('./pages/sales/ActivitiesPage'));
+const DealersPage = lazy(() => import('./pages/sales/DealersPage'));
+const MeetingsPage = lazy(() => import('./pages/sales/MeetingsPage'));
+const ScheduleMeetingsPage = lazy(() => import('./pages/sales/ScheduleMeetingsPage'));
 const QuotationsPage = lazy(() => import('./pages/sales/QuotationsPage'));
+const CreateQuotationPage = lazy(() => import('./pages/sales/CreateQuotationPage'));
 const QuotationDetailPage = lazy(() => import('./pages/sales/QuotationDetailPage'));
 const SalesItemsPage = lazy(() => import('./pages/sales/SalesItemsPage'));
 const SalesSettingsPage = lazy(() => import('./pages/sales/SalesSettingsPage'));
@@ -238,14 +238,17 @@ export default function App() {
                 <Route path="sales" element={<SalesLayout />}>
                   <Route index element={<Navigate to="dashboard" replace />} />
                   <Route path="dashboard" element={<SalesDashboardPage />} />
-                  <Route path="leads" element={<LeadsPage />} />
-                  <Route path="leads/:id" element={<LeadDetailPage />} />
-                  <Route path="contacts" element={<ContactsPage />} />
-                  <Route path="activities" element={<ActivitiesPage />} />
+                  <Route path="dealers" element={<DealersPage />} />
+                  <Route path="meetings" element={<MeetingsPage />} />
+                  <Route path="meetings/schedule" element={<ScheduleMeetingsPage />} />
                   <Route path="quotations" element={<QuotationsPage />} />
+                  <Route path="quotations/new" element={<CreateQuotationPage />} />
                   <Route path="quotations/:id" element={<QuotationDetailPage />} />
                   <Route path="items" element={<SalesItemsPage />} />
                   <Route path="settings" element={<SalesSettingsPage />} />
+                  <Route path="leads" element={<Navigate to="/sales/dealers" replace />} />
+                  <Route path="contacts" element={<Navigate to="/sales/dealers" replace />} />
+                  <Route path="activities" element={<Navigate to="/sales/meetings" replace />} />
                 </Route>
 
                 {/* Notifications */}

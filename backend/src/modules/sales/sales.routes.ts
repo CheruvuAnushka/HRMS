@@ -5,6 +5,8 @@ import prisma from '../../config/database';
 import { salesConfigService } from './sales-config.service';
 import { salesService } from './sales.service';
 import { quotationService } from './quotation.service';
+import { dealerService } from './dealer.service';
+import { meetingService } from './meeting.service';
 
 const router = Router();
 
@@ -148,6 +150,19 @@ router.get('/dashboard/team-performance', requireSuperAdmin, async (req: any, re
     res.json(performance);
   } catch (error: any) {
     res.status(500).json({ message: 'Failed to fetch team performance', error: error.message });
+  }
+});
+
+router.get('/dashboard/dealer-stats', async (req: any, res) => {
+  try {
+    const stats = await salesService.getDealerCrmDashboardStats(
+      req.user.tenantId,
+      req.query,
+      { isSuperAdmin: req.isSuperAdmin, userId: req.user.userId }
+    );
+    res.json(stats);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to fetch dealer CRM dashboard stats', error: error.message });
   }
 });
 
@@ -454,17 +469,31 @@ router.delete('/activities/:id', async (req: any, res) => {
 // Quotations
 // -----------------------------------------------------
 
+// -----------------------------------------------------
+// Quotations & Payments
+// -----------------------------------------------------
+
 // All quotations for a tenant (for the Quotations list page)
 router.get('/quotations', async (req: any, res) => {
   try {
     const where: any = {
-      lead: { tenantId: req.user.tenantId }
+      OR: [
+        { lead: { tenantId: req.user.tenantId } },
+        { dealer: { tenantId: req.user.tenantId } },
+        { company: { tenantId: req.user.tenantId } },
+        { template: { config: { tenantId: req.user.tenantId } } }
+      ]
     };
 
     if (!req.isSuperAdmin) {
-      where.lead.OR = [
-        { assignedToId: req.user.userId },
-        { createdById: req.user.userId }
+      where.AND = [
+        {
+          OR: [
+            { createdById: req.user.userId },
+            { lead: { assignedToId: req.user.userId } },
+            { dealer: { assignedToId: req.user.userId } }
+          ]
+        }
       ];
     }
 
@@ -473,12 +502,33 @@ router.get('/quotations', async (req: any, res) => {
       include: {
         lineItems: true,
         template: true,
+        company: true,
+        dealer: true,
+        payments: true,
         createdBy: { select: { id: true, firstName: true, lastName: true } },
-        lead: { include: { contact: true, stage: true } }
+        lead: { include: { contact: true } }
       },
       orderBy: { createdAt: 'desc' }
     });
-    res.json(quotations);
+
+    const formatted = quotations.map(q => {
+      const totalPaid = (q.payments || []).reduce((sum, p) => sum + p.amount, 0);
+      const balanceDue = Math.max(0, q.grandTotal - totalPaid);
+      const paymentStatus = totalPaid >= q.grandTotal && q.grandTotal > 0
+        ? 'FULLY_PAID'
+        : totalPaid > 0
+        ? 'PARTIALLY_PAID'
+        : 'UNPAID';
+
+      return {
+        ...q,
+        totalPaid,
+        balanceDue,
+        paymentStatus
+      };
+    });
+
+    res.json(formatted);
   } catch (error: any) {
     res.status(500).json({ message: 'Failed to fetch quotations', error: error.message });
   }
@@ -486,7 +536,6 @@ router.get('/quotations', async (req: any, res) => {
 
 router.get('/leads/:leadId/quotations', async (req: any, res) => {
   try {
-    // Check lead accessibility
     if (!req.isSuperAdmin) {
       const lead = await prisma.salesLead.findFirst({
         where: { id: req.params.leadId, tenantId: req.user.tenantId },
@@ -504,35 +553,41 @@ router.get('/leads/:leadId/quotations', async (req: any, res) => {
   }
 });
 
+router.get('/dealers/:dealerId/quotations', async (req: any, res) => {
+  try {
+    const quotations = await quotationService.getQuotationsByDealer(req.params.dealerId);
+    res.json(quotations);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to fetch dealer quotations', error: error.message });
+  }
+});
+
 router.get('/quotations/:id', async (req: any, res) => {
   try {
     const quotation = await quotationService.getQuotationById(req.params.id);
     if (!quotation) return res.status(404).json({ message: 'Quotation not found' });
-
-    if (!req.isSuperAdmin && quotation.lead) {
-      if (quotation.lead.assignedToId !== req.user.userId && quotation.lead.createdById !== req.user.userId) {
-        return res.status(403).json({ message: 'Access denied: You do not have permission to view this quotation.' });
-      }
-    }
-
     res.json(quotation);
   } catch (error: any) {
     res.status(500).json({ message: 'Failed to fetch quotation', error: error.message });
   }
 });
 
+router.post('/quotations', async (req: any, res) => {
+  try {
+    const quotation = await quotationService.createQuotation(
+      req.body.leadId || null,
+      req.user.tenantId,
+      req.user.userId,
+      req.body
+    );
+    res.status(201).json(quotation);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to create quotation', error: error.message });
+  }
+});
+
 router.post('/leads/:leadId/quotations', async (req: any, res) => {
   try {
-    if (!req.isSuperAdmin) {
-      const lead = await prisma.salesLead.findFirst({
-        where: { id: req.params.leadId, tenantId: req.user.tenantId },
-        select: { assignedToId: true, createdById: true }
-      });
-      if (!lead || (lead.assignedToId !== req.user.userId && lead.createdById !== req.user.userId)) {
-        return res.status(403).json({ message: 'Access denied: You do not have permission to create quotations for this lead.' });
-      }
-    }
-
     const quotation = await quotationService.createQuotation(
       req.params.leadId,
       req.user.tenantId,
@@ -551,6 +606,189 @@ router.put('/quotations/:id/status', async (req: any, res) => {
     res.json(quotation);
   } catch (error: any) {
     res.status(500).json({ message: 'Failed to update quotation status', error: error.message });
+  }
+});
+
+router.get('/quotations/:id/payments', async (req: any, res) => {
+  try {
+    const data = await quotationService.getQuotationById(req.params.id);
+    if (!data) return res.status(404).json({ message: 'Quotation not found' });
+    res.json(data);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to fetch payments', error: error.message });
+  }
+});
+
+router.post('/quotations/:id/payments', async (req: any, res) => {
+  try {
+    const payment = await quotationService.recordPayment(
+      req.params.id,
+      req.user.tenantId,
+      req.user.userId,
+      req.body
+    );
+    res.status(201).json(payment);
+  } catch (error: any) {
+    res.status(400).json({ message: error.message || 'Failed to record payment' });
+  }
+});
+
+router.delete('/quotations/payments/:paymentId', requireSuperAdmin, async (req: any, res) => {
+  try {
+    await quotationService.deletePayment(req.params.paymentId, req.user.tenantId);
+    res.status(204).send();
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to delete payment', error: error.message });
+  }
+});
+
+// -----------------------------------------------------
+// Dealers Management & Geographic Registry
+// -----------------------------------------------------
+
+router.get('/dealers', async (req: any, res) => {
+  try {
+    const result = await dealerService.getDealers(req.user.tenantId, req.query, {
+      isSuperAdmin: req.isSuperAdmin,
+      userId: req.user.userId
+    });
+    res.json(result);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to fetch dealers', error: error.message });
+  }
+});
+
+router.get('/dealers/geo-hierarchy', async (req: any, res) => {
+  try {
+    const hierarchy = await dealerService.getGeoHierarchy(req.user.tenantId);
+    res.json(hierarchy);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to fetch geographic hierarchy', error: error.message });
+  }
+});
+
+router.get('/dealers/:id', async (req: any, res) => {
+  try {
+    const dealer = await dealerService.getDealerById(req.params.id, req.user.tenantId);
+    if (!dealer) return res.status(404).json({ message: 'Dealer not found' });
+    res.json(dealer);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to fetch dealer', error: error.message });
+  }
+});
+
+router.post('/dealers', async (req: any, res) => {
+  try {
+    const dealer = await dealerService.createDealer(req.user.tenantId, req.body, req.user.userId);
+    res.status(201).json(dealer);
+  } catch (error: any) {
+    res.status(400).json({ message: error.message || 'Failed to create dealer' });
+  }
+});
+
+router.post('/dealers/bulk-import', async (req: any, res) => {
+  try {
+    const { dealers, defaultAssignedToId } = req.body;
+    const result = await dealerService.bulkImportDealers(
+      req.user.tenantId,
+      dealers,
+      req.user.userId,
+      defaultAssignedToId
+    );
+    res.json(result);
+  } catch (error: any) {
+    res.status(400).json({ message: error.message || 'Failed to import dealers' });
+  }
+});
+
+router.put('/dealers/:id', async (req: any, res) => {
+  try {
+    const dealer = await dealerService.updateDealer(req.params.id, req.user.tenantId, req.body);
+    res.json(dealer);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to update dealer', error: error.message });
+  }
+});
+
+router.delete('/dealers/:id', requireSuperAdmin, async (req: any, res) => {
+  try {
+    await dealerService.deleteDealer(req.params.id, req.user.tenantId);
+    res.status(204).send();
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to delete dealer', error: error.message });
+  }
+});
+
+// -----------------------------------------------------
+// Dealer Field Meetings & Scheduling
+// -----------------------------------------------------
+
+router.post('/meetings/batch-schedule', async (req: any, res) => {
+  try {
+    const result = await meetingService.batchScheduleMeetings(
+      req.user.tenantId,
+      req.user.userId,
+      req.body
+    );
+    res.status(201).json(result);
+  } catch (error: any) {
+    res.status(400).json({ message: error.message || 'Failed to batch schedule meetings' });
+  }
+});
+
+router.get('/meetings', async (req: any, res) => {
+  try {
+    const result = await meetingService.getMeetings(req.user.tenantId, req.query, {
+      isSuperAdmin: req.isSuperAdmin,
+      userId: req.user.userId
+    });
+    res.json(result);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to fetch meetings', error: error.message });
+  }
+});
+
+router.put('/meetings/:id/complete', async (req: any, res) => {
+  try {
+    const meeting = await meetingService.completeMeeting(
+      req.params.id,
+      req.user.tenantId,
+      req.user.userId,
+      req.body
+    );
+    res.json(meeting);
+  } catch (error: any) {
+    res.status(400).json({ message: error.message || 'Failed to complete meeting' });
+  }
+});
+
+router.put('/meetings/:id/reschedule', async (req: any, res) => {
+  try {
+    const meeting = await meetingService.rescheduleMeeting(req.params.id, req.user.tenantId, req.body);
+    res.json(meeting);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to reschedule meeting', error: error.message });
+  }
+});
+
+router.get('/meetings/follow-ups', async (req: any, res) => {
+  try {
+    const followUps = await meetingService.getFollowUps(req.user.tenantId, {
+      isSuperAdmin: req.isSuperAdmin,
+      userId: req.user.userId
+    });
+    res.json(followUps);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to fetch follow-ups', error: error.message });
+  }
+});
+
+router.put('/meetings/:id/follow-up-done', async (req: any, res) => {
+  try {
+    const meeting = await meetingService.markFollowUpDone(req.params.id, req.user.tenantId);
+    res.json(meeting);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to update follow-up', error: error.message });
   }
 });
 

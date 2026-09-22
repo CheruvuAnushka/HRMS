@@ -15,9 +15,14 @@ router.get('/', async (req, res) => {
   const employee = await prisma.employee.findFirst({
     where: { userId: req.user!.userId, tenantId: req.user!.tenantId },
   });
-  if (!employee) return sendSuccess(res, []);
 
-  const where: any = { tenantId: req.user!.tenantId, employeeId: employee.id };
+  const orConditions: any[] = [{ userId: req.user!.userId }];
+  if (employee) orConditions.push({ employeeId: employee.id });
+
+  const where: any = {
+    tenantId: req.user!.tenantId,
+    OR: orConditions,
+  };
   if (req.query.unreadOnly === 'true') where.isRead = false;
 
   const [data, total] = await Promise.all([
@@ -37,10 +42,16 @@ router.get('/unread-count', async (req, res) => {
   const employee = await prisma.employee.findFirst({
     where: { userId: req.user!.userId, tenantId: req.user!.tenantId },
   });
-  if (!employee) return sendSuccess(res, { count: 0 });
+
+  const orConditions: any[] = [{ userId: req.user!.userId }];
+  if (employee) orConditions.push({ employeeId: employee.id });
 
   const count = await prisma.notification.count({
-    where: { tenantId: req.user!.tenantId, employeeId: employee.id, isRead: false },
+    where: {
+      tenantId: req.user!.tenantId,
+      isRead: false,
+      OR: orConditions,
+    },
   });
   sendSuccess(res, { count });
 });
@@ -56,9 +67,18 @@ router.put('/mark-all-read', async (req, res) => {
   const employee = await prisma.employee.findFirst({
     where: { userId: req.user!.userId, tenantId: req.user!.tenantId },
   });
-  if (employee) {
-    await notificationService.markAllRead(req.user!.tenantId, employee.id);
-  }
+
+  const orConditions: any[] = [{ userId: req.user!.userId }];
+  if (employee) orConditions.push({ employeeId: employee.id });
+
+  await prisma.notification.updateMany({
+    where: {
+      tenantId: req.user!.tenantId,
+      isRead: false,
+      OR: orConditions,
+    },
+    data: { isRead: true, readAt: new Date() },
+  });
   sendSuccess(res, null, 200, 'All marked as read');
 });
 

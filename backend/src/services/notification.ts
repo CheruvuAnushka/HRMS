@@ -3,6 +3,7 @@ import { NotificationType } from '@prisma/client';
 
 export interface NotificationPayload {
   tenantId: string;
+  userId?: string;
   employeeId?: string;
   type?: NotificationType;
   title: string;
@@ -21,6 +22,7 @@ export const notificationService = {
     await prisma.notification.create({
       data: {
         tenantId: payload.tenantId,
+        userId: payload.userId,
         employeeId: payload.employeeId,
         type: payload.type || 'INFO',
         title: payload.title,

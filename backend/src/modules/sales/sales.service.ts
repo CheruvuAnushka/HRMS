@@ -1004,7 +1004,225 @@ export class SalesService {
       data: { isActive: false }
     });
   }
+
+  // -----------------------------------------------------
+  // Dealer Field Sales & Meeting CRM Dashboard Stats
+  // -----------------------------------------------------
+  async getDealerCrmDashboardStats(
+    tenantId: string,
+    query: { timeframe?: string; date?: string; month?: string },
+    userContext: { isSuperAdmin: boolean; userId: string }
+  ) {
+    const now = new Date();
+    const todayStr = now.toISOString().split('T')[0];
+    let dateFilter: any = {};
+
+    const timeframe = query.timeframe || 'today';
+
+    if (timeframe === 'today') {
+      const dStart = new Date(`${todayStr}T00:00:00.000Z`);
+      const dEnd = new Date(`${todayStr}T23:59:59.999Z`);
+      dateFilter = { gte: dStart, lte: dEnd };
+    } else if (timeframe === 'date' && query.date) {
+      const dStart = new Date(`${query.date}T00:00:00.000Z`);
+      const dEnd = new Date(`${query.date}T23:59:59.999Z`);
+      dateFilter = { gte: dStart, lte: dEnd };
+    } else if (timeframe === 'month' || query.month) {
+      const monthStr = query.month || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      const [year, m] = monthStr.split('-').map(Number);
+      const startOfMonth = new Date(Date.UTC(year, m - 1, 1));
+      const endOfMonth = new Date(Date.UTC(year, m, 0, 23, 59, 59, 999));
+      dateFilter = { gte: startOfMonth, lte: endOfMonth };
+    }
+
+    // Base filters
+    const meetingWhere: any = { tenantId };
+    const quoteWhere: any = { lead: { tenantId } };
+    const paymentWhere: any = { tenantId };
+
+    if (Object.keys(dateFilter).length > 0) {
+      meetingWhere.scheduledDate = dateFilter;
+      quoteWhere.createdAt = dateFilter;
+      paymentWhere.paymentDate = dateFilter;
+    }
+
+    // If not super admin, filter to meetings and quotes for current user
+    if (!userContext.isSuperAdmin) {
+      meetingWhere.OR = [
+        { assignedToId: userContext.userId },
+        { scheduledById: userContext.userId }
+      ];
+      quoteWhere.createdById = userContext.userId;
+    }
+
+    // Fetch primary counters
+    const [
+      totalDealers,
+      meetingsScheduled,
+      meetingsDone,
+      meetingsRemaining,
+      pendingFollowUps,
+      periodQuotes,
+      periodPayments,
+      todaysMeetingsList,
+      pendingFollowUpsList
+    ] = await Promise.all([
+      prisma.dealer.count({ where: { tenantId, isActive: true } }),
+      prisma.dealerMeeting.count({ where: meetingWhere }),
+      prisma.dealerMeeting.count({ where: { ...meetingWhere, status: 'COMPLETED' } }),
+      prisma.dealerMeeting.count({ where: { ...meetingWhere, status: 'SCHEDULED' } }),
+      prisma.dealerMeeting.count({
+        where: {
+          tenantId,
+          followUpDate: { not: null },
+          followUpCompleted: false,
+          ...(userContext.isSuperAdmin ? {} : { assignedToId: userContext.userId })
+        }
+      }),
+      prisma.quotation.findMany({
+        where: quoteWhere,
+        select: { id: true, grandTotal: true, status: true, companyId: true, createdById: true }
+      }),
+      prisma.quotationPayment.findMany({
+        where: paymentWhere,
+        select: { id: true, amount: true, quotationId: true, receivedById: true }
+      }),
+      // Sample list for today's visits
+      prisma.dealerMeeting.findMany({
+        where: meetingWhere,
+        take: 15,
+        orderBy: [{ scheduledDate: 'asc' }, { scheduledTime: 'asc' }],
+        include: {
+          dealer: { select: { id: true, name: true, phone: true, area: true, district: true } },
+          assignedTo: { select: { id: true, firstName: true, lastName: true } }
+        }
+      }),
+      // Sample list for pending follow-ups
+      prisma.dealerMeeting.findMany({
+        where: {
+          tenantId,
+          followUpDate: { not: null },
+          followUpCompleted: false,
+          ...(userContext.isSuperAdmin ? {} : { assignedToId: userContext.userId })
+        },
+        take: 15,
+        orderBy: { followUpDate: 'asc' },
+        include: {
+          dealer: { select: { id: true, name: true, phone: true, area: true, district: true } },
+          assignedTo: { select: { id: true, firstName: true, lastName: true } }
+        }
+      })
+    ]);
+
+    const quotationsValue = periodQuotes.reduce((sum, q) => sum + q.grandTotal, 0);
+    const paymentsCollected = periodPayments.reduce((sum, p) => sum + p.amount, 0);
+
+    // User-wise breakdown for Admin
+    let userWiseStats: any[] = [];
+    let companyWiseStats: any[] = [];
+
+    if (userContext.isSuperAdmin) {
+      const salesUsers = await prisma.user.findMany({
+        where: { tenantId, isSalesUser: true },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          employee: {
+            select: {
+              designation: { select: { name: true } },
+              employeeCompanies: {
+                select: {
+                  company: { select: { id: true, name: true } }
+                }
+              }
+            }
+          }
+        },
+        orderBy: { firstName: 'asc' }
+      });
+
+      // Get meetings for all users in period
+      const allMeetingsInPeriod = await prisma.dealerMeeting.findMany({
+        where: {
+          tenantId,
+          ...(Object.keys(dateFilter).length > 0 ? { scheduledDate: dateFilter } : {})
+        },
+        select: { id: true, assignedToId: true, status: true }
+      });
+
+      const allAssignedDealers = await prisma.dealer.groupBy({
+        by: ['assignedToId'],
+        where: { tenantId, isActive: true },
+        _count: { id: true }
+      });
+
+      const dealerCountMap = new Map<string, number>();
+      allAssignedDealers.forEach((d) => {
+        if (d.assignedToId) dealerCountMap.set(d.assignedToId, d._count.id);
+      });
+
+      userWiseStats = salesUsers.map((u) => {
+        const userMeetings = allMeetingsInPeriod.filter((m) => m.assignedToId === u.id);
+        const userQuotes = periodQuotes.filter((q) => q.createdById === u.id);
+        const userPayments = periodPayments.filter((p) => p.receivedById === u.id);
+
+        return {
+          userId: u.id,
+          name: `${u.firstName} ${u.lastName}`.trim(),
+          email: u.email,
+          designation: u.employee?.designation?.name || 'Sales Representative',
+          companyName: u.employee?.employeeCompanies?.[0]?.company?.name || 'SK Solar',
+          assignedDealers: dealerCountMap.get(u.id) || 0,
+          meetingsScheduled: userMeetings.length,
+          meetingsDone: userMeetings.filter((m) => m.status === 'COMPLETED').length,
+          meetingsRemaining: userMeetings.filter((m) => m.status === 'SCHEDULED').length,
+          quotationsCount: userQuotes.length,
+          quotationsValue: userQuotes.reduce((sum, q) => sum + q.grandTotal, 0),
+          paymentsCollected: userPayments.reduce((sum, p) => sum + p.amount, 0)
+        };
+      });
+
+      // Company-wise breakdown
+      const companies = await prisma.company.findMany({
+        where: { tenantId, isActive: true },
+        select: { id: true, name: true, code: true, logoUrl: true }
+      });
+
+      companyWiseStats = companies.map((comp) => {
+        const compQuotes = periodQuotes.filter((q) => q.companyId === comp.id);
+        return {
+          companyId: comp.id,
+          name: comp.name,
+          code: comp.code,
+          logoUrl: comp.logoUrl,
+          quotationsCount: compQuotes.length,
+          quotationsValue: compQuotes.reduce((sum, q) => sum + q.grandTotal, 0)
+        };
+      });
+    }
+
+    return {
+      timeframe,
+      overview: {
+        totalDealers,
+        meetingsScheduled,
+        meetingsDone,
+        meetingsRemaining,
+        pendingFollowUps,
+        quotationsCount: periodQuotes.length,
+        quotationsValue,
+        paymentsCollected
+      },
+      userWiseStats,
+      companyWiseStats,
+      todaysMeetingsList,
+      pendingFollowUpsList
+    };
+  }
 }
 
 export const salesService = new SalesService();
+
 

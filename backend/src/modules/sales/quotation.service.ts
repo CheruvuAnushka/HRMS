@@ -1,6 +1,4 @@
-import { PrismaClient } from '@prisma/client';
-
-const prisma = new PrismaClient();
+import prisma from '../../config/database';
 
 // Convert number to Indian Currency Words (Lakhs / Crores)
 function convertNumberToWords(amount: number): string {
@@ -34,6 +32,25 @@ export class QuotationService {
         lineItems: true,
         template: true,
         company: true,
+        dealer: true,
+        payments: true,
+        createdBy: {
+          select: { id: true, firstName: true, lastName: true }
+        }
+      },
+      orderBy: { createdAt: 'desc' }
+    });
+  }
+
+  async getQuotationsByDealer(dealerId: string) {
+    return prisma.quotation.findMany({
+      where: { dealerId },
+      include: {
+        lineItems: true,
+        template: true,
+        company: true,
+        dealer: true,
+        payments: true,
         createdBy: {
           select: { id: true, firstName: true, lastName: true }
         }
@@ -43,7 +60,7 @@ export class QuotationService {
   }
 
   async getQuotationById(id: string) {
-    return prisma.quotation.findUnique({
+    const quote = await prisma.quotation.findUnique({
       where: { id },
       include: {
         lineItems: {
@@ -51,6 +68,13 @@ export class QuotationService {
         },
         template: true,
         company: true,
+        dealer: true,
+        payments: {
+          orderBy: { paymentDate: 'desc' },
+          include: {
+            receivedBy: { select: { id: true, firstName: true, lastName: true } }
+          }
+        },
         createdBy: {
           select: { id: true, firstName: true, lastName: true }
         },
@@ -61,6 +85,23 @@ export class QuotationService {
         }
       }
     });
+
+    if (!quote) return null;
+
+    const totalPaid = (quote.payments || []).reduce((sum, p) => sum + p.amount, 0);
+    const balanceDue = Math.max(0, quote.grandTotal - totalPaid);
+    const paymentStatus = totalPaid >= quote.grandTotal && quote.grandTotal > 0
+      ? 'FULLY_PAID'
+      : totalPaid > 0
+      ? 'PARTIALLY_PAID'
+      : 'UNPAID';
+
+    return {
+      ...quote,
+      totalPaid,
+      balanceDue,
+      paymentStatus
+    };
   }
 
   async generateQuotationNumber(tenantId: string): Promise<string> {
@@ -81,13 +122,21 @@ export class QuotationService {
     return `${config.quotationPrefix}-${new Date().getFullYear()}-${paddedNumber}`;
   }
 
-  async createQuotation(leadId: string, tenantId: string, userId: string, data: any) {
+  async createQuotation(
+    leadIdOrNull: string | null,
+    tenantId: string,
+    userId: string,
+    data: any
+  ) {
     const {
+      dealerId: explicitDealerId,
+      leadId: explicitLeadId,
       companyId: explicitCompanyId,
       lineItems = [],
       templateId,
       date,
       validUntil,
+      status = 'DRAFT',
       clientNotes,
       termsConditions,
       internalNotes,
@@ -103,11 +152,6 @@ export class QuotationService {
       consigneeGst,
       consigneeState,
       consigneeStateCode = '08',
-      buyerName,
-      buyerAddress,
-      buyerGst,
-      buyerState,
-      buyerStateCode = '08',
       bankHolderName,
       bankName,
       bankAccountNo,
@@ -115,13 +159,55 @@ export class QuotationService {
       bankBranch,
     } = data;
 
+    const finalLeadId = explicitLeadId || leadIdOrNull || null;
+    const finalDealerId = explicitDealerId || data.dealerId || null;
+
+    // If dealerId is present, auto-populate buyer details if missing
+    let buyerName = data.buyerName;
+    let buyerAddress = data.buyerAddress;
+    let buyerGst = data.buyerGst;
+    let buyerState = data.buyerState || 'Rajasthan';
+    let buyerStateCode = data.buyerStateCode || '08';
+
+    if (finalDealerId) {
+      const dealer = await prisma.dealer.findUnique({ where: { id: finalDealerId } });
+      if (dealer) {
+        if (!buyerName) buyerName = dealer.name;
+        if (!buyerAddress) buyerAddress = dealer.address || `${dealer.area ? dealer.area + ', ' : ''}${dealer.district}, ${dealer.state} ${dealer.pincode || ''}`;
+        if (!buyerGst) buyerGst = dealer.gstin || null;
+        if (dealer.state) buyerState = dealer.state;
+      }
+    }
+
     const config = await prisma.salesModuleConfig.findUnique({ where: { tenantId } });
     const quotationNumber = await this.generateQuotationNumber(tenantId);
 
+    // Resolve default template if templateId not given
+    let finalTemplateId = templateId;
+    if (!finalTemplateId) {
+      const defTemplate = await prisma.quotationTemplate.findFirst({
+        where: { config: { tenantId }, isActive: true }
+      });
+      finalTemplateId = defTemplate?.id;
+      if (!finalTemplateId) {
+        // Fallback: get or create default template
+        const configRecord = await prisma.salesModuleConfig.upsert({
+          where: { tenantId },
+          create: { tenantId },
+          update: {}
+        });
+        const createdTpl = await prisma.quotationTemplate.create({
+          data: {
+            configId: configRecord.id,
+            templateKey: 'solar_standard',
+            name: 'Standard Solar Quotation'
+          }
+        });
+        finalTemplateId = createdTpl.id;
+      }
+    }
+
     // Resolve issuing Company:
-    // 1. Explicitly selected companyId
-    // 2. Logged-in employee's primaryCompanyId or assigned company
-    // 3. Fallback to null (uses tenant-wide config defaults)
     let company: any = null;
     if (explicitCompanyId) {
       company = await prisma.company.findFirst({ where: { id: explicitCompanyId, tenantId, isActive: true } });
@@ -150,58 +236,77 @@ export class QuotationService {
     let subTotal = 0;
     let totalDiscount = 0;
     let totalTax = 0;
+    let grandTotal = 0;
+
+    const isInterState = sellerStateCode !== buyerStateCode;
 
     const processedLineItems = lineItems.map((item: any, idx: number) => {
-      const qty = Number(item.quantity) || 0;
+      const qty = Number(item.quantity) || 1;
       const rate = Number(item.unitRate) || 0;
-      const discPct = Number(item.discountPercentage) || 0;
       const baseAmount = qty * rate;
-      const discount = discPct > 0 ? (baseAmount * (discPct / 100)) : (Number(item.discount) || 0);
-      const amountAfterDiscount = Math.max(0, baseAmount - discount);
-      const taxPercentage = Number(item.taxPercentage) || 0;
-      const taxAmount = amountAfterDiscount * (taxPercentage / 100);
-      const totalAmount = amountAfterDiscount + taxAmount;
+      
+      let discount = Number(item.discount) || 0;
+      let discountPercentage = Number(item.discountPercentage) || 0;
 
-      subTotal += amountAfterDiscount;
+      if (discountPercentage > 0 && discount === 0) {
+        discount = (baseAmount * discountPercentage) / 100;
+      } else if (discount > 0 && baseAmount > 0) {
+        discountPercentage = (discount / baseAmount) * 100;
+      }
+
+      const taxableAmount = Math.max(0, baseAmount - discount);
+      const taxRate = Number(item.taxPercentage) || 0;
+      const taxAmount = (taxableAmount * taxRate) / 100;
+      const itemTotal = taxableAmount + taxAmount;
+
+      subTotal += taxableAmount;
       totalDiscount += discount;
       totalTax += taxAmount;
+      grandTotal += itemTotal;
 
       return {
-        order: idx + 1,
+        order: idx,
         productId: item.productId || null,
-        description: item.description || 'Solar Goods',
-        hsnSacCode: item.hsnSacCode || null,
+        description: item.description || 'Solar Product',
+        hsnSacCode: item.hsnSacCode || '85414011',
         dueOn: item.dueOn ? new Date(item.dueOn) : null,
         quantity: qty,
         unit: item.unit || 'Nos',
         unitRate: rate,
         discount,
-        discountPercentage: discPct,
-        taxPercentage,
+        discountPercentage,
+        taxPercentage: taxRate,
         taxAmount,
-        totalAmount
+        totalAmount: itemTotal
       };
     });
 
-    const grandTotal = Math.round((subTotal + totalTax) * 100) / 100;
+    grandTotal = Math.round(grandTotal);
 
-    // Intra-state vs Inter-state calculation
-    const isIntraState = !buyerStateCode || buyerStateCode === sellerStateCode;
-    const cgstAmount = isIntraState ? Math.round((totalTax / 2) * 100) / 100 : 0;
-    const sgstAmount = isIntraState ? Math.round((totalTax / 2) * 100) / 100 : 0;
-    const igstAmount = !isIntraState ? Math.round(totalTax * 100) / 100 : 0;
+    let cgstAmount = 0;
+    let sgstAmount = 0;
+    let igstAmount = 0;
+
+    if (isInterState) {
+      igstAmount = totalTax;
+    } else {
+      cgstAmount = Math.round((totalTax / 2) * 100) / 100;
+      sgstAmount = Math.round((totalTax / 2) * 100) / 100;
+    }
 
     const amountInWords = convertNumberToWords(grandTotal);
 
     return prisma.quotation.create({
       data: {
-        leadId,
-        templateId,
+        leadId: finalLeadId,
+        dealerId: finalDealerId,
+        templateId: finalTemplateId,
         companyId: company?.id || null,
         createdById: userId,
         quotationNumber,
         date: date ? new Date(date) : new Date(),
         validUntil: validUntil ? new Date(validUntil) : new Date(Date.now() + 15 * 86400000),
+        status: status as any,
         subTotal: Math.round(subTotal * 100) / 100,
         totalDiscount: Math.round(totalDiscount * 100) / 100,
         totalTax: Math.round(totalTax * 100) / 100,
@@ -243,11 +348,9 @@ export class QuotationService {
         lineItems: true,
         template: true,
         company: true,
+        dealer: true,
         createdBy: {
           select: { id: true, firstName: true, lastName: true }
-        },
-        lead: {
-          include: { contact: true }
         }
       }
     });
@@ -257,6 +360,60 @@ export class QuotationService {
     return prisma.quotation.update({
       where: { id },
       data: { status }
+    });
+  }
+
+  /**
+   * Record a payment installment against a quotation
+   */
+  async recordPayment(
+    quotationId: string,
+    tenantId: string,
+    userId: string,
+    data: {
+      amount: number;
+      paymentDate?: string | Date;
+      paymentMode?: string;
+      referenceNumber?: string;
+      notes?: string;
+    }
+  ) {
+    const quote = await prisma.quotation.findUnique({
+      where: { id: quotationId },
+      include: { payments: true }
+    });
+
+    if (!quote) throw new Error('Quotation not found');
+    const amount = Number(data.amount);
+    if (isNaN(amount) || amount <= 0) {
+      throw new Error('Payment amount must be a positive number');
+    }
+
+    const payment = await prisma.quotationPayment.create({
+      data: {
+        tenantId,
+        quotationId,
+        amount,
+        paymentDate: data.paymentDate ? new Date(data.paymentDate) : new Date(),
+        paymentMode: (data.paymentMode as any) || 'UPI',
+        referenceNumber: data.referenceNumber?.trim() || null,
+        notes: data.notes?.trim() || null,
+        receivedById: userId
+      },
+      include: {
+        receivedBy: { select: { id: true, firstName: true, lastName: true } }
+      }
+    });
+
+    return payment;
+  }
+
+  /**
+   * Delete a recorded payment
+   */
+  async deletePayment(paymentId: string, tenantId: string) {
+    return prisma.quotationPayment.delete({
+      where: { id: paymentId }
     });
   }
 }
