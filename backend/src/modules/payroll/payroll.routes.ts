@@ -5,7 +5,7 @@ import { sendSuccess, sendCreated, sendPaginated } from '../../utils/response';
 import { parsePagination } from '../../utils/pagination';
 import prisma from '../../config/database';
 import { processPayrollForMonth, reversePayroll } from './payrollService';
-import { decrypt, decryptJson } from '../../utils/encryption';
+import { encrypt, decrypt, decryptJson } from '../../utils/encryption';
 
 const router = Router();
 router.use(authenticate, loadPermissions);
@@ -144,7 +144,7 @@ router.post('/assignments', requirePermission('payroll:manage'), async (req, res
     data: {
       employeeId,
       salaryStructureId,
-      baseSalary: baseSalary.toString(),
+      baseSalary: encrypt(baseSalary.toString()),
       effectiveFrom: new Date(effectiveFrom || Date.now()),
       isActive: true
     }
@@ -167,12 +167,21 @@ router.get('/runs', requirePermission('payroll:manage'), async (req, res) => {
     prisma.payrollRun.count({ where: { tenantId: req.user!.tenantId } })
   ]);
 
-  const decryptedRuns = runs.map(r => ({
-    ...r,
-    totalEarnings: r.totalEarnings ? decrypt(r.totalEarnings) : '0',
-    totalDeductions: r.totalDeductions ? decrypt(r.totalDeductions) : '0',
-    totalNetPay: r.totalNetPay ? decrypt(r.totalNetPay) : '0',
-  }));
+  const decryptedRuns = runs.map(r => {
+    let earnings = r.totalEarnings ? decrypt(r.totalEarnings) : '0';
+    let deductions = r.totalDeductions ? decrypt(r.totalDeductions) : '0';
+    let net = r.totalNetPay ? decrypt(r.totalNetPay) : '0';
+    earnings = Math.round(Number(earnings) || 0).toString();
+    deductions = Math.round(Number(deductions) || 0).toString();
+    net = Math.round(Number(net) || 0).toString();
+
+    return {
+      ...r,
+      totalEarnings: earnings,
+      totalDeductions: deductions,
+      totalNetPay: net,
+    };
+  });
 
   sendPaginated(res, decryptedRuns, total, pagination.page, pagination.pageSize);
 });
@@ -246,14 +255,45 @@ router.get('/slips', async (req, res) => {
     
     const canSee = isSuperHR || s.employeeId === myEmployeeId || myReporteeIds.includes(s.employeeId);
 
-    try { metadata = s.metadata ? decryptJson(s.metadata) : {}; } catch(e) {}
+    try { 
+      metadata = s.metadata ? (typeof s.metadata === 'object' ? s.metadata : decryptJson(s.metadata)) : {}; 
+    } catch(e) {
+      try { metadata = JSON.parse(s.metadata || '{}'); } catch(err) {}
+    }
     
     if (canSee) {
-      try { earnings = decryptJson(s.earnings || ''); } catch(e) {}
-      try { deductions = decryptJson(s.deductions || ''); } catch(e) {}
+      try { 
+        earnings = typeof s.earnings === 'object' ? s.earnings : (decryptJson(s.earnings || '') || {}); 
+      } catch(e) {
+        try { earnings = JSON.parse(s.earnings || '{}'); } catch(err) {}
+      }
+      try { 
+        deductions = typeof s.deductions === 'object' ? s.deductions : (decryptJson(s.deductions || '') || {}); 
+      } catch(e) {
+        try { deductions = JSON.parse(s.deductions || '{}'); } catch(err) {}
+      }
       try { grossSalary = decrypt(s.grossSalary || ''); } catch(e) {}
       try { netSalary = decrypt(s.netSalary || ''); } catch(e) {}
       try { totalDeductions = decrypt(s.totalDeductions || ''); } catch(e) {}
+
+      if (earnings && typeof earnings === 'object') {
+        const roundedEarnings: Record<string, number> = {};
+        for (const [k, v] of Object.entries(earnings)) {
+          roundedEarnings[k] = Math.round(Number(v) || 0);
+        }
+        earnings = roundedEarnings;
+      }
+      if (deductions && typeof deductions === 'object') {
+        const roundedDeductions: Record<string, number> = {};
+        for (const [k, v] of Object.entries(deductions)) {
+          roundedDeductions[k] = Math.round(Number(v) || 0);
+        }
+        deductions = roundedDeductions;
+      }
+
+      grossSalary = Math.round(Number(grossSalary) || 0).toString();
+      netSalary = Math.round(Number(netSalary) || 0).toString();
+      totalDeductions = Math.round(Number(totalDeductions) || 0).toString();
     }
 
     return {

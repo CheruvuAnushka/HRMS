@@ -319,7 +319,7 @@ router.get('/stats', async (req, res) => {
       expenses: { total: expenses.length, pending: pendingExpenses, approved: approvedExpenses, totalPayout: totalExpensePayout },
       travelRequests: { total: travelRequests.length, pending: pendingTravelRequests, approved: approvedTravelRequests, rejected: rejectedTravelRequests },
       travelLogs: { total: travelLogs.length, pending: pendingTravelLogs, pendingKm, pendingCost, approved: approvedTravelLogs, approvedKm, approvedCost, rejected: rejectedTravelLogs, rejectedKm, rejectedCost, totalKm: totalTravelLogsKm, totalCost: totalTravelLogsCost },
-      payroll: { runs: matchingRunsCount, totalGross, totalNet, totalDeductions },
+      payroll: { runs: matchingRunsCount, totalGross: Math.round(totalGross), totalNet: Math.round(totalNet), totalDeductions: Math.round(totalDeductions) },
       upcomingHolidays,
       userLeaveBalances
     });
@@ -485,7 +485,8 @@ router.get('/export-monthly-summary', async (req, res) => {
         department: true,
         salaryAssignments: {
           where: { isActive: true },
-          take: 1
+          take: 1,
+          include: { salaryStructure: true }
         }
       },
       orderBy: [{ employeeCode: 'asc' }, { firstName: 'asc' }]
@@ -637,19 +638,19 @@ router.get('/export-monthly-summary', async (req, res) => {
       const approvedLogs = empTravelLogs.filter(t => t.workflowStatus === 'COMPLETED' || t.workflowStatus === 'HR_APPROVED');
       const travelKmApproved = parseFloat(approvedLogs.reduce((sum, t) => sum + (t.totalKm || 0), 0).toFixed(2));
       const perKmRate = emp.perKmRate ? parseFloat(emp.perKmRate.toString()) : 0;
-      const travelAmountApproved = parseFloat((travelKmApproved * perKmRate).toFixed(2));
+      const travelAmountApproved = Math.round(travelKmApproved * perKmRate);
 
       // Expense Claims
       const empExpenses = expenseClaims.filter(e => e.employeeId === emp.id);
-      const expenseClaimsTotal = parseFloat(empExpenses.reduce((sum, e) => sum + (e.totalAmount || 0), 0).toFixed(2));
+      const expenseClaimsTotal = Math.round(empExpenses.reduce((sum, e) => sum + (e.totalAmount || 0), 0));
       const approvedExpenses = empExpenses.filter(e => e.workflowStatus === 'COMPLETED' || e.workflowStatus === 'HR_APPROVED');
-      const expenseClaimsApproved = parseFloat(approvedExpenses.reduce((sum, e) => sum + (e.approvedAmount || e.totalAmount || 0), 0).toFixed(2));
+      const expenseClaimsApproved = Math.round(approvedExpenses.reduce((sum, e) => sum + (e.approvedAmount || e.totalAmount || 0), 0));
 
       // Travel Requests
       const empTravelReqs = travelRequests.filter(t => t.employeeId === emp.id);
-      const travelRequestsRequested = parseFloat(empTravelReqs.reduce((sum, t) => sum + (t.advanceRequested || t.estimatedCost || 0), 0).toFixed(2));
+      const travelRequestsRequested = Math.round(empTravelReqs.reduce((sum, t) => sum + (t.advanceRequested || t.estimatedCost || 0), 0));
       const approvedTravelReqs = empTravelReqs.filter(t => t.workflowStatus === 'COMPLETED' || t.workflowStatus === 'HR_APPROVED');
-      const travelRequestsApproved = parseFloat(approvedTravelReqs.reduce((sum, t) => sum + (t.approvedAmount || 0), 0).toFixed(2));
+      const travelRequestsApproved = Math.round(approvedTravelReqs.reduce((sum, t) => sum + (t.approvedAmount || 0), 0));
 
       // Advances
       const empAdvances = advanceSalaries.filter(a => a.employeeId === emp.id);
@@ -667,15 +668,17 @@ router.get('/export-monthly-summary', async (req, res) => {
           advanceReverted += recAmt;
         } catch (e) {}
       }
-      advanceTaken = parseFloat(advanceTaken.toFixed(2));
-      advanceReverted = parseFloat(advanceReverted.toFixed(2));
+      advanceTaken = Math.round(advanceTaken);
+      advanceReverted = Math.round(advanceReverted);
 
       // Salary Components
       const empSlip = salarySlips.find(s => s.employeeId === emp.id);
       let baseSalary = 0;
       if (emp.salaryAssignments && emp.salaryAssignments.length > 0) {
         try {
-          baseSalary = parseFloat(emp.salaryAssignments[0].baseSalary || '0');
+          const rawBase = emp.salaryAssignments[0].baseSalary || '0';
+          const decryptedBase = decrypt(rawBase);
+          baseSalary = Math.round(parseFloat(decryptedBase || '0') || 0);
         } catch (e) {}
       }
 
@@ -685,26 +688,96 @@ router.get('/export-monthly-summary', async (req, res) => {
       let cutInLeavesAndAbsents = 0;
       let addsOnSundayWorkings = 0;
       let totalAdditions = 0;
+      let earningsBreakdown: Record<string, number> = {};
+      let deductionsBreakdown: Record<string, number> = {};
 
       if (empSlip) {
-        grossSalary = parseFloat(empSlip.grossSalary || '0');
-        netSalary = parseFloat(empSlip.netSalary || '0');
-        totalDeductions = parseFloat(empSlip.totalDeductions || '0');
+        grossSalary = Math.round(parseFloat(empSlip.grossSalary || '0') || 0);
+        netSalary = Math.round(parseFloat(empSlip.netSalary || '0') || 0);
+        totalDeductions = Math.round(parseFloat(empSlip.totalDeductions || '0') || 0);
         try {
-          const meta = JSON.parse(empSlip.metadata || '{}');
+          const meta = typeof empSlip.metadata === 'object' && empSlip.metadata ? empSlip.metadata : JSON.parse(empSlip.metadata || '{}');
           const lopDays = meta.lopDays || 0;
-          cutInLeavesAndAbsents = parseFloat(((baseSalary / daysInMonth) * lopDays).toFixed(2));
-          addsOnSundayWorkings = meta.sundayHolidayAddition || parseFloat(((baseSalary / daysInMonth) * (meta.sundayHolidayWorkDays || 0)).toFixed(2));
+          cutInLeavesAndAbsents = Math.round((baseSalary / daysInMonth) * lopDays);
+          addsOnSundayWorkings = meta.sundayHolidayAddition != null ? Math.round(meta.sundayHolidayAddition) : Math.round((baseSalary / daysInMonth) * (meta.sundayHolidayWorkDays || 0));
         } catch (e) {}
-        totalAdditions = parseFloat(Math.max(0, grossSalary - (baseSalary - cutInLeavesAndAbsents)).toFixed(2));
+        totalAdditions = Math.round(Math.max(0, grossSalary - (baseSalary - cutInLeavesAndAbsents)));
+
+        // Parse slip earnings and deductions
+        try {
+          const rawEb = typeof empSlip.earnings === 'object' && empSlip.earnings ? empSlip.earnings : decryptJson(empSlip.earnings);
+          for (const [k, v] of Object.entries(rawEb || {})) earningsBreakdown[k] = Math.round(Number(v) || 0);
+        } catch (e) {
+          try {
+            const parsedEb = JSON.parse(empSlip.earnings || '{}');
+            for (const [k, v] of Object.entries(parsedEb || {})) earningsBreakdown[k] = Math.round(Number(v) || 0);
+          } catch(err) {}
+        }
+
+        try {
+          const rawDb = typeof empSlip.deductions === 'object' && empSlip.deductions ? empSlip.deductions : decryptJson(empSlip.deductions);
+          for (const [k, v] of Object.entries(rawDb || {})) deductionsBreakdown[k] = Math.round(Number(v) || 0);
+        } catch (e) {
+          try {
+            const parsedDb = JSON.parse(empSlip.deductions || '{}');
+            for (const [k, v] of Object.entries(parsedDb || {})) deductionsBreakdown[k] = Math.round(Number(v) || 0);
+          } catch(err) {}
+        }
       } else {
         const perDayRate = baseSalary / daysInMonth;
         const unexcusedAbsence = Math.max(0, absentDays - approvedLeaves);
-        cutInLeavesAndAbsents = parseFloat((perDayRate * unexcusedAbsence).toFixed(2));
-        addsOnSundayWorkings = parseFloat((perDayRate * sundaysHolidaysWorked).toFixed(2));
-        grossSalary = parseFloat(Math.max(0, baseSalary - cutInLeavesAndAbsents + addsOnSundayWorkings).toFixed(2));
-        netSalary = grossSalary;
+        cutInLeavesAndAbsents = Math.round(perDayRate * unexcusedAbsence);
+        addsOnSundayWorkings = Math.round(perDayRate * sundaysHolidaysWorked);
+        grossSalary = Math.round(Math.max(0, baseSalary - cutInLeavesAndAbsents + addsOnSundayWorkings));
         totalAdditions = addsOnSundayWorkings;
+
+        // Project earnings and deductions from assigned structure
+        const struct = emp.salaryAssignments?.[0]?.salaryStructure;
+        let componentsList: any[] = struct?.components as any[] || [];
+        if (!Array.isArray(componentsList)) {
+          componentsList = [
+            ...(struct?.components as any)?.earnings?.map((c: any) => ({ ...c, type: 'earning' })) || [],
+            ...(struct?.components as any)?.deductions?.map((c: any) => ({ ...c, type: 'deduction' })) || []
+          ];
+        }
+
+        const earningsComps = componentsList.filter(c => c.type === 'earning');
+        const deductionsComps = componentsList.filter(c => c.type === 'deduction');
+        const effectiveBase = Math.max(0, baseSalary - cutInLeavesAndAbsents);
+
+        if (earningsComps.length === 0) {
+          if (effectiveBase > 0) earningsBreakdown['Basic'] = Math.round(effectiveBase);
+        } else {
+          for (const comp of earningsComps) {
+            const compVal = parseFloat(comp.value) || 0;
+            let amt = 0;
+            if (comp.calcType === 'percentage') {
+              amt = (effectiveBase * compVal) / 100;
+            } else if (comp.calcType === 'fixed') {
+              amt = compVal;
+            }
+            earningsBreakdown[comp.name] = Math.round(amt);
+          }
+        }
+
+        if (addsOnSundayWorkings > 0) {
+          earningsBreakdown['Sunday/Holiday Work Addition'] = addsOnSundayWorkings;
+        }
+
+        for (const comp of deductionsComps) {
+          const compVal = parseFloat(comp.value) || 0;
+          let amt = 0;
+          if (comp.calcType === 'percentage') {
+            amt = (effectiveBase * compVal) / 100;
+          } else if (comp.calcType === 'fixed') {
+            amt = compVal;
+          }
+          const dAmt = Math.round(amt);
+          deductionsBreakdown[comp.name] = dAmt;
+          totalDeductions += dAmt;
+        }
+        totalDeductions = Math.round(totalDeductions);
+        netSalary = Math.round(Math.max(0, grossSalary - totalDeductions));
       }
 
       return {
@@ -731,10 +804,12 @@ router.get('/export-monthly-summary', async (req, res) => {
         advanceTaken,
         advanceReverted,
         baseSalary,
+        earningsBreakdown,
         grossSalary,
         cutInLeavesAndAbsents,
         addsOnSundayWorkings,
         totalAdditions,
+        deductionsBreakdown,
         totalDeductions,
         netSalary
       };

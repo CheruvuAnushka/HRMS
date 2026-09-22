@@ -349,7 +349,7 @@ router.get('/team', async (req, res) => {
 });
 
 // ─── GET ALL TRAVEL LOGS (HR/Super Admin) ──────
-router.get('/all', async (req, res) => {
+router.get(['/all', '/logs', '/logs/all'], async (req, res) => {
   const perms = (req as any).permissions;
   if (!perms.isSuperHR && !perms.tenantScoped) {
     return res.status(403).json({ success: false, message: 'Unauthorized. Only HR or Super Admin can view all logs.' });

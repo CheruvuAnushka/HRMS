@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import api from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
-import { Wallet, Settings, Play, History, Eye, Plus, Trash2, Edit2, Shield } from 'lucide-react';
+import { Wallet, Settings, Play, History, Eye, Plus, Trash2, Edit2, Shield, Download } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import { Pagination } from '../../components/common/Pagination';
 
 export default function SalaryPage() {
@@ -231,15 +232,21 @@ function RunsView({ runs, onViewSlips, onRefresh }: { runs: any[], onViewSlips: 
           <div className="bg-surface rounded-lg p-3 space-y-2 border border-border">
             <div className="flex justify-between text-sm">
               <span className="text-text-secondary">Gross Total:</span>
-              <span className="font-medium text-text-primary">₹{run.totalEarnings || 0}</span>
+              <span className="font-medium text-text-primary">
+                ₹{isNaN(Number(run.totalEarnings)) ? '0.00' : Number(run.totalEarnings).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </span>
             </div>
             <div className="flex justify-between text-sm">
               <span className="text-text-secondary">Deductions:</span>
-              <span className="font-medium text-red-400">₹{run.totalDeductions || 0}</span>
+              <span className="font-medium text-red-400">
+                ₹{isNaN(Number(run.totalDeductions)) ? '0.00' : Number(run.totalDeductions).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </span>
             </div>
             <div className="flex justify-between text-sm pt-2 border-t border-border font-bold">
               <span className="text-text-primary">Net Payable:</span>
-              <span className="text-primary-400">₹{run.totalNetPay || 0}</span>
+              <span className="text-primary-400">
+                ₹{isNaN(Number(run.totalNetPay)) ? '0.00' : Number(run.totalNetPay).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </span>
             </div>
           </div>
         </div>
@@ -283,10 +290,92 @@ function AssignmentsView({ assignments }: { assignments: any[] }) {
 
 function SlipsView({ slips, selectedMonth, onMonthChange }: { slips: any[], selectedMonth: string, onMonthChange: (m: string) => void }) {
   const [selectedSlip, setSelectedSlip] = useState<any>(null);
+  const [exporting, setExporting] = useState(false);
+
+  const handleExportSlips = async () => {
+    setExporting(true);
+    try {
+      const params: any = { pageSize: 5000 };
+      if (selectedMonth) params.month = selectedMonth;
+      const { data } = await api.get('/payroll/slips', { params });
+      const slipList: any[] = data.data || [];
+      if (slipList.length === 0) {
+        alert('No salary slips found to export.');
+        setExporting(false);
+        return;
+      }
+
+      // Collect all dynamic earning and deduction component keys across all slips
+      const earningKeys = new Set<string>();
+      const deductionKeys = new Set<string>();
+
+      slipList.forEach((s: any) => {
+        const eMap = typeof s.earnings === 'object' && s.earnings ? s.earnings : {};
+        const dMap = typeof s.deductions === 'object' && s.deductions ? s.deductions : {};
+        Object.keys(eMap).forEach(k => earningKeys.add(k));
+        Object.keys(dMap).forEach(k => deductionKeys.add(k));
+      });
+
+      const sortedEarningKeys = Array.from(earningKeys);
+      const sortedDeductionKeys = Array.from(deductionKeys);
+
+      const rows = slipList.map((s: any) => {
+        const meta = typeof s.metadata === 'object' && s.metadata ? s.metadata : {};
+        const eMap = typeof s.earnings === 'object' && s.earnings ? s.earnings : {};
+        const dMap = typeof s.deductions === 'object' && s.deductions ? s.deductions : {};
+
+        const rowObj: Record<string, any> = {
+          'Month': s.month,
+          'Employee Code': s.employee?.employeeCode || 'N/A',
+          'Employee Name': `${s.employee?.firstName || ''} ${s.employee?.lastName || ''}`.trim(),
+          'Designation': s.employee?.designation?.name || '-',
+          'Date of Joining': s.employee?.joiningDate ? new Date(s.employee.joiningDate).toLocaleDateString('en-IN') : '-',
+          'Total Calendar Days': meta.totalDays || meta.monthsDays || s.workingDays || 0,
+          'Attended / Paid Days': s.paidDays || meta.workingDays || 0,
+          'Absent / LOP Days': s.lopDays || meta.lopDays || 0,
+          'Sunday / Holiday Work Days': meta.sundayHolidayWorkDays || 0,
+        };
+
+        // Add each earning component
+        sortedEarningKeys.forEach(k => {
+          rowObj[`${k} (₹)`] = eMap[k] != null ? Math.round(Number(eMap[k]) || 0) : 0;
+        });
+
+        rowObj['Gross Salary (₹)'] = Math.round(Number(s.grossSalary) || 0);
+
+        // Add each deduction component
+        sortedDeductionKeys.forEach(k => {
+          rowObj[`${k} (₹)`] = dMap[k] != null ? Math.round(Number(dMap[k]) || 0) : 0;
+        });
+
+        rowObj['Total Deductions (₹)'] = Math.round(Number(s.totalDeductions) || 0);
+        rowObj['Net Salary (₹)'] = Math.round(Number(s.netSalary) || 0);
+
+        return rowObj;
+      });
+
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.json_to_sheet(rows);
+      XLSX.utils.book_append_sheet(wb, ws, 'Salary Slips');
+      XLSX.writeFile(wb, `Salary_Slips_${selectedMonth || 'All'}.xlsx`);
+    } catch (err: any) {
+      console.error('Failed to export salary slips', err);
+      alert('Failed to export salary slips. ' + (err.message || ''));
+    }
+    setExporting(false);
+  };
 
   return (
     <>
-      <div className="mb-4 flex justify-end print:hidden">
+      <div className="mb-4 flex items-center justify-between print:hidden">
+        <button 
+          onClick={handleExportSlips} 
+          disabled={exporting}
+          className="inline-flex items-center gap-2 px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary hover:bg-surface-hover font-medium shadow-sm transition-colors disabled:opacity-50"
+        >
+          <Download size={15} /> {exporting ? 'Exporting...' : 'Export Salary Slips (Excel)'}
+        </button>
+
         <div className="flex items-center gap-2">
            <label className="text-sm font-medium text-text-secondary">Filter Month:</label>
            <input type="month" value={selectedMonth} onChange={e => onMonthChange(e.target.value)}
@@ -314,9 +403,9 @@ function SlipsView({ slips, selectedMonth, onMonthChange }: { slips: any[], sele
               <tr key={s.id} className="hover:bg-surface transition-colors">
                 <td className="px-4 py-3 font-medium text-text-primary">{s.month}</td>
                 <td className="px-4 py-3 text-text-secondary">{s.employee?.firstName} {s.employee?.lastName}</td>
-                <td className="px-4 py-3 text-text-primary">₹{s.grossSalary}</td>
-                <td className="px-4 py-3 text-red-400">₹{s.totalDeductions}</td>
-                <td className="px-4 py-3 font-bold text-primary-400">₹{s.netSalary}</td>
+                <td className="px-4 py-3 text-text-primary">₹{isNaN(Number(s.grossSalary)) ? '0.00' : Number(s.grossSalary).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                <td className="px-4 py-3 text-red-400">₹{isNaN(Number(s.totalDeductions)) ? '0.00' : Number(s.totalDeductions).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                <td className="px-4 py-3 font-bold text-primary-400">₹{isNaN(Number(s.netSalary)) ? '0.00' : Number(s.netSalary).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                 <td className="px-4 py-3 text-right">
                   <button onClick={() => setSelectedSlip(s)} className="p-1.5 rounded bg-primary-500/10 text-primary-500 hover:bg-primary-500/20 inline-flex items-center gap-1 text-xs font-medium">
                     <Eye size={14} /> View
@@ -336,7 +425,25 @@ function SlipsView({ slips, selectedMonth, onMonthChange }: { slips: any[], sele
 }
 
 function SalarySlipModal({ slip, onClose }: { slip: any, onClose: () => void }) {
-  const metadata = slip.metadata ? JSON.parse(slip.metadata) : null;
+  let metadata = slip.metadata;
+  if (typeof metadata === 'string') {
+    try {
+      metadata = JSON.parse(metadata);
+    } catch (e) {
+      metadata = null;
+    }
+  }
+
+  let earnings = slip.earnings || {};
+  if (typeof earnings === 'string') {
+    try { earnings = JSON.parse(earnings); } catch (e) { earnings = {}; }
+  }
+
+  let deductions = slip.deductions || {};
+  if (typeof deductions === 'string') {
+    try { deductions = JSON.parse(deductions); } catch (e) { deductions = {}; }
+  }
+
   const companyName = "Shree Kalyan Solar Energy Pvt. Ltd.";
 
   // Format month to like "Jan-26"
@@ -421,10 +528,10 @@ function SalarySlipModal({ slip, onClose }: { slip: any, onClose: () => void }) 
           <div className="flex text-sm min-h-[150px]">
             {/* Earnings */}
             <div className="w-1/2 border-r-[1.5px] border-black flex flex-col">
-              {Object.entries(slip.earnings || {}).map(([key, val]: any, i) => (
+              {Object.entries(earnings).map(([key, val]: any, i) => (
                 <div key={i} className="flex flex-1">
                   <div className="w-1/2 border-r border-black p-1.5 border-b border-black/20">{key}</div>
-                  <div className="w-1/2 p-1.5 border-b border-black/20 text-right">{val.toLocaleString('en-IN')}</div>
+                  <div className="w-1/2 p-1.5 border-b border-black/20 text-right">{Math.round(Number(val) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
                 </div>
               ))}
               <div className="flex-1 border-r border-black w-1/2 border-b border-black/20" />
@@ -432,17 +539,17 @@ function SalarySlipModal({ slip, onClose }: { slip: any, onClose: () => void }) 
             
             {/* Deductions */}
             <div className="w-1/2 flex flex-col">
-              {Object.entries(slip.deductions || {}).map(([key, val]: any, i) => (
+              {Object.entries(deductions).map(([key, val]: any, i) => (
                 <div key={i} className="flex flex-1">
                   <div className="w-1/2 border-r border-black p-1.5 border-b border-black/20">{key}</div>
-                  <div className="w-1/2 p-1.5 border-b border-black/20 text-right">{val.toLocaleString('en-IN')}</div>
+                  <div className="w-1/2 p-1.5 border-b border-black/20 text-right">{Math.round(Number(val) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
                 </div>
               ))}
               {/* LOP explicitly shown if any */}
               {metadata?.lopDays > 0 && (
                 <div className="flex flex-1">
-                  <div className="w-1/2 border-r border-black p-1.5 border-b border-black/20">Leave deduction</div>
-                  <div className="w-1/2 p-1.5 border-b border-black/20 text-right">0</div> {/* LOP is deducted from basic, so explicit value is zero here based on structure, or we can leave it empty */}
+                  <div className="w-1/2 border-r border-black p-1.5 border-b border-black/20">Leave deduction (LOP)</div>
+                  <div className="w-1/2 p-1.5 border-b border-black/20 text-right">0.00</div>
                 </div>
               )}
               <div className="flex-1 border-r border-black w-1/2 border-b border-black/20" />
@@ -452,15 +559,15 @@ function SalarySlipModal({ slip, onClose }: { slip: any, onClose: () => void }) 
           {/* Totals */}
           <div className="flex border-t-[1.5px] border-black text-sm">
             <div className="w-1/4 border-r border-black p-1.5 font-bold">Total</div>
-            <div className="w-1/4 border-r-[1.5px] border-black p-1.5 font-bold text-right">{Number(slip.grossSalary).toLocaleString('en-IN')}</div>
+            <div className="w-1/4 border-r-[1.5px] border-black p-1.5 font-bold text-right">{Math.round(Number(slip.grossSalary) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
             <div className="w-1/4 border-r border-black p-1.5 font-bold">Total</div>
-            <div className="w-1/4 p-1.5 font-bold text-right">{Number(slip.totalDeductions).toLocaleString('en-IN')}</div>
+            <div className="w-1/4 p-1.5 font-bold text-right">{Math.round(Number(slip.totalDeductions) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
           </div>
 
           {/* Net Salary */}
           <div className="flex border-t-[1.5px] border-black font-bold text-sm bg-[#ffe5cc]">
             <div className="w-3/4 border-r border-black p-1.5 text-center text-red-700">Net Salary Transfer in Bank Account</div>
-            <div className="w-1/4 p-1.5 text-right">{Number(slip.netSalary).toLocaleString('en-IN')}</div>
+            <div className="w-1/4 p-1.5 text-right">{Math.round(Number(slip.netSalary) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
           </div>
 
           {/* Signatures */}

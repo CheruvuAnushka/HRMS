@@ -12,11 +12,11 @@ function isWeekend(date: Date) {
 
 export async function processPayrollForMonth(tenantId: string, monthStr: string, processedBy: string) {
   const [yearStr, monthNumStr] = monthStr.split('-');
-  const year = parseInt(yearStr);
-  const month = parseInt(monthNumStr);
+  const year = parseInt(yearStr, 10);
+  const month = parseInt(monthNumStr, 10);
   const daysInMonth = getDaysInMonth(year, month);
-  const startDate = new Date(year, month - 1, 1);
-  const endDate = new Date(year, month - 1, daysInMonth);
+  const startDate = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0));
+  const endDate = new Date(Date.UTC(year, month - 1, daysInMonth, 23, 59, 59, 999));
 
   // Check if run exists
   let run = await prisma.payrollRun.findFirst({
@@ -45,7 +45,11 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
 
   for (const assign of assignments) {
     const emp = assign.employee;
-    const baseNum = parseFloat(assign.baseSalary);
+    let decryptedBase = assign.baseSalary;
+    try {
+      decryptedBase = decrypt(assign.baseSalary);
+    } catch (e) {}
+    const baseNum = parseFloat(decryptedBase || '0') || 0;
     
     // 1. Fetch Holidays
     const holidays = await prisma.holiday.findMany({
@@ -99,10 +103,11 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
     let sundayHolidayWorkDays = 0;
 
     for (let d = 1; d <= daysInMonth; d++) {
-      const dateObj = new Date(year, month - 1, d);
+      const dateObj = new Date(Date.UTC(year, month - 1, d));
       const dateStr = dateObj.toISOString().split('T')[0];
 
-      const isWknd = isWeekend(dateObj);
+      const dayOfWeek = dateObj.getUTCDay(); // 0 = Sunday, 6 = Saturday
+      const isWknd = dayOfWeek === 0 || dayOfWeek === 6;
       const isHol = holidayDates.has(dateStr);
       const attStatus = attendanceMap.get(dateStr);
 
@@ -136,23 +141,23 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
     // Deduct LOP from Base linearly based on calendar days in month (Salary / daysInMonth * lopDays)
     let lopDeductionAmount = 0;
     if (!(emp as any).ignoreAttendance) {
-      lopDeductionAmount = (baseNum / daysInMonth) * lopDays;
+      lopDeductionAmount = Math.round((baseNum / daysInMonth) * lopDays);
     }
     const adjustedBaseNum = Math.max(0, baseNum - lopDeductionAmount);
 
     // Calculate Sunday / Holiday Working Addition based on calendar days in month (Salary / daysInMonth * extraDays)
     let sundayHolidayAddition = 0;
     if (sundayHolidayWorkDays > 0) {
-      sundayHolidayAddition = (baseNum / daysInMonth) * sundayHolidayWorkDays;
+      sundayHolidayAddition = Math.round((baseNum / daysInMonth) * sundayHolidayWorkDays);
     }
 
     // 5. Apply Allowances/Deductions
     const struct = assign.salaryStructure;
-    let componentsList = struct.components as any[];
+    let componentsList = struct?.components as any[];
     if (!Array.isArray(componentsList)) {
       componentsList = [
-        ...(struct.components as any).earnings?.map((c: any) => ({ ...c, type: 'earning' })) || [],
-        ...(struct.components as any).deductions?.map((c: any) => ({ ...c, type: 'deduction' })) || []
+        ...(struct?.components as any)?.earnings?.map((c: any) => ({ ...c, type: 'earning' })) || [],
+        ...(struct?.components as any)?.deductions?.map((c: any) => ({ ...c, type: 'deduction' })) || []
       ];
     }
 
@@ -165,30 +170,37 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
     const deductionsComps = componentsList.filter(c => c.type === 'deduction');
 
     // 5a. Calculate Earnings first
-    for (const comp of earningsComps) {
-      let amount = 0;
-      if (comp.calcType === 'percentage') {
-        const baseForCalc = (!comp.baseComponent || comp.baseComponent === 'Gross') ? adjustedBaseNum : (earningsMap[comp.baseComponent] || 0);
-        amount = (baseForCalc * parseFloat(comp.value)) / 100;
-      } else if (comp.calcType === 'fixed') {
-        // Fixed amounts might also need pro-rating if they are part of regular salary, but usually we just give fixed.
-        // To be safe, pro-rate fixed allowances too based on (daysInMonth - lopDays) / daysInMonth
-        const proRateFactor = (daysInMonth - lopDays) / daysInMonth;
-        amount = parseFloat(comp.value) * proRateFactor;
-      } else if (comp.calcType === 'conditional_percentage') {
-        const baseForCalc = (!comp.baseComponent || comp.baseComponent === 'Gross') ? adjustedBaseNum : (earningsMap[comp.baseComponent] || 0);
-        if (baseForCalc <= (comp.conditionThreshold || Infinity)) {
-          amount = (baseForCalc * parseFloat(comp.value)) / 100;
+    if (earningsComps.length === 0) {
+      // Fallback if no structured earning components are defined: treat adjusted base as Basic
+      const basicAmt = Math.round(adjustedBaseNum);
+      earningsMap['Basic'] = basicAmt;
+      empEarnings += basicAmt;
+    } else {
+      for (const comp of earningsComps) {
+        let amount = 0;
+        const compVal = parseFloat(comp.value) || 0;
+        if (comp.calcType === 'percentage') {
+          const baseForCalc = (!comp.baseComponent || comp.baseComponent === 'Gross') ? adjustedBaseNum : (earningsMap[comp.baseComponent] || 0);
+          amount = (baseForCalc * compVal) / 100;
+        } else if (comp.calcType === 'fixed') {
+          const proRateFactor = daysInMonth > 0 ? Math.max(0, (daysInMonth - lopDays) / daysInMonth) : 1;
+          amount = compVal * proRateFactor;
+        } else if (comp.calcType === 'conditional_percentage') {
+          const baseForCalc = (!comp.baseComponent || comp.baseComponent === 'Gross') ? adjustedBaseNum : (earningsMap[comp.baseComponent] || 0);
+          if (baseForCalc <= (comp.conditionThreshold || Infinity)) {
+            amount = (baseForCalc * compVal) / 100;
+          }
         }
-      }
 
-      earningsMap[comp.name] = amount;
-      empEarnings += amount;
+        const roundedAmount = Math.round(amount || 0);
+        earningsMap[comp.name] = roundedAmount;
+        empEarnings += roundedAmount;
+      }
     }
 
     // 5a.1 Sunday / Holiday Work Addition
     if (sundayHolidayAddition > 0) {
-      const roundedAddition = parseFloat(sundayHolidayAddition.toFixed(2));
+      const roundedAddition = Math.round(sundayHolidayAddition);
       earningsMap['Sunday/Holiday Work Addition'] = roundedAddition;
       empEarnings += roundedAddition;
     }
@@ -200,13 +212,13 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
       if (comp.name.toUpperCase() === 'ESI' && (emp as any).esiEligible === false) continue;
 
       let amount = 0;
-      let percentageToUse = parseFloat(comp.value);
+      let percentageToUse = parseFloat(comp.value) || 0;
 
       if (comp.name.toUpperCase() === 'PF' && (emp as any).pfPercentage != null) {
-        percentageToUse = parseFloat((emp as any).pfPercentage);
+        percentageToUse = parseFloat((emp as any).pfPercentage) || percentageToUse;
       }
       if (comp.name.toUpperCase() === 'ESI' && (emp as any).esiPercentage != null) {
-        percentageToUse = parseFloat((emp as any).esiPercentage);
+        percentageToUse = parseFloat((emp as any).esiPercentage) || percentageToUse;
       }
 
       const isStatutory = comp.name.toUpperCase() === 'PF' || comp.name.toUpperCase() === 'ESI';
@@ -218,7 +230,7 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
 
         amount = (baseForCalc * percentageToUse) / 100;
       } else if (comp.calcType === 'fixed') {
-        amount = parseFloat(comp.value);
+        amount = parseFloat(comp.value) || 0;
       } else if (comp.calcType === 'conditional_percentage') {
         let baseForCalc = (!comp.baseComponent || comp.baseComponent === 'Gross') ? adjustedBaseNum : (earningsMap[comp.baseComponent] || 0);
         if (isCtcOverride) baseForCalc = adjustedBaseNum;
@@ -228,8 +240,9 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
         }
       }
 
-      deductionsMap[comp.name] = amount;
-      empDeductions += amount;
+      const roundedDeduction = Math.round(amount || 0);
+      deductionsMap[comp.name] = roundedDeduction;
+      empDeductions += roundedDeduction;
     }
 
     // We do NOT add LOP to deductionsMap because the earnings are already calculated on the adjustedBaseNum (pro-rated). 
@@ -252,13 +265,13 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
       
       const remainingBalance = approvedAmt - recoveredAmt;
       // Deduct either the EMI amount or the remaining balance, whichever is smaller
-      const toDeduct = Math.min(emiAmt, remainingBalance);
+      const toDeduct = Math.round(Math.min(emiAmt, remainingBalance));
       
       if (toDeduct > 0) {
         deductionsMap['Advance Deduction'] = (deductionsMap['Advance Deduction'] || 0) + toDeduct;
         empDeductions += toDeduct;
 
-        const newRecoveredAmt = recoveredAmt + toDeduct;
+        const newRecoveredAmt = Math.round(recoveredAmt + toDeduct);
         const isNowSettled = newRecoveredAmt >= approvedAmt;
 
         // Update the Advance record
@@ -289,7 +302,7 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
     const perKmRate = emp.perKmRate ? parseFloat(emp.perKmRate.toString()) : 0;
     let travelCost = 0;
     if (totalKm > 0 && perKmRate > 0) {
-      travelCost = totalKm * perKmRate;
+      travelCost = Math.round(totalKm * perKmRate);
       // Intentionally NOT adding to earningsMap or empEarnings to decouple from fixed salary
     }
 
@@ -300,10 +313,14 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
       workingDays: daysInMonth - lopDays,
       totalDays: daysInMonth,
       sundayHolidayWorkDays,
-      sundayHolidayAddition: parseFloat(sundayHolidayAddition.toFixed(2)),
-      travelKm: totalKm,
-      travelCost: travelCost
+      sundayHolidayAddition: Math.round(sundayHolidayAddition),
+      travelKm: Math.round(totalKm * 100) / 100,
+      travelCost: Math.round(travelCost)
     };
+
+    const safeEmpEarnings = Math.round(isNaN(empEarnings) ? 0 : empEarnings);
+    const safeEmpDeductions = Math.round(isNaN(empDeductions) ? 0 : empDeductions);
+    const safeEmpNet = Math.max(0, safeEmpEarnings - safeEmpDeductions);
 
     await prisma.salarySlip.upsert({
       where: { payrollRunId_employeeId: { payrollRunId: run.id, employeeId: assign.employeeId } },
@@ -311,9 +328,12 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
         earnings: JSON.stringify(earningsMap),
         deductions: JSON.stringify(deductionsMap),
         metadata: JSON.stringify(slipMetadata),
-        grossSalary: empEarnings.toFixed(2),
-        totalDeductions: empDeductions.toFixed(2),
-        netSalary: (empEarnings - empDeductions).toFixed(2),
+        grossSalary: safeEmpEarnings.toString(),
+        totalDeductions: safeEmpDeductions.toString(),
+        netSalary: safeEmpNet.toString(),
+        lopDays,
+        workingDays: daysInMonth - lopDays,
+        paidDays: Math.max(0, daysInMonth - lopDays),
       } as any,
       create: {
         tenantId,
@@ -323,25 +343,32 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
         earnings: JSON.stringify(earningsMap),
         deductions: JSON.stringify(deductionsMap),
         metadata: JSON.stringify(slipMetadata),
-        grossSalary: empEarnings.toFixed(2),
-        totalDeductions: empDeductions.toFixed(2),
-        netSalary: (empEarnings - empDeductions).toFixed(2),
+        grossSalary: safeEmpEarnings.toString(),
+        totalDeductions: safeEmpDeductions.toString(),
+        netSalary: safeEmpNet.toString(),
+        lopDays,
+        workingDays: daysInMonth - lopDays,
+        paidDays: Math.max(0, daysInMonth - lopDays),
       } as any
     });
 
-    totalEarnings += empEarnings;
-    totalDeductions += empDeductions;
+    totalEarnings += safeEmpEarnings;
+    totalDeductions += safeEmpDeductions;
   }
 
   // Finalize run
+  const safeTotalEarnings = Math.round(isNaN(totalEarnings) ? 0 : totalEarnings);
+  const safeTotalDeductions = Math.round(isNaN(totalDeductions) ? 0 : totalDeductions);
+  const safeTotalNet = Math.max(0, safeTotalEarnings - safeTotalDeductions);
+
   run = await prisma.payrollRun.update({
     where: { id: run.id },
     data: {
       status: 'COMPLETED',
       processedAt: new Date(),
-      totalEarnings: totalEarnings.toFixed(2),
-      totalDeductions: totalDeductions.toFixed(2),
-      totalNetPay: (totalEarnings - totalDeductions).toFixed(2),
+      totalEarnings: safeTotalEarnings.toString(),
+      totalDeductions: safeTotalDeductions.toString(),
+      totalNetPay: safeTotalNet.toString(),
       employeeCount: assignments.length
     }
   });

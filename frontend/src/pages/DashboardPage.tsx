@@ -77,9 +77,9 @@ export default function DashboardPage() {
 
       // 2. Fetch details for drill-down tabs in parallel
       const attPromise = api.get('/attendance', { params: { startDate: monthStartDate, endDate: monthEndDate, pageSize: 2000, ...filterParams } }).then(res => res.data.data).catch(() => []);
-      const leavesPromise = api.get('/leaves/requests/all', { params: { startDate: monthStartDate, endDate: monthEndDate, pageSize: 1000, ...filterParams } }).then(res => res.data.data).catch(() => []);
-      const expensesPromise = api.get('/expenses/claims', { params: { startDate: monthStartDate, endDate: monthEndDate, pageSize: 1000, ...filterParams } }).then(res => res.data.data).catch(() => []);
-      const travelLogsPromise = api.get('/travel/logs', { params: { startDate: monthStartDate, endDate: monthEndDate, pageSize: 1000, ...filterParams } }).then(res => res.data.data).catch(() => []);
+      const leavesPromise = api.get('/leave/applications', { params: { startDate: monthStartDate, endDate: monthEndDate, pageSize: 1000, ...filterParams } }).then(res => res.data.data).catch(() => []);
+      const expensesPromise = api.get('/travel-expense/expense-claims', { params: { startDate: monthStartDate, endDate: monthEndDate, pageSize: 1000, ...filterParams } }).then(res => res.data.data).catch(() => []);
+      const travelLogsPromise = api.get('/travel-logs/all', { params: { startDate: monthStartDate, endDate: monthEndDate, pageSize: 1000, ...filterParams } }).then(res => res.data.data).catch(() => []);
 
       const [summaryData, attendance, leaves, expenses, travelLogs] = await Promise.all([
         summaryPromise,
@@ -92,67 +92,72 @@ export default function DashboardPage() {
       const records = summaryData?.records || [];
       const wb = XLSX.utils.book_new();
 
-      // Sheet 1: Master Monthly Employee Summary (All requested columns)
-      const summarySheetData = records.map((r: any) => ({
-        'Employee Code': r.employeeCode || 'N/A',
-        'Employee Name': r.employeeName,
-        'Company': r.company || 'N/A',
-        'Office': r.office || 'N/A',
-        'Department': r.department || 'N/A',
-        'Month Working Days': r.totalWorkingDaysInMonth,
-        'Working Days Till Date': r.totalWorkingDaysTillNow,
-        'Present Days': r.presentDays,
-        'Absent Days': r.absentDays,
-        'Leaves (Approved)': r.approvedLeaves,
-        'Leaves (Pending Approval)': r.pendingLeaves,
-        'Sundays / Holidays Worked': r.totalSundaysWorking,
-        'Travel Logs KM (Added)': r.travelKmAdded,
-        'Travel Logs KM (Approved)': r.travelKmApproved,
-        'Travel Amount Approved (₹)': r.travelAmountApproved,
-        'Expense Claims Total (₹)': r.expenseClaimsTotal,
-        'Expense Claims Approved (₹)': r.expenseClaimsApproved,
-        'Travel Request Requested (₹)': r.travelRequestsRequested,
-        'Travel Request Approved (₹)': r.travelRequestsApproved,
-        'Advance Taken (₹)': r.advanceTaken,
-        'Advance Reverted (₹)': r.advanceReverted,
-        'Gross / Base Salary (₹)': r.grossSalary,
-        'Cut in Leaves & Absents (LOP ₹)': r.cutInLeavesAndAbsents,
-        'Adds on Sunday Workings (₹)': r.addsOnSundayWorkings,
-        'Total Additions (₹)': r.totalAdditions,
-        'Total Deductions (₹)': r.totalDeductions,
-        'Net Salary (₹)': r.netSalary
-      }));
+      // Collect all dynamic earning and deduction component names across all employees
+      const allEarningKeys = new Set<string>();
+      const allDeductionKeys = new Set<string>();
+
+      records.forEach((r: any) => {
+        const eb = r.earningsBreakdown || {};
+        const db = r.deductionsBreakdown || {};
+        Object.keys(eb).forEach(k => allEarningKeys.add(k));
+        Object.keys(db).forEach(k => allDeductionKeys.add(k));
+      });
+
+      const sortedEarningKeys = Array.from(allEarningKeys);
+      const sortedDeductionKeys = Array.from(allDeductionKeys);
+
+      // Sheet 1: Master Monthly Employee Summary (All requested columns + full Salary Structure)
+      const summarySheetData = records.map((r: any) => {
+        const eb = r.earningsBreakdown || {};
+        const db = r.deductionsBreakdown || {};
+
+        const row: Record<string, any> = {
+          'Employee Code': r.employeeCode || 'N/A',
+          'Employee Name': r.employeeName,
+          'Company': r.company || 'N/A',
+          'Office': r.office || 'N/A',
+          'Department': r.department || 'N/A',
+          'Month Working Days': r.totalWorkingDaysInMonth,
+          'Working Days Till Date': r.totalWorkingDaysTillNow,
+          'Present Days': r.presentDays,
+          'Absent Days': r.absentDays,
+          'Leaves (Approved)': r.approvedLeaves,
+          'Leaves (Pending Approval)': r.pendingLeaves,
+          'Sundays / Holidays Worked': r.totalSundaysWorking,
+          'Travel Logs KM (Added)': Math.round((Number(r.travelKmAdded) || 0) * 100) / 100,
+          'Travel Logs KM (Approved)': Math.round((Number(r.travelKmApproved) || 0) * 100) / 100,
+          'Travel Amount Approved (₹)': Math.round(Number(r.travelAmountApproved) || 0),
+          'Expense Claims Total (₹)': Math.round(Number(r.expenseClaimsTotal) || 0),
+          'Expense Claims Approved (₹)': Math.round(Number(r.expenseClaimsApproved) || 0),
+          'Travel Request Requested (₹)': Math.round(Number(r.travelRequestsRequested) || 0),
+          'Travel Request Approved (₹)': Math.round(Number(r.travelRequestsApproved) || 0),
+          'Advance Taken (₹)': Math.round(Number(r.advanceTaken) || 0),
+          'Advance Reverted (₹)': Math.round(Number(r.advanceReverted) || 0),
+          'Base Salary (₹)': Math.round(Number(r.baseSalary) || 0),
+        };
+
+        // Add all dynamic salary structure earning components
+        sortedEarningKeys.forEach(k => {
+          row[`${k} (₹)`] = eb[k] != null ? Math.round(Number(eb[k]) || 0) : 0;
+        });
+
+        row['Gross Salary (₹)'] = Math.round(Number(r.grossSalary) || 0);
+        row['Cut in Leaves & Absents (LOP ₹)'] = Math.round(Number(r.cutInLeavesAndAbsents) || 0);
+        row['Adds on Sunday Workings (₹)'] = Math.round(Number(r.addsOnSundayWorkings) || 0);
+        row['Total Additions (₹)'] = Math.round(Number(r.totalAdditions) || 0);
+
+        // Add all dynamic salary structure deduction components
+        sortedDeductionKeys.forEach(k => {
+          row[`${k} (₹)`] = db[k] != null ? Math.round(Number(db[k]) || 0) : 0;
+        });
+
+        row['Total Deductions (₹)'] = Math.round(Number(r.totalDeductions) || 0);
+        row['Net Salary (₹)'] = Math.round(Number(r.netSalary) || 0);
+
+        return row;
+      });
 
       const summarySheet = XLSX.utils.json_to_sheet(summarySheetData);
-      summarySheet['!cols'] = [
-        { wch: 15 }, // Code
-        { wch: 22 }, // Name
-        { wch: 18 }, // Company
-        { wch: 18 }, // Office
-        { wch: 18 }, // Dept
-        { wch: 18 }, // Month Working Days
-        { wch: 20 }, // Working Days Till Date
-        { wch: 14 }, // Present Days
-        { wch: 14 }, // Absent Days
-        { wch: 16 }, // Leaves Approved
-        { wch: 20 }, // Leaves Pending
-        { wch: 22 }, // Sundays Worked
-        { wch: 20 }, // KM Added
-        { wch: 22 }, // KM Approved
-        { wch: 24 }, // Travel Amount Approved
-        { wch: 20 }, // Expenses Total
-        { wch: 22 }, // Expenses Approved
-        { wch: 24 }, // Travel Req Requested
-        { wch: 24 }, // Travel Req Approved
-        { wch: 16 }, // Advance Taken
-        { wch: 18 }, // Advance Reverted
-        { wch: 20 }, // Gross Salary
-        { wch: 26 }, // Cut in Leaves
-        { wch: 24 }, // Adds on Sunday
-        { wch: 18 }, // Total Additions
-        { wch: 18 }, // Total Deductions
-        { wch: 16 }  // Net Salary
-      ];
       XLSX.utils.book_append_sheet(wb, summarySheet, 'Monthly Summary');
 
       // Sheet 2: Attendance Details

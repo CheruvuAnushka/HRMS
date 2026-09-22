@@ -353,8 +353,8 @@ router.get('/expense-claims', async (req, res) => {
   sendPaginated(res, data, total, pagination.page, pagination.pageSize);
 });
 
-// ─── GET TEAM EXPENSE CLAIMS ────────────────────────
-router.get('/expense-claims/team', async (req, res) => {
+// ─── GET TEAM EXPENSE CLAIMS / ALL CLAIMS ────────────────────────
+router.get(['/expense-claims/team', '/expense-claims/all', '/claims', '/claims/all'], async (req, res) => {
   const pagination = parsePagination(req.query as any);
   const where: any = { tenantId: req.user!.tenantId };
   if (req.query.employeeId) where.employeeId = req.query.employeeId;
@@ -373,18 +373,26 @@ router.get('/expense-claims/team', async (req, res) => {
        where.employeeId = 'NO_ACCESS';
     }
   } else if (currentUserEmployee) {
-    where.employee = { id: { not: currentUserEmployee.id } };
+    // If not specifically requesting all or team, exclude self, but for export/admin allow all
+    if (!req.query.includeSelf && req.path === '/expense-claims/team') {
+      where.employee = { id: { not: currentUserEmployee.id } };
+    }
   }
 
   if (req.query.companyId) {
     where.employee = where.employee || {};
-    where.employee.companyId = req.query.companyId;
+    where.employee.primaryCompanyId = req.query.companyId;
   }
   if (req.query.officeId) {
     where.employee = where.employee || {};
     where.employee.officeId = req.query.officeId;
   }
-  if (req.query.month) {
+  if (req.query.startDate && req.query.endDate) {
+    where.createdAt = {
+      gte: new Date(req.query.startDate as string),
+      lte: new Date(req.query.endDate as string)
+    };
+  } else if (req.query.month) {
     const [year, month] = (req.query.month as string).split('-');
     const startDate = new Date(Number(year), Number(month) - 1, 1);
     const endDate = new Date(Number(year), Number(month), 0, 23, 59, 59, 999);

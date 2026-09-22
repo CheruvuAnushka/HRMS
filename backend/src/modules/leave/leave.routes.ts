@@ -149,11 +149,18 @@ const applyLeaveSchema = z.object({
   attachmentUrl: z.string().optional(),
 });
 
-router.get('/applications', async (req, res) => {
+router.get(['/applications', '/requests/all', '/requests'], async (req, res) => {
   const pagination = parsePagination(req.query as any);
   const where: any = { tenantId: req.user!.tenantId };
   if (req.query.employeeId) where.employeeId = req.query.employeeId;
   if (req.query.status) where.workflowStatus = req.query.status;
+  if (req.query.startDate && req.query.endDate) {
+    where.startDate = { lte: new Date(req.query.endDate as string) };
+    where.endDate = { gte: new Date(req.query.startDate as string) };
+  }
+  if (req.query.companyId) {
+    where.employee = { ...where.employee, primaryCompanyId: req.query.companyId as string };
+  }
 
   const perms = (req as any).permissions;
   if (!perms.isSuperHR && !perms.tenantScoped) {
@@ -162,7 +169,7 @@ router.get('/applications', async (req, res) => {
       select: { id: true }
     });
     if (currentUserEmployee) {
-       where.employee = { OR: [{ id: currentUserEmployee.id }, { reportingManagerId: currentUserEmployee.id }] };
+       where.employee = { ...(where.employee || {}), OR: [{ id: currentUserEmployee.id }, { reportingManagerId: currentUserEmployee.id }] };
     } else {
        where.employeeId = 'NO_ACCESS';
     }
