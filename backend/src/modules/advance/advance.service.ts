@@ -57,15 +57,47 @@ export class AdvanceService {
    * - Manager sees team's and theirs
    * - HR/Super Admin sees all
    */
-  async getAdvances(tenantId: string, employeeId: string, role: string) {
+  async getAdvances(
+    tenantId: string,
+    employeeId: string,
+    role: string,
+    filters?: { companyId?: string; officeId?: string; month?: string }
+  ) {
     const isHR = role === 'HR Manager' || role === 'Super Admin' || role === 'SuperAdmin';
-    
+    const where: any = { tenantId };
+
+    if (filters?.companyId || filters?.officeId) {
+      where.employee = where.employee || {};
+      if (filters.officeId) {
+        where.employee.officeId = filters.officeId;
+      } else if (filters.companyId) {
+        where.employee.OR = [
+          { primaryCompanyId: filters.companyId },
+          { office: { companyId: filters.companyId } }
+        ];
+      }
+    }
+
+    if (filters?.month) {
+      const [year, m] = filters.month.split('-').map(Number);
+      const start = new Date(Date.UTC(year, m - 1, 1));
+      const end = new Date(Date.UTC(year, m, 0, 23, 59, 59, 999));
+      where.AND = where.AND || [];
+      where.AND.push({
+        OR: [
+          { requestedMonth: filters.month },
+          { createdAt: { gte: start, lte: end } }
+        ]
+      });
+    }
+
     const advances = await prisma.advanceSalary.findMany({
-      where: { tenantId },
+      where,
       include: {
         employee: {
           include: {
-            user: { select: { firstName: true, lastName: true, id: true } }
+            user: { select: { firstName: true, lastName: true, id: true } },
+            office: { select: { id: true, name: true, companyId: true } }
           }
         }
       },

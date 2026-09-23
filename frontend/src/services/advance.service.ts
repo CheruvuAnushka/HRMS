@@ -38,8 +38,8 @@ export interface AdvanceSalary {
 }
 
 export const advanceService = {
-  getAdvances: async () => {
-    const response = await api.get('/advances');
+  getAdvances: async (params?: { companyId?: string; officeId?: string; month?: string }) => {
+    const response = await api.get('/advances', { params });
     return response.data?.success ? (response.data.data as AdvanceSalary[]) : (response.data as AdvanceSalary[]);
   },
 

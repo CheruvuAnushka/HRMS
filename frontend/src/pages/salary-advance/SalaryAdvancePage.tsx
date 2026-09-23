@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { 
   Banknote, Plus, CheckCircle, 
   Clock, User, Trash2 
 } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
+import { useFilterStore } from '../../stores/filterStore';
+import api from '../../services/api';
 import { advanceService } from '../../services/advance.service';
 import type { AdvanceSalary } from '../../services/advance.service';
 
@@ -13,19 +15,39 @@ type TabType = 'my' | 'team' | 'all';
 export default function SalaryAdvancePage() {
   const { user } = useAuthStore();
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState<TabType>('my');
+  const { companyId: globalCompany, officeId: globalOffice, customMonth: globalMonth, setGlobalFilters } = useFilterStore();
   
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
   const [reviewModalData, setReviewModalData] = useState<AdvanceSalary | null>(null);
 
+  const [companyId, setCompanyId] = useState(globalCompany);
+  const [officeId, setOfficeId] = useState(globalOffice);
+  const [month, setMonth] = useState(globalMonth);
+  const [companies, setCompanies] = useState<any[]>([]);
+  const [offices, setOffices] = useState<any[]>([]);
+
+  useEffect(() => {
+    api.get('/org/companies').then(res => setCompanies(res.data.data || [])).catch(() => {});
+    api.get('/org/offices').then(res => setOffices(res.data.data || [])).catch(() => {});
+  }, []);
+
   const { data: advances = [], isLoading } = useQuery({
-    queryKey: ['advances'],
-    queryFn: advanceService.getAdvances
+    queryKey: ['advances', companyId, officeId, month],
+    queryFn: () => advanceService.getAdvances({
+      companyId: companyId || undefined,
+      officeId: officeId || undefined,
+      month: month || undefined,
+    })
   });
 
   const roles = user?.roles || [];
-  const isManager = roles.some((r: any) => r.name === 'Manager' || r.isSuperHR || r.name === 'Super Admin' || r.name === 'SuperAdmin');
-  const isHR = roles.some((r: any) => r.isSuperHR || r.name === 'Super Admin' || r.name === 'SuperAdmin');
+  const isSuperAdmin = roles.some((r: any) => r.name === 'Super Admin' || r.name === 'SuperAdmin');
+  const isHR = isSuperAdmin || roles.some((r: any) => r.isSuperHR || r.name === 'HR Manager');
+  const isManager = roles.some((r: any) => r.name === 'Manager');
+
+  // Super Admin / Super HR land on 'all' by default, Manager on 'team', Employee on 'my'
+  const defaultTab: TabType = (isSuperAdmin || isHR) ? 'all' : isManager ? 'team' : 'my';
+  const [activeTab, setActiveTab] = useState<TabType>(defaultTab);
 
   // Filters
   const myAdvances = advances.filter((a: AdvanceSalary) => a.employeeId === user?.employeeId);
@@ -104,30 +126,37 @@ export default function SalaryAdvancePage() {
             Request and track your salary advances.
           </p>
         </div>
-        <button 
-          onClick={() => setIsRequestModalOpen(true)}
-          className="inline-flex items-center px-4 py-2 bg-blue-600 border border-transparent rounded-md shadow-sm text-sm font-medium text-white hover:bg-blue-700 focus:outline-none"
-        >
-          <Plus className="w-4 h-4 mr-2" />
-          Request Advance
-        </button>
+        {!isSuperAdmin && (
+          <button
+            onClick={() => setIsRequestModalOpen(true)}
+            className="inline-flex items-center px-4 py-2 bg-blue-600 border border-transparent rounded-md shadow-sm text-sm font-medium text-white hover:bg-blue-700 focus:outline-none"
+          >
+            <Plus className="w-4 h-4 mr-2" />
+            Request Advance
+          </button>
+        )}
       </div>
 
-      {/* Tabs */}
-      <div className="mb-6 border-b border-gray-200">
-        <nav className="-mb-px flex space-x-8">
-          <button
-            onClick={() => setActiveTab('my')}
-            className={`${
-              activeTab === 'my'
-                ? 'border-blue-500 text-blue-600'
-                : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-            } whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm flex items-center`}
-          >
-            <User className="w-4 h-4 mr-2" />
-            My Requests
-          </button>
-          {isManager && (
+      {/* Tabs & Filters */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6 border-b border-gray-200">
+        <nav className="-mb-px flex space-x-6">
+          {/* Super Admin / HR: All Advances first */}
+          {(isSuperAdmin || isHR) && (
+            <button
+              onClick={() => setActiveTab('all')}
+              className={`${
+                activeTab === 'all'
+                  ? 'border-blue-500 text-blue-600'
+                  : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+              } whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm flex items-center`}
+            >
+              <Banknote className="w-4 h-4 mr-2" />
+              All Advances
+            </button>
+          )}
+
+          {/* Team Requests: for Manager or HR */}
+          {(isManager || isHR) && (
             <button
               onClick={() => setActiveTab('team')}
               className={`${
@@ -145,20 +174,66 @@ export default function SalaryAdvancePage() {
               )}
             </button>
           )}
-          {isHR && (
+
+          {/* My Requests: ONLY if NOT Super Admin (Super Admin has no personal requests) */}
+          {!isSuperAdmin && (
             <button
-              onClick={() => setActiveTab('all')}
+              onClick={() => setActiveTab('my')}
               className={`${
-                activeTab === 'all'
+                activeTab === 'my'
                   ? 'border-blue-500 text-blue-600'
                   : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
               } whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm flex items-center`}
             >
-              <Banknote className="w-4 h-4 mr-2" />
-              All Advances
+              <User className="w-4 h-4 mr-2" />
+              My Requests
             </button>
           )}
         </nav>
+
+        {/* Filters: Month, Company, Office */}
+        <div className="flex flex-wrap items-center gap-2 pb-2 md:pb-0">
+          <input
+            type="month"
+            value={month}
+            onChange={(e) => {
+              setMonth(e.target.value);
+              setGlobalFilters({ customMonth: e.target.value });
+            }}
+            className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+          />
+
+          {(isHR || isSuperAdmin) && companies.length > 0 && (
+            <select
+              value={companyId}
+              onChange={(e) => {
+                setCompanyId(e.target.value);
+                setOfficeId('');
+                setGlobalFilters({ companyId: e.target.value, officeId: '' });
+              }}
+              className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+            >
+              <option value="">All Companies</option>
+              {companies.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          )}
+
+          {(isHR || isSuperAdmin) && offices.filter((o: any) => !companyId || o.companyId === companyId).length > 0 && (
+            <select
+              value={officeId}
+              onChange={(e) => {
+                setOfficeId(e.target.value);
+                setGlobalFilters({ officeId: e.target.value });
+              }}
+              className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+            >
+              <option value="">All Offices</option>
+              {offices.filter((o: any) => !companyId || o.companyId === companyId).map((o: any) => (
+                <option key={o.id} value={o.id}>{o.name}</option>
+              ))}
+            </select>
+          )}
+        </div>
       </div>
 
       {/* List */}

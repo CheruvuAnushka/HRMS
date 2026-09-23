@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
+import { useFilterStore } from '../../stores/filterStore';
 import { exportToCSV } from '../../utils/export';
 import { Wallet, FileText, Users, Plus, CheckCircle, XCircle, AlertCircle, Paperclip, X, Download } from 'lucide-react';
 
@@ -9,20 +10,50 @@ type Tab = 'my-claims' | 'team-claims';
 
 export default function ExpensePage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = (searchParams.get('tab') as Tab) || 'my-claims';
+
+  const { user } = useAuthStore();
+  const roles = user?.roles || [];
+  const isSuperAdmin = roles.some((r: any) => {
+    const name = (r.name || '').toUpperCase();
+    return name === 'SUPER ADMIN' || name === 'SUPERADMIN';
+  });
+  const isHR = isSuperAdmin || roles.some((r: any) => {
+    const name = (r.name || '').toUpperCase();
+    return r.isSuperHR || name.includes('HR') || name.includes('ADMIN');
+  });
+  const isManager = roles.some((r: any) => {
+    const name = (r.name || '').toUpperCase();
+    return name === 'MANAGER';
+  });
+  const [showApply, setShowApply] = useState(false);
+
+  // Tab ordering rules:
+  //   Super Admin            → All Claims ONLY (no personal claims)
+  //   Super HR / HR          → All Claims FIRST, personal tabs LAST
+  //   Manager only           → Team Claims FIRST, personal tabs LAST
+  //   Regular employee       → personal tabs only
+  let tabs: { key: Tab; label: string; icon: any }[];
+  if (isSuperAdmin) {
+    tabs = [
+      { key: 'team-claims', label: 'All Claims', icon: Users },
+    ];
+  } else if (isHR || isManager) {
+    tabs = [
+      { key: 'team-claims', label: isHR ? 'All Claims' : 'Team Claims', icon: Users },
+      { key: 'my-claims', label: 'My Claims', icon: FileText },
+    ];
+  } else {
+    tabs = [
+      { key: 'my-claims', label: 'My Claims', icon: FileText },
+    ];
+  }
+
+  const requestedTab = searchParams.get('tab') as Tab;
+  const tab = (tabs.some(t => t.key === requestedTab) ? requestedTab : tabs[0].key);
   
   const setTab = (newTab: Tab) => {
     setSearchParams({ tab: newTab });
   };
-
-  const { user } = useAuthStore();
-  const isHR = user?.roles?.some(r => r.isSuperHR || r.name === 'HR Manager');
-  const [showApply, setShowApply] = useState(false);
-
-  const tabs = [
-    { key: 'my-claims' as const, label: 'My Claims', icon: FileText },
-    { key: 'team-claims' as const, label: isHR ? 'All Claims' : 'Team Claims', icon: Users },
-  ];
 
   return (
     <div className="space-y-6">
@@ -31,7 +62,7 @@ export default function ExpensePage() {
           <h1 className="text-2xl font-bold text-text-primary">Expense Claims</h1>
           <p className="text-sm text-text-muted mt-1">Manage and track your expense reimbursements</p>
         </div>
-        {tab === 'my-claims' && (
+        {!isSuperAdmin && tab === 'my-claims' && (
           <button onClick={() => setShowApply(true)}
             className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-500 text-sm font-medium">
             <Plus size={16} /> New Claim
@@ -128,6 +159,7 @@ function MyClaimsTab() {
 
 function TeamClaimsTab({ isHR }: { isHR: boolean }) {
   const [searchParams] = useSearchParams();
+  const { companyId: globalCompany, officeId: globalOffice, customMonth: globalMonth, setGlobalFilters } = useFilterStore();
   const [apps, setApps] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [companies, setCompanies] = useState<any[]>([]);
@@ -138,37 +170,36 @@ function TeamClaimsTab({ isHR }: { isHR: boolean }) {
   if (initialStatus === 'PENDING') defaultFilter = 'SUBMITTED';
   else if (initialStatus === 'APPROVED') defaultFilter = 'HR_APPROVED';
   else if (initialStatus === 'REJECTED') defaultFilter = 'REJECTED';
-  else if (initialStatus) defaultFilter = initialStatus; // fallback
+  else if (initialStatus) defaultFilter = initialStatus;
 
   const [filter, setFilter] = useState(defaultFilter);
-  const [selectedCompanyId, setSelectedCompanyId] = useState<string>(searchParams.get('companyId') || '');
-  const [selectedOfficeId, setSelectedOfficeId] = useState<string>(searchParams.get('officeId') || '');
-  const [month, setMonth] = useState<string>(searchParams.get('month') || '');
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string>(searchParams.get('companyId') || globalCompany);
+  const [selectedOfficeId, setSelectedOfficeId] = useState<string>(searchParams.get('officeId') || globalOffice);
+  const [month, setMonth] = useState<string>(searchParams.get('month') || globalMonth);
   const [employees, setEmployees] = useState<any[]>([]);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>('');
   const navigate = useNavigate();
 
   useEffect(() => {
+    if (globalCompany !== undefined) setSelectedCompanyId(globalCompany);
+  }, [globalCompany]);
+
+  useEffect(() => {
+    if (globalOffice !== undefined) setSelectedOfficeId(globalOffice);
+  }, [globalOffice]);
+
+  useEffect(() => {
+    if (globalMonth !== undefined) setMonth(globalMonth);
+  }, [globalMonth]);
+
+  useEffect(() => {
     if (isHR) {
       api.get('/employees?pageSize=1000').then(res => setEmployees(res.data.data || []));
     }
-  }, [isHR]);
-
-  useEffect(() => {
+    // Fetch companies and all offices upfront
     api.get('/org/companies').then(res => setCompanies(res.data.data || [])).catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    if (selectedCompanyId) {
-      api.get('/org/offices').then(res => {
-        const allOffices = res.data.data || [];
-        setOffices(allOffices.filter((o: any) => o.companyId === selectedCompanyId));
-      }).catch(() => {});
-    } else {
-      setOffices([]);
-      setSelectedOfficeId('');
-    }
-  }, [selectedCompanyId]);
+    api.get('/org/offices').then(res => setOffices(res.data.data || [])).catch(() => {});
+  }, [isHR]);
 
   const fetchApps = () => {
     setLoading(true);
@@ -178,7 +209,8 @@ function TeamClaimsTab({ isHR }: { isHR: boolean }) {
     if (selectedOfficeId) params.officeId = selectedOfficeId;
     if (month) params.month = month;
     if (selectedEmployeeId) params.employeeId = selectedEmployeeId;
-    api.get('/travel-expense/expense-claims/team', { params })
+    if (isHR) params.includeSelf = 'true';
+    api.get(isHR ? '/travel-expense/expense-claims/all' : '/travel-expense/expense-claims/team', { params })
       .then(res => setApps(res.data.data || []))
       .catch(() => {})
       .finally(() => setLoading(false));
@@ -226,7 +258,11 @@ function TeamClaimsTab({ isHR }: { isHR: boolean }) {
           <input
             type="month"
             value={month}
-            onChange={(e) => setMonth(e.target.value)}
+            onChange={(e) => {
+              const val = e.target.value;
+              setMonth(val);
+              setGlobalFilters({ customMonth: val });
+            }}
             className="w-full sm:w-auto px-3 py-2 bg-surface-card border border-border rounded-lg text-sm text-text-primary focus:outline-none focus:border-primary-500 transition-colors"
           />
           {isHR && (
@@ -241,7 +277,12 @@ function TeamClaimsTab({ isHR }: { isHR: boolean }) {
               </select>
               <select
                 value={selectedCompanyId}
-                onChange={(e) => setSelectedCompanyId(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSelectedCompanyId(val);
+                  setSelectedOfficeId('');
+                  setGlobalFilters({ companyId: val, officeId: '' });
+                }}
                 className="w-full sm:w-auto px-3 py-2 bg-surface-card border border-border rounded-lg text-sm text-text-primary focus:outline-none focus:border-primary-500 transition-colors"
               >
                 <option value="">All Companies</option>
@@ -249,12 +290,15 @@ function TeamClaimsTab({ isHR }: { isHR: boolean }) {
               </select>
               <select
                 value={selectedOfficeId}
-                onChange={(e) => setSelectedOfficeId(e.target.value)}
-                disabled={!selectedCompanyId}
-                className="w-full sm:w-auto px-3 py-2 bg-surface-card border border-border rounded-lg text-sm text-text-primary focus:outline-none focus:border-primary-500 transition-colors disabled:opacity-50"
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSelectedOfficeId(val);
+                  setGlobalFilters({ officeId: val });
+                }}
+                className="w-full sm:w-auto px-3 py-2 bg-surface-card border border-border rounded-lg text-sm text-text-primary focus:outline-none focus:border-primary-500 transition-colors"
               >
                 <option value="">All Offices</option>
-                {offices.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+                {offices.filter((o: any) => !selectedCompanyId || o.companyId === selectedCompanyId).map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
               </select>
             </>
           )}

@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import { useEffect, useState } from 'react';
 import { useAuthStore } from '../stores/authStore';
+import { useFilterStore } from '../stores/filterStore';
 import api from '../services/api';
 import { CalendarDays, TrendingUp, Download, Wallet, CreditCard, UserCheck, MapPin, Briefcase } from 'lucide-react';
 import CheckInWidget from '../components/attendance/CheckInWidget';
@@ -43,18 +44,19 @@ interface DashboardStats {
 
 export default function DashboardPage() {
   const user = useAuthStore((s) => s.user);
+  const { companyId: globalCompanyId, officeId: globalOfficeId, customMonth: globalMonth, setGlobalFilters } = useFilterStore();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [timeFilter, setTimeFilter] = useState('custom_month');
-  const [customMonth, setCustomMonth] = useState(() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-  });
-  const [companyId, setCompanyId] = useState('');
-  const [officeId, setOfficeId] = useState('');
+  const [customMonth, setCustomMonth] = useState(globalMonth);
+  const [companyId, setCompanyId] = useState(globalCompanyId);
+  const [officeId, setOfficeId] = useState(globalOfficeId);
   const [companies, setCompanies] = useState<any[]>([]);
   const [offices, setOffices] = useState<any[]>([]);
   const [attendanceViewMode, setAttendanceViewMode] = useState<'today' | 'monthly'>('today');
+
+  // Sync local filter changes back to global store
+  useEffect(() => { setGlobalFilters({ companyId, officeId, customMonth }); }, [companyId, officeId, customMonth]);
   
   const isAdminLevel = user?.roles?.some((r: any) => r.isSuperHR || r.name === 'HR Manager' || r.name === 'Admin' || r.name === 'CEO' || r.scope === 'TENANT' || r.scope === 'COMPANY');
 
@@ -227,7 +229,8 @@ export default function DashboardPage() {
       api.get('/org/companies').then(res => {
         const comps = res.data.data || [];
         setCompanies(comps);
-        if (comps.length === 1) {
+        // Only auto-select if global store doesn't already have a company set
+        if (comps.length === 1 && !globalCompanyId) {
           setCompanyId(comps[0].id);
         }
       }).catch(() => {});
@@ -235,7 +238,7 @@ export default function DashboardPage() {
       api.get('/org/offices').then(res => {
         const offs = res.data.data || [];
         setOffices(offs);
-        if (offs.length === 1) {
+        if (offs.length === 1 && !globalOfficeId) {
           setOfficeId(offs[0].id);
         }
       }).catch(() => {});

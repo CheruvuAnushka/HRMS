@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
 import SearchableEmployeeSelect from '../../components/common/SearchableEmployeeSelect';
 import { useAuthStore } from '../../stores/authStore';
+import { useFilterStore } from '../../stores/filterStore';
 import { exportToCSV } from '../../utils/export';
 import { Calendar, Clock, FileText, Users, Plus, CheckCircle, XCircle, AlertCircle, Download, X } from 'lucide-react';
 import ManualAttendanceModal from './ManualAttendanceModal';
@@ -11,28 +12,52 @@ type Tab = 'my-records' | 'all-records' | 'my-requests' | 'team-requests' | 'raw
 
 export default function AttendancePage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = (searchParams.get('tab') as Tab) || 'my-records';
+  const { user } = useAuthStore();
+  const isSuperAdmin = user?.roles?.some(r => r.name === 'Super Admin' || r.name === 'SuperAdmin');
+  const isHR = user?.roles?.some(r => r.isSuperHR || r.name === 'HR Manager');
+  const isManager = user?.roles?.some(r => r.name === 'Manager');
+
+  // Tab ordering rules:
+  //   Super Admin            → company-wide tabs ONLY (no personal attendance/requests)
+  //   Super HR / HR          → company-wide tabs FIRST, personal tabs LAST
+  //   Manager only           → team tabs FIRST, personal tabs LAST
+  //   Regular employee       → personal tabs only
+  let tabs: { key: Tab; label: string; icon: any }[];
+  if (isSuperAdmin) {
+    tabs = [
+      { key: 'all-records', label: 'Company Attendance', icon: Users },
+      { key: 'team-requests', label: 'All Requests', icon: FileText },
+      { key: 'raw-logs', label: 'Raw Punches', icon: Clock },
+    ];
+  } else if (isHR) {
+    tabs = [
+      { key: 'all-records', label: 'Company Attendance', icon: Users },
+      { key: 'team-requests', label: 'All Requests', icon: FileText },
+      { key: 'raw-logs', label: 'Raw Punches', icon: Clock },
+      { key: 'my-records', label: 'My Attendance', icon: Calendar },
+      { key: 'my-requests', label: 'My Requests', icon: FileText },
+    ];
+  } else if (isManager) {
+    tabs = [
+      { key: 'all-records', label: 'Team Attendance', icon: Users },
+      { key: 'team-requests', label: 'Team Requests', icon: Users },
+      { key: 'my-records', label: 'My Attendance', icon: Calendar },
+      { key: 'my-requests', label: 'My Requests', icon: FileText },
+    ];
+  } else {
+    tabs = [
+      { key: 'my-records', label: 'My Attendance', icon: Calendar },
+      { key: 'my-requests', label: 'My Requests', icon: FileText },
+      { key: 'raw-logs', label: 'Raw Punches', icon: Clock },
+    ];
+  }
+
+  const requestedTab = searchParams.get('tab') as Tab;
+  const tab = (tabs.some(t => t.key === requestedTab) ? requestedTab : tabs[0].key);
   
   const setTab = (newTab: Tab) => {
     setSearchParams({ tab: newTab });
   };
-
-  const { user } = useAuthStore();
-  const isHR = user?.roles?.some(r => r.isSuperHR || r.name === 'HR Manager');
-  const isSuperAdmin = user?.roles?.some(r => r.name === 'Super Admin' || r.name === 'SuperAdmin');
-
-  const tabs = [
-    { key: 'my-records' as const, label: 'My Attendance', icon: Calendar },
-    { key: 'my-requests' as const, label: 'My Requests', icon: FileText },
-    { key: 'team-requests' as const, label: isHR ? 'All Requests' : 'Team Requests', icon: Users },
-    { key: 'raw-logs' as const, label: 'Raw Punches', icon: Clock },
-  ];
-
-  if (isHR) {
-    tabs.splice(1, 0, { key: 'all-records' as any, label: 'Company Attendance', icon: Users });
-  } else {
-    tabs.splice(1, 0, { key: 'all-records' as any, label: 'Team Attendance', icon: Users });
-  }
 
   return (
     <div className="space-y-6">
@@ -677,19 +702,28 @@ function MyRequestsTab() {
 // ─── TEAM REQUESTS & ROSTER TAB ──────────────────────
 
 function TeamRequestsTab({ isHR }: { isHR: boolean }) {
+  const { customMonth: globalMonth, companyId: globalCompany, officeId: globalOffice, setGlobalFilters } = useFilterStore();
   const [requests, setRequests] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('');
-  const [month, setMonth] = useState(() => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  });
+  const [month, setMonth] = useState(globalMonth);
+  const [companyId, setCompanyId] = useState(globalCompany);
+  const [officeId, setOfficeId] = useState(globalOffice);
+  const [companies, setCompanies] = useState<any[]>([]);
+  const [offices, setOffices] = useState<any[]>([]);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    api.get('/org/companies').then(res => setCompanies(res.data.data || [])).catch(() => {});
+    api.get('/org/offices').then(res => setOffices(res.data.data || [])).catch(() => {});
+  }, []);
 
   const fetchRequests = () => {
     setLoading(true);
     const params: any = {};
     if (filter) params.status = filter;
+    if (companyId) params.companyId = companyId;
+    if (officeId) params.officeId = officeId;
     if (month) {
       const [year, m] = month.split('-').map(Number);
       params.startDate = new Date(year, m - 1, 1).toISOString().split('T')[0];
@@ -702,7 +736,7 @@ function TeamRequestsTab({ isHR }: { isHR: boolean }) {
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => { fetchRequests(); }, [filter, month]);
+  useEffect(() => { fetchRequests(); }, [filter, month, companyId, officeId]);
 
   const handleAction = async (id: string, status: string) => {
     try {
@@ -717,14 +751,48 @@ function TeamRequestsTab({ isHR }: { isHR: boolean }) {
     <div className="space-y-6">
       
       <div className="bg-surface-card border border-border rounded-xl p-4 md:p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between mb-4">
+        <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between mb-4">
           <h3 className="text-lg font-bold text-text-primary">Pending Requests</h3>
-          <input 
-            type="month" 
-            value={month} 
-            onChange={e => setMonth(e.target.value)}
-            className="px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none w-full sm:w-auto" 
-          />
+          <div className="flex flex-wrap gap-2 w-full sm:w-auto">
+            <input 
+              type="month" 
+              value={month} 
+              onChange={e => {
+                setMonth(e.target.value);
+                setGlobalFilters({ customMonth: e.target.value });
+              }}
+              className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" 
+            />
+            {companies.length > 0 && (
+              <select
+                value={companyId}
+                onChange={e => {
+                  setCompanyId(e.target.value);
+                  setOfficeId('');
+                  setGlobalFilters({ companyId: e.target.value, officeId: '' });
+                }}
+                className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              >
+                <option value="">All Companies</option>
+                {companies.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            )}
+            {offices.filter((o: any) => !companyId || o.companyId === companyId).length > 0 && (
+              <select
+                value={officeId}
+                onChange={e => {
+                  setOfficeId(e.target.value);
+                  setGlobalFilters({ officeId: e.target.value });
+                }}
+                className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              >
+                <option value="">All Offices</option>
+                {offices.filter((o: any) => !companyId || o.companyId === companyId).map((o: any) => (
+                  <option key={o.id} value={o.id}>{o.name}</option>
+                ))}
+              </select>
+            )}
+          </div>
         </div>
         
         {/* Filter */}
@@ -926,8 +994,13 @@ function AddRequestModal({ onClose, onSuccess }: { onClose: () => void; onSucces
 // ─── ALL RECORDS TAB (HR ONLY) ────────────────
 function AllRecordsTab() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const { companyId: globalCompany, officeId: globalOffice, customMonth: globalMonth, setGlobalFilters } = useFilterStore();
   const [records, setRecords] = useState<any[]>([]);
   const [employees, setEmployees] = useState<any[]>([]);
+  const [companies, setCompanies] = useState<any[]>([]);
+  const [offices, setOffices] = useState<any[]>([]);
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string>(searchParams.get('companyId') || globalCompany);
+  const [selectedOfficeId, setSelectedOfficeId] = useState<string>(searchParams.get('officeId') || globalOffice);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<'list' | 'week' | 'month'>('list');
@@ -944,10 +1017,15 @@ function AllRecordsTab() {
       const d = new Date(startParam);
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
     }
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    return globalMonth || `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
   });
   const navigate = useNavigate();
+
+  // Load company/office lists
+  useEffect(() => {
+    api.get('/org/companies').then(res => setCompanies(res.data.data || [])).catch(() => {});
+    api.get('/org/offices').then(res => setOffices(res.data.data || [])).catch(() => {});
+  }, []);
 
   useEffect(() => {
     const params = new URLSearchParams(searchParams.toString());
@@ -997,12 +1075,14 @@ function AllRecordsTab() {
     
     const params: any = { startDate, endDate, pageSize: 2000 };
     if (selectedEmployeeId) params.employeeId = selectedEmployeeId;
+    if (selectedCompanyId) params.companyId = selectedCompanyId;
+    if (selectedOfficeId) params.officeId = selectedOfficeId;
 
     api.get('/attendance', { params })
       .then(res => setRecords(res.data.data || []))
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, [month, selectedEmployeeId]);
+  }, [month, selectedEmployeeId, selectedCompanyId, selectedOfficeId]);
 
   const filteredRecords = (() => {
     let baseRecords = records.filter(r => {
@@ -1089,12 +1169,47 @@ function AllRecordsTab() {
               if (view === 'list') {
                 setDateFilter(e.target.value);
                 const newMonth = e.target.value.substring(0, 7);
-                if (newMonth !== month) setMonth(newMonth);
+                if (newMonth !== month) {
+                  setMonth(newMonth);
+                  setGlobalFilters({ customMonth: newMonth });
+                }
               } else {
                 setMonth(e.target.value);
+                setGlobalFilters({ customMonth: e.target.value });
               }
             }}
             className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+
+          {companies.length > 0 && (
+            <select
+              value={selectedCompanyId}
+              onChange={e => {
+                setSelectedCompanyId(e.target.value);
+                setSelectedOfficeId('');
+                setGlobalFilters({ companyId: e.target.value, officeId: '' });
+              }}
+              className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+            >
+              <option value="">All Companies</option>
+              {companies.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          )}
+
+          {offices.filter((o: any) => !selectedCompanyId || o.companyId === selectedCompanyId).length > 0 && (
+            <select
+              value={selectedOfficeId}
+              onChange={e => {
+                setSelectedOfficeId(e.target.value);
+                setGlobalFilters({ officeId: e.target.value });
+              }}
+              className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+            >
+              <option value="">All Offices</option>
+              {offices.filter((o: any) => !selectedCompanyId || o.companyId === selectedCompanyId).map((o: any) => (
+                <option key={o.id} value={o.id}>{o.name}</option>
+              ))}
+            </select>
+          )}
           
           <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
             <option value="ALL">All Status</option>

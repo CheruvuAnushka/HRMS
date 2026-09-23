@@ -123,19 +123,24 @@ router.get('/travel-requests/team', async (req, res) => {
     where: { userId: req.user!.userId },
     include: { role: true },
   });
-  const isHR = userRoles.some(ur => ur.role.isSuperHR || ur.role.name === 'HR Manager');
+  const isHR = userRoles.some(ur => {
+    const n = (ur.role.name || '').toUpperCase();
+    return ur.role.isSuperHR || n.includes('HR') || n.includes('ADMIN');
+  });
 
   const where: any = { tenantId: req.user!.tenantId };
   if (employee) {
     if (!isHR) {
       where.employee = { reportingManagerId: employee.id, id: { not: employee.id } };
     } else {
-      where.employee = { id: { not: employee.id } };
+      if (!req.query.includeSelf && req.query.teamOnly === 'true') {
+        where.employee = { id: { not: employee.id } };
+      }
     }
   }
   if (req.query.companyId) {
     where.employee = where.employee || {};
-    where.employee.companyId = req.query.companyId;
+    where.employee.primaryCompanyId = req.query.companyId;
   }
   if (req.query.officeId) {
     where.employee = where.employee || {};
@@ -143,8 +148,8 @@ router.get('/travel-requests/team', async (req, res) => {
   }
   if (req.query.month) {
     const [year, month] = (req.query.month as string).split('-');
-    const startDate = new Date(Number(year), Number(month) - 1, 1);
-    const endDate = new Date(Number(year), Number(month), 0);
+    const startDate = new Date(Date.UTC(Number(year), Number(month) - 1, 1, 0, 0, 0, 0));
+    const endDate = new Date(Date.UTC(Number(year), Number(month), 0, 23, 59, 59, 999));
     where.travelStartDate = { lte: endDate };
     where.travelEndDate = { gte: startDate };
   }
@@ -360,21 +365,24 @@ router.get(['/expense-claims/team', '/expense-claims/all', '/claims', '/claims/a
   if (req.query.employeeId) where.employeeId = req.query.employeeId;
   if (req.query.status) where.workflowStatus = req.query.status;
 
-  const perms = (req as any).permissions;
+  const perms = (req as any).permissions || {};
+  const isSuperHR = perms.isSuperHR || perms.tenantScoped || (perms.roles || []).some((r: any) => {
+    const n = (r.roleName || r.name || '').toUpperCase();
+    return n.includes('ADMIN') || n.includes('HR');
+  });
   const currentUserEmployee = await prisma.employee.findUnique({
     where: { userId: req.user!.userId },
     select: { id: true }
   });
 
-  if (!perms.isSuperHR && !perms.tenantScoped) {
+  if (!isSuperHR) {
     if (currentUserEmployee) {
        where.employee = { reportingManagerId: currentUserEmployee.id, id: { not: currentUserEmployee.id } };
     } else {
        where.employeeId = 'NO_ACCESS';
     }
   } else if (currentUserEmployee) {
-    // If not specifically requesting all or team, exclude self, but for export/admin allow all
-    if (!req.query.includeSelf && req.path === '/expense-claims/team') {
+    if (!req.query.includeSelf && req.query.teamOnly === 'true') {
       where.employee = { id: { not: currentUserEmployee.id } };
     }
   }
@@ -394,8 +402,8 @@ router.get(['/expense-claims/team', '/expense-claims/all', '/claims', '/claims/a
     };
   } else if (req.query.month) {
     const [year, month] = (req.query.month as string).split('-');
-    const startDate = new Date(Number(year), Number(month) - 1, 1);
-    const endDate = new Date(Number(year), Number(month), 0, 23, 59, 59, 999);
+    const startDate = new Date(Date.UTC(Number(year), Number(month) - 1, 1, 0, 0, 0, 0));
+    const endDate = new Date(Date.UTC(Number(year), Number(month), 0, 23, 59, 59, 999));
     where.createdAt = { gte: startDate, lte: endDate };
   }
 

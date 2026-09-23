@@ -21,14 +21,26 @@ async function getEmployeeId(userId: string) {
  */
 router.get('/', async (req, res) => {
   try {
-    const employeeId = await getEmployeeId(req.user!.userId);
+    const emp = await prisma.employee.findFirst({ where: { userId: req.user!.userId } });
+    const employeeId = emp?.id || '';
     const perms = (req as any).permissions;
-    const isHR = perms.isSuperHR;
+    const userRoles = await prisma.userRole.findMany({
+      where: { userId: req.user!.userId },
+      include: { role: true },
+    });
+    const isSuperAdmin = userRoles.some(ur => ur.role.name.toLowerCase().includes('admin'));
+    const isHR = isSuperAdmin || perms?.isSuperHR || userRoles.some(ur => ur.role.isSuperHR || ur.role.name.toLowerCase().includes('hr'));
+    const roleName = isSuperAdmin ? 'Super Admin' : isHR ? 'HR Manager' : 'Employee';
 
     const advances = await advanceService.getAdvances(
       req.user!.tenantId,
       employeeId,
-      isHR
+      roleName,
+      {
+        companyId: req.query.companyId as string,
+        officeId: req.query.officeId as string,
+        month: req.query.month as string,
+      }
     );
     sendSuccess(res, advances);
   } catch (error: any) {

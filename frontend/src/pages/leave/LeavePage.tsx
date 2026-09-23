@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
+import { useFilterStore } from '../../stores/filterStore';
 import { CalendarDays, FileText, Users, Plus, Clock, CheckCircle, XCircle, AlertCircle, Download } from 'lucide-react';
 import SearchableEmployeeSelect from '../../components/common/SearchableEmployeeSelect';
 import { exportToCSV } from '../../utils/export';
@@ -11,22 +12,42 @@ type Tab = 'balance' | 'my-applications' | 'all-applications';
 
 export default function LeavePage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = (searchParams.get('tab') as Tab) || 'balance';
+  const { user } = useAuthStore();
+  const isHR = user?.roles?.some(r => r.isSuperHR || r.name === 'HR Manager');
+  const isSuperAdmin = user?.roles?.some(r => r.name === 'Super Admin' || r.name === 'SuperAdmin');
+  const isManager = user?.roles?.some(r => r.name === 'Manager');
+  const [showApply, setShowApply] = useState(false);
+  const [editLeave, setEditLeave] = useState<any>(null);
+
+  // Tab ordering rules:
+  //   Super Admin            → All Applications ONLY (no personal leaves)
+  //   Super HR / HR          → All Applications FIRST, personal tabs LAST
+  //   Manager only           → Team Applications FIRST, personal tabs LAST
+  //   Regular employee       → personal tabs only
+  let tabs: { key: Tab; label: string; icon: any }[];
+  if (isSuperAdmin) {
+    tabs = [
+      { key: 'all-applications', label: 'All Applications', icon: Users },
+    ];
+  } else if (isHR || isManager) {
+    tabs = [
+      { key: 'all-applications', label: isHR ? 'All Applications' : 'Team Applications', icon: Users },
+      { key: 'balance', label: 'My Balance', icon: CalendarDays },
+      { key: 'my-applications', label: 'My Applications', icon: FileText },
+    ];
+  } else {
+    tabs = [
+      { key: 'balance', label: 'My Balance', icon: CalendarDays },
+      { key: 'my-applications', label: 'My Applications', icon: FileText },
+    ];
+  }
+
+  const requestedTab = searchParams.get('tab') as Tab;
+  const tab = (tabs.some(t => t.key === requestedTab) ? requestedTab : tabs[0].key);
   
   const setTab = (newTab: Tab) => {
     setSearchParams({ tab: newTab });
   };
-
-  const { user } = useAuthStore();
-  const isHR = user?.roles?.some(r => r.isSuperHR || r.name === 'HR Manager');
-  const [showApply, setShowApply] = useState(false);
-  const [editLeave, setEditLeave] = useState<any>(null);
-
-  const tabs = [
-    { key: 'balance' as const, label: 'My Balance', icon: CalendarDays },
-    { key: 'my-applications' as const, label: 'My Applications', icon: FileText },
-    { key: 'all-applications' as const, label: 'All Applications', icon: Users },
-  ];
 
   return (
     <div className="space-y-6">
@@ -344,15 +365,24 @@ function MyApplicationsTab({ setEditLeave }: { setEditLeave: (app: any) => void 
 
 function TeamApplicationsTab({ isHR, setEditLeave }: { isHR: boolean; setEditLeave: (app: any) => void }) {
   const [searchParams] = useSearchParams();
-  const initialCompany = searchParams.get('companyId') || '';
-  const initialOffice = searchParams.get('officeId') || '';
-  const [companyId, setCompanyId] = useState(initialCompany);
-  const [officeId, setOfficeId] = useState(initialOffice);
+  const { companyId: globalCompany, officeId: globalOffice, customMonth: globalMonth, setGlobalFilters } = useFilterStore();
+  const [companyId, setCompanyId] = useState(searchParams.get('companyId') || globalCompany);
+  const [officeId, setOfficeId] = useState(searchParams.get('officeId') || globalOffice);
+  const [month, setMonth] = useState(globalMonth);
+  const [companies, setCompanies] = useState<any[]>([]);
+  const [offices, setOffices] = useState<any[]>([]);
   const [apps, setApps] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState(searchParams.get('status') || '');
   const navigate = useNavigate();
   const isSuperAdmin = useAuthStore.getState().user?.roles?.some(r => r.name === 'Super Admin' || r.name === 'SuperAdmin');
+
+  useEffect(() => {
+    if (isHR || isSuperAdmin) {
+      api.get('/org/companies').then(res => setCompanies(res.data.data || [])).catch(() => {});
+      api.get('/org/offices').then(res => setOffices(res.data.data || [])).catch(() => {});
+    }
+  }, [isHR, isSuperAdmin]);
 
   const handleDelete = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -371,6 +401,11 @@ function TeamApplicationsTab({ isHR, setEditLeave }: { isHR: boolean; setEditLea
     if (filter && !['PENDING', 'APPROVED'].includes(filter)) params.status = filter;
     if (companyId) params.companyId = companyId;
     if (officeId) params.officeId = officeId;
+    if (month) {
+      const [year, m] = month.split('-').map(Number);
+      params.startDate = new Date(Date.UTC(year, m - 1, 1)).toISOString().split('T')[0];
+      params.endDate = new Date(Date.UTC(year, m, 0)).toISOString().split('T')[0];
+    }
     api.get('/leave/applications/team', { params })
       .then(res => {
         let data = res.data.data || [];
@@ -385,7 +420,7 @@ function TeamApplicationsTab({ isHR, setEditLeave }: { isHR: boolean; setEditLea
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => { fetchApps(); }, [filter, companyId, officeId]);
+  useEffect(() => { fetchApps(); }, [filter, companyId, officeId, month]);
 
   const handleAction = async (id: string, status: string) => {
     try {
@@ -413,7 +448,7 @@ function TeamApplicationsTab({ isHR, setEditLeave }: { isHR: boolean; setEditLea
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {['', 'PENDING', 'APPROVED', 'REJECTED'].map(s => (
             <button key={s} onClick={() => setFilter(s)}
               className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
@@ -422,18 +457,42 @@ function TeamApplicationsTab({ isHR, setEditLeave }: { isHR: boolean; setEditLea
               {s ? s.replace('_', ' ') : 'All'}
             </button>
           ))}
-          {isHR && (
+          <input
+            type="month"
+            value={month}
+            onChange={e => {
+              setMonth(e.target.value);
+              setGlobalFilters({ customMonth: e.target.value });
+            }}
+            className="px-3 py-1.5 bg-surface border border-border rounded-lg text-xs font-medium text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+          />
+          {(isHR || isSuperAdmin) && (
             <>
-              <select value={companyId} onChange={e => setCompanyId(e.target.value)}
-                className="px-3 py-1.5 bg-surface border border-border rounded-lg text-xs font-medium text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
+              <select
+                value={companyId}
+                onChange={e => {
+                  setCompanyId(e.target.value);
+                  setOfficeId('');
+                  setGlobalFilters({ companyId: e.target.value, officeId: '' });
+                }}
+                className="px-3 py-1.5 bg-surface border border-border rounded-lg text-xs font-medium text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              >
                 <option value="">All Companies</option>
-                {companyId && <option value={companyId}>Selected Company</option>}
+                {companies.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
               
-              <select value={officeId} onChange={e => setOfficeId(e.target.value)}
-                className="px-3 py-1.5 bg-surface border border-border rounded-lg text-xs font-medium text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
+              <select
+                value={officeId}
+                onChange={e => {
+                  setOfficeId(e.target.value);
+                  setGlobalFilters({ officeId: e.target.value });
+                }}
+                className="px-3 py-1.5 bg-surface border border-border rounded-lg text-xs font-medium text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              >
                 <option value="">All Offices</option>
-                {officeId && <option value={officeId}>Selected Office</option>}
+                {offices.filter((o: any) => !companyId || o.companyId === companyId).map((o: any) => (
+                  <option key={o.id} value={o.id}>{o.name}</option>
+                ))}
               </select>
             </>
           )}

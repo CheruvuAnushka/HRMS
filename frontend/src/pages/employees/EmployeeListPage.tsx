@@ -6,6 +6,7 @@ import { exportToCSV } from '../../utils/export';
 import OnboardingWizardModal from '../../components/employees/OnboardingWizardModal';
 import { useToast } from '../../contexts/ToastContext';
 import { useAuthStore } from '../../stores/authStore';
+import { useFilterStore } from '../../stores/filterStore';
 
 interface Employee {
   id: string;
@@ -24,8 +25,13 @@ interface Employee {
 export default function EmployeeListPage() {
   const { hasPermission } = useAuthStore();
   const { addToast } = useToast();
+  const { companyId: globalCompany, officeId: globalOffice, setGlobalFilters } = useFilterStore();
   const canCreate = hasPermission('employee:create');
   const [employees, setEmployees] = useState<Employee[]>([]);
+  const [companies, setCompanies] = useState<any[]>([]);
+  const [offices, setOffices] = useState<any[]>([]);
+  const [companyId, setCompanyId] = useState(globalCompany);
+  const [officeId, setOfficeId] = useState(globalOffice);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
@@ -34,17 +40,30 @@ export default function EmployeeListPage() {
   const [refreshKey, setRefreshKey] = useState(0);
   const navigate = useNavigate();
 
+  useEffect(() => {
+    api.get('/org/companies').then(res => setCompanies(res.data.data || [])).catch(() => {});
+    api.get('/org/offices').then(res => setOffices(res.data.data || [])).catch(() => {});
+  }, []);
+
   const fetchEmployees = async () => {
     setLoading(true);
     try {
-      const { data } = await api.get('/employees', { params: { page, pageSize: 20, search: search || undefined } });
+      const { data } = await api.get('/employees', {
+        params: {
+          page,
+          pageSize: 20,
+          search: search || undefined,
+          companyId: companyId || undefined,
+          officeId: officeId || undefined,
+        }
+      });
       setEmployees(data.data);
       setTotal(data.meta.total);
     } catch (err) { console.error(err); }
     setLoading(false);
   };
 
-  useEffect(() => { fetchEmployees(); }, [page, search, refreshKey]);
+  useEffect(() => { fetchEmployees(); }, [page, search, companyId, officeId, refreshKey]);
 
   const statusColors: Record<string, string> = {
     ACTIVE: 'bg-accent-500/20 text-accent-500',
@@ -96,16 +115,51 @@ export default function EmployeeListPage() {
         </div>
       </div>
 
-      {/* Search */}
-      <div className="relative max-w-md">
-        <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" />
-        <input
-          type="text"
-          placeholder="Search employees..."
-          value={search}
-          onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-          className="w-full pl-10 pr-4 py-2.5 bg-surface-card border border-border rounded-lg text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
-        />
+      {/* Search & Filters */}
+      <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
+        <div className="relative flex-1 max-w-md">
+          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" />
+          <input
+            type="text"
+            placeholder="Search employees..."
+            value={search}
+            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+            className="w-full pl-10 pr-4 py-2.5 bg-surface-card border border-border rounded-lg text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
+          />
+        </div>
+
+        {companies.length > 0 && (
+          <select
+            value={companyId}
+            onChange={(e) => {
+              setCompanyId(e.target.value);
+              setOfficeId('');
+              setPage(1);
+              setGlobalFilters({ companyId: e.target.value, officeId: '' });
+            }}
+            className="px-3 py-2.5 bg-surface-card border border-border rounded-lg text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
+          >
+            <option value="">All Companies</option>
+            {companies.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        )}
+
+        {offices.filter((o: any) => !companyId || o.companyId === companyId).length > 0 && (
+          <select
+            value={officeId}
+            onChange={(e) => {
+              setOfficeId(e.target.value);
+              setPage(1);
+              setGlobalFilters({ officeId: e.target.value });
+            }}
+            className="px-3 py-2.5 bg-surface-card border border-border rounded-lg text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
+          >
+            <option value="">All Offices</option>
+            {offices.filter((o: any) => !companyId || o.companyId === companyId).map((o: any) => (
+              <option key={o.id} value={o.id}>{o.name}</option>
+            ))}
+          </select>
+        )}
       </div>
 
       {/* Table */}

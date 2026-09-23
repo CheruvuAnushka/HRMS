@@ -600,10 +600,11 @@ router.get('/applications/team', async (req, res) => {
     where: { userId: req.user!.userId },
     include: { role: true },
   });
-  const isHR = userRoles.some(ur => ur.role.isSuperHR || ur.role.name.toLowerCase().includes('hr'));
+  const isSuperAdmin = userRoles.some(ur => ur.role.name.toLowerCase().includes('admin'));
+  const isHR = isSuperAdmin || userRoles.some(ur => ur.role.isSuperHR || ur.role.name.toLowerCase().includes('hr'));
 
   const where: any = { tenantId: req.user!.tenantId };
-  if (employee) {
+  if (employee && !isSuperAdmin) {
     if (!isHR) {
       where.employee = { reportingManagerId: employee.id, id: { not: employee.id } };
     } else {
@@ -612,16 +613,20 @@ router.get('/applications/team', async (req, res) => {
   }
   if (req.query.status) where.workflowStatus = req.query.status;
 
+  if (req.query.startDate && req.query.endDate) {
+    where.startDate = { lte: new Date(req.query.endDate as string) };
+    where.endDate = { gte: new Date(req.query.startDate as string) };
+  }
+
   if (req.query.companyId || req.query.officeId) {
-    if (!where.employee) where.employee = {};
-    if (where.employee.id && where.employee.id.not) {
-      // already has { not: employee.id } and maybe reportingManagerId
-    }
-    
+    where.employee = where.employee || {};
     if (req.query.officeId) {
-      where.employee.officeId = req.query.officeId;
+      where.employee.officeId = req.query.officeId as string;
     } else if (req.query.companyId) {
-      where.employee.office = { companyId: req.query.companyId };
+      where.employee.OR = [
+        { primaryCompanyId: req.query.companyId as string },
+        { office: { companyId: req.query.companyId as string } }
+      ];
     }
   }
 

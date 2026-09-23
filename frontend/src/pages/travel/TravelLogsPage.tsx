@@ -2,42 +2,57 @@ import { useState, useEffect } from 'react';
 import { Plus, Check, X, MapPin, Navigation, Download } from 'lucide-react';
 import api from "../../services/api";
 import { useAuthStore } from '../../stores/authStore';
+import { useFilterStore } from '../../stores/filterStore';
 import { exportToCSV } from '../../utils/export';
 
 type TabType = 'my' | 'team' | 'all';
 
 export default function TravelLogsPage() {
   const { user } = useAuthStore();
+  const { companyId: globalCompany, officeId: globalOffice, customMonth: globalMonth, setGlobalFilters } = useFilterStore();
   const [logs, setLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
-  const [activeTab, setActiveTab] = useState<TabType>('my');
-
-  const [filterMonth, setFilterMonth] = useState('');
-  const [filterEmployeeId, setFilterEmployeeId] = useState('');
-  const [filterStatus, setFilterStatus] = useState('');
-  const [employees, setEmployees] = useState<any[]>([]);
 
   const roles = user?.roles || [];
-  const isManager = roles.some((r: any) => {
+  const isSuperAdmin = roles.some((r: any) => {
     const name = (r.name || '').toUpperCase();
-    return name === 'MANAGER' || r.isSuperHR || name === 'SUPER ADMIN' || name === 'SUPERADMIN';
+    return name === 'SUPER ADMIN' || name === 'SUPERADMIN';
   });
-  const isHR = roles.some((r: any) => {
+  const isHR = isSuperAdmin || roles.some((r: any) => {
     const name = (r.name || '').toUpperCase();
     return r.isSuperHR || name.includes('HR') || name.includes('ADMIN');
   });
+  const isManager = roles.some((r: any) => {
+    const name = (r.name || '').toUpperCase();
+    return name === 'MANAGER';
+  });
+
+  // Tab ordering: Super Admin/HR → 'All Logs' first, personal tab last
+  const defaultTab: TabType = (isSuperAdmin || isHR) ? 'all' : isManager ? 'team' : 'my';
+  const [activeTab, setActiveTab] = useState<TabType>(defaultTab);
+
+  const [filterMonth, setFilterMonth] = useState(globalMonth);
+  const [companyId, setCompanyId] = useState(globalCompany);
+  const [officeId, setOfficeId] = useState(globalOffice);
+  const [filterEmployeeId, setFilterEmployeeId] = useState('');
+  const [filterStatus, setFilterStatus] = useState('');
+  const [employees, setEmployees] = useState<any[]>([]);
+  const [companies, setCompanies] = useState<any[]>([]);
+  const [offices, setOffices] = useState<any[]>([]);
 
   useEffect(() => {
-    if (isManager || isHR) {
+    if (isManager || isHR || isSuperAdmin) {
       api.get('/employees?pageSize=100').then(res => setEmployees(res.data.data)).catch(console.error);
+      api.get('/org/companies').then(res => setCompanies(res.data.data || [])).catch(() => {});
+      api.get('/org/offices').then(res => setOffices(res.data.data || [])).catch(() => {});
     }
-  }, [isManager, isHR]);
+  }, [isManager, isHR, isSuperAdmin]);
 
   useEffect(() => {
     fetchLogs(activeTab);
-  }, [activeTab, filterMonth, filterEmployeeId, filterStatus]);
+  }, [activeTab, filterMonth, companyId, officeId, filterEmployeeId, filterStatus]);
 
   const fetchLogs = async (tab: TabType) => {
     setLoading(true);
@@ -49,9 +64,11 @@ export default function TravelLogsPage() {
       const params = new URLSearchParams();
       if (filterMonth) {
         const [y, m] = filterMonth.split('-');
-        params.append('startDate', new Date(Number(y), Number(m) - 1, 1).toISOString().split('T')[0]);
-        params.append('endDate', new Date(Number(y), Number(m), 0).toISOString().split('T')[0]);
+        params.append('startDate', new Date(Date.UTC(Number(y), Number(m) - 1, 1)).toISOString().split('T')[0]);
+        params.append('endDate', new Date(Date.UTC(Number(y), Number(m), 0)).toISOString().split('T')[0]);
       }
+      if (companyId && tab !== 'my') params.append('companyId', companyId);
+      if (officeId && tab !== 'my') params.append('officeId', officeId);
       if (filterEmployeeId && tab !== 'my') params.append('employeeId', filterEmployeeId);
       if (filterStatus) {
         if (filterStatus === 'CHECKED_IN') {
@@ -149,9 +166,11 @@ export default function TravelLogsPage() {
               <span>{exporting ? 'Exporting...' : 'Export Summary'}</span>
             </button>
           )}
-          <button onClick={() => setShowAddModal(true)} className="px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-500 flex items-center gap-2 text-sm font-medium">
-            <Plus size={16} /> Add Travel Log
-          </button>
+          {!isSuperAdmin && (
+            <button onClick={() => setShowAddModal(true)} className="px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-500 flex items-center gap-2 text-sm font-medium">
+              <Plus size={16} /> Add Travel Log
+            </button>
+          )}
         </div>
       </div>
 
@@ -160,9 +179,43 @@ export default function TravelLogsPage() {
            <input 
              type="month" 
              value={filterMonth} 
-             onChange={e => setFilterMonth(e.target.value)} 
+             onChange={e => {
+               setFilterMonth(e.target.value);
+               setGlobalFilters({ customMonth: e.target.value });
+             }} 
              className="px-3 py-2 bg-surface border border-border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 outline-none" 
            />
+
+           {(isHR || isSuperAdmin) && companies.length > 0 && (
+             <select
+               value={companyId}
+               onChange={e => {
+                 setCompanyId(e.target.value);
+                 setOfficeId('');
+                 setGlobalFilters({ companyId: e.target.value, officeId: '' });
+               }}
+               className="px-3 py-2 bg-surface border border-border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 outline-none min-w-[140px]"
+             >
+               <option value="">All Companies</option>
+               {companies.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
+             </select>
+           )}
+
+           {(isHR || isSuperAdmin) && offices.filter((o: any) => !companyId || o.companyId === companyId).length > 0 && (
+             <select
+               value={officeId}
+               onChange={e => {
+                 setOfficeId(e.target.value);
+                 setGlobalFilters({ officeId: e.target.value });
+               }}
+               className="px-3 py-2 bg-surface border border-border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 outline-none min-w-[140px]"
+             >
+               <option value="">All Offices</option>
+               {offices.filter((o: any) => !companyId || o.companyId === companyId).map((o: any) => (
+                 <option key={o.id} value={o.id}>{o.name}</option>
+               ))}
+             </select>
+           )}
            
            {activeTab !== 'my' && (
              <select 
@@ -192,29 +245,62 @@ export default function TravelLogsPage() {
 
         {(isManager || isHR) && (
           <div className="flex bg-surface-light rounded-lg p-1 border border-border w-full lg:w-auto">
-            <button 
-              onClick={() => { setActiveTab('my'); setFilterEmployeeId(''); }}
-              className={`flex-1 lg:flex-none px-4 py-1.5 text-sm font-medium rounded-md transition-colors ${activeTab === 'my' ? 'bg-white text-primary-600 shadow-sm' : 'text-text-secondary hover:text-text-primary'}`}
-            >
-              My Logs
-            </button>
-            
-            {isManager && (
-              <button 
-                onClick={() => setActiveTab('team')}
-                className={`flex-1 lg:flex-none px-4 py-1.5 text-sm font-medium rounded-md transition-colors ${activeTab === 'team' ? 'bg-white text-primary-600 shadow-sm' : 'text-text-secondary hover:text-text-primary'}`}
-              >
-                Team Logs
-              </button>
-            )}
-
-            {isHR && (
-              <button 
-                onClick={() => setActiveTab('all')}
-                className={`flex-1 lg:flex-none px-4 py-1.5 text-sm font-medium rounded-md transition-colors ${activeTab === 'all' ? 'bg-white text-primary-600 shadow-sm' : 'text-text-secondary hover:text-text-primary'}`}
-              >
-                All Logs
-              </button>
+            {/* Super Admin: All Logs, Team Logs (NO My Logs) */}
+            {isSuperAdmin ? (
+              <>
+                <button
+                  onClick={() => setActiveTab('all')}
+                  className={`flex-1 lg:flex-none px-4 py-1.5 text-sm font-medium rounded-md transition-colors ${activeTab === 'all' ? 'bg-white text-primary-600 shadow-sm' : 'text-text-secondary hover:text-text-primary'}`}
+                >
+                  All Logs
+                </button>
+                {isManager && (
+                  <button
+                    onClick={() => setActiveTab('team')}
+                    className={`flex-1 lg:flex-none px-4 py-1.5 text-sm font-medium rounded-md transition-colors ${activeTab === 'team' ? 'bg-white text-primary-600 shadow-sm' : 'text-text-secondary hover:text-text-primary'}`}
+                  >
+                    Team Logs
+                  </button>
+                )}
+              </>
+            ) : isHR ? (
+              /* HR: All first, then Team, then My */
+              <>
+                <button
+                  onClick={() => setActiveTab('all')}
+                  className={`flex-1 lg:flex-none px-4 py-1.5 text-sm font-medium rounded-md transition-colors ${activeTab === 'all' ? 'bg-white text-primary-600 shadow-sm' : 'text-text-secondary hover:text-text-primary'}`}
+                >
+                  All Logs
+                </button>
+                <button
+                  onClick={() => setActiveTab('team')}
+                  className={`flex-1 lg:flex-none px-4 py-1.5 text-sm font-medium rounded-md transition-colors ${activeTab === 'team' ? 'bg-white text-primary-600 shadow-sm' : 'text-text-secondary hover:text-text-primary'}`}
+                >
+                  Team Logs
+                </button>
+                <button
+                  onClick={() => { setActiveTab('my'); setFilterEmployeeId(''); }}
+                  className={`flex-1 lg:flex-none px-4 py-1.5 text-sm font-medium rounded-md transition-colors ${activeTab === 'my' ? 'bg-white text-primary-600 shadow-sm' : 'text-text-secondary hover:text-text-primary'}`}
+                >
+                  My Logs
+                </button>
+              </>
+            ) : (
+              /* Manager only: Team first, My last */
+              <>
+                <button
+                  onClick={() => setActiveTab('team')}
+                  className={`flex-1 lg:flex-none px-4 py-1.5 text-sm font-medium rounded-md transition-colors ${activeTab === 'team' ? 'bg-white text-primary-600 shadow-sm' : 'text-text-secondary hover:text-text-primary'}`}
+                >
+                  Team Logs
+                </button>
+                <button
+                  onClick={() => { setActiveTab('my'); setFilterEmployeeId(''); }}
+                  className={`flex-1 lg:flex-none px-4 py-1.5 text-sm font-medium rounded-md transition-colors ${activeTab === 'my' ? 'bg-white text-primary-600 shadow-sm' : 'text-text-secondary hover:text-text-primary'}`}
+                >
+                  My Logs
+                </button>
+              </>
             )}
           </div>
         )}
