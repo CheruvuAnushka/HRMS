@@ -14,7 +14,9 @@ export class AdvanceService {
     amount: string,
     emiAmount: string | null,
     reason: string | null,
-    requestedMonth: string | null
+    requestedMonth: string | null,
+    autoApprove: boolean = false,
+    adminUserId?: string
   ) {
     const employee = await prisma.employee.findUnique({
       where: { id: employeeId },
@@ -23,23 +25,41 @@ export class AdvanceService {
     
     if (!employee) throw new Error('Employee not found');
 
-    // Skip RM stage if employee has no reporting manager
-    const initialStatus = employee.reportingManagerId ? 'SUBMITTED' : 'RM_APPROVED';
+    const emi = emiAmount && Number(emiAmount) > 0 ? emiAmount : amount;
+
+    const data: any = {
+      tenantId,
+      employeeId,
+      amount: encrypt(amount),
+      emiAmount: encrypt(emi),
+      reason,
+      requestedMonth,
+      recoveredAmount: encrypt("0")
+    };
+
+    if (autoApprove) {
+      data.workflowStatus = 'COMPLETED';
+      data.hrApprovedAmount = encrypt(amount);
+      data.hrEmiAmount = encrypt(emi);
+      data.hrApprovedAt = new Date();
+      data.hrRemark = reason || 'Directly granted by Administrator';
+      data.hrManagerStatus = 'APPROVED';
+      data.approvedAmount = encrypt(amount);
+      data.finalEmiAmount = encrypt(emi);
+      data.approvedAt = new Date();
+      if (adminUserId) {
+        data.approvedBy = adminUserId;
+      }
+    } else {
+      // Skip RM stage if employee has no reporting manager
+      data.workflowStatus = employee.reportingManagerId ? 'SUBMITTED' : 'RM_APPROVED';
+    }
 
     const advance = await prisma.advanceSalary.create({
-      data: {
-        tenantId,
-        employeeId,
-        amount: encrypt(amount),
-        emiAmount: emiAmount ? encrypt(emiAmount) : null,
-        reason,
-        requestedMonth,
-        workflowStatus: initialStatus,
-        recoveredAmount: encrypt("0")
-      }
+      data
     });
 
-    if (employee.reportingManagerId) {
+    if (!autoApprove && employee.reportingManagerId) {
       await notificationService.send({
         tenantId,
         employeeId: employee.reportingManagerId,

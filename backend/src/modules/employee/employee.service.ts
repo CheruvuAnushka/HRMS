@@ -4,10 +4,11 @@ import { PaginationParams } from '../../utils/pagination';
 import { EmployeeStatus } from '@prisma/client';
 
 const employeeIncludes = {
-  office: { select: { id: true, name: true, company: { select: { id: true, name: true } } } },
+  office: { select: { id: true, name: true, companyId: true, company: { select: { id: true, name: true } } } },
   department: { select: { id: true, name: true } },
   designation: { select: { id: true, name: true } },
   reportingManager: { select: { id: true, firstName: true, lastName: true, employeeCode: true } },
+  employeeCompanies: { select: { companyId: true, isPrimary: true } },
 };
 
 export const employeeService = {

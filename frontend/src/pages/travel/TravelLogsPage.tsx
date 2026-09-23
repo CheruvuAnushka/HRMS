@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Plus, Check, X, MapPin, Navigation, Download } from 'lucide-react';
+import { Plus, Check, X, MapPin, Navigation, Download, Pencil, Trash2 } from 'lucide-react';
 import api from "../../services/api";
 import { useAuthStore } from '../../stores/authStore';
 import { useFilterStore } from '../../stores/filterStore';
@@ -14,6 +14,7 @@ export default function TravelLogsPage() {
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [editingLog, setEditingLog] = useState<any | null>(null);
 
   const roles = user?.roles || [];
   const isSuperAdmin = roles.some((r: any) => {
@@ -43,12 +44,35 @@ export default function TravelLogsPage() {
   const [offices, setOffices] = useState<any[]>([]);
 
   useEffect(() => {
+    if (globalCompany !== undefined) setCompanyId(globalCompany);
+  }, [globalCompany]);
+
+  useEffect(() => {
+    if (globalOffice !== undefined) setOfficeId(globalOffice);
+  }, [globalOffice]);
+
+  useEffect(() => {
+    if (globalMonth) setFilterMonth(globalMonth);
+  }, [globalMonth]);
+
+  useEffect(() => {
     if (isManager || isHR || isSuperAdmin) {
-      api.get('/employees?pageSize=100').then(res => setEmployees(res.data.data)).catch(console.error);
+      api.get('/employees?pageSize=1000').then(res => setEmployees(res.data.data?.items || res.data.data || [])).catch(console.error);
       api.get('/org/companies').then(res => setCompanies(res.data.data || [])).catch(() => {});
       api.get('/org/offices').then(res => setOffices(res.data.data || [])).catch(() => {});
     }
   }, [isManager, isHR, isSuperAdmin]);
+
+  const selectableEmployees = employees.filter((e: any) => {
+    if (officeId && e.officeId !== officeId && e.office?.id !== officeId) return false;
+    if (companyId && 
+      e.primaryCompanyId !== companyId &&
+      e.office?.companyId !== companyId &&
+      e.office?.company?.id !== companyId &&
+      !e.employeeCompanies?.some((ec: any) => ec.companyId === companyId || ec.company?.id === companyId)
+    ) return false;
+    return true;
+  });
 
   useEffect(() => {
     fetchLogs(activeTab);
@@ -103,6 +127,16 @@ export default function TravelLogsPage() {
       fetchLogs(activeTab);
     } catch (err) {
       console.error(err);
+    }
+  };
+
+  const handleDeleteLog = async (id: string) => {
+    if (!window.confirm('Are you sure you want to delete this travel log? This action cannot be undone.')) return;
+    try {
+      await api.delete(`/travel-logs/${id}`);
+      fetchLogs(activeTab);
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed to delete travel log');
     }
   };
 
@@ -192,6 +226,7 @@ export default function TravelLogsPage() {
                onChange={e => {
                  setCompanyId(e.target.value);
                  setOfficeId('');
+                 setFilterEmployeeId('');
                  setGlobalFilters({ companyId: e.target.value, officeId: '' });
                }}
                className="px-3 py-2 bg-surface border border-border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 outline-none min-w-[140px]"
@@ -206,6 +241,7 @@ export default function TravelLogsPage() {
                value={officeId}
                onChange={e => {
                  setOfficeId(e.target.value);
+                 setFilterEmployeeId('');
                  setGlobalFilters({ officeId: e.target.value });
                }}
                className="px-3 py-2 bg-surface border border-border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 outline-none min-w-[140px]"
@@ -224,7 +260,7 @@ export default function TravelLogsPage() {
                className="px-3 py-2 bg-surface border border-border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 outline-none min-w-[150px]"
              >
                <option value="">All Employees</option>
-               {employees.map(emp => (
+               {selectableEmployees.map(emp => (
                  <option key={emp.id} value={emp.id}>{emp.firstName} {emp.lastName}</option>
                ))}
              </select>
@@ -362,16 +398,36 @@ export default function TravelLogsPage() {
                       </span>
                     </td>
                     <td className="py-3 px-4 text-right">
-                      {log.workflowStatus === 'SUBMITTED' && activeTab !== 'my' && (
-                        <div className="flex justify-end gap-2">
-                          <button onClick={() => handleApprove(log.id)} className="p-1 text-success-500 hover:bg-success-500/10 rounded" title="Approve">
-                            <Check size={16} />
-                          </button>
-                          <button onClick={() => handleReject(log.id)} className="p-1 text-error-500 hover:bg-error-500/10 rounded" title="Reject">
-                            <X size={16} />
-                          </button>
-                        </div>
-                      )}
+                      <div className="flex items-center justify-end gap-1.5">
+                        {log.workflowStatus === 'SUBMITTED' && activeTab !== 'my' && (
+                          <>
+                            <button onClick={() => handleApprove(log.id)} className="p-1.5 text-success-500 hover:bg-success-500/10 rounded-lg transition-colors" title="Approve">
+                              <Check size={16} />
+                            </button>
+                            <button onClick={() => handleReject(log.id)} className="p-1.5 text-error-500 hover:bg-error-500/10 rounded-lg transition-colors" title="Reject">
+                              <X size={16} />
+                            </button>
+                          </>
+                        )}
+                        {isSuperAdmin && (
+                          <>
+                            <button 
+                              onClick={() => setEditingLog(log)} 
+                              className="p-1.5 text-primary-500 hover:bg-primary-500/10 rounded-lg transition-colors" 
+                              title="Edit Travel Log"
+                            >
+                              <Pencil size={16} />
+                            </button>
+                            <button 
+                              onClick={() => handleDeleteLog(log.id)} 
+                              className="p-1.5 text-error-500 hover:bg-error-500/10 rounded-lg transition-colors" 
+                              title="Delete Travel Log"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -382,6 +438,7 @@ export default function TravelLogsPage() {
       </div>
 
       {showAddModal && <AddTravelLogModal onClose={() => setShowAddModal(false)} onSuccess={() => { setShowAddModal(false); fetchLogs(activeTab); }} />}
+      {editingLog && <EditTravelLogModal log={editingLog} onClose={() => setEditingLog(null)} onSuccess={() => { setEditingLog(null); fetchLogs(activeTab); }} />}
     </div>
   );
 }
@@ -499,6 +556,326 @@ function AddTravelLogModal({ onClose, onSuccess }: { onClose: () => void, onSucc
             <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-text-secondary hover:bg-surface rounded-lg border border-border">Cancel</button>
             <button type="submit" disabled={loading} className="px-6 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-500 disabled:opacity-50 flex items-center gap-2">
               {loading ? 'Submitting...' : 'Submit Log'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function EditTravelLogModal({ 
+  log, 
+  onClose, 
+  onSuccess 
+}: { 
+  log: any; 
+  onClose: () => void; 
+  onSuccess: () => void; 
+}) {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  
+  const [form, setForm] = useState({
+    travelDate: log.date ? new Date(log.date).toISOString().split('T')[0] : '',
+    fromLocation: log.fromLocation || '',
+    toLocation: log.toLocation || '',
+    startKm: log.startKm !== undefined && log.startKm !== null ? String(log.startKm) : '',
+    endKm: log.endKm !== undefined && log.endKm !== null ? String(log.endKm) : '',
+    purpose: log.purpose || '',
+    workflowStatus: log.workflowStatus || 'SUBMITTED',
+    logStatus: log.logStatus || 'CHECKED_OUT',
+    rejectionReason: log.rejectionReason || '',
+  });
+
+  const [startPhotoFile, setStartPhotoFile] = useState<File | null>(null);
+  const [endPhotoFile, setEndPhotoFile] = useState<File | null>(null);
+
+  const startVal = parseFloat(form.startKm);
+  const endVal = parseFloat(form.endKm);
+  const calculatedKm = (!isNaN(startVal) && !isNaN(endVal) && endVal >= startVal) 
+    ? (endVal - startVal).toFixed(1) 
+    : '0';
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form.fromLocation.trim() || !form.toLocation.trim()) {
+      setError('From and To locations are required');
+      return;
+    }
+    if (isNaN(startVal) || isNaN(endVal)) {
+      setError('Start and End KM readings must be valid numbers');
+      return;
+    }
+    if (endVal < startVal) {
+      setError('End KM must be greater than or equal to Start KM');
+      return;
+    }
+
+    setLoading(true);
+    setError('');
+
+    try {
+      let startPhotoUrl = log.startPhotoUrl;
+      let endPhotoUrl = log.endPhotoUrl;
+
+      // 1. Upload start photo if newly selected
+      if (startPhotoFile) {
+        const startFormData = new FormData();
+        startFormData.append('file', startPhotoFile);
+        const startRes = await api.post('/travel-logs/upload', startFormData, { 
+          headers: { 'Content-Type': 'multipart/form-data' } 
+        });
+        startPhotoUrl = startRes.data.data.url;
+      }
+
+      // 2. Upload end photo if newly selected
+      if (endPhotoFile) {
+        const endFormData = new FormData();
+        endFormData.append('file', endPhotoFile);
+        const endRes = await api.post('/travel-logs/upload', endFormData, { 
+          headers: { 'Content-Type': 'multipart/form-data' } 
+        });
+        endPhotoUrl = endRes.data.data.url;
+      }
+
+      // 3. Update log
+      await api.put(`/travel-logs/${log.id}`, {
+        travelDate: form.travelDate,
+        fromLocation: form.fromLocation,
+        toLocation: form.toLocation,
+        startKm: startVal,
+        endKm: endVal,
+        purpose: form.purpose,
+        startPhotoUrl,
+        endPhotoUrl,
+        workflowStatus: form.workflowStatus,
+        logStatus: form.logStatus,
+        rejectionReason: form.workflowStatus === 'REJECTED' ? form.rejectionReason : null,
+      });
+
+      onSuccess();
+    } catch (err: any) {
+      setError(err.response?.data?.message || 'Failed to update travel log');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 overflow-y-auto">
+      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-xl p-6 shadow-2xl my-8">
+        <div className="flex items-center justify-between mb-6">
+          <div>
+            <h2 className="text-xl font-bold text-text-primary">Edit Travel Log</h2>
+            <p className="text-xs text-text-secondary mt-0.5">
+              Employee: {log.employee?.firstName} {log.employee?.lastName} ({log.employee?.employeeCode || 'N/A'})
+            </p>
+          </div>
+          <button onClick={onClose} className="text-text-muted hover:text-text-primary text-xl font-bold p-1">
+            <X size={20} />
+          </button>
+        </div>
+
+        {error && (
+          <div className="mb-4 text-sm text-error-500 bg-error-500/10 p-3 rounded-lg border border-error-500/20">
+            {error}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="col-span-1 sm:col-span-2">
+              <label className="block text-xs font-semibold text-text-secondary uppercase mb-1">Travel Date *</label>
+              <input 
+                type="date" 
+                required 
+                value={form.travelDate} 
+                onChange={e => setForm({ ...form, travelDate: e.target.value })} 
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 outline-none text-text-primary" 
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-text-secondary uppercase mb-1">From Location *</label>
+              <input 
+                required 
+                value={form.fromLocation} 
+                onChange={e => setForm({ ...form, fromLocation: e.target.value })} 
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 outline-none text-text-primary" 
+                placeholder="e.g. Office / Site A" 
+              />
+            </div>
+            
+            <div>
+              <label className="block text-xs font-semibold text-text-secondary uppercase mb-1">To Location *</label>
+              <input 
+                required 
+                value={form.toLocation} 
+                onChange={e => setForm({ ...form, toLocation: e.target.value })} 
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 outline-none text-text-primary" 
+                placeholder="e.g. Client Site / Plant" 
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-text-secondary uppercase mb-1">Start KM Reading *</label>
+              <input 
+                type="number" 
+                required 
+                min="0" 
+                step="0.1" 
+                value={form.startKm} 
+                onChange={e => setForm({ ...form, startKm: e.target.value })} 
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 outline-none text-text-primary" 
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-text-secondary uppercase mb-1">End KM Reading *</label>
+              <input 
+                type="number" 
+                required 
+                min="0" 
+                step="0.1" 
+                value={form.endKm} 
+                onChange={e => setForm({ ...form, endKm: e.target.value })} 
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 outline-none text-text-primary" 
+              />
+            </div>
+
+            <div className="col-span-1 sm:col-span-2 bg-surface p-3 rounded-lg border border-border flex items-center justify-between">
+              <div>
+                <span className="text-xs text-text-muted">Calculated Total Distance:</span>
+                <span className="ml-2 font-bold text-text-primary text-base">{calculatedKm} KM</span>
+              </div>
+              {log.employee?.perKmRate && (
+                <div className="text-xs text-text-secondary">
+                  Estimated Payout: <span className="font-semibold text-primary-500">₹{(Number(calculatedKm) * log.employee.perKmRate).toFixed(2)}</span> (₹{log.employee.perKmRate}/KM)
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-text-secondary uppercase mb-1">Workflow Status</label>
+              <select 
+                value={form.workflowStatus} 
+                onChange={e => setForm({ ...form, workflowStatus: e.target.value })}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 outline-none text-text-primary"
+              >
+                <option value="SUBMITTED">Submitted (Pending Approval)</option>
+                <option value="COMPLETED">Completed (Approved)</option>
+                <option value="REJECTED">Rejected</option>
+                <option value="DRAFT">Draft</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-text-secondary uppercase mb-1">Log Status</label>
+              <select 
+                value={form.logStatus} 
+                onChange={e => setForm({ ...form, logStatus: e.target.value })}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 outline-none text-text-primary"
+              >
+                <option value="CHECKED_IN">Checked In</option>
+                <option value="CHECKED_OUT">Checked Out</option>
+                <option value="COMPLETED">Completed</option>
+                <option value="CANCELLED">Cancelled</option>
+              </select>
+            </div>
+
+            {form.workflowStatus === 'REJECTED' && (
+              <div className="col-span-1 sm:col-span-2">
+                <label className="block text-xs font-semibold text-text-secondary uppercase mb-1">Rejection Reason</label>
+                <input 
+                  value={form.rejectionReason} 
+                  onChange={e => setForm({ ...form, rejectionReason: e.target.value })}
+                  className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 outline-none text-text-primary" 
+                  placeholder="Enter rejection reason..."
+                />
+              </div>
+            )}
+
+            <div className="col-span-1 sm:col-span-2">
+              <label className="block text-xs font-semibold text-text-secondary uppercase mb-1">Purpose</label>
+              <input 
+                value={form.purpose} 
+                onChange={e => setForm({ ...form, purpose: e.target.value })} 
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 outline-none text-text-primary" 
+                placeholder="e.g. Client visit, Site inspection" 
+              />
+            </div>
+
+            {/* Photos */}
+            <div>
+              <label className="block text-xs font-semibold text-text-secondary uppercase mb-1">Start Odometer Photo</label>
+              {log.startPhotoUrl && (
+                <div className="mb-2 flex items-center gap-2">
+                  <a 
+                    href={api.defaults.baseURL?.replace('/api', '') + log.startPhotoUrl} 
+                    target="_blank" 
+                    rel="noreferrer"
+                    className="w-12 h-12 rounded bg-surface border border-border overflow-hidden block hover:border-primary-500"
+                  >
+                    <img 
+                      src={api.defaults.baseURL?.replace('/api', '') + log.startPhotoUrl} 
+                      className="w-full h-full object-cover" 
+                      alt="Start Odometer" 
+                    />
+                  </a>
+                  <span className="text-xs text-text-muted">Current photo attached</span>
+                </div>
+              )}
+              <input 
+                type="file" 
+                accept="image/*" 
+                onChange={e => setStartPhotoFile(e.target.files?.[0] || null)} 
+                className="w-full text-xs text-text-secondary file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100 cursor-pointer" 
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-text-secondary uppercase mb-1">End Odometer Photo</label>
+              {log.endPhotoUrl && (
+                <div className="mb-2 flex items-center gap-2">
+                  <a 
+                    href={api.defaults.baseURL?.replace('/api', '') + log.endPhotoUrl} 
+                    target="_blank" 
+                    rel="noreferrer"
+                    className="w-12 h-12 rounded bg-surface border border-border overflow-hidden block hover:border-primary-500"
+                  >
+                    <img 
+                      src={api.defaults.baseURL?.replace('/api', '') + log.endPhotoUrl} 
+                      className="w-full h-full object-cover" 
+                      alt="End Odometer" 
+                    />
+                  </a>
+                  <span className="text-xs text-text-muted">Current photo attached</span>
+                </div>
+              )}
+              <input 
+                type="file" 
+                accept="image/*" 
+                onChange={e => setEndPhotoFile(e.target.files?.[0] || null)} 
+                className="w-full text-xs text-text-secondary file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100 cursor-pointer" 
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-3 mt-6 pt-4 border-t border-border">
+            <button 
+              type="button" 
+              onClick={onClose} 
+              className="px-4 py-2 text-sm text-text-secondary hover:bg-surface rounded-lg border border-border"
+            >
+              Cancel
+            </button>
+            <button 
+              type="submit" 
+              disabled={loading} 
+              className="px-6 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-500 disabled:opacity-50 flex items-center gap-2"
+            >
+              {loading ? 'Saving...' : 'Save Changes'}
             </button>
           </div>
         </form>

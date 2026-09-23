@@ -137,22 +137,26 @@ class DealerService {
       distinct: ['state', 'district', 'area']
     });
 
-    // Build hierarchy map: State -> Set of Districts -> Set of Areas
-    const stateMap: Record<string, Record<string, string[]>> = {};
+    // Build hierarchy map: State -> Set of Districts -> { areas: string[], pincodes: string[] }
+    const stateMap: Record<string, Record<string, { areas: string[]; pincodes: string[] }>> = {};
 
     for (const d of rawDealers) {
       const state = d.state?.trim() || 'Other';
       const district = d.district?.trim() || 'General';
       const area = d.area?.trim();
+      const pincode = d.pincode?.trim();
 
       if (!stateMap[state]) {
         stateMap[state] = {};
       }
       if (!stateMap[state][district]) {
-        stateMap[state][district] = [];
+        stateMap[state][district] = { areas: [], pincodes: [] };
       }
-      if (area && !stateMap[state][district].includes(area)) {
-        stateMap[state][district].push(area);
+      if (area && !stateMap[state][district].areas.includes(area)) {
+        stateMap[state][district].areas.push(area);
+      }
+      if (pincode && !stateMap[state][district].pincodes.includes(pincode)) {
+        stateMap[state][district].pincodes.push(pincode);
       }
     }
 
@@ -161,7 +165,8 @@ class DealerService {
       state,
       districts: Object.keys(stateMap[state]).sort().map((district) => ({
         district,
-        areas: stateMap[state][district].sort()
+        areas: stateMap[state][district].areas.sort(),
+        pincodes: stateMap[state][district].pincodes.sort(),
       }))
     }));
 

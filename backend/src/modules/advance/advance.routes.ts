@@ -53,17 +53,36 @@ router.get('/', async (req, res) => {
  */
 router.post('/', async (req, res) => {
   try {
-    const { amount, emiAmount, reason, requestedMonth } = req.body;
+    const { amount, emiAmount, reason, requestedMonth, employeeId: targetEmployeeId } = req.body;
     if (!amount) throw new Error('Amount is required');
 
-    const employeeId = await getEmployeeId(req.user!.userId);
+    const perms = (req as any).permissions;
+    const userRoles = await prisma.userRole.findMany({
+      where: { userId: req.user!.userId },
+      include: { role: true },
+    });
+    const isSuperAdmin = userRoles.some(ur => ur.role.name.toLowerCase().includes('admin'));
+    const isHR = isSuperAdmin || perms?.isSuperHR || userRoles.some(ur => ur.role.isSuperHR || ur.role.name.toLowerCase().includes('hr'));
+
+    let employeeId: string;
+    let autoApprove = false;
+
+    if (targetEmployeeId && (isSuperAdmin || isHR)) {
+      employeeId = targetEmployeeId;
+      autoApprove = true;
+    } else {
+      employeeId = await getEmployeeId(req.user!.userId);
+    }
+
     const advance = await advanceService.requestAdvance(
       req.user!.tenantId,
       employeeId,
-      amount,
-      emiAmount,
-      reason,
-      requestedMonth
+      String(amount),
+      emiAmount ? String(emiAmount) : null,
+      reason || null,
+      requestedMonth || null,
+      autoApprove,
+      req.user!.userId
     );
     sendSuccess(res, advance, 201);
   } catch (error: any) {

@@ -43,7 +43,7 @@ export const advanceService = {
     return response.data?.success ? (response.data.data as AdvanceSalary[]) : (response.data as AdvanceSalary[]);
   },
 
-  requestAdvance: async (data: { amount: string; emiAmount?: string; reason?: string; requestedMonth?: string }) => {
+  requestAdvance: async (data: { amount: string; emiAmount?: string; reason?: string; requestedMonth?: string; employeeId?: string }) => {
     const response = await api.post('/advances', data);
     return response.data?.success ? response.data.data : response.data;
   },

@@ -718,6 +718,14 @@ function TeamRequestsTab({ isHR }: { isHR: boolean }) {
     api.get('/org/offices').then(res => setOffices(res.data.data || [])).catch(() => {});
   }, []);
 
+  useEffect(() => {
+    if (globalCompany !== undefined) setCompanyId(globalCompany);
+  }, [globalCompany]);
+
+  useEffect(() => {
+    if (globalOffice !== undefined) setOfficeId(globalOffice);
+  }, [globalOffice]);
+
   const fetchRequests = () => {
     setLoading(true);
     const params: any = {};
@@ -1028,6 +1036,18 @@ function AllRecordsTab() {
   }, []);
 
   useEffect(() => {
+    if (globalCompany !== undefined) setSelectedCompanyId(globalCompany);
+  }, [globalCompany]);
+
+  useEffect(() => {
+    if (globalOffice !== undefined) setSelectedOfficeId(globalOffice);
+  }, [globalOffice]);
+
+  useEffect(() => {
+    setSelectedEmployeeId('');
+  }, [selectedCompanyId, selectedOfficeId]);
+
+  useEffect(() => {
     const params = new URLSearchParams(searchParams.toString());
     let changed = false;
 
@@ -1084,16 +1104,39 @@ function AllRecordsTab() {
       .finally(() => setLoading(false));
   }, [month, selectedEmployeeId, selectedCompanyId, selectedOfficeId]);
 
+  const selectableEmployees = employees.filter((e: any) => {
+    if (selectedOfficeId && e.officeId !== selectedOfficeId && e.office?.id !== selectedOfficeId) return false;
+    if (selectedCompanyId && 
+      e.primaryCompanyId !== selectedCompanyId &&
+      e.office?.companyId !== selectedCompanyId &&
+      e.office?.company?.id !== selectedCompanyId &&
+      !e.employeeCompanies?.some((ec: any) => ec.companyId === selectedCompanyId || ec.company?.id === selectedCompanyId)
+    ) return false;
+    return true;
+  });
+
   const filteredRecords = (() => {
     let baseRecords = records.filter(r => {
       if (view === 'list' && dateFilter && !r.date.startsWith(dateFilter)) return false;
+      if (selectedOfficeId && r.employee?.officeId && r.employee.officeId !== selectedOfficeId && r.employee?.office?.id !== selectedOfficeId) return false;
+      if (selectedCompanyId) {
+        const emp = r.employee;
+        if (emp) {
+          const compMatch = 
+            emp.primaryCompanyId === selectedCompanyId ||
+            emp.office?.companyId === selectedCompanyId ||
+            emp.office?.company?.id === selectedCompanyId ||
+            emp.employeeCompanies?.some((ec: any) => ec.companyId === selectedCompanyId || ec.company?.id === selectedCompanyId);
+          if (!compMatch) return false;
+        }
+      }
       return true;
     });
 
     const todayStr = new Date().toISOString().split('T')[0];
     if (view === 'list' && dateFilter === todayStr) {
       const existingEmployeeIds = new Set(baseRecords.map(r => r.employeeId));
-      let empsToCheck = employees;
+      let empsToCheck = selectableEmployees;
       if (selectedEmployeeId) {
          empsToCheck = empsToCheck.filter((e: any) => e.id === selectedEmployeeId);
       }
@@ -1223,7 +1266,7 @@ function AllRecordsTab() {
           
           <div className="w-64">
             <SearchableEmployeeSelect 
-              employees={employees} 
+              employees={selectableEmployees} 
               value={selectedEmployeeId} 
               onChange={setSelectedEmployeeId} 
               placeholder="All Employees" 

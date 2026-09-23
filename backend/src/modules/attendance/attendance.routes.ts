@@ -446,10 +446,17 @@ router.get('/', async (req, res) => {
   const pagination = parsePagination(req.query as any);
   const where: any = { tenantId: req.user!.tenantId };
   if (req.query.employeeId) where.employeeId = req.query.employeeId;
-  if (req.query.companyId || req.query.officeId) {
-    where.employee = { office: {} };
-    if (req.query.companyId) where.employee.office.companyId = req.query.companyId;
-    if (req.query.officeId) where.employee.office.id = req.query.officeId;
+  if (req.query.officeId) {
+    where.employee = { ...where.employee, officeId: req.query.officeId as string };
+  } else if (req.query.companyId) {
+    where.employee = {
+      ...where.employee,
+      OR: [
+        { primaryCompanyId: req.query.companyId as string },
+        { office: { companyId: req.query.companyId as string } },
+        { employeeCompanies: { some: { companyId: req.query.companyId as string } } }
+      ]
+    };
   }
   if (req.query.date) {
     const dStr = req.query.date as string;
@@ -532,7 +539,18 @@ router.get('/', async (req, res) => {
     
     if (req.query.status === 'NOT_CHECKED_IN') {
       const missingWhere: any = { tenantId: req.user!.tenantId, isActive: true };
-      if (where.employee) missingWhere.OR = where.employee.OR;
+      if (req.query.officeId) {
+        missingWhere.officeId = req.query.officeId as string;
+      } else if (req.query.companyId) {
+        missingWhere.OR = [
+          { primaryCompanyId: req.query.companyId as string },
+          { office: { companyId: req.query.companyId as string } },
+          { employeeCompanies: { some: { companyId: req.query.companyId as string } } }
+        ];
+      }
+      if (where.employee && where.employee.OR) {
+        missingWhere.AND = [{ OR: where.employee.OR }];
+      }
       const missingEmployees = await prisma.employee.findMany({ 
         where: missingWhere,
         select: { id: true, firstName: true, lastName: true, employeeCode: true }
@@ -556,7 +574,18 @@ router.get('/', async (req, res) => {
       take: pagination.take,
       orderBy: { date: 'desc' },
       include: {
-        employee: { select: { id: true, firstName: true, lastName: true, employeeCode: true } },
+        employee: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            employeeCode: true,
+            primaryCompanyId: true,
+            officeId: true,
+            office: { select: { id: true, name: true, companyId: true, company: { select: { id: true, name: true } } } },
+            employeeCompanies: { select: { companyId: true } }
+          }
+        },
         sessions: true,
       },
     }),

@@ -15,6 +15,18 @@ import { v4 as uuidv4 } from 'uuid';
 const router = Router();
 router.use(authenticate, loadPermissions);
 
+function checkIsSuperAdmin(req: any): boolean {
+  const perms = req.permissions || {};
+  return Boolean(
+    req.user?.isSuperAdmin ||
+    perms.isSuperAdmin ||
+    perms.isSuperHR ||
+    perms.tenantScoped ||
+    perms.roles?.some((r: any) => /super\s*admin|system\s*admin|admin/i.test(r.roleName || '')) ||
+    req.user?.roles?.some((r: any) => /super\s*admin|system\s*admin/i.test(r.name || ''))
+  );
+}
+
 // ─── FILE UPLOAD ─────────────────────────────
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 
@@ -113,11 +125,16 @@ router.get('/monthly-summary', async (req, res) => {
     if (req.query.officeId) {
       where.employee.officeId = req.query.officeId as string;
     } else if (req.query.companyId) {
-      where.employee.office = { companyId: req.query.companyId as string };
+      where.employee.OR = [
+        { primaryCompanyId: req.query.companyId as string },
+        { office: { companyId: req.query.companyId as string } },
+        { employeeCompanies: { some: { companyId: req.query.companyId as string } } }
+      ];
     }
   }
 
-  if (!perms.isSuperHR && !perms.tenantScoped && !isHR) {
+  const isSuperAdmin = checkIsSuperAdmin(req);
+  if (!perms.isSuperHR && !perms.tenantScoped && !isHR && !isSuperAdmin) {
     if (currentUserEmployee) {
       where.employee = {
         ...(where.employee || {}),
@@ -304,7 +321,11 @@ router.get('/team', async (req, res) => {
     if (req.query.officeId) {
       where.employee.officeId = req.query.officeId as string;
     } else if (req.query.companyId) {
-      where.employee.office = { companyId: req.query.companyId as string };
+      where.employee.OR = [
+        { primaryCompanyId: req.query.companyId as string },
+        { office: { companyId: req.query.companyId as string } },
+        { employeeCompanies: { some: { companyId: req.query.companyId as string } } }
+      ];
     }
   }
   if (req.query.startDate && req.query.endDate) {
@@ -321,13 +342,14 @@ router.get('/team', async (req, res) => {
     }
   }
 
-  const perms = (req as any).permissions;
+  const perms = (req as any).permissions || {};
   const currentUserEmployee = await prisma.employee.findUnique({
     where: { userId: req.user!.userId },
     select: { id: true }
   });
 
-  if (!perms.isSuperHR && !perms.tenantScoped) {
+  const isSuperAdmin = checkIsSuperAdmin(req);
+  if (!perms.isSuperHR && !perms.tenantScoped && !isSuperAdmin) {
     if (currentUserEmployee) {
        where.employee = { ...(where.employee || {}), reportingManagerId: currentUserEmployee.id };
     } else {
@@ -341,7 +363,21 @@ router.get('/team', async (req, res) => {
       skip: pagination.skip,
       take: pagination.take,
       orderBy: { date: 'desc' },
-      include: { employee: { select: { id: true, firstName: true, lastName: true, employeeCode: true, perKmRate: true } } }
+      include: {
+        employee: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            employeeCode: true,
+            perKmRate: true,
+            primaryCompanyId: true,
+            officeId: true,
+            office: { select: { id: true, name: true, companyId: true } },
+            employeeCompanies: { select: { companyId: true } }
+          }
+        }
+      }
     }),
     prisma.travelLog.count({ where })
   ]);
@@ -350,8 +386,9 @@ router.get('/team', async (req, res) => {
 
 // ─── GET ALL TRAVEL LOGS (HR/Super Admin) ──────
 router.get(['/all', '/logs', '/logs/all'], async (req, res) => {
-  const perms = (req as any).permissions;
-  if (!perms.isSuperHR && !perms.tenantScoped) {
+  const perms = (req as any).permissions || {};
+  const isSuperAdmin = checkIsSuperAdmin(req);
+  if (!perms.isSuperHR && !perms.tenantScoped && !isSuperAdmin) {
     return res.status(403).json({ success: false, message: 'Unauthorized. Only HR or Super Admin can view all logs.' });
   }
 
@@ -365,7 +402,11 @@ router.get(['/all', '/logs', '/logs/all'], async (req, res) => {
     if (req.query.officeId) {
       where.employee.officeId = req.query.officeId as string;
     } else if (req.query.companyId) {
-      where.employee.office = { companyId: req.query.companyId as string };
+      where.employee.OR = [
+        { primaryCompanyId: req.query.companyId as string },
+        { office: { companyId: req.query.companyId as string } },
+        { employeeCompanies: { some: { companyId: req.query.companyId as string } } }
+      ];
     }
   }
   if (req.query.startDate && req.query.endDate) {
@@ -388,7 +429,21 @@ router.get(['/all', '/logs', '/logs/all'], async (req, res) => {
       skip: pagination.skip,
       take: pagination.take,
       orderBy: { date: 'desc' },
-      include: { employee: { select: { id: true, firstName: true, lastName: true, employeeCode: true, perKmRate: true } } }
+      include: {
+        employee: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            employeeCode: true,
+            perKmRate: true,
+            primaryCompanyId: true,
+            officeId: true,
+            office: { select: { id: true, name: true, companyId: true } },
+            employeeCompanies: { select: { companyId: true } }
+          }
+        }
+      }
     }),
     prisma.travelLog.count({ where })
   ]);
@@ -476,8 +531,7 @@ router.put('/:id/checkout', validate(checkOutSchema), async (req, res) => {
     return res.status(400).json({ success: false, message: 'This trip has already been ended or does not exist in an active state.' });
   }
 
-  const perms = (req as any).permissions;
-  const isSuperAdmin = perms.isSuperAdmin || perms.tenantScoped;
+  const isSuperAdmin = checkIsSuperAdmin(req);
 
   if (!isSuperAdmin && log.employee.userId !== req.user!.userId) {
     return res.status(403).json({ success: false, message: 'You can only end your own trips.' });
@@ -509,7 +563,7 @@ router.put('/:id/checkout', validate(checkOutSchema), async (req, res) => {
   sendSuccess(res, updatedLog);
 });
 
-// ─── UPDATE TRAVEL LOG (Admin Edit) ──────────
+// ─── UPDATE TRAVEL LOG (Admin / Owner Edit) ──────────
 
 router.put('/:id', async (req, res) => {
   const log = await prisma.travelLog.findUnique({
@@ -518,8 +572,7 @@ router.put('/:id', async (req, res) => {
   });
   if (!log) return res.status(404).json({ success: false, message: 'Travel log not found' });
 
-  const perms = (req as any).permissions;
-  const isSuperAdmin = perms.isSuperAdmin || perms.tenantScoped;
+  const isSuperAdmin = checkIsSuperAdmin(req);
 
   if (!isSuperAdmin) {
     if (log.employee.userId !== req.user!.userId) {
@@ -530,32 +583,80 @@ router.put('/:id', async (req, res) => {
     }
   }
 
-  const { travelDate, fromLocation, toLocation, startKm, endKm, purpose, startPhotoUrl, endPhotoUrl, startLat, startLng, endLat, endLng } = req.body;
+  const {
+    travelDate,
+    fromLocation,
+    toLocation,
+    startKm,
+    endKm,
+    purpose,
+    startPhotoUrl,
+    endPhotoUrl,
+    startLat,
+    startLng,
+    endLat,
+    endLng,
+    workflowStatus,
+    logStatus,
+    rejectionReason
+  } = req.body;
 
-  const newStartKm = startKm ?? log.startKm;
-  const newEndKm = endKm ?? log.endKm;
-  const totalKm = (newEndKm !== undefined && newEndKm !== null) ? newEndKm - newStartKm : log.totalKm;
+  const newStartKm = startKm !== undefined ? Number(startKm) : log.startKm;
+  const newEndKm = endKm !== undefined ? (endKm !== null ? Number(endKm) : null) : log.endKm;
+  const totalKm = (newEndKm !== undefined && newEndKm !== null) ? Math.max(0, newEndKm - newStartKm) : log.totalKm;
 
   if (newEndKm !== undefined && newEndKm !== null && newEndKm < newStartKm) {
     return res.status(400).json({ success: false, message: 'End KM must be greater than or equal to Start KM' });
   }
 
+  const updateData: any = {
+    date: travelDate ? new Date(travelDate) : log.date,
+    fromLocation: fromLocation !== undefined ? fromLocation : log.fromLocation,
+    toLocation: toLocation !== undefined ? toLocation : log.toLocation,
+    startKm: newStartKm,
+    endKm: newEndKm,
+    totalKm,
+    purpose: purpose !== undefined ? purpose : log.purpose,
+    startPhotoUrl: startPhotoUrl !== undefined ? startPhotoUrl : log.startPhotoUrl,
+    endPhotoUrl: endPhotoUrl !== undefined ? endPhotoUrl : log.endPhotoUrl,
+    startLat: startLat !== undefined ? startLat : log.startLat,
+    startLng: startLng !== undefined ? startLng : log.startLng,
+    endLat: endLat !== undefined ? endLat : log.endLat,
+    endLng: endLng !== undefined ? endLng : log.endLng,
+  };
+
+  if (isSuperAdmin) {
+    if (workflowStatus) {
+      updateData.workflowStatus = workflowStatus;
+      if (workflowStatus === 'COMPLETED') {
+        updateData.logStatus = logStatus || 'COMPLETED';
+        updateData.approvedAt = log.approvedAt || new Date();
+        updateData.approvedBy = log.approvedBy || req.user!.userId;
+      } else if (workflowStatus === 'REJECTED') {
+        updateData.rejectionReason = rejectionReason || log.rejectionReason;
+      }
+    }
+    if (logStatus) {
+      updateData.logStatus = logStatus;
+    }
+    if (rejectionReason !== undefined) {
+      updateData.rejectionReason = rejectionReason;
+    }
+  }
+
   const updatedLog = await prisma.travelLog.update({
     where: { id: req.params.id },
-    data: {
-      date: travelDate ? new Date(travelDate) : log.date,
-      fromLocation: fromLocation ?? log.fromLocation,
-      toLocation: toLocation ?? log.toLocation,
-      startKm: newStartKm,
-      endKm: newEndKm,
-      totalKm,
-      purpose: purpose ?? log.purpose,
-      startPhotoUrl: startPhotoUrl ?? log.startPhotoUrl,
-      endPhotoUrl: endPhotoUrl ?? log.endPhotoUrl,
-      startLat: startLat ?? log.startLat,
-      startLng: startLng ?? log.startLng,
-      endLat: endLat ?? log.endLat,
-      endLng: endLng ?? log.endLng,
+    data: updateData,
+    include: {
+      employee: {
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          employeeCode: true,
+          perKmRate: true
+        }
+      }
     }
   });
 
@@ -570,8 +671,7 @@ router.delete('/:id', async (req, res) => {
   });
   if (!log) return res.status(404).json({ success: false, message: 'Travel log not found' });
 
-  const perms = (req as any).permissions;
-  const isSuperAdmin = perms.isSuperAdmin || perms.tenantScoped;
+  const isSuperAdmin = checkIsSuperAdmin(req);
 
   if (!isSuperAdmin) {
     if (log.employee.userId !== req.user!.userId) {

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { 
   Banknote, Plus, CheckCircle, 
-  Clock, User, Trash2 
+  Clock, User, Trash2, X 
 } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
 import { useFilterStore } from '../../stores/filterStore';
@@ -44,6 +44,15 @@ export default function SalaryAdvancePage() {
   const isSuperAdmin = roles.some((r: any) => r.name === 'Super Admin' || r.name === 'SuperAdmin');
   const isHR = isSuperAdmin || roles.some((r: any) => r.isSuperHR || r.name === 'HR Manager');
   const isManager = roles.some((r: any) => r.name === 'Manager');
+
+  const { data: employees = [] } = useQuery({
+    queryKey: ['employees-for-advance'],
+    queryFn: async () => {
+      const res = await api.get('/employees?limit=300');
+      return res.data?.data || res.data?.employees || [];
+    },
+    enabled: isSuperAdmin || isHR
+  });
 
   // Super Admin / Super HR land on 'all' by default, Manager on 'team', Employee on 'my'
   const defaultTab: TabType = (isSuperAdmin || isHR) ? 'all' : isManager ? 'team' : 'my';
@@ -126,15 +135,13 @@ export default function SalaryAdvancePage() {
             Request and track your salary advances.
           </p>
         </div>
-        {!isSuperAdmin && (
-          <button
-            onClick={() => setIsRequestModalOpen(true)}
-            className="inline-flex items-center px-4 py-2 bg-blue-600 border border-transparent rounded-md shadow-sm text-sm font-medium text-white hover:bg-blue-700 focus:outline-none"
-          >
-            <Plus className="w-4 h-4 mr-2" />
-            Request Advance
-          </button>
-        )}
+        <button
+          onClick={() => setIsRequestModalOpen(true)}
+          className="inline-flex items-center px-4 py-2 bg-blue-600 border border-transparent rounded-md shadow-sm text-sm font-medium text-white hover:bg-blue-700 focus:outline-none"
+        >
+          <Plus className="w-4 h-4 mr-2" />
+          {isSuperAdmin || isHR ? 'Grant / Add Advance' : 'Request Advance'}
+        </button>
       </div>
 
       {/* Tabs & Filters */}
@@ -360,6 +367,9 @@ export default function SalaryAdvancePage() {
       {/* Request Modal */}
       {isRequestModalOpen && (
         <RequestModal 
+          isSuperAdmin={isSuperAdmin}
+          isHR={isHR}
+          employees={employees}
           onClose={() => setIsRequestModalOpen(false)} 
           onSubmit={(data: any) => requestMutation.mutate(data)}
           isLoading={requestMutation.isPending}
@@ -382,76 +392,133 @@ export default function SalaryAdvancePage() {
   );
 }
 
-function RequestModal({ onClose, onSubmit, isLoading }: any) {
+function RequestModal({ onClose, onSubmit, isLoading, isSuperAdmin, isHR, employees = [] }: any) {
+  const [employeeId, setEmployeeId] = useState('');
   const [amount, setAmount] = useState('');
   const [emiAmount, setEmiAmount] = useState('');
   const [reason, setReason] = useState('');
+  const [requestedMonth, _setRequestedMonth] = useState('');
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onSubmit({ amount, emiAmount, reason });
+    if ((isSuperAdmin || isHR) && !employeeId) {
+      alert('Please select an employee');
+      return;
+    }
+    onSubmit({ 
+      amount, 
+      emiAmount: emiAmount ? emiAmount : undefined, 
+      reason, 
+      requestedMonth: requestedMonth || undefined,
+      employeeId: (isSuperAdmin || isHR) ? employeeId : undefined 
+    });
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto">
-      <div className="flex items-end justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
-        <div className="fixed inset-0 transition-opacity" aria-hidden="true" onClick={onClose}>
-          <div className="absolute inset-0 bg-gray-500 opacity-75"></div>
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 overflow-y-auto" onClick={onClose}>
+      <div 
+        className="bg-white rounded-xl shadow-2xl max-w-lg w-full p-6 relative z-10 my-8" 
+        onClick={e => e.stopPropagation()}
+      >
+        <div className="flex justify-between items-center mb-5 pb-3 border-b border-gray-100">
+          <h3 className="text-lg font-bold text-gray-900 flex items-center">
+            <Banknote className="w-5 h-5 mr-2 text-primary-600" />
+            {isSuperAdmin || isHR ? 'Grant / Add Salary Advance' : 'Request Salary Advance'}
+          </h3>
+          <button 
+            type="button" 
+            onClick={onClose} 
+            className="text-gray-400 hover:text-gray-600 p-1 rounded-full hover:bg-gray-100 transition-colors"
+          >
+            <X className="w-5 h-5" />
+          </button>
         </div>
-        <span className="hidden sm:inline-block sm:align-middle sm:h-screen" aria-hidden="true">&#8203;</span>
-        <div className="inline-block align-bottom bg-white rounded-lg px-4 pt-5 pb-4 text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full sm:p-6">
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {(isSuperAdmin || isHR) && (
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-1">
+                Select Employee <span className="text-red-500">*</span>
+              </label>
+              <select
+                required
+                value={employeeId}
+                onChange={e => setEmployeeId(e.target.value)}
+                className="mt-1 block w-full border border-gray-300 rounded-lg shadow-xs py-2.5 px-3 bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+              >
+                <option value="">-- Choose Employee --</option>
+                {employees.map((emp: any) => (
+                  <option key={emp.id} value={emp.id}>
+                    {emp.employeeCode ? `[${emp.employeeCode}] ` : ''}
+                    {emp.user?.firstName || emp.firstName || 'Employee'} {emp.user?.lastName || emp.lastName || ''}
+                    {emp.department?.name ? ` (${emp.department.name})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           <div>
-            <h3 className="text-lg leading-6 font-medium text-gray-900 mb-4">Request Salary Advance</h3>
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700">Total Amount Required (₹)</label>
-                <input
-                  type="number"
-                  required
-                  value={amount}
-                  onChange={e => setAmount(e.target.value)}
-                  className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700">Suggested Monthly Installment (EMI) (₹)</label>
-                <input
-                  type="number"
-                  placeholder="Optional"
-                  value={emiAmount}
-                  onChange={e => setEmiAmount(e.target.value)}
-                  className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700">Reason</label>
-                <textarea
-                  rows={3}
-                  value={reason}
-                  onChange={e => setReason(e.target.value)}
-                  required
-                  className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
-                />
-              </div>
-              <div className="flex justify-end space-x-3 mt-6">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="bg-white py-2 px-4 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 hover:bg-gray-50 focus:outline-none"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isLoading}
-                  className="inline-flex justify-center py-2 px-4 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none disabled:opacity-50"
-                >
-                  {isLoading ? 'Submitting...' : 'Submit Request'}
-                </button>
-              </div>
-            </form>
+            <label className="block text-sm font-semibold text-gray-700 mb-1">
+              Total Amount Required (₹) <span className="text-red-500">*</span>
+            </label>
+            <input
+              type="number"
+              required
+              min="1"
+              placeholder="e.g. 15000"
+              value={amount}
+              onChange={e => setAmount(e.target.value)}
+              className="mt-1 block w-full border border-gray-300 rounded-lg shadow-xs py-2 px-3 text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+            />
           </div>
-        </div>
+
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-1">
+              Monthly Deduction Installment (EMI) (₹)
+            </label>
+            <input
+              type="number"
+              min="1"
+              placeholder="e.g. 5000 (Defaults to full amount if blank)"
+              value={emiAmount}
+              onChange={e => setEmiAmount(e.target.value)}
+              className="mt-1 block w-full border border-gray-300 rounded-lg shadow-xs py-2 px-3 text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+            />
+            <p className="text-xs text-gray-500 mt-1">If not specified, the entire advance will be deducted in the next salary cycle.</p>
+          </div>
+
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-1">
+              Reason / Remarks <span className="text-red-500">*</span>
+            </label>
+            <textarea
+              rows={3}
+              value={reason}
+              onChange={e => setReason(e.target.value)}
+              required
+              placeholder="Provide reason for salary advance..."
+              className="mt-1 block w-full border border-gray-300 rounded-lg shadow-xs py-2 px-3 text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+            />
+          </div>
+
+          <div className="flex justify-end space-x-3 pt-4 border-t border-gray-100 mt-6">
+            <button
+              type="button"
+              onClick={onClose}
+              className="bg-white py-2 px-4 border border-gray-300 rounded-lg shadow-xs text-sm font-medium text-gray-700 hover:bg-gray-50 focus:outline-none"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isLoading}
+              className="inline-flex justify-center py-2 px-5 border border-transparent shadow-xs text-sm font-medium rounded-lg text-white bg-blue-600 hover:bg-blue-700 focus:outline-none disabled:opacity-50"
+            >
+              {isLoading ? 'Processing...' : (isSuperAdmin || isHR ? 'Grant Advance' : 'Submit Request')}
+            </button>
+          </div>
+        </form>
       </div>
     </div>
   );
@@ -484,86 +551,87 @@ function ReviewModal({ advance, stage, onClose, onSuccess }: any) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto">
-      <div className="flex items-end justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
-        <div className="fixed inset-0 transition-opacity" aria-hidden="true" onClick={onClose}>
-          <div className="absolute inset-0 bg-gray-500 opacity-75"></div>
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 overflow-y-auto" onClick={onClose}>
+      <div 
+        className="bg-white rounded-xl shadow-2xl max-w-lg w-full p-6 relative z-10 my-8" 
+        onClick={e => e.stopPropagation()}
+      >
+        <div className="flex justify-between items-center mb-4 pb-2 border-b border-gray-100">
+          <h3 className="text-lg font-bold text-gray-900">{stage === 1 ? "Manager Review" : "HR Final Review"}</h3>
+          <button type="button" onClick={onClose} className="text-gray-400 hover:text-gray-600 p-1 rounded-full hover:bg-gray-100">
+            <X className="w-5 h-5" />
+          </button>
         </div>
-        <span className="hidden sm:inline-block sm:align-middle sm:h-screen" aria-hidden="true">&#8203;</span>
-        <div className="inline-block align-bottom bg-white rounded-lg px-4 pt-5 pb-4 text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full sm:p-6">
-          <div>
-            <h3 className="text-lg leading-6 font-medium text-gray-900 mb-4">{stage === 1 ? "Manager Review" : "HR Final Review"}</h3>
-            <div className="space-y-4">
-              <div className="bg-gray-50 p-3 rounded-md mb-4 text-sm">
-                <p><span className="font-medium">Requested Amount:</span> ₹{advance.amount}</p>
-                <p><span className="font-medium">Requested EMI:</span> ₹{advance.emiAmount || 'N/A'}</p>
-                <p><span className="font-medium">Reason:</span> {advance.reason}</p>
-                {stage === 2 && (
-                  <div className="mt-2 pt-2 border-t border-gray-200">
-                    <p className="text-gray-600 font-medium">Manager's Notes:</p>
-                    <p>{advance.managerRemark}</p>
-                    <p className="text-xs text-gray-500 mt-1">Suggested Amount: ₹{advance.managerApprovedAmount} | EMI: ₹{advance.managerEmiAmount}</p>
-                  </div>
-                )}
-              </div>
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700">Approved Amount (₹)</label>
-                <input
-                  type="number"
-                  required
-                  value={approvedAmount}
-                  onChange={e => setApprovedAmount(e.target.value)}
-                  className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
-                />
+        <div className="space-y-4">
+          <div className="bg-gray-50 p-3 rounded-lg border border-gray-200 text-sm">
+            <p><span className="font-semibold text-gray-700">Requested Amount:</span> ₹{advance.amount}</p>
+            <p><span className="font-semibold text-gray-700">Requested EMI:</span> ₹{advance.emiAmount || 'N/A'}</p>
+            <p><span className="font-semibold text-gray-700">Reason:</span> {advance.reason}</p>
+            {stage === 2 && (
+              <div className="mt-2 pt-2 border-t border-gray-200">
+                <p className="text-gray-600 font-semibold">Manager's Notes:</p>
+                <p>{advance.managerRemark}</p>
+                <p className="text-xs text-gray-500 mt-1">Suggested Amount: ₹{advance.managerApprovedAmount} | EMI: ₹{advance.managerEmiAmount}</p>
               </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700">Approved Monthly Installment (EMI) (₹)</label>
-                <input
-                  type="number"
-                  required
-                  value={emiAmount}
-                  onChange={e => setEmiAmount(e.target.value)}
-                  className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700">Remark (Required)</label>
-                <textarea
-                  rows={3}
-                  value={remark}
-                  onChange={e => setRemark(e.target.value)}
-                  placeholder="Explain any changes to amount or EMI..."
-                  required
-                  className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
-                />
-              </div>
-              <div className="flex justify-end space-x-3 mt-6">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="bg-white py-2 px-4 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 hover:bg-gray-50 focus:outline-none"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleAction('REJECTED')}
-                  disabled={mutation.isPending}
-                  className="inline-flex justify-center py-2 px-4 border border-transparent shadow-sm text-sm font-medium rounded-md text-red-700 bg-red-100 hover:bg-red-200 focus:outline-none disabled:opacity-50"
-                >
-                  Reject
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleAction('APPROVED')}
-                  disabled={mutation.isPending}
-                  className="inline-flex justify-center py-2 px-4 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none disabled:opacity-50"
-                >
-                  {mutation.isPending ? 'Saving...' : 'Approve'}
-                </button>
-              </div>
-            </div>
+            )}
+          </div>
+
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-1">Approved Amount (₹)</label>
+            <input
+              type="number"
+              required
+              value={approvedAmount}
+              onChange={e => setApprovedAmount(e.target.value)}
+              className="mt-1 block w-full border border-gray-300 rounded-lg shadow-xs py-2 px-3 text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-1">Approved Monthly Installment (EMI) (₹)</label>
+            <input
+              type="number"
+              required
+              value={emiAmount}
+              onChange={e => setEmiAmount(e.target.value)}
+              className="mt-1 block w-full border border-gray-300 rounded-lg shadow-xs py-2 px-3 text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-1">Remark (Required)</label>
+            <textarea
+              rows={3}
+              value={remark}
+              onChange={e => setRemark(e.target.value)}
+              placeholder="Explain any changes to amount or EMI..."
+              required
+              className="mt-1 block w-full border border-gray-300 rounded-lg shadow-xs py-2 px-3 text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+            />
+          </div>
+          <div className="flex justify-end space-x-3 pt-4 border-t border-gray-100 mt-6">
+            <button
+              type="button"
+              onClick={onClose}
+              className="bg-white py-2 px-4 border border-gray-300 rounded-lg shadow-xs text-sm font-medium text-gray-700 hover:bg-gray-50 focus:outline-none"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => handleAction('REJECTED')}
+              disabled={mutation.isPending}
+              className="inline-flex justify-center py-2 px-4 border border-transparent shadow-xs text-sm font-medium rounded-lg text-red-700 bg-red-100 hover:bg-red-200 focus:outline-none disabled:opacity-50"
+            >
+              Reject
+            </button>
+            <button
+              type="button"
+              onClick={() => handleAction('APPROVED')}
+              disabled={mutation.isPending}
+              className="inline-flex justify-center py-2 px-5 border border-transparent shadow-xs text-sm font-medium rounded-lg text-white bg-blue-600 hover:bg-blue-700 focus:outline-none disabled:opacity-50"
+            >
+              {mutation.isPending ? 'Saving...' : 'Approve'}
+            </button>
           </div>
         </div>
       </div>
