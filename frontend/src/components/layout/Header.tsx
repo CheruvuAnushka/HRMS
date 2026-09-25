@@ -63,9 +63,20 @@ export default function Header({ onMenuClick }: HeaderProps) {
 
         {/* Profile + Logout */}
         <div className="flex items-center gap-2 ml-2">
-          <div className="w-8 h-8 rounded-full bg-gradient-to-br from-primary-400 to-primary-600 flex items-center justify-center text-white text-xs font-bold">
-            {user?.firstName?.[0]}
-            {user?.lastName?.[0]}
+          {user?.profileImageUrl || user?.employee?.profileImageUrl ? (
+            <img
+              src={user.profileImageUrl || user.employee?.profileImageUrl}
+              alt={`${user?.firstName} ${user?.lastName}`}
+              className="w-8 h-8 rounded-full object-cover shrink-0 border border-border"
+              onError={(e) => {
+                (e.target as HTMLElement).style.display = 'none';
+                (e.target as HTMLElement).nextElementSibling?.classList.remove('hidden');
+              }}
+            />
+          ) : null}
+          <div className={`w-8 h-8 rounded-full bg-gradient-to-br from-primary-400 to-primary-600 flex items-center justify-center text-white text-xs font-bold shrink-0 ${user?.profileImageUrl || user?.employee?.profileImageUrl ? 'hidden' : ''}`}>
+            {user?.firstName?.[0] || ''}
+            {user?.lastName?.[0] || ''}
           </div>
 
           <button

@@ -28,6 +28,8 @@ interface LineItem {
   unit: string;
   quantity: number;
   unitRate: number;
+  wattsPerPanel?: number | string;
+  ratePerWatt?: number | string;
   discount: number;
   discountPercentage: number;
   taxPercentage: number;
@@ -40,6 +42,8 @@ const EMPTY_LINE_ITEM: LineItem = {
   unit: 'Nos',
   quantity: 1,
   unitRate: 0,
+  wattsPerPanel: '',
+  ratePerWatt: '',
   discount: 0,
   discountPercentage: 0,
   taxPercentage: 18,
@@ -62,6 +66,7 @@ export default function CreateQuotationPage() {
   const [formData, setFormData] = useState({
     templateId: '',
     companyId: '',
+    officeId: '',
     voucherNumber: '',
     buyersOrderNo: '',
     date: getLocalDateStr(),
@@ -115,8 +120,9 @@ export default function CreateQuotationPage() {
         setDealers(dealersList);
 
         const defaultTemplate = cfg?.quotationTemplates?.[0];
-        const issuingCompany = cfg?.userCompany || cfg?.companies?.[0];
-        const defaultTerms = issuingCompany?.defaultTerms || cfg?.defaultTerms || 
+        const issuingOffice = cfg?.userOffice || cfg?.offices?.[0];
+        const issuingCompany = issuingOffice?.company || cfg?.userCompany || cfg?.companies?.[0];
+        const defaultTerms = issuingOffice?.defaultTerms || issuingCompany?.defaultTerms || cfg?.defaultTerms || 
           '1. Payment: As per agreed terms.\n2. Goods once sold will not be taken back.\n3. Warranty: As per manufacturer warranty terms.\n4. All disputes subject to Jaipur jurisdiction.';
 
         const nextNo = cfg?.nextQuotationNumber || 1001;
@@ -128,19 +134,20 @@ export default function CreateQuotationPage() {
         validDate.setDate(validDate.getDate() + (cfg?.defaultValidityDays || 15));
         const validUntilStr = getLocalDateStr(validDate);
 
-        // Pre-fill company bank details if present
-        const bank = issuingCompany?.bankDetails || cfg?.bankDetails || {};
+        // Pre-fill office / company bank details if present
+        const bank = issuingOffice?.bankDetails || issuingCompany?.bankDetails || cfg?.bankDetails || {};
 
         setFormData(prev => ({
           ...prev,
           templateId: defaultTemplate?.id || '',
+          officeId: issuingOffice?.id || '',
           companyId: issuingCompany?.id || '',
           voucherNumber: autoVoucher,
           buyersOrderNo: autoVoucher,
           date: getLocalDateStr(),
           validUntil: validUntilStr,
           termsConditions: defaultTerms,
-          bankHolderName: bank.accountHolder || bank.holderName || issuingCompany?.name || cfg?.companyName || '',
+          bankHolderName: bank.accountHolder || bank.holderName || issuingOffice?.name || issuingCompany?.name || cfg?.companyName || '',
           bankName: bank.bankName || '',
           bankAccountNo: bank.accountNumber || bank.accountNo || '',
           bankIfsc: bank.ifsc || bank.branchAndIfsc?.split('&')?.[1]?.trim() || '',
@@ -217,6 +224,9 @@ export default function CreateQuotationPage() {
     }
     const prod = products.find((p) => p.id === productId);
     if (prod) {
+      const w = prod.wattsPerPanel || '';
+      const r = prod.ratePerWatt || '';
+      const rate = (w && r) ? Number(w) * Number(r) : (prod.sellingRate || 0);
       setFormData((prev) => ({
         ...prev,
         lineItems: prev.lineItems.map((item, idx) => {
@@ -227,7 +237,9 @@ export default function CreateQuotationPage() {
             description: prod.name,
             hsnSacCode: prod.hsnSacCode || '8541',
             unit: prod.unit || 'Nos',
-            unitRate: prod.sellingRate || 0,
+            unitRate: rate,
+            wattsPerPanel: w,
+            ratePerWatt: r,
             taxPercentage: prod.gstPercentage || 18,
           };
         }),
@@ -309,6 +321,13 @@ export default function CreateQuotationPage() {
     try {
       const payload = {
         ...formData,
+        officeId: formData.officeId || undefined,
+        companyId: formData.companyId || undefined,
+        lineItems: formData.lineItems.map(item => ({
+          ...item,
+          wattsPerPanel: item.wattsPerPanel ? Number(item.wattsPerPanel) : undefined,
+          ratePerWatt: item.ratePerWatt ? Number(item.ratePerWatt) : undefined,
+        })),
         templateId: formData.templateId || config?.quotationTemplates?.[0]?.id || undefined,
         dealerId: selectedDealerId || undefined,
       };
@@ -353,7 +372,7 @@ export default function CreateQuotationPage() {
           </div>
           <h1 className="text-2xl font-black text-text-primary tracking-tight flex items-center gap-2.5">
             <FileText className="w-6 h-6 text-primary-600" />
-            <span>Generate Quotation / Proforma Invoice</span>
+            <span>Generate Quotation</span>
           </h1>
           <p className="text-xs text-text-secondary mt-1">
             Create an official GST quotation with itemized catalog pricing, terms, and payment milestones.
@@ -389,14 +408,45 @@ export default function CreateQuotationPage() {
 
       <form onSubmit={handleSubmit} className="space-y-6">
         
-        {/* Section 1: Issuing Company & Template Header */}
+        {/* Section 1: Issuing Office / Company & Template Header */}
         <div className="bg-surface rounded-2xl border border-border shadow-xs overflow-hidden">
-          <div className="px-5 py-3.5 bg-slate-50/60 dark:bg-slate-800/40 border-b border-border flex items-center justify-between">
+          <div className="px-5 py-3.5 bg-slate-50/60 dark:bg-slate-800/40 border-b border-border flex flex-wrap items-center justify-between gap-3">
             <span className="text-xs font-bold text-text-primary uppercase tracking-wider flex items-center gap-2">
               <Building2 className="w-4 h-4 text-primary-600" />
               1. Document Reference & Issuing Profile
             </span>
-            {config?.companies?.length > 0 && (
+            {config?.offices?.length > 0 ? (
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-text-secondary font-medium">Issuing Office:</span>
+                <select
+                  value={formData.officeId}
+                  onChange={(e) => {
+                    const offId = e.target.value;
+                    const off = config.offices.find((item: any) => item.id === offId);
+                    const comp = off?.company || config.companies?.find((c: any) => c.id === off?.companyId);
+                    const bank = off?.bankDetails || comp?.bankDetails || config?.bankDetails || {};
+                    setFormData(prev => ({
+                      ...prev,
+                      officeId: offId,
+                      companyId: comp?.id || prev.companyId,
+                      termsConditions: off?.defaultTerms || comp?.defaultTerms || prev.termsConditions,
+                      bankHolderName: bank.accountHolder || bank.holderName || off?.name || comp?.name || prev.bankHolderName,
+                      bankName: bank.bankName || prev.bankName,
+                      bankAccountNo: bank.accountNumber || bank.accountNo || prev.bankAccountNo,
+                      bankIfsc: bank.ifsc || bank.branchAndIfsc?.split('&')?.[1]?.trim() || prev.bankIfsc,
+                      bankBranch: bank.branch || bank.branchAndIfsc?.split('&')?.[0]?.trim() || prev.bankBranch,
+                    }));
+                  }}
+                  className="text-xs font-semibold px-2.5 py-1 rounded-lg border border-border bg-surface text-text-primary shadow-2xs"
+                >
+                  {config.offices.map((o: any) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name} {o.company?.name ? `(${o.company.name})` : ''} {o.id === config?.userOffice?.id ? '★ (Your Office)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : config?.companies?.length > 0 ? (
               <div className="flex items-center gap-2">
                 <span className="text-xs text-text-secondary font-medium">Issuing Company:</span>
                 <select
@@ -419,7 +469,7 @@ export default function CreateQuotationPage() {
                   ))}
                 </select>
               </div>
-            )}
+            ) : null}
           </div>
 
           <div className="p-5 grid grid-cols-1 sm:grid-cols-4 gap-4">
@@ -684,6 +734,65 @@ export default function CreateQuotationPage() {
                         onChange={(e) => updateLineItem(idx, 'description', e.target.value)}
                         className="w-full bg-surface border border-border rounded-lg px-2.5 py-1.5 text-xs text-text-primary"
                       />
+                      <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-text-secondary">
+                        <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 uppercase tracking-wider bg-amber-50 dark:bg-amber-950/40 px-1.5 py-0.5 rounded border border-amber-200 dark:border-amber-800">
+                          Solar Panel Specs
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <span className="text-text-muted">Watts:</span>
+                          <input
+                            type="number"
+                            placeholder="550"
+                            value={item.wattsPerPanel ?? ''}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              const w = val === '' ? '' : Number(val);
+                              const r = item.ratePerWatt;
+                              const newRate = (w !== '' && r !== '' && r !== undefined) ? Number(w) * Number(r) : item.unitRate;
+                              setFormData(prev => ({
+                                ...prev,
+                                lineItems: prev.lineItems.map((li, i) => i === idx ? {
+                                  ...li,
+                                  wattsPerPanel: w,
+                                  unitRate: (w !== '' && r !== '' && r !== undefined) ? newRate : li.unitRate,
+                                } : li),
+                              }));
+                            }}
+                            className="w-20 bg-surface border border-border rounded px-1.5 py-0.5 text-xs font-mono"
+                          />
+                          <span className="text-text-muted">W</span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <span className="text-text-muted">Rate/W:</span>
+                          <span className="text-text-muted">₹</span>
+                          <input
+                            type="number"
+                            step="0.01"
+                            placeholder="24.50"
+                            value={item.ratePerWatt ?? ''}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              const r = val === '' ? '' : Number(val);
+                              const w = item.wattsPerPanel;
+                              const newRate = (w !== '' && w !== undefined && r !== '') ? Number(w) * Number(r) : item.unitRate;
+                              setFormData(prev => ({
+                                ...prev,
+                                lineItems: prev.lineItems.map((li, i) => i === idx ? {
+                                  ...li,
+                                  ratePerWatt: r,
+                                  unitRate: (w !== '' && w !== undefined && r !== '') ? newRate : li.unitRate,
+                                } : li),
+                              }));
+                            }}
+                            className="w-20 bg-surface border border-border rounded px-1.5 py-0.5 text-xs font-mono"
+                          />
+                        </div>
+                        {item.wattsPerPanel && item.ratePerWatt ? (
+                          <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold font-mono">
+                            (= ₹{(Number(item.wattsPerPanel) * Number(item.ratePerWatt)).toFixed(2)}/panel)
+                          </span>
+                        ) : null}
+                      </div>
                     </td>
                     <td className="py-3 px-3">
                       <input

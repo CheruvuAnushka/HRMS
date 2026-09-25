@@ -17,6 +17,7 @@ interface Employee {
   status: string;
   employmentType: string;
   phone?: string;
+  profileImageUrl?: string;
   office?: { id: string; name: string; company?: { id: string; name: string } };
   department?: { id: string; name: string };
   designation?: { id: string; name: string };
@@ -193,8 +194,19 @@ export default function EmployeeListPage() {
                   >
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-full bg-gradient-to-br from-primary-400 to-primary-600 flex items-center justify-center text-white text-xs font-bold shrink-0">
-                          {emp.firstName[0]}{emp.lastName[0]}
+                        {emp.profileImageUrl ? (
+                          <img
+                            src={emp.profileImageUrl}
+                            alt={`${emp.firstName} ${emp.lastName}`}
+                            className="w-8 h-8 rounded-full object-cover shrink-0 border border-border"
+                            onError={(e) => {
+                              (e.target as HTMLElement).style.display = 'none';
+                              (e.target as HTMLElement).nextElementSibling?.classList.remove('hidden');
+                            }}
+                          />
+                        ) : null}
+                        <div className={`w-8 h-8 rounded-full bg-gradient-to-br from-primary-400 to-primary-600 flex items-center justify-center text-white text-xs font-bold shrink-0 ${emp.profileImageUrl ? 'hidden' : ''}`}>
+                          {emp.firstName?.[0] || ''}{emp.lastName?.[0] || ''}
                         </div>
                         <div>
                           <p className="text-sm font-medium text-text-primary">{emp.firstName} {emp.lastName}</p>

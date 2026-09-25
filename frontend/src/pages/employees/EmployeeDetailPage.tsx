@@ -5,7 +5,7 @@ import SearchableEmployeeSelect from '../../components/common/SearchableEmployee
 import { 
   ArrowLeft, Mail, Phone, Building2, MapPin, Users, Briefcase, Clock, 
   Shield, Edit3, Plus, CalendarDays, Wallet, CreditCard, Award, 
-  Activity, ChevronRight, Eye, Laptop, UserX, RefreshCw, Trash2, Download
+  Activity, ChevronRight, Eye, Laptop, UserX, RefreshCw, Trash2, Download, Camera
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { useAuthStore } from '../../stores/authStore';
@@ -199,8 +199,45 @@ export default function EmployeeDetailPage() {
       {/* Header Card */}
       <div className="bg-surface-card border border-border rounded-2xl p-6">
         <div className="flex items-start gap-5 flex-wrap">
-          <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-primary-500 to-accent-500 flex items-center justify-center text-white text-xl font-bold shrink-0">
-            {initials}
+          <div className="relative group shrink-0">
+            {employee.profileImageUrl ? (
+              <img
+                src={employee.profileImageUrl}
+                alt={fullName}
+                className="w-16 h-16 rounded-2xl object-cover border border-border shadow-xs"
+                onError={(e) => {
+                  (e.target as HTMLElement).style.display = 'none';
+                  if ((e.target as HTMLElement).nextElementSibling) {
+                    ((e.target as HTMLElement).nextElementSibling as HTMLElement).style.display = 'flex';
+                  }
+                }}
+              />
+            ) : null}
+            <div className={`w-16 h-16 rounded-2xl bg-gradient-to-br from-primary-500 to-accent-500 flex items-center justify-center text-white text-xl font-bold shadow-xs ${employee.profileImageUrl ? 'hidden' : 'flex'}`}>
+              {initials}
+            </div>
+            <label className="absolute -bottom-1 -right-1 p-1.5 bg-surface-card hover:bg-surface border border-border rounded-lg cursor-pointer shadow-xs text-text-secondary hover:text-primary-600 transition-colors" title="Change Profile Photo">
+              <Camera size={13} />
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={async (e) => {
+                  if (e.target.files && e.target.files[0]) {
+                    const fd = new FormData();
+                    fd.append('avatar', e.target.files[0]);
+                    try {
+                      await api.post(`/employees/${employee.id}/avatar`, fd, {
+                        headers: { 'Content-Type': 'multipart/form-data' }
+                      });
+                      fetchEmployee();
+                    } catch (err) {
+                      alert('Failed to update profile picture');
+                    }
+                  }
+                }}
+              />
+            </label>
           </div>
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-3 flex-wrap">
@@ -803,8 +840,10 @@ export default function EmployeeDetailPage() {
 
               <InfoCard title="Statutory Setup" icon={Wallet}>
                 <InfoRow label="Salary Basis" value={employee.salaryBasis || 'GROSS'} />
+                <InfoRow label="PF / UAN Number" value={employee.pfNumber || '—'} />
                 <InfoRow label="PF Eligible" value={employee.pfEligible ? 'Yes' : 'No'} />
                 {employee.pfEligible && <InfoRow label="PF % Override" value={employee.pfPercentage != null ? `${employee.pfPercentage}%` : 'Default'} />}
+                <InfoRow label="ESI Number / IP" value={employee.esiNumber || '—'} />
                 <InfoRow label="ESI Eligible" value={employee.esiEligible ? 'Yes' : 'No'} />
                 {employee.esiEligible && <InfoRow label="ESI % Override" value={employee.esiPercentage != null ? `${employee.esiPercentage}%` : 'Default'} />}
                 <InfoRow label="Skip Attendance LOP" value={employee.ignoreAttendance ? 'Yes (Fixed Salary)' : 'No (Calculated)'} />
@@ -816,7 +855,7 @@ export default function EmployeeDetailPage() {
           </div>
         )}
 
-        {activeTab === 'documents' && <EmployeeDocumentsTab employeeId={employee.id} />}
+        {activeTab === 'documents' && <EmployeeDocumentsTab employeeId={employee.id} onProfileUpdated={fetchEmployee} />}
         {activeTab === 'assets' && <EmployeeAssetsTab employeeId={employee.id} />}
         {activeTab === 'attendance_history' && <AttendanceHistoryTab employeeId={employee.id} />}
         {activeTab === 'history' && <EmployeeHistoryTab employeeId={employee.id} />}
@@ -939,6 +978,8 @@ function EditEmployeeModal({ employee, onClose, onSuccess }: { employee: any; on
     bankName: employee.bankName || '',
     bankIfsc: employee.bankIfsc || '',
     perKmRate: employee.perKmRate || '',
+    pfNumber: employee.pfNumber || '',
+    esiNumber: employee.esiNumber || '',
     pfEligible: employee.pfEligible ?? true,
     pfPercentage: employee.pfPercentage || '',
     esiEligible: employee.esiEligible ?? true,
@@ -1098,6 +1139,8 @@ function EditEmployeeModal({ employee, onClose, onSuccess }: { employee: any; on
                   <Field label="PAN Number" value={form.panNumber} onChange={v => setForm({ ...form, panNumber: v.toUpperCase() })} />
                   <Field label="Bank Name" value={form.bankName} onChange={v => setForm({ ...form, bankName: v })} />
                   <Field label="Bank Account" value={form.bankAccountNumber} onChange={v => setForm({ ...form, bankAccountNumber: v })} />
+                  <Field label="PF / UAN Number" value={form.pfNumber} onChange={v => setForm({ ...form, pfNumber: v })} placeholder="e.g. 101234567890" />
+                  <Field label="ESI Number / IP" value={form.esiNumber} onChange={v => setForm({ ...form, esiNumber: v })} placeholder="e.g. 31000000000000001" />
                   <div className="col-span-2">
                     <Field label="IFSC Code" value={form.bankIfsc} onChange={v => setForm({ ...form, bankIfsc: v })} />
                   </div>

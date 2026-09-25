@@ -85,14 +85,29 @@ export class SalesConfigService {
       orderBy: { name: 'asc' }
     });
 
-    // Resolve user's assigned company if userId provided
+    // Fetch active offices for this tenant
+    const offices = await prisma.office.findMany({
+      where: { company: { tenantId }, isActive: true },
+      include: { company: { select: { id: true, name: true, logoUrl: true, gstin: true, bankDetails: true, defaultTerms: true, stateCode: true, stateName: true } } },
+      orderBy: { name: 'asc' }
+    });
+
+    // Resolve user's assigned company and office if userId provided
     let userCompany: any = null;
+    let userOffice: any = null;
     if (userId) {
       const employee = await prisma.employee.findFirst({
-        where: { userId, tenantId }
+        where: { userId, tenantId },
+        include: { office: { include: { company: true } } }
       });
+      if (employee?.office) {
+        userOffice = employee.office;
+      }
       if (employee?.primaryCompanyId) {
         userCompany = companies.find(c => c.id === employee.primaryCompanyId) || null;
+      }
+      if (!userCompany && userOffice?.company) {
+        userCompany = userOffice.company;
       }
       if (!userCompany && employee) {
         const empComp = await prisma.employeeCompany.findFirst({
@@ -108,7 +123,9 @@ export class SalesConfigService {
       ...config,
       pipelineStages: [],
       companies,
-      userCompany
+      offices,
+      userCompany,
+      userOffice,
     };
   }
 
@@ -142,18 +159,34 @@ export class SalesConfigService {
    */
   async createProduct(tenantId: string, data: any) {
     const config = await this.getConfig(tenantId);
+    const { wattsPerPanel, ratePerWatt, sellingRate, gstPercentage, ...rest } = data;
     return prisma.productCatalogItem.create({
       data: {
-        ...data,
+        ...rest,
+        sellingRate: Number(sellingRate) || 0,
+        gstPercentage: Number(gstPercentage) || 18,
+        wattsPerPanel: wattsPerPanel !== undefined && wattsPerPanel !== null && wattsPerPanel !== '' ? Number(wattsPerPanel) : null,
+        ratePerWatt: ratePerWatt !== undefined && ratePerWatt !== null && ratePerWatt !== '' ? Number(ratePerWatt) : null,
         configId: config.id
       }
     });
   }
 
   async updateProduct(id: string, data: any) {
+    const { wattsPerPanel, ratePerWatt, sellingRate, gstPercentage, ...rest } = data;
+    const cleanData: any = { ...rest };
+    if (sellingRate !== undefined) cleanData.sellingRate = Number(sellingRate) || 0;
+    if (gstPercentage !== undefined) cleanData.gstPercentage = Number(gstPercentage) || 18;
+    if (wattsPerPanel !== undefined) {
+      cleanData.wattsPerPanel = wattsPerPanel !== null && wattsPerPanel !== '' ? Number(wattsPerPanel) : null;
+    }
+    if (ratePerWatt !== undefined) {
+      cleanData.ratePerWatt = ratePerWatt !== null && ratePerWatt !== '' ? Number(ratePerWatt) : null;
+    }
+
     return prisma.productCatalogItem.update({
       where: { id },
-      data
+      data: cleanData
     });
   }
 

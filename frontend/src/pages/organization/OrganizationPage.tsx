@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
-import { Building2, MapPin, Users, Plus, Calendar, Clock, Trash2, Laptop, MoreVertical, Edit2, AlertTriangle, Upload, Image, Phone, Mail } from 'lucide-react';
+import { Building2, MapPin, Users, Plus, Calendar, Clock, Trash2, Laptop, MoreVertical, Edit2, AlertTriangle, Upload, Image, Phone, Mail, FileText, Sparkles, Copy } from 'lucide-react';
 import { useToast } from '../../contexts/ToastContext';
 import LocationPickerMap from '../../components/common/LocationPickerMap';
 import { useAuthStore } from '../../stores/authStore';
@@ -26,7 +26,30 @@ interface Company {
   manager?: { id: string; firstName: string; lastName: string; }; 
   _count?: { offices: number; departments: number } 
 }
-interface Office { id: string; name: string; code: string; city?: string; state?: string; geofenceRadius?: number; company?: { id: string; name: string }; manager?: { id: string; firstName: string; lastName: string; } }
+interface Office {
+  id: string;
+  name: string;
+  code: string;
+  companyId?: string;
+  city?: string;
+  state?: string;
+  address?: string;
+  godownAddress?: string;
+  gstin?: string;
+  panNumber?: string;
+  cinNumber?: string;
+  stateCode?: string;
+  stateName?: string;
+  phone?: string;
+  email?: string;
+  website?: string;
+  bankDetails?: any;
+  defaultTerms?: string;
+  geofenceRadius?: number;
+  company?: Company;
+  manager?: { id: string; firstName: string; lastName: string; };
+  locations?: any[];
+}
 interface Department { id: string; name: string; code: string; companies?: { id: string; name: string }[]; company?: { id: string; name: string }; office?: { id: string; name: string }; manager?: { id: string; firstName: string; lastName: string; }; _count?: { employees: number } }
 
 const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -209,12 +232,43 @@ export default function OrganizationPage() {
               <div className="flex items-start gap-3">
                 <div className="p-2 rounded-lg bg-accent-500/10"><MapPin size={20} className="text-accent-500" /></div>
                 <div className="flex-1">
-                  <h3 className="font-semibold text-text-primary">{o.name}</h3>
-                  <p className="text-xs text-text-muted">{o.company?.name} · {o.city}{o.state ? `, ${o.state}` : ''}</p>
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-semibold text-text-primary">{o.name}</h3>
+                    {o.code && <span className="px-1.5 py-0.5 text-[10px] font-mono bg-surface border border-border rounded text-text-muted">{o.code}</span>}
+                  </div>
+                  <p className="text-xs text-text-muted mt-0.5">{o.company?.name} · {o.city}{o.state ? `, ${o.state}` : ''}</p>
                 </div>
                 <ActionMenu show={hasPermission('office:edit')} onEdit={() => setEditItem(o)} onDelete={() => setDeleteItem(o)} />
               </div>
-              {o.geofenceRadius && <p className="text-xs text-text-muted mt-2">Geofence: {o.geofenceRadius}m</p>}
+
+              {/* Quotation & Billing Summary */}
+              <div className="mt-3 pt-3 border-t border-border flex flex-wrap gap-1.5 text-xs text-text-secondary">
+                {o.gstin ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-primary-500/10 text-primary-400 border border-primary-500/20 rounded-md text-[11px] font-mono font-medium">
+                    GSTIN: {o.gstin}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-surface text-text-muted border border-border rounded-md text-[11px]">
+                    GSTIN: {o.company?.gstin ? `Inherits (${o.company.gstin})` : 'Inherits Company'}
+                  </span>
+                )}
+                {o.godownAddress ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-amber-500/10 text-amber-500 border border-amber-500/20 rounded-md text-[11px]">
+                    Godown Configured
+                  </span>
+                ) : o.company?.godownAddress ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-surface text-text-muted border border-border rounded-md text-[11px]">
+                    Godown: Company Default
+                  </span>
+                ) : null}
+                {o.bankDetails?.bankName && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 rounded-md text-[11px]">
+                    Bank: {o.bankDetails.bankName}
+                  </span>
+                )}
+              </div>
+
+              {o.geofenceRadius && <p className="text-xs text-text-muted mt-2">Geofence: {o.geofenceRadius}m · {o.locations?.length || 0} location(s)</p>}
             </div>
           ))}
           {tab === 'departments' && departments.map((d) => (
@@ -702,14 +756,88 @@ function CreateCompanyModal({ initialData, onClose, onSuccess }: { initialData?:
 }
 
 function CreateOfficeModal({ initialData, companies, onClose, onSuccess }: { initialData?: any; companies: Company[]; onClose: () => void; onSuccess: () => void }) {
-  const [form, setForm] = useState(initialData ? { ...initialData, locations: (initialData.locations || []).map((l: any) => ({ ...l, _id: l.id || Math.random().toString() })) } : { companyId: companies.length === 1 ? companies[0].id : '', name: '', code: '', city: '', state: '', locations: [] });
+  const [activeTab, setActiveTab] = useState<'general' | 'quotation' | 'locations'>('general');
+  const [form, setForm] = useState({
+    companyId: initialData?.companyId || (companies.length === 1 ? companies[0].id : ''),
+    name: initialData?.name || '',
+    code: initialData?.code || '',
+    city: initialData?.city || '',
+    state: initialData?.state || '',
+    address: initialData?.address || '',
+    godownAddress: initialData?.godownAddress || '',
+    gstin: initialData?.gstin || '',
+    panNumber: initialData?.panNumber || '',
+    cinNumber: initialData?.cinNumber || '',
+    stateCode: initialData?.stateCode || '',
+    stateName: initialData?.stateName || '',
+    phone: initialData?.phone || '',
+    email: initialData?.email || '',
+    website: initialData?.website || '',
+    bankAccountHolder: initialData?.bankDetails?.accountHolder || '',
+    bankName: initialData?.bankDetails?.bankName || '',
+    bankAccountNumber: initialData?.bankDetails?.accountNumber || '',
+    bankBranchAndIfsc: initialData?.bankDetails?.branchAndIfsc || '',
+    defaultTerms: initialData?.defaultTerms || '',
+    locations: (initialData?.locations || []).map((l: any) => ({ ...l, _id: l.id || Math.random().toString() }))
+  });
   const [loading, setLoading] = useState(false);
   const { addToast } = useToast();
+
+  const handleCopyCompanyDefaults = () => {
+    const selectedComp = companies.find(c => c.id === form.companyId);
+    if (!selectedComp) {
+      addToast('error', 'Please select a company first to copy its defaults.');
+      return;
+    }
+    setForm(prev => ({
+      ...prev,
+      gstin: selectedComp.gstin || prev.gstin,
+      panNumber: selectedComp.panNumber || prev.panNumber,
+      cinNumber: selectedComp.cinNumber || prev.cinNumber,
+      stateCode: selectedComp.stateCode || prev.stateCode || '08',
+      stateName: selectedComp.stateName || prev.stateName || 'Rajasthan',
+      address: selectedComp.address || prev.address,
+      godownAddress: selectedComp.godownAddress || prev.godownAddress,
+      phone: selectedComp.phone || prev.phone,
+      email: selectedComp.email || prev.email,
+      website: selectedComp.website || prev.website,
+      bankAccountHolder: selectedComp.bankDetails?.accountHolder || prev.bankAccountHolder,
+      bankName: selectedComp.bankDetails?.bankName || prev.bankName,
+      bankAccountNumber: selectedComp.bankDetails?.accountNumber || prev.bankAccountNumber,
+      bankBranchAndIfsc: selectedComp.bankDetails?.branchAndIfsc || prev.bankBranchAndIfsc,
+      defaultTerms: selectedComp.defaultTerms || prev.defaultTerms,
+    }));
+    addToast('success', `Copied quotation & billing defaults from ${selectedComp.name}`);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault(); setLoading(true);
     try { 
+      const bankDetails = (form.bankName || form.bankAccountNumber || form.bankBranchAndIfsc || form.bankAccountHolder) ? {
+        accountHolder: form.bankAccountHolder || '',
+        bankName: form.bankName || '',
+        accountNumber: form.bankAccountNumber || '',
+        branchAndIfsc: form.bankBranchAndIfsc || '',
+      } : undefined;
+
       const payload: any = stripNulls({
-        ...form,
+        companyId: form.companyId,
+        name: form.name,
+        code: form.code || undefined,
+        city: form.city || undefined,
+        state: form.state || undefined,
+        address: form.address || undefined,
+        godownAddress: form.godownAddress || undefined,
+        gstin: form.gstin || undefined,
+        panNumber: form.panNumber || undefined,
+        cinNumber: form.cinNumber || undefined,
+        stateCode: form.stateCode || undefined,
+        stateName: form.stateName || undefined,
+        phone: form.phone || undefined,
+        email: form.email || undefined,
+        website: form.website || undefined,
+        bankDetails,
+        defaultTerms: form.defaultTerms || undefined,
         locations: form.locations.map((loc: any) => ({
           name: loc.name,
           latitude: typeof loc.latitude === 'string' ? parseFloat(loc.latitude) : loc.latitude,
@@ -725,95 +853,256 @@ function CreateOfficeModal({ initialData, companies, onClose, onSuccess }: { ini
   };
   return (
     <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 overflow-y-auto" onClick={onClose}>
-      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 shadow-2xl relative" onClick={(e) => e.stopPropagation()}>
-        <h2 className="text-lg font-bold text-text-primary mb-4">{initialData ? 'Edit' : 'Create'} Office</h2>
-        <form onSubmit={handleSubmit} className="space-y-4">
+      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-3xl max-h-[90vh] overflow-y-auto p-6 shadow-2xl relative" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-4">
           <div>
-            <label className="block text-sm text-text-secondary mb-1">Company *</label>
-            <select required value={form.companyId} onChange={(e) => setForm({ ...form, companyId: e.target.value })}
-              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
-              <option value="">Select company...</option>
-              {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
+            <h2 className="text-lg font-bold text-text-primary">{initialData ? 'Edit' : 'Create'} Office</h2>
+            <p className="text-xs text-text-muted mt-0.5">Manage office profile, quotation billing parameters, and geofenced locations</p>
           </div>
-          <InputField label="Name *" required value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
-          <InputField label="Code" value={form.code} onChange={(v) => setForm({ ...form, code: v })} />
-          <div className="grid grid-cols-2 gap-4">
-            <InputField label="City" value={form.city} onChange={(v) => setForm({ ...form, city: v })} />
-            <InputField label="State" value={form.state} onChange={(v) => setForm({ ...form, state: v })} />
-          </div>
-          
-          <div className="space-y-4">
-            <div className="flex justify-between items-center">
-              <h3 className="text-sm font-semibold text-text-primary">Locations</h3>
-              <button type="button" onClick={() => setForm({ ...form, locations: [...form.locations, { _id: Math.random().toString(), name: '', latitude: '', longitude: '', geofenceRadius: 500 }] })} className="text-xs text-primary-600 hover:text-primary-700 font-medium bg-primary-50 px-2 py-1 rounded">
-                + Add Location
-              </button>
+        </div>
+
+        {/* Modal Section Tabs */}
+        <div className="flex border-b border-border mb-5 gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab('general')}
+            className={`pb-2.5 px-3 text-xs font-semibold border-b-2 transition-colors flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'general'
+                ? 'border-primary-500 text-primary-600 dark:text-primary-400'
+                : 'border-transparent text-text-muted hover:text-text-primary'
+            }`}
+          >
+            <Building2 size={14} /> Basic Details
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('quotation')}
+            className={`pb-2.5 px-3 text-xs font-semibold border-b-2 transition-colors flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'quotation'
+                ? 'border-primary-500 text-primary-600 dark:text-primary-400'
+                : 'border-transparent text-text-muted hover:text-text-primary'
+            }`}
+          >
+            <FileText size={14} /> Quotation & Billing Defaults
+            {(form.gstin || form.godownAddress || form.bankName) && (
+              <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('locations')}
+            className={`pb-2.5 px-3 text-xs font-semibold border-b-2 transition-colors flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'locations'
+                ? 'border-primary-500 text-primary-600 dark:text-primary-400'
+                : 'border-transparent text-text-muted hover:text-text-primary'
+            }`}
+          >
+            <MapPin size={14} /> Office Locations ({form.locations.length})
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {/* TAB 1: BASIC DETAILS */}
+          {activeTab === 'general' && (
+            <div className="space-y-4">
+              <div>
+                <label className="block text-sm text-text-secondary mb-1">Company *</label>
+                <select required value={form.companyId} onChange={(e) => setForm({ ...form, companyId: e.target.value })}
+                  className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
+                  <option value="">Select company...</option>
+                  {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </div>
+              <InputField label="Office / Branch Name *" required value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
+              <InputField label="Office Code" placeholder="e.g. HQ, BR-01" value={form.code} onChange={(v) => setForm({ ...form, code: v })} />
+              <div className="grid grid-cols-2 gap-4">
+                <InputField label="City" value={form.city} onChange={(v) => setForm({ ...form, city: v })} />
+                <InputField label="State" value={form.state} onChange={(v) => setForm({ ...form, state: v })} />
+              </div>
             </div>
-            {form.locations.map((loc: any, index: number) => (
-              <div key={loc._id || index} className="bg-surface border border-border p-4 rounded-xl space-y-4 relative">
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-xs font-semibold text-text-muted uppercase tracking-wide">Location {index + 1}</span>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setForm((prev: any) => ({ ...prev, locations: prev.locations.filter((_: any, i: number) => i !== index) }));
-                    }}
-                    className="relative z-10 flex items-center gap-1 px-2 py-1 text-xs text-danger-500 hover:bg-danger-500/10 rounded-md transition-colors"
-                  >
-                    <Trash2 size={14} /> Remove
-                  </button>
+          )}
+
+          {/* TAB 2: QUOTATION & BILLING DEFAULTS */}
+          {activeTab === 'quotation' && (
+            <div className="space-y-4">
+              {/* Copy Banner */}
+              <div className="p-3.5 rounded-xl bg-primary-500/5 border border-primary-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h4 className="text-xs font-bold text-text-primary flex items-center gap-1.5">
+                    <Sparkles size={14} className="text-primary-500" />
+                    Quotation & Proforma Invoice Billing Defaults
+                  </h4>
+                  <p className="text-[11px] text-text-muted mt-0.5">
+                    These details appear on Quotations and Invoices issued by this Office. If left empty, quotations automatically inherit from the Company profile.
+                  </p>
                 </div>
-                <div className="pr-6">
-                  <InputField label="Location Name *" required value={loc.name} onChange={(v) => {
-                    const newLocs = [...form.locations];
-                    newLocs[index].name = v;
-                    setForm({ ...form, locations: newLocs });
-                  }} />
+                <button
+                  type="button"
+                  onClick={handleCopyCompanyDefaults}
+                  className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-white transition-colors cursor-pointer shadow-sm"
+                >
+                  <Copy size={13} />
+                  Copy from Company
+                </button>
+              </div>
+
+              {/* Tax & Statutory Numbers */}
+              <div className="space-y-3 pt-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-text-primary">Tax & Statutory Numbers</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <InputField label="Office GSTIN / UIN" placeholder="e.g. 08ABNCS8715P1ZC" value={form.gstin} onChange={(v) => setForm({ ...form, gstin: v })} />
+                  <InputField label="PAN Number" placeholder="e.g. ABNCS8715P" value={form.panNumber} onChange={(v) => setForm({ ...form, panNumber: v })} />
+                  <InputField label="CIN Number" placeholder="e.g. U40106RJ2021PTC077180" value={form.cinNumber} onChange={(v) => setForm({ ...form, cinNumber: v })} />
                 </div>
-                <div className="flex space-x-4">
-                  <div className="flex-1">
-                    <InputField label="Latitude *" required value={loc.latitude?.toString() || ''} onChange={(v) => {
-                      const newLocs = [...form.locations];
-                      newLocs[index].latitude = v;
-                      setForm({ ...form, locations: newLocs });
-                    }} />
-                  </div>
-                  <div className="flex-1">
-                    <InputField label="Longitude *" required value={loc.longitude?.toString() || ''} onChange={(v) => {
-                      const newLocs = [...form.locations];
-                      newLocs[index].longitude = v;
-                      setForm({ ...form, locations: newLocs });
-                    }} />
-                  </div>
-                  <div className="w-1/3">
-                    <label className="block text-sm text-text-secondary mb-1">Geofence (m)</label>
-                    <input type="number" value={loc.geofenceRadius} onChange={(e) => {
-                      const newLocs = [...form.locations];
-                      newLocs[index].geofenceRadius = e.target.value;
-                      setForm({ ...form, locations: newLocs });
-                    }}
-                      className="w-full px-3 py-2 bg-surface-light border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
-                  </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <InputField label="State Name" placeholder="e.g. Rajasthan" value={form.stateName} onChange={(v) => setForm({ ...form, stateName: v })} />
+                  <InputField label="State Code" placeholder="e.g. 08" value={form.stateCode} onChange={(v) => setForm({ ...form, stateCode: v })} />
                 </div>
-                <div className="pt-2 border-t border-border">
-                  <LocationPickerMap
-                    latitude={loc.latitude ? parseFloat(loc.latitude) : undefined}
-                    longitude={loc.longitude ? parseFloat(loc.longitude) : undefined}
-                    radius={loc.geofenceRadius ? parseInt(loc.geofenceRadius, 10) : 500}
-                    onChange={(lat, lng) => {
-                      const newLocs = [...form.locations];
-                      newLocs[index].latitude = lat.toFixed(6);
-                      newLocs[index].longitude = lng.toFixed(6);
-                      setForm({ ...form, locations: newLocs });
-                    }}
+              </div>
+
+              {/* Addresses */}
+              <div className="space-y-3 pt-3 border-t border-border">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-text-primary">Addresses (Printed on Quotation & Dispatch)</h3>
+                <div>
+                  <label className="block text-xs font-semibold text-text-primary mb-1">Registered / Branch Billing Address</label>
+                  <textarea
+                    rows={2}
+                    value={form.address}
+                    onChange={(e) => setForm({ ...form, address: e.target.value })}
+                    placeholder="Full registered office/branch address printed on quotation header..."
+                    className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none resize-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-text-primary mb-1">Godown / Warehouse Dispatch Address</label>
+                  <textarea
+                    rows={2}
+                    value={form.godownAddress}
+                    onChange={(e) => setForm({ ...form, godownAddress: e.target.value })}
+                    placeholder="Godown / Warehouse dispatch address printed on quotation dispatch note..."
+                    className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none resize-none"
                   />
                 </div>
               </div>
-            ))}
-          </div>
+
+              {/* Official Contact Details */}
+              <div className="space-y-3 pt-3 border-t border-border">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-text-primary">Official Contact Details</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <InputField label="Billing / Quotation Email" placeholder="billing@example.com" value={form.email} onChange={(v) => setForm({ ...form, email: v })} />
+                  <InputField label="Office Phone" placeholder="e.g. +91 98765 43210" value={form.phone} onChange={(v) => setForm({ ...form, phone: v })} />
+                  <InputField label="Website" placeholder="e.g. https://shreekalyansolar.com" value={form.website} onChange={(v) => setForm({ ...form, website: v })} />
+                </div>
+              </div>
+
+              {/* Bank Account Details */}
+              <div className="space-y-3 pt-3 border-t border-border">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-text-primary">Bank Account Details (Printed on Quotation for RTGS/NEFT)</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <InputField label="Account Holder Name" placeholder="e.g. SHREE KALYAN SOLAR ENERGY PRIVATE LIMITED" value={form.bankAccountHolder} onChange={(v) => setForm({ ...form, bankAccountHolder: v })} />
+                  <InputField label="Bank Name" placeholder="e.g. HDFC Bank" value={form.bankName} onChange={(v) => setForm({ ...form, bankName: v })} />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <InputField label="Account Number" placeholder="e.g. 50200067891234" value={form.bankAccountNumber} onChange={(v) => setForm({ ...form, bankAccountNumber: v })} />
+                  <InputField label="Branch & IFSC Code" placeholder="e.g. IFSC: HDFC0001234, Mansarovar Jaipur" value={form.bankBranchAndIfsc} onChange={(v) => setForm({ ...form, bankBranchAndIfsc: v })} />
+                </div>
+              </div>
+
+              {/* Terms and Conditions */}
+              <div className="space-y-3 pt-3 border-t border-border">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-text-primary">Quotation Terms & Conditions</h3>
+                <div>
+                  <label className="block text-xs font-semibold text-text-primary mb-1">Office Specific Default Terms</label>
+                  <textarea
+                    rows={3}
+                    value={form.defaultTerms}
+                    onChange={(e) => setForm({ ...form, defaultTerms: e.target.value })}
+                    placeholder="1. Payment terms: 50% advance...&#10;2. Warranty: 5 years on inverter..."
+                    className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none resize-none"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: LOCATIONS & GEOFENCE */}
+          {activeTab === 'locations' && (
+            <div className="space-y-4">
+              <div className="flex justify-between items-center">
+                <div>
+                  <h3 className="text-sm font-semibold text-text-primary">Office Geofence Locations</h3>
+                  <p className="text-xs text-text-muted">Define GPS coordinates and radius for employee attendance check-in</p>
+                </div>
+                <button type="button" onClick={() => setForm({ ...form, locations: [...form.locations, { _id: Math.random().toString(), name: '', latitude: '', longitude: '', geofenceRadius: 500 }] })} className="text-xs text-primary-600 hover:text-primary-700 font-medium bg-primary-50 px-2.5 py-1.5 rounded-lg border border-primary-100 flex items-center gap-1 cursor-pointer">
+                  <Plus size={13} /> Add Location
+                </button>
+              </div>
+              {form.locations.map((loc: any, index: number) => (
+                <div key={loc._id || index} className="bg-surface border border-border p-4 rounded-xl space-y-4 relative">
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-xs font-semibold text-text-muted uppercase tracking-wide">Location {index + 1}</span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setForm((prev: any) => ({ ...prev, locations: prev.locations.filter((_: any, i: number) => i !== index) }));
+                      }}
+                      className="relative z-10 flex items-center gap-1 px-2 py-1 text-xs text-danger-500 hover:bg-danger-500/10 rounded-md transition-colors cursor-pointer"
+                    >
+                      <Trash2 size={14} /> Remove
+                    </button>
+                  </div>
+                  <div className="pr-6">
+                    <InputField label="Location Name *" required value={loc.name} onChange={(v) => {
+                      const newLocs = [...form.locations];
+                      newLocs[index].name = v;
+                      setForm({ ...form, locations: newLocs });
+                    }} />
+                  </div>
+                  <div className="flex space-x-4">
+                    <div className="flex-1">
+                      <InputField label="Latitude *" required value={loc.latitude?.toString() || ''} onChange={(v) => {
+                        const newLocs = [...form.locations];
+                        newLocs[index].latitude = v;
+                        setForm({ ...form, locations: newLocs });
+                      }} />
+                    </div>
+                    <div className="flex-1">
+                      <InputField label="Longitude *" required value={loc.longitude?.toString() || ''} onChange={(v) => {
+                        const newLocs = [...form.locations];
+                        newLocs[index].longitude = v;
+                        setForm({ ...form, locations: newLocs });
+                      }} />
+                    </div>
+                    <div className="w-1/3">
+                      <label className="block text-sm text-text-secondary mb-1">Geofence (m)</label>
+                      <input type="number" value={loc.geofenceRadius} onChange={(e) => {
+                        const newLocs = [...form.locations];
+                        newLocs[index].geofenceRadius = e.target.value;
+                        setForm({ ...form, locations: newLocs });
+                      }}
+                        className="w-full px-3 py-2 bg-surface-light border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+                    </div>
+                  </div>
+                  <div className="pt-2 border-t border-border">
+                    <LocationPickerMap
+                      latitude={loc.latitude ? parseFloat(loc.latitude) : undefined}
+                      longitude={loc.longitude ? parseFloat(loc.longitude) : undefined}
+                      radius={loc.geofenceRadius ? parseInt(loc.geofenceRadius, 10) : 500}
+                      onChange={(lat, lng) => {
+                        const newLocs = [...form.locations];
+                        newLocs[index].latitude = lat.toFixed(6);
+                        newLocs[index].longitude = lng.toFixed(6);
+                        setForm({ ...form, locations: newLocs });
+                      }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
           <div className="sticky bottom-0 bg-surface-light pt-4 mt-6 border-t border-border z-[2000]">
             <ModalActions loading={loading} onClose={onClose} label={initialData ? 'Save Changes' : 'Create Office'} />
           </div>

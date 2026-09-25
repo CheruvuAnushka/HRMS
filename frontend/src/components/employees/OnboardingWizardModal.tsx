@@ -35,6 +35,8 @@ const schema = z.object({
   esiEligible: z.boolean().default(true),
   pfPercentage: z.string().optional(),
   esiPercentage: z.string().optional(),
+  pfNumber: z.string().optional(),
+  esiNumber: z.string().optional(),
   salaryBasis: z.enum(['GROSS', 'CTC', 'BASIC']).default('GROSS'),
   ignoreAttendance: z.boolean().default(false),
 });
@@ -45,7 +47,7 @@ const steps = [
   { id: 'basic', title: 'Basic Info' },
   { id: 'org', title: 'Organization' },
   { id: 'finance', title: 'Identity & Finance' },
-  { id: 'docs', title: 'Documents (Optional)' }
+  { id: 'docs', title: 'Documents' }
 ];
 
 export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
@@ -53,6 +55,10 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [documents, setDocuments] = useState<File[]>([]);
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  const [pfFormFile, setPfFormFile] = useState<File | null>(null);
+  const [esiFormFile, setEsiFormFile] = useState<File | null>(null);
 
   const [companies, setCompanies] = useState<any[]>([]);
   const [offices, setOffices] = useState<any[]>([]);
@@ -163,6 +169,8 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
     try {
       const payload = {
         ...data,
+        pfNumber: data.pfNumber?.trim() || undefined,
+        esiNumber: data.esiNumber?.trim() || undefined,
         perKmRate: data.perKmRate ? parseFloat(data.perKmRate) : undefined,
         pfPercentage: data.pfPercentage ? parseFloat(data.pfPercentage) : undefined,
         esiPercentage: data.esiPercentage ? parseFloat(data.esiPercentage) : undefined,
@@ -170,7 +178,50 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
       const res = await api.post('/employees', payload);
       const employeeId = res.data.data.id;
 
-      // Upload documents if any
+      // Upload profile picture if provided
+      if (avatarFile) {
+        try {
+          const avatarData = new FormData();
+          avatarData.append('avatar', avatarFile);
+          await api.post(`/employees/${employeeId}/avatar`, avatarData, {
+            headers: { 'Content-Type': 'multipart/form-data' }
+          });
+        } catch (avatarErr) {
+          console.error('Avatar upload failed', avatarErr);
+        }
+      }
+
+      // Upload PF Form if provided
+      if (pfFormFile) {
+        try {
+          const pfData = new FormData();
+          pfData.append('file', pfFormFile);
+          pfData.append('employeeId', employeeId);
+          pfData.append('documentType', 'PF_FORM');
+          await api.post('/documents', pfData, {
+            headers: { 'Content-Type': 'multipart/form-data' }
+          });
+        } catch (pfErr) {
+          console.error('PF form upload failed', pfErr);
+        }
+      }
+
+      // Upload ESI Form if provided
+      if (esiFormFile) {
+        try {
+          const esiData = new FormData();
+          esiData.append('file', esiFormFile);
+          esiData.append('employeeId', employeeId);
+          esiData.append('documentType', 'ESI_FORM');
+          await api.post('/documents', esiData, {
+            headers: { 'Content-Type': 'multipart/form-data' }
+          });
+        } catch (esiErr) {
+          console.error('ESI form upload failed', esiErr);
+        }
+      }
+
+      // Upload general documents if any
       if (documents.length > 0) {
         try {
           for (const file of documents) {
@@ -184,7 +235,6 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
           }
         } catch (docErr) {
           console.error('Document upload failed', docErr);
-          // Don't block onboarding success if doc upload fails
         }
       }
 
@@ -234,7 +284,50 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
              
              {currentStep === 0 && (
                <div className="space-y-4 animate-in fade-in slide-in-from-right-4 duration-300">
-                 <h3 className="text-lg font-bold text-text-primary">Basic Information</h3>
+                 <div className="flex items-center justify-between">
+                   <h3 className="text-lg font-bold text-text-primary">Basic Information</h3>
+                   <span className="text-xs text-text-muted">Step 1 of 4</span>
+                 </div>
+
+                 {/* Profile Picture Upload */}
+                 <div className="flex items-center gap-4 p-3.5 bg-surface border border-border rounded-xl">
+                   <div className="relative w-16 h-16 rounded-full overflow-hidden bg-primary-50 dark:bg-primary-950/40 border-2 border-dashed border-primary-300 dark:border-primary-700 flex items-center justify-center shrink-0">
+                     {avatarPreview ? (
+                       <img src={avatarPreview} alt="Preview" className="w-full h-full object-cover" />
+                     ) : (
+                       <span className="text-sm font-bold text-primary-600 dark:text-primary-400">
+                         {(watch('firstName')?.[0] || 'Photo').toUpperCase()}
+                       </span>
+                     )}
+                   </div>
+                   <div className="flex-1">
+                     <label className="block text-xs font-bold text-text-primary mb-1">
+                       Employee Profile Picture (Optional)
+                     </label>
+                     <input
+                       type="file"
+                       accept="image/*"
+                       onChange={(e) => {
+                         if (e.target.files && e.target.files[0]) {
+                           const file = e.target.files[0];
+                           setAvatarFile(file);
+                           setAvatarPreview(URL.createObjectURL(file));
+                         }
+                       }}
+                       className="text-xs text-text-secondary file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100 cursor-pointer"
+                     />
+                     <p className="text-[11px] text-text-muted mt-0.5">JPG, PNG or WebP. Visible in employee list and dashboard.</p>
+                   </div>
+                   {avatarFile && (
+                     <button
+                       type="button"
+                       onClick={() => { setAvatarFile(null); setAvatarPreview(null); }}
+                       className="text-xs text-red-500 hover:underline shrink-0"
+                     >
+                       Remove
+                     </button>
+                   )}
+                 </div>
                  <div className="grid grid-cols-2 gap-4">
                    <div>
                      <label className="block text-sm text-text-secondary mb-1">First Name *</label>
@@ -406,6 +499,14 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
                    </div>
                    <div className="col-span-2 mt-4">
                       <h4 className="text-sm font-semibold text-text-primary border-b border-border pb-1 mb-3">Statutory Setup</h4>
+                    </div>
+                    <div>
+                      <label className="block text-sm text-text-secondary mb-1">PF / UAN Number</label>
+                      <input {...register('pfNumber')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 font-mono" placeholder="e.g. 101234567890" />
+                    </div>
+                    <div>
+                      <label className="block text-sm text-text-secondary mb-1">ESI Number / IP</label>
+                      <input {...register('esiNumber')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 font-mono" placeholder="e.g. 31001234560000001" />
                    </div>
                    <div className="col-span-2 flex items-center gap-6">
                      <label className="flex items-center gap-2 cursor-pointer">
@@ -443,8 +544,66 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
 
              {currentStep === 3 && (
                <div className="space-y-4 animate-in fade-in slide-in-from-right-4 duration-300">
-                 <h3 className="text-lg font-bold text-text-primary mb-2">Upload Documents</h3>
-                 <p className="text-sm text-text-muted mb-4">You can upload ID proofs, certificates, or any other relevant documents for this employee now, or do it later from their profile.</p>
+                 <h3 className="text-lg font-bold text-text-primary mb-1">Upload Documents</h3>
+                 <p className="text-xs text-text-muted mb-3">Upload PF Form, ESI Form, or other employee credentials now, or manage them later in the profile.</p>
+
+                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
+                   {/* PF Form Upload */}
+                   <div className="p-3 bg-surface border border-border rounded-xl space-y-2">
+                     <div className="flex items-center justify-between">
+                       <span className="text-xs font-bold text-text-primary uppercase tracking-wider flex items-center gap-1.5">
+                         📄 PF Form / Declaration
+                       </span>
+                       {pfFormFile && (
+                         <span className="text-[10px] text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded font-semibold">Attached</span>
+                       )}
+                     </div>
+                     <input
+                       type="file"
+                       accept=".pdf,.png,.jpg,.jpeg"
+                       onChange={(e) => {
+                         if (e.target.files && e.target.files[0]) {
+                           setPfFormFile(e.target.files[0]);
+                         }
+                       }}
+                       className="text-xs text-text-secondary file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-primary-50 file:text-primary-700 cursor-pointer w-full"
+                     />
+                     {pfFormFile && (
+                       <div className="flex items-center justify-between text-[11px] text-text-secondary">
+                         <span className="truncate max-w-[200px]">{pfFormFile.name}</span>
+                         <button type="button" onClick={() => setPfFormFile(null)} className="text-red-500 hover:underline">Remove</button>
+                       </div>
+                     )}
+                   </div>
+
+                   {/* ESI Form Upload */}
+                   <div className="p-3 bg-surface border border-border rounded-xl space-y-2">
+                     <div className="flex items-center justify-between">
+                       <span className="text-xs font-bold text-text-primary uppercase tracking-wider flex items-center gap-1.5">
+                         🏥 ESI Form / Declaration
+                       </span>
+                       {esiFormFile && (
+                         <span className="text-[10px] text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded font-semibold">Attached</span>
+                       )}
+                     </div>
+                     <input
+                       type="file"
+                       accept=".pdf,.png,.jpg,.jpeg"
+                       onChange={(e) => {
+                         if (e.target.files && e.target.files[0]) {
+                           setEsiFormFile(e.target.files[0]);
+                         }
+                       }}
+                       className="text-xs text-text-secondary file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-primary-50 file:text-primary-700 cursor-pointer w-full"
+                     />
+                     {esiFormFile && (
+                       <div className="flex items-center justify-between text-[11px] text-text-secondary">
+                         <span className="truncate max-w-[200px]">{esiFormFile.name}</span>
+                         <button type="button" onClick={() => setEsiFormFile(null)} className="text-red-500 hover:underline">Remove</button>
+                       </div>
+                     )}
+                   </div>
+                 </div>
                  
                  <div className="bg-surface border-2 border-dashed border-border rounded-xl p-8 text-center hover:border-primary-500 hover:bg-primary-500/5 transition-colors cursor-pointer relative">
                     <input type="file" multiple className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" onChange={(e) => {

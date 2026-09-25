@@ -27,6 +27,7 @@ interface UserProfile {
     firstName: string;
     lastName: string;
     employeeCode?: string;
+    profileImageUrl?: string;
     allowRemoteCheckIn?: boolean;
     office?: { 
       id: string; 

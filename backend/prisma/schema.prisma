@@ -225,6 +225,20 @@ model Office {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
+  // Billing & Quotation Defaults (Inherited/Used by Quotations issued by this office)
+  logoUrl       String?
+  email         String?
+  phone         String?
+  website       String?
+  gstin         String?
+  panNumber     String?
+  cinNumber     String?
+  godownAddress String?
+  stateCode     String?  @default("08")
+  stateName     String?  @default("Rajasthan")
+  bankDetails   Json?
+  defaultTerms  String?
+
   company     Company          @relation(fields: [companyId], references: [id])
   locations   OfficeLocation[]
   manager     Employee?        @relation("OfficeManager", fields: [managerId], references: [id])
@@ -232,6 +246,7 @@ model Office {
   employees   Employee[]
   holidays    Holiday[]
   shifts      Shift[]
+  quotations  Quotation[]
 
   @@index([companyId])
   @@index([managerId])
@@ -287,6 +302,7 @@ model User {
   isActive     Boolean   @default(true)
   isSalesUser  Boolean   @default(false)
   refreshToken String?
+  profileImageUrl String?
   lastLoginAt  DateTime?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
@@ -442,6 +458,8 @@ model Employee {
   esiEligible      Boolean      @default(true)
   pfPercentage     Float?
   esiPercentage    Float?
+  pfNumber         String?
+  esiNumber        String?
   salaryBasis      SalaryBasis?
   ignoreAttendance Boolean      @default(false)
 
@@ -1535,6 +1553,8 @@ model ProductCatalogItem {
   unit          String   @default("Nos")
   sellingRate   Float    @default(0)
   gstPercentage Float    @default(18)
+  wattsPerPanel Float?
+  ratePerWatt   Float?
   isActive      Boolean  @default(true)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
@@ -1691,6 +1711,7 @@ model Quotation {
   dealerId        String?         // Dealer this quotation is issued for
   templateId      String
   companyId       String?         // Company that issued this quotation
+  officeId        String?         // Office that issued this quotation
   createdById     String          // User ID
   quotationNumber String          @unique
   date            DateTime        @default(now())
@@ -1748,6 +1769,7 @@ model Quotation {
   dealer    Dealer?             @relation(fields: [dealerId], references: [id], onDelete: SetNull)
   template  QuotationTemplate   @relation(fields: [templateId], references: [id])
   company   Company?            @relation(fields: [companyId], references: [id])
+  office    Office?             @relation(fields: [officeId], references: [id])
   createdBy User                @relation("QuotationCreator", fields: [createdById], references: [id])
   lineItems QuotationLineItem[]
   payments  QuotationPayment[]
@@ -1756,6 +1778,7 @@ model Quotation {
   @@index([dealerId])
   @@index([templateId])
   @@index([companyId])
+  @@index([officeId])
   @@index([createdById])
   @@map("sales_quotations")
 }
@@ -1771,6 +1794,8 @@ model QuotationLineItem {
   quantity      Float     @default(1)
   unit          String    @default("Nos")
   unitRate      Float     @default(0)
+  wattsPerPanel Float?
+  ratePerWatt   Float?
   discount            Float  @default(0)
   discountPercentage  Float? @default(0)
   taxPercentage Float     @default(0)

@@ -145,6 +145,7 @@ export const authService = {
       email: user.email,
       firstName: user.firstName,
       lastName: user.lastName,
+      profileImageUrl: user.profileImageUrl || user.employee?.profileImageUrl || null,
       tenantId: user.tenantId,
       tenantName: user.tenant.name,
       employee: user.employee

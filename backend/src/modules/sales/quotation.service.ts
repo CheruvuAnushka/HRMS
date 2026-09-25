@@ -68,6 +68,7 @@ export class QuotationService {
         },
         template: true,
         company: true,
+        office: { include: { company: true } },
         dealer: true,
         payments: {
           orderBy: { paymentDate: 'desc' },
@@ -132,6 +133,7 @@ export class QuotationService {
       dealerId: explicitDealerId,
       leadId: explicitLeadId,
       companyId: explicitCompanyId,
+      officeId: explicitOfficeId,
       lineItems = [],
       templateId,
       date,
@@ -207,9 +209,26 @@ export class QuotationService {
       }
     }
 
-    // Resolve issuing Company:
-    let company: any = null;
-    if (explicitCompanyId) {
+    // Resolve issuing Office & Company (Prioritizing Office as requested):
+    let office: any = null;
+    if (explicitOfficeId) {
+      office = await prisma.office.findFirst({
+        where: { id: explicitOfficeId, company: { tenantId }, isActive: true },
+        include: { company: true }
+      });
+    }
+    if (!office) {
+      const employee = await prisma.employee.findFirst({
+        where: { userId, tenantId },
+        include: { office: { include: { company: true } } }
+      });
+      if (employee?.office) {
+        office = employee.office;
+      }
+    }
+
+    let company: any = office?.company || null;
+    if (!company && explicitCompanyId) {
       company = await prisma.company.findFirst({ where: { id: explicitCompanyId, tenantId, isActive: true } });
     }
     if (!company) {
@@ -228,9 +247,10 @@ export class QuotationService {
       }
     }
 
-    const compBank = (company?.bankDetails as any) || (config?.bankDetails as any) || {};
-    const compTerms = company?.defaultTerms || config?.defaultTerms || 'Payment: 50% advance, 50% on delivery.\nWarranty: As per manufacturer terms.';
-    const sellerStateCode = company?.stateCode || config?.stateCode || '08';
+    // Inherit bank details, terms, and state code (Office -> Company -> Config)
+    const compBank = (office?.bankDetails as any) || (company?.bankDetails as any) || (config?.bankDetails as any) || {};
+    const compTerms = office?.defaultTerms || company?.defaultTerms || config?.defaultTerms || 'Payment: 50% advance, 50% on delivery.\nWarranty: As per manufacturer terms.';
+    const sellerStateCode = office?.stateCode || company?.stateCode || config?.stateCode || '08';
 
     // Calculate totals
     let subTotal = 0;
@@ -242,7 +262,12 @@ export class QuotationService {
 
     const processedLineItems = lineItems.map((item: any, idx: number) => {
       const qty = Number(item.quantity) || 1;
-      const rate = Number(item.unitRate) || 0;
+      const watts = item.wattsPerPanel !== undefined && item.wattsPerPanel !== null && item.wattsPerPanel !== '' ? Number(item.wattsPerPanel) : null;
+      const rateW = item.ratePerWatt !== undefined && item.ratePerWatt !== null && item.ratePerWatt !== '' ? Number(item.ratePerWatt) : null;
+      let rate = Number(item.unitRate) || 0;
+      if (rate === 0 && watts && rateW) {
+        rate = watts * rateW;
+      }
       const baseAmount = qty * rate;
       
       let discount = Number(item.discount) || 0;
@@ -273,6 +298,8 @@ export class QuotationService {
         quantity: qty,
         unit: item.unit || 'Nos',
         unitRate: rate,
+        wattsPerPanel: watts,
+        ratePerWatt: rateW,
         discount,
         discountPercentage,
         taxPercentage: taxRate,
@@ -301,7 +328,8 @@ export class QuotationService {
         leadId: finalLeadId,
         dealerId: finalDealerId,
         templateId: finalTemplateId,
-        companyId: company?.id || null,
+        companyId: company?.id || office?.companyId || null,
+        officeId: office?.id || null,
         createdById: userId,
         quotationNumber,
         date: date ? new Date(date) : new Date(),
@@ -332,7 +360,7 @@ export class QuotationService {
         sgstAmount,
         igstAmount,
         amountInWords,
-        bankHolderName: bankHolderName || compBank.accountHolder || company?.name || config?.companyName || 'SHREE KALYAN SOLAR ENERGY PRIVATE LIMITED',
+        bankHolderName: bankHolderName || compBank.accountHolder || office?.name || company?.name || config?.companyName || 'SHREE KALYAN SOLAR ENERGY PRIVATE LIMITED',
         bankName: bankName || compBank.bankName || 'ICICI BANK LTD.',
         bankAccountNo: bankAccountNo || compBank.accountNumber || '777705514441',
         bankIfsc: bankIfsc || compBank.branchAndIfsc || 'Vaishali Nagar & ICIC0005422',
@@ -348,6 +376,7 @@ export class QuotationService {
         lineItems: true,
         template: true,
         company: true,
+        office: { include: { company: true } },
         dealer: true,
         createdBy: {
           select: { id: true, firstName: true, lastName: true }

@@ -34,6 +34,27 @@ router.post('/', upload.single('file'), async (req, res) => {
       uploadedBy: req.user!.userId,
     },
   });
+
+  // If this is a profile picture document, update employee.profileImageUrl and linked user
+  if (employeeId && (documentType === 'PROFILE_PICTURE' || documentType === 'AVATAR')) {
+    const profileImageUrl = `/uploads/${result.filePath}`;
+    await prisma.employee.update({
+      where: { id: employeeId },
+      data: { profileImageUrl },
+    }).catch((err) => console.error('Failed to update employee profileImageUrl:', err));
+
+    const emp = await prisma.employee.findUnique({
+      where: { id: employeeId },
+      select: { userId: true },
+    });
+    if (emp?.userId) {
+      await prisma.user.update({
+        where: { id: emp.userId },
+        data: { profileImageUrl },
+      }).catch((err) => console.error('Failed to update user profileImageUrl:', err));
+    }
+  }
+
   sendCreated(res, doc);
 });
 

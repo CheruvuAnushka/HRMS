@@ -7,6 +7,10 @@ import { parsePagination } from '../../utils/pagination';
 import { employeeService } from './employee.service';
 import { createEmployeeSchema, updateEmployeeSchema, transferEmployeeSchema, exitEmployeeSchema } from './employee.validators';
 import prisma from '../../config/database';
+import multer from 'multer';
+import { fileStorage } from '../../services/fileStorage';
+
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 
 const router = Router();
 router.use(authenticate, loadPermissions);
@@ -223,6 +227,46 @@ router.get('/:id/direct-reports', async (req, res) => {
 router.post('/:id/reactivate', requirePermission('employee:edit'), async (req, res) => {
   const employee = await employeeService.reactivate(req.user!.tenantId, req.params.id, req.user!.userId);
   sendSuccess(res, employee, 200, 'Employee reactivated successfully');
+});
+
+// POST /api/employees/:id/avatar - Upload employee profile picture
+router.post('/:id/avatar', upload.single('avatar'), async (req, res) => {
+  if (!req.file) return res.status(400).json({ success: false, message: 'No file uploaded' });
+  const result = await fileStorage.save(
+    req.user!.tenantId,
+    req.params.id,
+    'PROFILE_PICTURE',
+    req.file.originalname,
+    req.file.buffer
+  );
+  const profileImageUrl = `/uploads/${result.filePath}`;
+
+  const employee = await prisma.employee.update({
+    where: { id: req.params.id, tenantId: req.user!.tenantId },
+    data: { profileImageUrl }
+  });
+
+  await prisma.document.create({
+    data: {
+      tenantId: req.user!.tenantId,
+      employeeId: req.params.id,
+      documentType: 'PROFILE_PICTURE',
+      name: req.file.originalname,
+      filePath: result.filePath,
+      fileSize: result.fileSize,
+      mimeType: req.file.mimetype,
+      uploadedBy: req.user!.userId,
+    }
+  });
+
+  if (employee.userId) {
+    await prisma.user.update({
+      where: { id: employee.userId },
+      data: { profileImageUrl }
+    }).catch(() => {});
+  }
+
+  sendSuccess(res, { profileImageUrl }, 200, 'Profile picture updated successfully');
 });
 
 // DELETE /api/employees/:id - Delete or archive employee & linked user

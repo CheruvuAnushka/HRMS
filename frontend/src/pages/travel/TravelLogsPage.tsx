@@ -19,16 +19,18 @@ export default function TravelLogsPage() {
   const roles = user?.roles || [];
   const isSuperAdmin = roles.some((r: any) => {
     const name = (r.name || '').toUpperCase();
-    return name === 'SUPER ADMIN' || name === 'SUPERADMIN';
-  });
+    return name === 'SUPER ADMIN' || name === 'SUPERADMIN' || name === 'ADMIN';
+  }) || Boolean((user as any)?.isSuperAdmin);
+
   const isHR = isSuperAdmin || roles.some((r: any) => {
     const name = (r.name || '').toUpperCase();
     return r.isSuperHR || name.includes('HR') || name.includes('ADMIN');
   });
-  const isManager = roles.some((r: any) => {
+
+  const isManager = isHR || isSuperAdmin || roles.some((r: any) => {
     const name = (r.name || '').toUpperCase();
-    return name === 'MANAGER';
-  });
+    return name.includes('MANAGER') || name.includes('LEAD') || name.includes('SUPERVISOR');
+  }) || Boolean(user?.permissions?.includes('travel:approve'));
 
   // Tab ordering: Super Admin/HR → 'All Logs' first, personal tab last
   const defaultTab: TabType = (isSuperAdmin || isHR) ? 'all' : isManager ? 'team' : 'my';
@@ -112,10 +114,11 @@ export default function TravelLogsPage() {
 
   const handleApprove = async (id: string) => {
     try {
-      await api.put(`/travel-logs/${id}/status`, { status: 'COMPLETED' });
+      await api.put(`/travel-logs/${id}/status`, { status: 'APPROVED' });
       fetchLogs(activeTab);
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      alert(err.response?.data?.message || 'Failed to approve travel log');
     }
   };
 
@@ -125,8 +128,9 @@ export default function TravelLogsPage() {
     try {
       await api.put(`/travel-logs/${id}/status`, { status: 'REJECTED', rejectionReason: reason });
       fetchLogs(activeTab);
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      alert(err.response?.data?.message || 'Failed to reject travel log');
     }
   };
 
@@ -281,7 +285,7 @@ export default function TravelLogsPage() {
 
         {(isManager || isHR) && (
           <div className="flex bg-surface-light rounded-lg p-1 border border-border w-full lg:w-auto">
-            {/* Super Admin: All Logs, Team Logs (NO My Logs) */}
+            {/* Super Admin: All Logs, Team Logs, My Logs */}
             {isSuperAdmin ? (
               <>
                 <button
@@ -290,12 +294,18 @@ export default function TravelLogsPage() {
                 >
                   All Logs
                 </button>
-                {isManager && (
+                <button
+                  onClick={() => setActiveTab('team')}
+                  className={`flex-1 lg:flex-none px-4 py-1.5 text-sm font-medium rounded-md transition-colors ${activeTab === 'team' ? 'bg-white text-primary-600 shadow-sm' : 'text-text-secondary hover:text-text-primary'}`}
+                >
+                  Team Logs
+                </button>
+                {user?.employee && (
                   <button
-                    onClick={() => setActiveTab('team')}
-                    className={`flex-1 lg:flex-none px-4 py-1.5 text-sm font-medium rounded-md transition-colors ${activeTab === 'team' ? 'bg-white text-primary-600 shadow-sm' : 'text-text-secondary hover:text-text-primary'}`}
+                    onClick={() => { setActiveTab('my'); setFilterEmployeeId(''); }}
+                    className={`flex-1 lg:flex-none px-4 py-1.5 text-sm font-medium rounded-md transition-colors ${activeTab === 'my' ? 'bg-white text-primary-600 shadow-sm' : 'text-text-secondary hover:text-text-primary'}`}
                   >
-                    Team Logs
+                    My Logs
                   </button>
                 )}
               </>

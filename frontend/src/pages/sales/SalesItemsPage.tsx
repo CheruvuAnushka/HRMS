@@ -25,6 +25,8 @@ interface ProductItem {
   unit: string;
   sellingRate: number;
   gstPercentage: number;
+  wattsPerPanel?: number;
+  ratePerWatt?: number;
   isActive: boolean;
   createdAt: string;
 }
@@ -81,6 +83,8 @@ export default function SalesItemsPage() {
     unit: 'Nos',
     sellingRate: '',
     gstPercentage: '18',
+    wattsPerPanel: '',
+    ratePerWatt: '',
   });
 
   useEffect(() => {
@@ -123,6 +127,8 @@ export default function SalesItemsPage() {
         unit: item.unit || 'Nos',
         sellingRate: String(item.sellingRate || 0),
         gstPercentage: String(item.gstPercentage || 18),
+        wattsPerPanel: item.wattsPerPanel !== undefined && item.wattsPerPanel !== null ? String(item.wattsPerPanel) : '',
+        ratePerWatt: item.ratePerWatt !== undefined && item.ratePerWatt !== null ? String(item.ratePerWatt) : '',
       });
     } else {
       setEditingItem(null);
@@ -136,6 +142,8 @@ export default function SalesItemsPage() {
         unit: 'Nos',
         sellingRate: '',
         gstPercentage: '18',
+        wattsPerPanel: '',
+        ratePerWatt: '',
       });
     }
     setIsModalOpen(true);
@@ -166,6 +174,8 @@ export default function SalesItemsPage() {
         unit: formData.unit,
         sellingRate: parseFloat(formData.sellingRate),
         gstPercentage: parseFloat(formData.gstPercentage),
+        wattsPerPanel: formData.wattsPerPanel ? parseFloat(formData.wattsPerPanel) : undefined,
+        ratePerWatt: formData.ratePerWatt ? parseFloat(formData.ratePerWatt) : undefined,
       };
 
       if (editingItem) {
@@ -344,6 +354,20 @@ export default function SalesItemsPage() {
                       <div className="font-semibold text-gray-900">{item.name}</div>
                       {item.description && (
                         <div className="text-xs text-gray-500 mt-0.5 line-clamp-1">{item.description}</div>
+                      )}
+                      {(item.wattsPerPanel || item.ratePerWatt) && (
+                        <div className="flex items-center gap-1.5 mt-1 text-[11px]">
+                          {item.wattsPerPanel && (
+                            <span className="px-2 py-0.5 bg-amber-50 text-amber-700 font-semibold rounded border border-amber-200">
+                              {item.wattsPerPanel} W
+                            </span>
+                          )}
+                          {item.ratePerWatt && (
+                            <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 font-semibold rounded border border-emerald-200">
+                              ₹{item.ratePerWatt}/Watt
+                            </span>
+                          )}
+                        </div>
                       )}
                     </td>
                     <td className="px-6 py-4">
@@ -570,6 +594,63 @@ export default function SalesItemsPage() {
                       </option>
                     ))}
                   </select>
+                </div>
+
+                {/* Solar Panel Specifics */}
+                <div className="col-span-2 p-3.5 bg-amber-50/70 border border-amber-200 rounded-xl space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-amber-900 uppercase tracking-wider flex items-center gap-1.5">
+                      ☀️ Solar Panel Specifications (Optional)
+                    </span>
+                    {formData.wattsPerPanel && formData.ratePerWatt && (
+                      <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded">
+                        Auto-calc: ₹{(Number(formData.wattsPerPanel) * Number(formData.ratePerWatt)).toFixed(2)} / Panel
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-gray-700 mb-1">
+                        Watts in One Panel (W)
+                      </label>
+                      <input
+                        type="number"
+                        placeholder="e.g. 540"
+                        value={formData.wattsPerPanel}
+                        onChange={(e) => {
+                          const w = e.target.value;
+                          const r = formData.ratePerWatt;
+                          const newSellingRate = (w && r) ? (Number(w) * Number(r)).toFixed(2) : formData.sellingRate;
+                          setFormData({ ...formData, wattsPerPanel: w, sellingRate: newSellingRate });
+                        }}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-gray-700 mb-1">
+                        Rate per Watt (₹/W)
+                      </label>
+                      <div className="relative">
+                        <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs font-semibold">₹</span>
+                        <input
+                          type="number"
+                          step="0.01"
+                          placeholder="e.g. 24.50"
+                          value={formData.ratePerWatt}
+                          onChange={(e) => {
+                            const r = e.target.value;
+                            const w = formData.wattsPerPanel;
+                            const newSellingRate = (w && r) ? (Number(w) * Number(r)).toFixed(2) : formData.sellingRate;
+                            setFormData({ ...formData, ratePerWatt: r, sellingRate: newSellingRate });
+                          }}
+                          className="w-full pl-6 pr-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-amber-800">
+                    If entered, Selling Rate will auto-calculate as <strong>Watts in One Panel × Rate per Watt</strong>.
+                  </p>
                 </div>
 
                 <div>

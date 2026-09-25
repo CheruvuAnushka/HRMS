@@ -73,7 +73,7 @@ const checkOutSchema = z.object({
 });
 
 const approveLogSchema = z.object({
-  status: z.enum(['APPROVED', 'REJECTED']),
+  status: z.enum(['APPROVED', 'REJECTED', 'COMPLETED']),
   rejectionReason: z.string().optional(),
 });
 
@@ -350,10 +350,22 @@ router.get('/team', async (req, res) => {
 
   const isSuperAdmin = checkIsSuperAdmin(req);
   if (!perms.isSuperHR && !perms.tenantScoped && !isSuperAdmin) {
+    const orConditions: any[] = [];
     if (currentUserEmployee) {
-       where.employee = { ...(where.employee || {}), reportingManagerId: currentUserEmployee.id };
+      orConditions.push({ reportingManagerId: currentUserEmployee.id });
+    }
+    if (perms.companyIds?.length) {
+      orConditions.push({ primaryCompanyId: { in: perms.companyIds } });
+      orConditions.push({ office: { companyId: { in: perms.companyIds } } });
+      orConditions.push({ employeeCompanies: { some: { companyId: { in: perms.companyIds } } } });
+    }
+    if (perms.officeIds?.length) {
+      orConditions.push({ officeId: { in: perms.officeIds } });
+    }
+    if (orConditions.length > 0) {
+      where.employee = { ...(where.employee || {}), OR: orConditions };
     } else {
-       where.employeeId = 'NO_ACCESS';
+      where.employeeId = 'NO_ACCESS';
     }
   }
 
@@ -388,7 +400,12 @@ router.get('/team', async (req, res) => {
 router.get(['/all', '/logs', '/logs/all'], async (req, res) => {
   const perms = (req as any).permissions || {};
   const isSuperAdmin = checkIsSuperAdmin(req);
-  if (!perms.isSuperHR && !perms.tenantScoped && !isSuperAdmin) {
+  const isHR = Boolean(
+    perms.isSuperHR ||
+    perms.tenantScoped ||
+    perms.roles?.some((r: any) => r.isSuperHR || /hr|admin/i.test(r.roleName || ''))
+  );
+  if (!perms.isSuperHR && !perms.tenantScoped && !isHR && !isSuperAdmin) {
     return res.status(403).json({ success: false, message: 'Unauthorized. Only HR or Super Admin can view all logs.' });
   }
 
@@ -691,6 +708,7 @@ router.delete('/:id', async (req, res) => {
 
 router.put('/:id/status', validate(approveLogSchema), async (req, res) => {
   const { status, rejectionReason } = req.body;
+  const isApproved = status === 'APPROVED' || status === 'COMPLETED';
   
   const log = await prisma.travelLog.findFirst({
     where: { id: req.params.id, tenantId: req.user!.tenantId },
@@ -698,8 +716,14 @@ router.put('/:id/status', validate(approveLogSchema), async (req, res) => {
   });
   if (!log) return res.status(404).json({ success: false, message: 'Travel log not found' });
 
-  // Only SUBMITTED logs can be approved/rejected
-  if (log.workflowStatus !== 'SUBMITTED') {
+  // Only SUBMITTED logs can be approved/rejected (or complete logs that were created directly)
+  if (log.workflowStatus !== 'SUBMITTED' && !(isApproved && log.logStatus === 'COMPLETED' && log.workflowStatus === 'DRAFT')) {
+    if (log.workflowStatus === 'COMPLETED') {
+      return res.status(400).json({ success: false, message: 'This travel log has already been approved.' });
+    }
+    if (log.workflowStatus === 'REJECTED') {
+      return res.status(400).json({ success: false, message: 'This travel log has already been rejected.' });
+    }
     return res.status(400).json({ success: false, message: `Cannot act on a log with status: ${log.workflowStatus}` });
   }
 
@@ -708,23 +732,27 @@ router.put('/:id/status', validate(approveLogSchema), async (req, res) => {
     select: { id: true }
   });
 
-  const perms = (req as any).permissions;
+  const perms = (req as any).permissions || {};
+  const isSuperAdmin = checkIsSuperAdmin(req);
   
   // Single-step: reporting manager, super HR, or super admin can approve
-  validateApprovalPermissions(
-    perms,
-    currentUserEmployee,
-    log.employeeId,
-    log.employee.reportingManagerId
-  );
+  if (!isSuperAdmin) {
+    validateApprovalPermissions(
+      perms,
+      currentUserEmployee,
+      log.employeeId,
+      log.employee.reportingManagerId,
+      'travel:approve'
+    );
+  }
 
   const data: any = {
-    workflowStatus: status === 'APPROVED' ? 'COMPLETED' : 'REJECTED',
-    rejectionReason: status === 'REJECTED' ? (rejectionReason || null) : null,
-    approvedBy: status === 'APPROVED' ? (currentUserEmployee?.id || req.user!.userId) : null,
-    approvedAt: status === 'APPROVED' ? new Date() : null,
+    workflowStatus: isApproved ? 'COMPLETED' : 'REJECTED',
+    rejectionReason: !isApproved ? (rejectionReason || 'Rejected') : null,
+    approvedBy: isApproved ? (currentUserEmployee?.id || req.user!.userId) : null,
+    approvedAt: isApproved ? new Date() : null,
     // Update logStatus to COMPLETED on approval
-    ...(status === 'APPROVED' ? { logStatus: 'COMPLETED' } : {}),
+    ...(isApproved ? { logStatus: 'COMPLETED' } : {}),
   };
 
   const updatedLog = await prisma.travelLog.update({

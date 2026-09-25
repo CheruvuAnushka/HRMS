@@ -89,7 +89,24 @@ export const orgService = {
         take: pagination.take,
         orderBy: { name: 'asc' },
         include: { 
-          company: { select: { id: true, name: true } },
+          company: { 
+            select: { 
+              id: true, 
+              name: true,
+              gstin: true,
+              panNumber: true,
+              cinNumber: true,
+              address: true,
+              godownAddress: true,
+              stateCode: true,
+              stateName: true,
+              phone: true,
+              email: true,
+              website: true,
+              bankDetails: true,
+              defaultTerms: true
+            } 
+          },
           manager: { select: { id: true, firstName: true, lastName: true } },
           locations: true
         },

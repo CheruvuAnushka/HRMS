@@ -315,7 +315,18 @@ export default function DashboardPage() {
         <div className="relative">
           {/* Top: Full-width Tenant Name & Welcome Greeting */}
           <div className="flex items-center space-x-4 mb-6">
-            <div className="w-12 h-12 flex-shrink-0 bg-gradient-to-r from-yellow-400 to-orange-500 rounded-xl flex items-center justify-center shadow-lg">
+            {user?.profileImageUrl || user?.employee?.profileImageUrl ? (
+              <img
+                src={user.profileImageUrl || user.employee?.profileImageUrl}
+                alt={`${user?.firstName} ${user?.lastName}`}
+                className="w-12 h-12 flex-shrink-0 rounded-xl object-cover shadow-lg border-2 border-white/20"
+                onError={(e) => {
+                  (e.target as HTMLElement).style.display = 'none';
+                  (e.target as HTMLElement).nextElementSibling?.classList.remove('hidden');
+                }}
+              />
+            ) : null}
+            <div className={`w-12 h-12 flex-shrink-0 bg-gradient-to-r from-yellow-400 to-orange-500 rounded-xl flex items-center justify-center shadow-lg ${user?.profileImageUrl || user?.employee?.profileImageUrl ? 'hidden' : ''}`}>
               <TrendingUp className="w-7 h-7 text-white" />
             </div>
             <div className="min-w-0 flex-1">

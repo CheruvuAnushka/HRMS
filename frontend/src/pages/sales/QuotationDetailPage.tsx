@@ -170,11 +170,12 @@ export default function QuotationDetailPage() {
     return `${day}-${month}-${year}`;
   };
 
-  // Organization Company Entity (Priority: quotation.company -> config.userCompany -> config global defaults)
-  const comp = quotation.company || config?.userCompany;
+  // Organization Office / Company Entity (Priority: quotation.office -> quotation.company -> config.userOffice -> config.userCompany -> config global defaults)
+  const office = quotation.office || config?.userOffice;
+  const comp = quotation.company || office?.company || config?.userCompany;
 
   // Tax calculations
-  const sellerStateCode = comp?.stateCode || config?.stateCode || '08';
+  const sellerStateCode = office?.stateCode || comp?.stateCode || config?.stateCode || '08';
   const buyerCode = quotation.buyerStateCode || quotation.consigneeStateCode || '08';
   const isIntraState = buyerCode === sellerStateCode;
 
@@ -190,15 +191,15 @@ export default function QuotationDetailPage() {
   const paymentStatus = quotation.paymentStatus || (totalPaid >= grandTotal && grandTotal > 0 ? 'PAID' : totalPaid > 0 ? 'PARTIAL' : 'UNPAID');
   const paymentsList = quotation.payments || [];
 
-  // Authentic defaults from Surya Enterprises (Nawalgarh) 6984.pdf
-  const companyName = comp?.name || config?.companyName || 'SHREE KALYAN SOLAR ENERGY PRIVATE LIMITED';
-  const regAddress = comp?.address || config?.companyAddress || 'S-1, SECOND FLOOR, SHREE VINAYAK COMPLEX, R-9 RIICO, INDUSTRIAL AREA, JAIPUR- 302041';
-  const godownAddress = comp?.godownAddress || config?.godownAddress || 'Godown:- 76, NA, VIJAYPURA BAS, NANOSAR, PATWAR HALKA, SINWAR POST BINDAYAKA, Jaipur, Rajasthan, 302012';
-  const cinNumber = comp?.cinNumber || config?.cinNumber || 'U43222RJ2024PTC095938';
-  const gstin = comp?.gstin || config?.gstin || '08ABNCS8715P1ZC';
-  const stateName = comp?.stateName || config?.stateName || 'Rajasthan';
-  const email = comp?.email || config?.companyEmail || 'sksolarenergy87@gmail.com';
-  const logoUrl = comp?.logoUrl || config?.companyLogoUrl || '/SK LOGO.png';
+  // Authentic seller defaults from Surya Enterprises / Kalyan Solar
+  const companyName = office?.name || comp?.name || config?.companyName || 'SHREE KALYAN SOLAR ENERGY PRIVATE LIMITED';
+  const regAddress = office?.address || comp?.address || config?.companyAddress || 'S-1, SECOND FLOOR, SHREE VINAYAK COMPLEX, R-9 RIICO, INDUSTRIAL AREA, JAIPUR- 302041';
+  const godownAddress = office?.godownAddress || comp?.godownAddress || config?.godownAddress || 'Godown:- 76, NA, VIJAYPURA BAS, NANOSAR, PATWAR HALKA, SINWAR POST BINDAYAKA, Jaipur, Rajasthan, 302012';
+  const cinNumber = office?.cinNumber || comp?.cinNumber || config?.cinNumber || 'U43222RJ2024PTC095938';
+  const gstin = office?.gstin || comp?.gstin || config?.gstin || '08ABNCS8715P1ZC';
+  const stateName = office?.stateName || comp?.stateName || config?.stateName || 'Rajasthan';
+  const email = office?.email || comp?.email || config?.companyEmail || 'sksolarenergy87@gmail.com';
+  const logoUrl = office?.logoUrl || comp?.logoUrl || config?.companyLogoUrl || '/SK LOGO.png';
 
   // Consignee & Buyer info (Checking Dealer -> Lead -> Contact)
   const clientFirm = quotation.dealer?.name || lead?.firmName || lead?.clientName || (contact ? `${contact.firstName || ''} ${contact.lastName || ''}`.trim() : 'Surya Enterprises');
@@ -215,12 +216,13 @@ export default function QuotationDetailPage() {
   const buyerStateCode = quotation.buyerStateCode || consigneeStateCode;
 
   // Bank info
+  const offBank = office?.bankDetails as any;
   const compBank = comp?.bankDetails as any;
   const cfgBank = config?.bankDetails as any;
-  const bankHolder = quotation.bankHolderName || compBank?.accountHolder || cfgBank?.accountHolder || companyName;
-  const bankName = quotation.bankName || compBank?.bankName || cfgBank?.bankName || 'ICICI BANK LTD.';
-  const bankAccount = quotation.bankAccountNo || compBank?.accountNumber || cfgBank?.accountNumber || '777705514441';
-  const bankBranchIfsc = quotation.bankIfsc || compBank?.branchAndIfsc || cfgBank?.branchAndIfsc || 'Vaishali Nagar & ICIC0005422';
+  const bankHolder = quotation.bankHolderName || offBank?.accountHolder || compBank?.accountHolder || cfgBank?.accountHolder || companyName;
+  const bankName = quotation.bankName || offBank?.bankName || compBank?.bankName || cfgBank?.bankName || 'ICICI BANK LTD.';
+  const bankAccount = quotation.bankAccountNo || offBank?.accountNumber || compBank?.accountNumber || cfgBank?.accountNumber || '777705514441';
+  const bankBranchIfsc = quotation.bankIfsc || offBank?.branchAndIfsc || compBank?.branchAndIfsc || cfgBank?.branchAndIfsc || 'Vaishali Nagar & ICIC0005422';
 
   const words = quotation.amountInWords || numberToWords(grandTotal);
 
@@ -237,7 +239,7 @@ export default function QuotationDetailPage() {
             <div className="flex items-center gap-2">
               <h1 className="text-lg font-bold text-slate-900">{quotation.voucherNumber || quotation.quotationNumber}</h1>
               <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                Proforma Invoice
+                Quotation
               </span>
             </div>
             <p className="text-xs text-slate-500">{lead?.title || 'Solar Quotation'}</p>
@@ -500,7 +502,7 @@ export default function QuotationDetailPage() {
         </div>
       )}
 
-      {/* ─── 1:1 Authentic Proforma Invoice Container ─── */}
+      {/* ─── 1:1 Authentic Quotation Container ─── */}
       <div 
         id="printable-invoice" 
         ref={printRef}
@@ -509,7 +511,7 @@ export default function QuotationDetailPage() {
       >
         {/* Document Centered Title */}
         <div className="text-center py-2 font-bold text-sm uppercase tracking-wide border-b border-black">
-          Proforma Invoice
+          Quotation
         </div>
 
         {/* Top Split Section: Company & Consignee / Buyer (Left) + Voucher Table (Right) */}
@@ -673,6 +675,13 @@ export default function QuotationDetailPage() {
                     <td className="border-r border-black p-1 text-center font-bold">{idx + 1}</td>
                     <td className="border-r border-black p-1 px-2 font-bold uppercase text-black">
                       {item.description}
+                      {(item.wattsPerPanel || item.ratePerWatt) && (
+                        <div className="text-[9.5px] font-normal text-slate-700 normal-case">
+                          {item.wattsPerPanel ? `${item.wattsPerPanel}W per panel` : ''}
+                          {item.wattsPerPanel && item.ratePerWatt ? ' @ ' : ''}
+                          {item.ratePerWatt ? `₹${item.ratePerWatt}/Watt` : ''}
+                        </div>
+                      )}
                     </td>
                     <td className="border-r border-black p-1 text-center">{item.hsnSacCode || '—'}</td>
                     <td className="border-r border-black p-1 text-center">{item.taxPercentage || 0} %</td>

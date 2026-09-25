@@ -18,7 +18,8 @@ import {
   Compass,
   ShieldCheck,
   AlertTriangle,
-  Loader2
+  Loader2,
+  CheckCircle2
 } from 'lucide-react';
 import api from '../../services/api';
 
@@ -890,8 +891,12 @@ function AddDealerModal({
       if (data.district) {
         setDistrict(data.district);
       }
-      if (data.pincode) {
-        setPincode(data.pincode);
+      if (data.area) {
+        setArea(data.area);
+      }
+      const pin = data.pincode || (data.address ? (data.address.match(/\b[1-9][0-9]{5}\b/)?.[0] || '') : '');
+      if (pin) {
+        setPincode(pin);
       }
       if (data.address) {
         setAddress(data.address);
@@ -900,7 +905,7 @@ function AddDealerModal({
       setGstFeedback({
         success: true,
         online: !!data.verifiedOnline,
-        message: data.message || `GST verified for ${data.legalName || data.state}`
+        message: 'Details auto-filled'
       });
     } catch (err: any) {
       const msg = err.response?.data?.message || err.message || 'GSTIN verification failed';
@@ -1029,25 +1034,16 @@ function AddDealerModal({
             </div>
 
             {/* GST Verification Status Feedback */}
-            {gstFeedback && (
-              <div
-                className={`p-2.5 rounded-lg text-xs flex items-start gap-2 ${
-                  gstFeedback.success
-                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300'
-                    : 'bg-red-50 text-red-800 border border-red-200'
-                }`}
-              >
-                {gstFeedback.success ? (
-                  <ShieldCheck size={15} className="text-emerald-600 flex-shrink-0 mt-0.5" />
-                ) : (
-                  <AlertTriangle size={15} className="text-red-600 flex-shrink-0 mt-0.5" />
-                )}
-                <div>
-                  <div className="font-semibold">
-                    {gstFeedback.online ? 'Verified Online with GST Registry' : 'GSTIN Structure Decoded'}
-                  </div>
-                  <div className="text-[11px] opacity-90">{gstFeedback.message}</div>
-                </div>
+            {gstFeedback && !gstFeedback.success && (
+              <div className="p-2 rounded-lg text-xs bg-red-50 text-red-700 border border-red-200 flex items-center gap-1.5">
+                <AlertTriangle size={14} className="text-red-500 flex-shrink-0" />
+                <span>{gstFeedback.message}</span>
+              </div>
+            )}
+            {gstFeedback && gstFeedback.success && (
+              <div className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400 font-medium pt-0.5">
+                <CheckCircle2 size={14} className="text-emerald-500" />
+                <span>Business details & PIN code auto-filled</span>
               </div>
             )}
           </div>
