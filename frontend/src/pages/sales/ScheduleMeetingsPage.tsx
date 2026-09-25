@@ -86,17 +86,19 @@ export default function ScheduleMeetingsPage() {
         const [dealersRes, geoRes, teamRes] = await Promise.all([
           api.get('/sales/dealers', { params: { limit: 500 } }),
           api.get('/sales/dealers/geo-hierarchy').catch(() => ({ data: [] })),
-          api.get('/sales/team/users').catch(() => ({ data: { teamUsers: [] } })),
+          api.get('/sales/dealers/assignable-users').catch(() => api.get('/sales/team/users').catch(() => ({ data: { users: [] } }))),
         ]);
 
         const dList: Dealer[] = dealersRes.data?.dealers || [];
         setAllDealers(dList);
         setGeoHierarchy(geoRes.data || []);
 
-        const users = teamRes.data?.teamUsers || teamRes.data?.allUsers || [];
+        const users = teamRes.data?.users || teamRes.data?.teamUsers || teamRes.data?.allUsers || [];
         setTeamUsers(users);
         if (users.length > 0) {
-          setAssignedToId(users[0].id);
+          // Default to self if present, otherwise first user
+          const selfUser = users.find((u: any) => u.isSelf);
+          setAssignedToId(selfUser ? selfUser.id : users[0].id);
         }
 
         // Check if dealers were passed via navigation state or URL query

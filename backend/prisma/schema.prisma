@@ -1808,6 +1808,14 @@ model Dealer {
   createdById   String?
   assignedToId  String?  // Assigned Sales Executive User ID
   
+  // Exact Geographic Location & Tagging
+  latitude         Float?
+  longitude        Float?
+  locationAccuracy Float?   // In meters
+  locationTag      String?  @default("ORIGINAL") // "ORIGINAL" (Captured on site) | "OTHER" (Somewhere else / office / remote)
+  locationAddress  String?  // Formatted address or landmark noted at capture
+
+  
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 

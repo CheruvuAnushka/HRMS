@@ -7,6 +7,8 @@ import { salesService } from './sales.service';
 import { quotationService } from './quotation.service';
 import { dealerService } from './dealer.service';
 import { meetingService } from './meeting.service';
+import { gstService } from './gst.service';
+import { getAssignableSalesUsers } from './sales-hierarchy.helper';
 
 const router = Router();
 
@@ -660,10 +662,61 @@ router.get('/dealers', async (req: any, res) => {
 
 router.get('/dealers/geo-hierarchy', async (req: any, res) => {
   try {
-    const hierarchy = await dealerService.getGeoHierarchy(req.user.tenantId);
+    const hierarchy = await dealerService.getGeoHierarchy(req.user.tenantId, {
+      isSuperAdmin: req.isSuperAdmin,
+      userId: req.user.userId
+    });
     res.json(hierarchy);
   } catch (error: any) {
     res.status(500).json({ message: 'Failed to fetch geographic hierarchy', error: error.message });
+  }
+});
+
+// Taxpayer GSTIN Lookup & Verification
+router.get('/dealers/gstin-lookup/:gstin', async (req: any, res) => {
+  try {
+    const result = await gstService.lookupTaxpayer(req.params.gstin);
+    res.json(result);
+  } catch (error: any) {
+    res.status(400).json({ message: error.message || 'GSTIN verification failed' });
+  }
+});
+
+// Get users that current user can assign dealers or meetings to
+router.get('/dealers/assignable-users', async (req: any, res) => {
+  try {
+    const result = await getAssignableSalesUsers(
+      req.user.tenantId,
+      req.user.userId,
+      req.isSuperAdmin
+    );
+    res.json(result);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to fetch assignable users', error: error.message });
+  }
+});
+
+// Batch Assign Dealers to a Sales Representative
+router.post('/dealers/assign', async (req: any, res) => {
+  try {
+    const { dealerIds, assignedToId } = req.body;
+    if (!dealerIds || !Array.isArray(dealerIds) || dealerIds.length === 0) {
+      return res.status(400).json({ message: 'Please provide an array of dealerIds to assign.' });
+    }
+    if (!assignedToId || typeof assignedToId !== 'string') {
+      return res.status(400).json({ message: 'Please provide assignedToId of the sales representative.' });
+    }
+
+    const result = await dealerService.assignDealers(
+      req.user.tenantId,
+      dealerIds,
+      assignedToId,
+      req.user.userId,
+      req.isSuperAdmin
+    );
+    res.json(result);
+  } catch (error: any) {
+    res.status(400).json({ message: error.message || 'Failed to assign dealers' });
   }
 });
 
@@ -728,7 +781,11 @@ router.post('/meetings/batch-schedule', async (req: any, res) => {
     const result = await meetingService.batchScheduleMeetings(
       req.user.tenantId,
       req.user.userId,
-      req.body
+      req.body,
+      {
+        isSuperAdmin: req.isSuperAdmin,
+        userId: req.user.userId
+      }
     );
     res.status(201).json(result);
   } catch (error: any) {

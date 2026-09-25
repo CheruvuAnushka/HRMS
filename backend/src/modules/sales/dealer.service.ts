@@ -1,4 +1,6 @@
 import prisma from '../../config/database';
+import { getReporteeUserIds } from './sales-hierarchy.helper';
+import { gstService } from './gst.service';
 
 export interface DealerFilters {
   state?: string;
@@ -9,6 +11,7 @@ export interface DealerFilters {
   assignedToId?: string;
   category?: string;
   isActive?: boolean | string;
+  scope?: 'all' | 'my' | 'team' | 'unassigned';
   page?: number;
   limit?: number;
 }
@@ -28,11 +31,63 @@ export interface CreateDealerInput {
   category?: string;
   notes?: string;
   assignedToId?: string;
+
+  // Geographic coordinates and location verification tag
+  latitude?: number;
+  longitude?: number;
+  locationAccuracy?: number;
+  locationTag?: string; // 'ORIGINAL' (Captured on site) | 'OTHER' (Somewhere else / office / remote)
+  locationAddress?: string;
 }
 
 class DealerService {
   /**
-   * Get dealers with multi-criteria geographic filtering and search
+   * Helper: Build role-based scoping filter for dealers
+   */
+  private async buildScopingWhere(
+    tenantId: string,
+    userContext: { isSuperAdmin: boolean; userId: string },
+    scope?: string
+  ): Promise<any> {
+    if (userContext.isSuperAdmin) {
+      if (scope === 'unassigned') {
+        return { assignedToId: null };
+      }
+      return {};
+    }
+
+    // Check if user is a manager (has reportees)
+    const reporteeUserIds = await getReporteeUserIds(tenantId, userContext.userId);
+    const isManager = reporteeUserIds.length > 0;
+
+    if (isManager) {
+      if (scope === 'my') {
+        return { assignedToId: userContext.userId };
+      }
+      if (scope === 'team') {
+        return { assignedToId: { in: reporteeUserIds } };
+      }
+      // Default for manager: see dealers assigned to self, team, or created by self
+      return {
+        OR: [
+          { assignedToId: userContext.userId },
+          { assignedToId: { in: reporteeUserIds } },
+          { createdById: userContext.userId }
+        ]
+      };
+    }
+
+    // Solo sales rep: can strictly see only dealers assigned to them or created by them
+    return {
+      OR: [
+        { assignedToId: userContext.userId },
+        { createdById: userContext.userId }
+      ]
+    };
+  }
+
+  /**
+   * Get dealers with multi-criteria geographic filtering, search, and strict role hierarchy scoping
    */
   async getDealers(
     tenantId: string,
@@ -40,10 +95,14 @@ class DealerService {
     userContext: { isSuperAdmin: boolean; userId: string }
   ) {
     const page = Math.max(1, Number(filters.page) || 1);
-    const limit = Math.min(200, Math.max(1, Number(filters.limit) || 100)); // Default generous limit for area selection
+    const limit = Math.min(500, Math.max(1, Number(filters.limit) || 100));
     const skip = (page - 1) * limit;
 
-    const where: any = { tenantId };
+    const baseScoping = await this.buildScopingWhere(tenantId, userContext, filters.scope);
+    const where: any = {
+      tenantId,
+      ...baseScoping
+    };
 
     if (filters.isActive !== undefined && filters.isActive !== '') {
       where.isActive = filters.isActive === 'true' || filters.isActive === true;
@@ -69,13 +128,25 @@ class DealerService {
       where.category = { equals: filters.category.trim(), mode: 'insensitive' };
     }
 
+    // Specific assignedToId filter check
     if (filters.assignedToId && filters.assignedToId.trim() !== '') {
-      where.assignedToId = filters.assignedToId.trim();
+      const targetUserId = filters.assignedToId.trim();
+      if (userContext.isSuperAdmin) {
+        where.assignedToId = targetUserId;
+      } else {
+        const reporteeUserIds = await getReporteeUserIds(tenantId, userContext.userId);
+        if (targetUserId === userContext.userId || reporteeUserIds.includes(targetUserId)) {
+          where.assignedToId = targetUserId;
+        } else {
+          // If trying to access non-reportee dealers, scope down to none
+          where.assignedToId = 'unauthorized';
+        }
+      }
     }
 
     if (filters.search && filters.search.trim() !== '') {
       const q = filters.search.trim();
-      where.OR = [
+      const searchConditions = [
         { name: { contains: q, mode: 'insensitive' } },
         { contactPerson: { contains: q, mode: 'insensitive' } },
         { phone: { contains: q } },
@@ -84,6 +155,16 @@ class DealerService {
         { area: { contains: q, mode: 'insensitive' } },
         { pincode: { contains: q } },
       ];
+
+      if (where.OR) {
+        where.AND = [
+          { OR: where.OR },
+          { OR: searchConditions }
+        ];
+        delete where.OR;
+      } else {
+        where.OR = searchConditions;
+      }
     }
 
     const [total, dealers] = await Promise.all([
@@ -123,11 +204,22 @@ class DealerService {
   }
 
   /**
-   * Returns distinct states, districts for a state, and areas for cascading dropdowns
+   * Returns distinct states, districts for a state, and areas for cascading dropdowns (role-scoped)
    */
-  async getGeoHierarchy(tenantId: string) {
+  async getGeoHierarchy(
+    tenantId: string,
+    userContext?: { isSuperAdmin: boolean; userId: string }
+  ) {
+    const baseScoping = userContext
+      ? await this.buildScopingWhere(tenantId, userContext)
+      : {};
+
     const rawDealers = await prisma.dealer.findMany({
-      where: { tenantId, isActive: true },
+      where: {
+        tenantId,
+        isActive: true,
+        ...baseScoping
+      },
       select: {
         state: true,
         district: true,
@@ -137,7 +229,6 @@ class DealerService {
       distinct: ['state', 'district', 'area']
     });
 
-    // Build hierarchy map: State -> Set of Districts -> { areas: string[], pincodes: string[] }
     const stateMap: Record<string, Record<string, { areas: string[]; pincodes: string[] }>> = {};
 
     for (const d of rawDealers) {
@@ -160,7 +251,6 @@ class DealerService {
       }
     }
 
-    // Convert to sorted structured array for front-end
     const hierarchy = Object.keys(stateMap).sort().map((state) => ({
       state,
       districts: Object.keys(stateMap[state]).sort().map((district) => ({
@@ -206,11 +296,51 @@ class DealerService {
   }
 
   /**
-   * Create a single dealer
+   * Create a single dealer with mandatory GSTIN, PIN Code, exact location coordinates, and location tag
    */
   async createDealer(tenantId: string, data: CreateDealerInput, createdById: string) {
-    if (!data.name || !data.phone || !data.state || !data.district) {
-      throw new Error('Dealer Firm Name, Phone, State, and District are mandatory.');
+    if (!data.name || data.name.trim() === '') {
+      throw new Error('Firm / Dealer Name is mandatory.');
+    }
+    if (!data.phone || data.phone.trim() === '') {
+      throw new Error('Contact Phone number is mandatory.');
+    }
+    if (!data.state || data.state.trim() === '') {
+      throw new Error('State is mandatory.');
+    }
+    if (!data.district || data.district.trim() === '') {
+      throw new Error('District is mandatory.');
+    }
+
+    // Requirement 1: GST number and PIN code are mandatory for manual addition
+    if (!data.gstin || data.gstin.trim() === '') {
+      throw new Error('GST Number is mandatory when adding a dealer.');
+    }
+    const cleanGstin = data.gstin.trim().toUpperCase();
+    if (!gstService.validateFormat(cleanGstin)) {
+      throw new Error(`Invalid GSTIN format: "${cleanGstin}". It must be 15 alphanumeric characters (e.g. 08AAAAA0000A1Z5).`);
+    }
+
+    if (!data.pincode || data.pincode.trim() === '') {
+      throw new Error('PIN Code is mandatory when adding a dealer.');
+    }
+    const cleanPin = data.pincode.trim();
+    if (!/^[1-9][0-9]{5}$/.test(cleanPin)) {
+      throw new Error(`Invalid Indian PIN code: "${cleanPin}". It must be a 6-digit postal code.`);
+    }
+
+    // Requirement 1: Exact location and location tag (Original vs Somewhere else)
+    const lat = data.latitude !== undefined && data.latitude !== null ? Number(data.latitude) : null;
+    const lng = data.longitude !== undefined && data.longitude !== null ? Number(data.longitude) : null;
+
+    if (lat === null || lng === null || isNaN(lat) || isNaN(lng)) {
+      throw new Error('Exact GPS Location (Latitude and Longitude) is required when adding a dealer.');
+    }
+
+    // Normalize location tag: ORIGINAL or OTHER
+    let locationTag = (data.locationTag || 'ORIGINAL').trim().toUpperCase();
+    if (locationTag !== 'ORIGINAL' && locationTag !== 'OTHER') {
+      locationTag = 'ORIGINAL';
     }
 
     return prisma.dealer.create({
@@ -221,21 +351,112 @@ class DealerService {
         phone: data.phone.trim(),
         altPhone: data.altPhone?.trim() || null,
         email: data.email?.trim() || null,
-        gstin: data.gstin?.trim() || null,
+        gstin: cleanGstin,
         address: data.address?.trim() || null,
         state: data.state.trim(),
         district: data.district.trim(),
         area: data.area?.trim() || null,
-        pincode: data.pincode?.trim() || null,
+        pincode: cleanPin,
         category: data.category?.trim() || 'Dealer',
         notes: data.notes?.trim() || null,
         assignedToId: data.assignedToId || null,
-        createdById
+        createdById,
+        latitude: lat,
+        longitude: lng,
+        locationAccuracy: data.locationAccuracy ? Number(data.locationAccuracy) : null,
+        locationTag,
+        locationAddress: data.locationAddress?.trim() || null
       },
       include: {
         assignedTo: { select: { id: true, firstName: true, lastName: true } }
       }
     });
+  }
+
+  /**
+   * Assign dealers to a sales representative
+   * Workflow:
+   * - Super Admin can assign ANY dealer to ANY sales user in tenant
+   * - Manager can assign dealers from their pool to ANY of their reportees or to themselves
+   */
+  async assignDealers(
+    tenantId: string,
+    dealerIds: string[],
+    targetUserId: string,
+    currentUserId: string,
+    isSuperAdmin: boolean
+  ) {
+    if (!Array.isArray(dealerIds) || dealerIds.length === 0) {
+      throw new Error('Please select at least one dealer to assign.');
+    }
+
+    // Verify target user exists and is active
+    const targetUser = await prisma.user.findFirst({
+      where: { id: targetUserId, tenantId, isActive: true },
+      select: { id: true, firstName: true, lastName: true, email: true, isSalesUser: true }
+    });
+
+    if (!targetUser) {
+      throw new Error('The selected sales representative could not be found or is inactive.');
+    }
+
+    if (!isSuperAdmin) {
+      // Check if current user is a manager
+      const reporteeUserIds = await getReporteeUserIds(tenantId, currentUserId);
+      const isManager = reporteeUserIds.length > 0;
+
+      if (!isManager) {
+        throw new Error('Permission denied: Only Super Admin and Managers can assign dealers.');
+      }
+
+      // Manager can assign to reportees or to themselves
+      const allowedTargetIds = [currentUserId, ...reporteeUserIds];
+      if (!allowedTargetIds.includes(targetUserId)) {
+        throw new Error('Permission denied: Managers can only assign dealers to themselves or their direct/indirect reportees.');
+      }
+
+      // Check that the dealers being assigned belong to the manager or their reportees
+      const managerDealers = await prisma.dealer.findMany({
+        where: {
+          id: { in: dealerIds },
+          tenantId,
+          OR: [
+            { assignedToId: currentUserId },
+            { assignedToId: { in: reporteeUserIds } },
+            { createdById: currentUserId }
+          ]
+        },
+        select: { id: true }
+      });
+
+      const allowedDealerIds = managerDealers.map((d) => d.id);
+      const unauthorizedIds = dealerIds.filter((id) => !allowedDealerIds.includes(id));
+
+      if (unauthorizedIds.length > 0) {
+        throw new Error(`Permission denied: You can only assign dealers that belong to your team. ${unauthorizedIds.length} dealer(s) are outside your assigned pool.`);
+      }
+    }
+
+    // Perform batch update
+    const result = await prisma.dealer.updateMany({
+      where: {
+        id: { in: dealerIds },
+        tenantId
+      },
+      data: {
+        assignedToId: targetUserId
+      }
+    });
+
+    return {
+      updatedCount: result.count,
+      targetUser: {
+        id: targetUser.id,
+        name: `${targetUser.firstName} ${targetUser.lastName}`.trim(),
+        email: targetUser.email
+      },
+      message: `Successfully assigned ${result.count} dealer(s) to ${targetUser.firstName} ${targetUser.lastName}.`
+    };
   }
 
   /**
@@ -259,7 +480,6 @@ class DealerService {
       const row = rows[i];
       const rowNumber = i + 1;
 
-      // Extract and clean fields from flexible column names
       const name = String(row.name || row.firmName || row['Firm Name'] || row['Dealer Name'] || '').trim();
       const phone = String(row.phone || row.mobile || row['Mobile'] || row['Phone'] || row['Contact Number'] || '').trim();
       const state = String(row.state || row['State'] || 'Rajasthan').trim();
@@ -272,6 +492,9 @@ class DealerService {
       const email = String(row.email || row['Email'] || '').trim();
       const category = String(row.category || row['Category'] || row['Type'] || 'Dealer').trim();
       const notes = String(row.notes || row['Notes'] || row['Remarks'] || '').trim();
+      const lat = row.latitude || row.lat ? Number(row.latitude || row.lat) : null;
+      const lng = row.longitude || row.lng || row.long ? Number(row.longitude || row.lng || row.long) : null;
+      const locationTag = String(row.locationTag || 'ORIGINAL').trim().toUpperCase();
 
       if (!name || !phone) {
         errors.push({
@@ -292,7 +515,6 @@ class DealerService {
       }
 
       try {
-        // Upsert by phone + tenantId
         const existing = await prisma.dealer.findFirst({
           where: { tenantId, phone }
         });
@@ -312,7 +534,10 @@ class DealerService {
               email: email || existing.email,
               category: category || existing.category,
               notes: notes ? `${existing.notes ? existing.notes + ' | ' : ''}${notes}` : existing.notes,
-              assignedToId: defaultAssignedToId || existing.assignedToId
+              assignedToId: defaultAssignedToId || existing.assignedToId,
+              latitude: lat ?? existing.latitude,
+              longitude: lng ?? existing.longitude,
+              locationTag: locationTag || existing.locationTag
             }
           });
           updatedCount++;
@@ -333,7 +558,10 @@ class DealerService {
               category: category || 'Dealer',
               notes: notes || null,
               createdById,
-              assignedToId: defaultAssignedToId || null
+              assignedToId: defaultAssignedToId || null,
+              latitude: lat,
+              longitude: lng,
+              locationTag: locationTag === 'OTHER' ? 'OTHER' : 'ORIGINAL'
             }
           });
           createdCount++;
@@ -352,7 +580,7 @@ class DealerService {
       createdCount,
       updatedCount,
       errorsCount: errors.length,
-      errors: errors.slice(0, 50) // Return first 50 errors
+      errors: errors.slice(0, 50)
     };
   }
 
@@ -363,6 +591,13 @@ class DealerService {
     const updateData: any = { ...data };
     delete updateData.id;
     delete updateData.tenantId;
+
+    if (updateData.gstin) {
+      updateData.gstin = updateData.gstin.trim().toUpperCase();
+    }
+    if (updateData.locationTag) {
+      updateData.locationTag = updateData.locationTag.trim().toUpperCase() === 'OTHER' ? 'OTHER' : 'ORIGINAL';
+    }
 
     return prisma.dealer.update({
       where: { id },

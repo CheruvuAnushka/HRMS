@@ -1,6 +1,7 @@
 import prisma from '../../config/database';
 import { DealerMeetingStatus } from '@prisma/client';
 import { notificationService } from '../../services/notification';
+import { getReporteeUserIds } from './sales-hierarchy.helper';
 
 export const getLocalDateStr = (d: Date = new Date()): string => {
   const year = d.getFullYear();
@@ -77,7 +78,8 @@ class MeetingService {
   async batchScheduleMeetings(
     tenantId: string,
     scheduledById: string,
-    data: BatchScheduleInput
+    data: BatchScheduleInput,
+    userContext?: { isSuperAdmin: boolean; userId: string }
   ) {
     if (!Array.isArray(data.dealerIds) || data.dealerIds.length === 0) {
       throw new Error('At least one dealer must be selected to schedule meetings.');
@@ -88,6 +90,16 @@ class MeetingService {
     }
 
     const assignedToId = data.assignedToId || scheduledById;
+
+    // RBAC: If not Super Admin, verify that user can schedule for the assignedToId
+    if (userContext && !userContext.isSuperAdmin) {
+      const reporteeUserIds = await getReporteeUserIds(tenantId, userContext.userId);
+      const allowedTargetIds = [userContext.userId, ...reporteeUserIds];
+      if (!allowedTargetIds.includes(assignedToId)) {
+        throw new Error('Permission denied: You can only schedule meetings for yourself or your direct/indirect reportees.');
+      }
+    }
+
     const scheduledDateObj = new Date(data.scheduledDate);
     if (isNaN(scheduledDateObj.getTime())) {
       throw new Error('Invalid scheduled date provided.');
@@ -138,7 +150,7 @@ class MeetingService {
   }
 
   /**
-   * Get meetings with filtering by view (today, remaining, done, month, all), date, user
+   * Get meetings with filtering by view (today, remaining, done, month, all), date, user (role-scoped)
    */
   async getMeetings(
     tenantId: string,
@@ -156,14 +168,37 @@ class MeetingService {
   ) {
     const where: any = { tenantId };
 
-    // RBAC: If not Super Admin, show meetings assigned to or scheduled by this user
-    if (!userContext.isSuperAdmin) {
-      where.OR = [
-        { assignedToId: userContext.userId },
-        { scheduledById: userContext.userId }
-      ];
-    } else if (query.assignedToId && query.assignedToId.trim() !== '') {
-      where.assignedToId = query.assignedToId.trim();
+    // RBAC: If Super Admin, can see all or filter by assignedToId
+    if (userContext.isSuperAdmin) {
+      if (query.assignedToId && query.assignedToId.trim() !== '') {
+        where.assignedToId = query.assignedToId.trim();
+      }
+    } else {
+      // Check if user is a Manager with reportees
+      const reporteeUserIds = await getReporteeUserIds(tenantId, userContext.userId);
+      if (reporteeUserIds.length > 0) {
+        // Manager can see their own meetings + their reportees' meetings
+        if (query.assignedToId && query.assignedToId.trim() !== '') {
+          const target = query.assignedToId.trim();
+          if (target === userContext.userId || reporteeUserIds.includes(target)) {
+            where.assignedToId = target;
+          } else {
+            where.assignedToId = 'unauthorized';
+          }
+        } else {
+          where.OR = [
+            { assignedToId: userContext.userId },
+            { assignedToId: { in: reporteeUserIds } },
+            { scheduledById: userContext.userId }
+          ];
+        }
+      } else {
+        // Solo sales rep: only their assigned or scheduled meetings
+        where.OR = [
+          { assignedToId: userContext.userId },
+          { scheduledById: userContext.userId }
+        ];
+      }
     }
 
     if (query.dealerId && query.dealerId.trim() !== '') {

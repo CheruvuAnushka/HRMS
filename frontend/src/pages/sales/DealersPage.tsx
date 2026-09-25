@@ -12,7 +12,13 @@ import {
   Square,
   X,
   FileSpreadsheet,
-  FileText
+  FileText,
+  UserCheck,
+  Navigation,
+  Compass,
+  ShieldCheck,
+  AlertTriangle,
+  Loader2
 } from 'lucide-react';
 import api from '../../services/api';
 
@@ -32,7 +38,13 @@ interface Dealer {
   category?: string;
   isActive: boolean;
   notes?: string;
+  latitude?: number;
+  longitude?: number;
+  locationAccuracy?: number;
+  locationTag?: 'ORIGINAL' | 'OTHER' | string;
+  locationAddress?: string;
   assignedTo?: { id: string; firstName: string; lastName: string; email: string };
+  createdBy?: { id: string; firstName: string; lastName: string };
   _count?: { meetings: number; quotations: number };
 }
 
@@ -41,7 +53,19 @@ interface GeoHierarchy {
   districts: Array<{
     district: string;
     areas: string[];
+    pincodes?: string[];
   }>;
+}
+
+interface AssignableUser {
+  id: string;
+  name: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  designation?: string;
+  isReportee: boolean;
+  isSelf: boolean;
 }
 
 export default function DealersPage() {
@@ -61,16 +85,19 @@ export default function DealersPage() {
   const [selectedState, setSelectedState] = useState(urlState);
   const [selectedDistrict, setSelectedDistrict] = useState(urlDistrict);
   const [selectedArea, setSelectedArea] = useState(urlArea);
-  const [assignedToFilter] = useState(urlAssignedToId);
+  const [assignedToFilter, setAssignedToFilter] = useState(urlAssignedToId);
+  const [scopeFilter, setScopeFilter] = useState<'all' | 'my' | 'team' | 'unassigned'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [page, setPage] = useState(1);
 
-  // Selected Dealers for Batch Scheduling
+  // Selected Dealers for Batch Actions
   const [selectedDealerIds, setSelectedDealerIds] = useState<Set<string>>(new Set());
 
-  // Modals
+  // Modals & Assignment State
   const [showAddModal, setShowAddModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [showAssignModal, setShowAssignModal] = useState(false);
+  const [assigningDealerSingle, setAssigningDealerSingle] = useState<Dealer | null>(null);
 
   // Load Geographic Hierarchy for cascading dropdowns
   const fetchGeoHierarchy = async () => {
@@ -91,6 +118,7 @@ export default function DealersPage() {
       if (selectedDistrict) params.district = selectedDistrict;
       if (selectedArea) params.area = selectedArea;
       if (assignedToFilter) params.assignedToId = assignedToFilter;
+      if (scopeFilter && scopeFilter !== 'all') params.scope = scopeFilter;
       if (searchQuery) params.search = searchQuery;
 
       const res = await api.get('/sales/dealers', { params });
@@ -109,7 +137,7 @@ export default function DealersPage() {
 
   useEffect(() => {
     fetchDealers();
-  }, [selectedState, selectedDistrict, selectedArea, assignedToFilter, page]);
+  }, [selectedState, selectedDistrict, selectedArea, assignedToFilter, scopeFilter, page]);
 
   // Handle Search on Enter or debounced
   const handleSearchSubmit = (e: React.FormEvent) => {
@@ -121,7 +149,6 @@ export default function DealersPage() {
   // Available districts based on selected state
   const availableDistricts = useMemo(() => {
     if (!selectedState) {
-      // Gather all distinct districts
       const set = new Set<string>();
       geoHierarchy.forEach((s) => s.districts.forEach((d) => set.add(d.district)));
       return Array.from(set).sort();
@@ -159,52 +186,65 @@ export default function DealersPage() {
     setSelectedDealerIds(next);
   };
 
-  // Selected Dealer Objects for batch scheduling
   const selectedDealersList = useMemo(() => {
     return dealers.filter((d) => selectedDealerIds.has(d.id));
   }, [dealers, selectedDealerIds]);
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6">
+    <div className="space-y-6">
       
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold text-text-primary">Dealers Directory</h1>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-primary-100 dark:bg-primary-950/70 text-primary-700 dark:text-primary-300 border border-primary-200 dark:border-primary-800">
-              {total} Total Dealers
-            </span>
-          </div>
-          <p className="text-xs text-text-secondary mt-1">
-            Browse and search solar dealers, filter geographically by state, district, or area, and batch schedule field visits.
+          <h1 className="text-xl sm:text-2xl font-bold text-text-primary flex items-center gap-2">
+            <Building2 className="text-primary-500" />
+            <span>Dealers & Partners Registry</span>
+          </h1>
+          <p className="text-xs sm:text-sm text-text-secondary mt-1">
+            Browse verified solar dealers, assign territories to sales executives, and schedule field routes.
           </p>
         </div>
 
-        {/* Top Actions */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 flex-wrap">
           <button
             onClick={() => setShowImportModal(true)}
-            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold bg-surface border border-border hover:bg-surface-hover text-text-primary rounded-xl transition-colors shadow-2xs"
+            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold bg-surface border border-border rounded-xl text-text-secondary hover:text-text-primary hover:bg-surface-hover transition-colors shadow-2xs cursor-pointer"
           >
-            <Upload size={14} className="text-text-muted" />
-            <span>Import Excel / CSV</span>
+            <Upload size={14} />
+            <span>Import Excel</span>
           </button>
-
           <button
             onClick={() => setShowAddModal(true)}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-white rounded-xl transition-colors shadow-xs"
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-white rounded-xl transition-all shadow-sm shadow-primary-500/20 cursor-pointer"
           >
             <Plus size={15} />
-            <span>Add Dealer</span>
+            <span>Add Manual Dealer</span>
           </button>
         </div>
       </div>
 
-      {/* Filter Bar with Cascading Geo Dropdowns */}
+      {/* Filter Bar with Cascading Geo Dropdowns and Scoping */}
       <div className="bg-surface-card border border-border rounded-2xl p-4 shadow-2xs space-y-3">
-        <form onSubmit={handleSearchSubmit} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+        <form onSubmit={handleSearchSubmit} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
           
+          {/* Scope Filter */}
+          <div>
+            <label className="block text-[11px] font-semibold text-text-secondary mb-1">View Scope</label>
+            <select
+              value={scopeFilter}
+              onChange={(e) => {
+                setScopeFilter(e.target.value as any);
+                setPage(1);
+              }}
+              className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+            >
+              <option value="all">All Visible Dealers</option>
+              <option value="my">Assigned to Me</option>
+              <option value="team">My Team's Dealers</option>
+              <option value="unassigned">Unassigned Pool</option>
+            </select>
+          </div>
+
           {/* State */}
           <div>
             <label className="block text-[11px] font-semibold text-text-secondary mb-1">State</label>
@@ -264,14 +304,14 @@ export default function DealersPage() {
 
           {/* Search Query */}
           <div className="lg:col-span-2">
-            <label className="block text-[11px] font-semibold text-text-secondary mb-1">Search Firm / Phone / Pin</label>
+            <label className="block text-[11px] font-semibold text-text-secondary mb-1">Search Firm / GSTIN / Pin</label>
             <div className="relative flex gap-2">
               <div className="relative flex-1">
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="e.g. Shree Kalyan, 98290..., Sitapura"
+                  placeholder="e.g. Shree Kalyan, 08AAAAA..., 302022"
                   className="w-full pl-9 pr-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
                 />
                 <Search size={14} className="absolute left-3 top-2.5 text-text-muted" />
@@ -282,7 +322,7 @@ export default function DealersPage() {
               >
                 Search
               </button>
-              {(selectedState || selectedDistrict || selectedArea || searchQuery) && (
+              {(selectedState || selectedDistrict || selectedArea || searchQuery || scopeFilter !== 'all') && (
                 <button
                   type="button"
                   onClick={() => {
@@ -290,6 +330,8 @@ export default function DealersPage() {
                     setSelectedDistrict('');
                     setSelectedArea('');
                     setSearchQuery('');
+                    setScopeFilter('all');
+                    setAssignedToFilter('');
                     setPage(1);
                   }}
                   className="px-3 py-2 border border-border text-text-secondary hover:bg-surface-hover rounded-xl text-xs font-medium transition-colors"
@@ -313,7 +355,7 @@ export default function DealersPage() {
             </span>
             <div className="text-xs">
               <span className="font-bold">{selectedDealerIds.size} Dealers Selected</span>
-              <span className="text-slate-400 hidden sm:inline"> — Ready for batch meeting scheduling</span>
+              <span className="text-slate-400 hidden sm:inline"> — Ready for assignment or visit scheduling</span>
             </div>
           </div>
 
@@ -324,6 +366,20 @@ export default function DealersPage() {
             >
               Deselect All
             </button>
+
+            {/* Assign Dealers Button */}
+            <button
+              onClick={() => {
+                setAssigningDealerSingle(null);
+                setShowAssignModal(true);
+              }}
+              className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl transition-all shadow-md cursor-pointer"
+            >
+              <UserCheck size={15} />
+              <span>Assign to Sales Rep</span>
+            </button>
+
+            {/* Schedule Meetings Button */}
             <button
               onClick={() => {
                 const ids = Array.from(selectedDealerIds).join(',');
@@ -334,7 +390,7 @@ export default function DealersPage() {
               className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold bg-primary-500 hover:bg-primary-400 text-white rounded-xl transition-all shadow-md cursor-pointer"
             >
               <CalendarPlus size={15} />
-              <span>Schedule Meetings ({selectedDealerIds.size})</span>
+              <span>Schedule Meetings</span>
             </button>
           </div>
         </div>
@@ -374,13 +430,15 @@ export default function DealersPage() {
             <Building2 size={36} className="mx-auto text-text-muted" />
             <h3 className="text-sm font-bold text-text-primary">No Dealers Found</h3>
             <p className="text-xs text-text-muted max-w-sm mx-auto">
-              No dealers match your current geographic or search filters. Try selecting a different area or import new dealers.
+              No dealers match your current geographic or search filters. Try selecting a different area or click "Add Manual Dealer".
             </p>
           </div>
         ) : (
           <div className="divide-y divide-border">
             {dealers.map((d) => {
               const isSelected = selectedDealerIds.has(d.id);
+              const isOriginalLocation = (d.locationTag || 'ORIGINAL').toUpperCase() === 'ORIGINAL';
+
               return (
                 <div
                   key={d.id}
@@ -405,17 +463,40 @@ export default function DealersPage() {
                       )}
                     </button>
 
-                    <div className="space-y-1 min-w-0">
+                    <div className="space-y-1.5 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-bold text-sm text-text-primary">{d.name}</span>
+                        
                         {d.category && (
                           <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-text-secondary border border-border">
                             {d.category}
                           </span>
                         )}
+
+                        {/* Location Tag Badge */}
+                        {isOriginalLocation ? (
+                          <span
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300"
+                            title={d.latitude ? `GPS: ${d.latitude.toFixed(4)}, ${d.longitude?.toFixed(4)}` : 'On-Site Location'}
+                          >
+                            <Navigation size={10} />
+                            <span>Original Site</span>
+                          </span>
+                        ) : (
+                          <span
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300"
+                            title="Location tagged as Somewhere Else / Office / Remote"
+                          >
+                            <Compass size={10} />
+                            <span>Somewhere Else</span>
+                          </span>
+                        )}
+
+                        {/* GSTIN Badge */}
                         {d.gstin && (
-                          <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-slate-900 text-white shadow-2xs">
-                            GST: {d.gstin}
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-slate-900 text-white shadow-2xs">
+                            <ShieldCheck size={11} className="text-emerald-400" />
+                            <span>GST: {d.gstin}</span>
                           </span>
                         )}
                       </div>
@@ -437,12 +518,12 @@ export default function DealersPage() {
                         {d.altPhone && <span className="text-text-muted">/ {d.altPhone}</span>}
                       </div>
 
-                      <div className="text-xs text-text-muted flex items-center gap-1.5">
-                        <MapPin size={12} className="flex-shrink-0" />
+                      <div className="text-xs text-text-muted flex items-center gap-1.5 flex-wrap">
+                        <MapPin size={12} className="flex-shrink-0 text-slate-400" />
                         <span>
-                          {d.area ? `${d.area}, ` : ''}{d.district}, {d.state} {d.pincode ? `(${d.pincode})` : ''}
+                          {d.area ? `${d.area}, ` : ''}{d.district}, {d.state} {d.pincode ? `— PIN: ${d.pincode}` : ''}
                         </span>
-                        {d.address && <span className="truncate max-w-xs"> · {d.address}</span>}
+                        {d.address && <span className="truncate max-w-xs text-slate-500"> · {d.address}</span>}
                       </div>
                     </div>
                   </div>
@@ -451,12 +532,29 @@ export default function DealersPage() {
                   <div className="flex items-center gap-3 pl-8 sm:pl-0 flex-shrink-0" onClick={(e) => e.stopPropagation()}>
                     <div className="text-right text-[11px] text-text-muted hidden md:block">
                       <div>{d._count?.meetings || 0} Visits Logged</div>
-                      {d.assignedTo && (
-                        <div className="text-text-secondary font-medium">Rep: {d.assignedTo.firstName}</div>
+                      {d.assignedTo ? (
+                        <div className="text-indigo-600 dark:text-indigo-400 font-semibold flex items-center justify-end gap-1">
+                          <UserCheck size={11} />
+                          <span>{d.assignedTo.firstName} {d.assignedTo.lastName}</span>
+                        </div>
+                      ) : (
+                        <div className="text-amber-600 dark:text-amber-400 font-medium">Unassigned</div>
                       )}
                     </div>
 
                     <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => {
+                          setAssigningDealerSingle(d);
+                          setShowAssignModal(true);
+                        }}
+                        className="px-2.5 py-1.5 text-xs font-semibold bg-surface border border-border hover:bg-surface-hover text-text-secondary hover:text-indigo-600 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
+                        title="Assign or reassign sales representative"
+                      >
+                        <UserCheck size={13} className="text-indigo-500" />
+                        <span className="hidden sm:inline">Assign</span>
+                      </button>
+
                       <button
                         onClick={() => navigate(`/sales/quotations/new?dealerId=${d.id}`)}
                         className="px-2.5 py-1.5 text-xs font-semibold bg-surface border border-border hover:bg-surface-hover text-text-secondary hover:text-primary-600 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
@@ -465,6 +563,7 @@ export default function DealersPage() {
                         <FileText size={13} className="text-primary-500" />
                         <span>Quote</span>
                       </button>
+
                       <button
                         onClick={() => {
                           navigate(`/sales/meetings/schedule?dealerIds=${d.id}`, {
@@ -497,6 +596,24 @@ export default function DealersPage() {
         />
       )}
 
+      {/* Assign Dealers Modal */}
+      {showAssignModal && (
+        <AssignDealersModal
+          isOpen={showAssignModal}
+          onClose={() => {
+            setShowAssignModal(false);
+            setAssigningDealerSingle(null);
+          }}
+          dealerIds={assigningDealerSingle ? [assigningDealerSingle.id] : Array.from(selectedDealerIds)}
+          dealerName={assigningDealerSingle ? assigningDealerSingle.name : `${selectedDealerIds.size} Dealers`}
+          onSuccess={() => {
+            setSelectedDealerIds(new Set());
+            setAssigningDealerSingle(null);
+            fetchDealers();
+          }}
+        />
+      )}
+
       {/* Import Excel/CSV Modal */}
       {showImportModal && (
         <ImportDealersModal
@@ -513,8 +630,179 @@ export default function DealersPage() {
   );
 }
 
-// ─── ADD DEALER MODAL ──────────────────────────────────────
-function AddDealerModal({ isOpen, onClose, onSuccess }: { isOpen: boolean; onClose: () => void; onSuccess: () => void }) {
+// ─── ASSIGN DEALERS MODAL ──────────────────────────────────
+function AssignDealersModal({
+  isOpen,
+  onClose,
+  dealerIds,
+  dealerName,
+  onSuccess
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  dealerIds: string[];
+  dealerName: string;
+  onSuccess: () => void;
+}) {
+  const [users, setUsers] = useState<AssignableUser[]>([]);
+  const [selectedUserId, setSelectedUserId] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const fetchUsers = async () => {
+      setLoading(true);
+      setError('');
+      try {
+        const res = await api.get('/sales/dealers/assignable-users');
+        const list: AssignableUser[] = res.data?.users || [];
+        setUsers(list);
+        if (list.length > 0) {
+          setSelectedUserId(list[0].id);
+        }
+      } catch (err: any) {
+        setError(err.response?.data?.message || 'Failed to load assignable sales representatives');
+      } finally {
+        setLoading(false);
+      }
+    };
+    if (isOpen) {
+      fetchUsers();
+    }
+  }, [isOpen]);
+
+  if (!isOpen) return null;
+
+  const handleAssign = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedUserId) {
+      setError('Please select a sales representative.');
+      return;
+    }
+
+    setSubmitting(true);
+    setError('');
+    try {
+      await api.post('/sales/dealers/assign', {
+        dealerIds,
+        assignedToId: selectedUserId
+      });
+      onSuccess();
+      onClose();
+    } catch (err: any) {
+      setError(err.response?.data?.message || err.message || 'Failed to assign dealer(s)');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-border shadow-2xl max-w-md w-full overflow-hidden animate-in zoom-in-95 duration-150">
+        <div className="px-6 py-4 border-b border-border flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <UserCheck className="text-indigo-600" size={18} />
+            <h3 className="font-bold text-base text-text-primary">Assign Sales Representative</h3>
+          </div>
+          <button onClick={onClose} className="p-1 rounded-md text-text-muted hover:text-text-primary">
+            <X size={18} />
+          </button>
+        </div>
+
+        <form onSubmit={handleAssign} className="p-6 space-y-4">
+          {error && <div className="p-3 bg-red-50 text-red-700 text-xs rounded-lg">{error}</div>}
+
+          <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-border text-xs space-y-1">
+            <span className="text-text-secondary font-medium">Assigning:</span>
+            <div className="font-bold text-text-primary">{dealerName}</div>
+            <div className="text-text-muted">{dealerIds.length} dealer(s) will be assigned to this executive.</div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-text-secondary mb-1.5">
+              Select Sales Executive / Representative
+            </label>
+            {loading ? (
+              <div className="py-4 text-center text-xs text-text-muted flex items-center justify-center gap-2">
+                <Loader2 size={16} className="animate-spin text-primary-500" />
+                <span>Loading team members...</span>
+              </div>
+            ) : users.length === 0 ? (
+              <p className="text-xs text-amber-600">No assignable sales representatives found.</p>
+            ) : (
+              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                {users.map((u) => {
+                  const isChecked = selectedUserId === u.id;
+                  return (
+                    <div
+                      key={u.id}
+                      onClick={() => setSelectedUserId(u.id)}
+                      className={`p-3 rounded-xl border text-xs cursor-pointer transition-all flex items-center justify-between ${
+                        isChecked
+                          ? 'border-indigo-600 bg-indigo-50/50 dark:bg-indigo-950/20 text-indigo-900 dark:text-indigo-200'
+                          : 'border-border hover:bg-surface-hover text-text-primary'
+                      }`}
+                    >
+                      <div>
+                        <div className="font-bold flex items-center gap-2">
+                          <span>{u.name}</span>
+                          {u.isSelf && (
+                            <span className="px-1.5 py-0.2 rounded text-[10px] bg-slate-200 text-slate-700">You</span>
+                          )}
+                          {u.isReportee && (
+                            <span className="px-1.5 py-0.2 rounded text-[10px] bg-emerald-100 text-emerald-800">Reportee</span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-text-muted mt-0.5">{u.email}</div>
+                      </div>
+                      <input
+                        type="radio"
+                        name="assignTarget"
+                        checked={isChecked}
+                        onChange={() => setSelectedUserId(u.id)}
+                        className="text-indigo-600"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="pt-2 flex justify-end gap-3 border-t border-border">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 border border-border text-text-secondary hover:bg-surface-hover rounded-xl text-xs font-semibold cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={submitting || loading || users.length === 0}
+              className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold transition-all shadow-sm cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+            >
+              {submitting && <Loader2 size={13} className="animate-spin" />}
+              <span>Confirm Assignment</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+// ─── ADD MANUAL DEALER MODAL (GST + PIN + EXACT GPS LOCATION) ────────────────
+function AddDealerModal({
+  isOpen,
+  onClose,
+  onSuccess
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  onSuccess: () => void;
+}) {
   const [name, setName] = useState('');
   const [contactPerson, setContactPerson] = useState('');
   const [phone, setPhone] = useState('');
@@ -527,15 +815,130 @@ function AddDealerModal({ isOpen, onClose, onSuccess }: { isOpen: boolean; onClo
   const [pincode, setPincode] = useState('');
   const [address, setAddress] = useState('');
   const [category, setCategory] = useState('Solar Dealer');
+
+  // Exact Location & Tagging (Requirement 1 & 2)
+  const [latitude, setLatitude] = useState<string>('');
+  const [longitude, setLongitude] = useState<string>('');
+  const [locationAccuracy, setLocationAccuracy] = useState<number | null>(null);
+  const [locationTag, setLocationTag] = useState<'ORIGINAL' | 'OTHER'>('ORIGINAL');
+
+  // GST Verification States
+  const [verifyingGst, setVerifyingGst] = useState(false);
+  const [gstFeedback, setGstFeedback] = useState<{
+    success: boolean;
+    online: boolean;
+    message: string;
+  } | null>(null);
+
+  // GPS Detection State
+  const [detectingGps, setDetectingGps] = useState(false);
+  const [gpsError, setGpsError] = useState('');
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   if (!isOpen) return null;
 
+  // Trigger GPS Geolocation
+  const handleDetectLocation = () => {
+    if (!navigator.geolocation) {
+      setGpsError('Geolocation is not supported by your browser.');
+      return;
+    }
+
+    setDetectingGps(true);
+    setGpsError('');
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLatitude(pos.coords.latitude.toFixed(6));
+        setLongitude(pos.coords.longitude.toFixed(6));
+        setLocationAccuracy(Math.round(pos.coords.accuracy));
+        setDetectingGps(false);
+      },
+      (err) => {
+        setDetectingGps(false);
+        setGpsError(err.message || 'Failed to retrieve current GPS location.');
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
+  };
+
+  // Trigger GSTIN Lookup (developer.gst.gov.in integration)
+  const handleVerifyGstin = async () => {
+    const cleanGstin = gstin.trim().toUpperCase();
+    if (!cleanGstin) {
+      setError('Please enter a 15-character GST number first.');
+      return;
+    }
+
+    setVerifyingGst(true);
+    setGstFeedback(null);
+    setError('');
+
+    try {
+      const res = await api.get(`/sales/dealers/gstin-lookup/${cleanGstin}`);
+      const data = res.data;
+
+      // Auto-populate form fields from GST taxpayer registry
+      if (data.legalName || data.tradeName) {
+        setName(data.tradeName || data.legalName);
+      }
+      if (data.state) {
+        setState(data.state);
+      }
+      if (data.district) {
+        setDistrict(data.district);
+      }
+      if (data.pincode) {
+        setPincode(data.pincode);
+      }
+      if (data.address) {
+        setAddress(data.address);
+      }
+
+      setGstFeedback({
+        success: true,
+        online: !!data.verifiedOnline,
+        message: data.message || `GST verified for ${data.legalName || data.state}`
+      });
+    } catch (err: any) {
+      const msg = err.response?.data?.message || err.message || 'GSTIN verification failed';
+      setGstFeedback({
+        success: false,
+        online: false,
+        message: msg
+      });
+    } finally {
+      setVerifyingGst(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError('');
+
+    // Requirement validations
+    if (!gstin.trim()) {
+      setError('GST Number is mandatory.');
+      setLoading(false);
+      return;
+    }
+
+    if (!pincode.trim() || !/^[1-9][0-9]{5}$/.test(pincode.trim())) {
+      setError('A valid 6-digit Indian PIN Code is mandatory.');
+      setLoading(false);
+      return;
+    }
+
+    const latNum = parseFloat(latitude);
+    const lngNum = parseFloat(longitude);
+    if (isNaN(latNum) || isNaN(lngNum)) {
+      setError('Exact GPS Location (Latitude & Longitude) is mandatory. Click "Detect GPS Location" or enter coordinates.');
+      setLoading(false);
+      return;
+    }
 
     try {
       await api.post('/sales/dealers', {
@@ -544,13 +947,17 @@ function AddDealerModal({ isOpen, onClose, onSuccess }: { isOpen: boolean; onClo
         phone,
         altPhone,
         email,
-        gstin,
+        gstin: gstin.trim().toUpperCase(),
         state,
         district,
         area,
-        pincode,
+        pincode: pincode.trim(),
         address,
-        category
+        category,
+        latitude: latNum,
+        longitude: lngNum,
+        locationAccuracy: locationAccuracy || undefined,
+        locationTag
       });
       onSuccess();
       onClose();
@@ -563,222 +970,510 @@ function AddDealerModal({ isOpen, onClose, onSuccess }: { isOpen: boolean; onClo
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-border shadow-2xl max-w-xl w-full overflow-hidden">
-        <div className="px-6 py-4 border-b border-border flex items-center justify-between">
-          <h3 className="font-bold text-base text-text-primary">Add New Dealer</h3>
-          <button onClick={onClose} className="p-1 rounded-md text-text-muted hover:text-text-primary"><X size={18} /></button>
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-border shadow-2xl max-w-2xl w-full overflow-hidden max-h-[92vh] flex flex-col">
+        
+        {/* Header */}
+        <div className="px-6 py-4 border-b border-border flex items-center justify-between flex-shrink-0">
+          <div>
+            <h3 className="font-bold text-base text-text-primary">Add New Dealer / Business Partner</h3>
+            <p className="text-xs text-text-muted mt-0.5">Enter business details, GSTIN, PIN code, and exact GPS coordinates.</p>
+          </div>
+          <button onClick={onClose} className="p-1 rounded-md text-text-muted hover:text-text-primary">
+            <X size={18} />
+          </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
-          {error && <div className="p-3 bg-red-50 text-red-700 text-xs rounded-lg">{error}</div>}
+        {/* Scrollable Form Body */}
+        <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto flex-1">
+          {error && <div className="p-3 bg-red-50 text-red-700 text-xs rounded-xl border border-red-200">{error}</div>}
 
+          {/* 1. GST Number Section (With Lookup) */}
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-border space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="block text-xs font-bold text-text-primary">
+                1. GST Number (GSTIN) *
+              </label>
+              <span className="text-[11px] text-text-muted font-mono">15 Alphanumeric Characters</span>
+            </div>
+
+            <div className="flex gap-2">
+              <input
+                required
+                value={gstin}
+                onChange={(e) => {
+                  setGstin(e.target.value.toUpperCase());
+                  setGstFeedback(null);
+                }}
+                maxLength={15}
+                placeholder="e.g. 08AAAAA0000A1Z5"
+                className="flex-1 px-3.5 py-2.5 bg-surface border border-border rounded-xl text-sm font-mono font-bold text-text-primary uppercase tracking-wide focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={handleVerifyGstin}
+                disabled={verifyingGst || !gstin.trim()}
+                className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold transition-all shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {verifyingGst ? (
+                  <>
+                    <Loader2 size={13} className="animate-spin" />
+                    <span>Verifying...</span>
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck size={14} />
+                    <span>Verify & Auto-Fill</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {/* GST Verification Status Feedback */}
+            {gstFeedback && (
+              <div
+                className={`p-2.5 rounded-lg text-xs flex items-start gap-2 ${
+                  gstFeedback.success
+                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300'
+                    : 'bg-red-50 text-red-800 border border-red-200'
+                }`}
+              >
+                {gstFeedback.success ? (
+                  <ShieldCheck size={15} className="text-emerald-600 flex-shrink-0 mt-0.5" />
+                ) : (
+                  <AlertTriangle size={15} className="text-red-600 flex-shrink-0 mt-0.5" />
+                )}
+                <div>
+                  <div className="font-semibold">
+                    {gstFeedback.online ? 'Verified Online with GST Registry' : 'GSTIN Structure Decoded'}
+                  </div>
+                  <div className="text-[11px] opacity-90">{gstFeedback.message}</div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 2. Business Identity */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">Firm / Dealer Name *</label>
-              <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Shree Kalyan Solar"
-                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+              <label className="block text-xs font-semibold text-text-secondary mb-1">Firm / Business Name *</label>
+              <input
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. Shree Kalyan Solar Energy"
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              />
             </div>
             <div>
               <label className="block text-xs font-semibold text-text-secondary mb-1">Contact Person Name</label>
-              <input value={contactPerson} onChange={(e) => setContactPerson(e.target.value)} placeholder="e.g. Ramesh Kumar"
-                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+              <input
+                value={contactPerson}
+                onChange={(e) => setContactPerson(e.target.value)}
+                placeholder="e.g. Ramesh Sharma"
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              />
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
             <div>
               <label className="block text-xs font-semibold text-text-secondary mb-1">Primary Phone *</label>
-              <input required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="10-digit mobile"
-                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+              <input
+                required
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="10-digit mobile"
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">Alternate Phone</label>
-              <input value={altPhone} onChange={(e) => setAltPhone(e.target.value)} placeholder="Optional"
-                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+              <label className="block text-xs font-semibold text-text-secondary mb-1">Alt Phone</label>
+              <input
+                value={altPhone}
+                onChange={(e) => setAltPhone(e.target.value)}
+                placeholder="Optional"
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">Email Address</label>
-              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="dealer@example.com"
-                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">State *</label>
-              <input required value={state} onChange={(e) => setState(e.target.value)} placeholder="Rajasthan"
-                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">District *</label>
-              <input required value={district} onChange={(e) => setDistrict(e.target.value)} placeholder="Jaipur"
-                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">Area / Tehsil</label>
-              <input value={area} onChange={(e) => setArea(e.target.value)} placeholder="Sitapura"
-                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">Pincode</label>
-              <input value={pincode} onChange={(e) => setPincode(e.target.value)} placeholder="302022"
-                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">GSTIN</label>
-              <input value={gstin} onChange={(e) => setGstin(e.target.value)} placeholder="08AAAAA0000A1Z5"
-                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none font-mono" />
+              <label className="block text-xs font-semibold text-text-secondary mb-1">Email</label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="dealer@example.com"
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              />
             </div>
             <div>
               <label className="block text-xs font-semibold text-text-secondary mb-1">Category</label>
-              <select value={category} onChange={(e) => setCategory(e.target.value)}
-                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              >
                 <option value="Solar Dealer">Solar Dealer</option>
                 <option value="Distributor">Distributor</option>
+                <option value="EPC Contractor">EPC Contractor</option>
                 <option value="Electrical Contractor">Electrical Contractor</option>
                 <option value="Retailer">Retailer</option>
-                <option value="EPC Partner">EPC Partner</option>
               </select>
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-text-secondary mb-1">Full Shop / Firm Address</label>
-            <textarea value={address} onChange={(e) => setAddress(e.target.value)} rows={2} placeholder="Shop number, market, road..."
-              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+          {/* 3. Address & Mandatory PIN Code */}
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-text-secondary mb-1">State *</label>
+              <input
+                required
+                value={state}
+                onChange={(e) => setState(e.target.value)}
+                placeholder="Rajasthan"
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-text-secondary mb-1">District *</label>
+              <input
+                required
+                value={district}
+                onChange={(e) => setDistrict(e.target.value)}
+                placeholder="Jaipur"
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-text-secondary mb-1">Area / Tehsil</label>
+              <input
+                value={area}
+                onChange={(e) => setArea(e.target.value)}
+                placeholder="Mansarovar"
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-text-primary mb-1">PIN Code *</label>
+              <input
+                required
+                value={pincode}
+                onChange={(e) => setPincode(e.target.value)}
+                maxLength={6}
+                placeholder="302020"
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs font-bold text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              />
+            </div>
           </div>
 
-          <div className="flex items-center justify-end gap-3 pt-3 border-t border-border">
-            <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-text-secondary border border-border rounded-lg">Cancel</button>
-            <button type="submit" disabled={loading} className="px-5 py-2 text-sm font-semibold bg-primary-600 hover:bg-primary-500 text-white rounded-lg disabled:opacity-50">
-              {loading ? 'Saving...' : 'Save Dealer'}
+          <div>
+            <label className="block text-xs font-semibold text-text-secondary mb-1">Full Shop / Office Address</label>
+            <textarea
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              rows={2}
+              placeholder="Shop number, building name, road, landmark..."
+              className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+            />
+          </div>
+
+          {/* 4. Exact GPS Location & Location Tagging (Requirement 1) */}
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-border space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <label className="block text-xs font-bold text-text-primary">
+                  2. Exact Location Coordinates & Verification Tag *
+                </label>
+                <p className="text-[11px] text-text-muted mt-0.5">
+                  Capture accurate GPS coordinates and tag whether this is the original shop site or somewhere else.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleDetectLocation}
+                disabled={detectingGps}
+                className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold transition-all shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {detectingGps ? (
+                  <>
+                    <Loader2 size={13} className="animate-spin" />
+                    <span>Detecting GPS...</span>
+                  </>
+                ) : (
+                  <>
+                    <Navigation size={13} />
+                    <span>Detect Current GPS</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {gpsError && <p className="text-xs text-red-600">{gpsError}</p>}
+
+            {/* Coordinates Fields */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-text-secondary mb-1">Latitude *</label>
+                <input
+                  required
+                  type="number"
+                  step="any"
+                  value={latitude}
+                  onChange={(e) => setLatitude(e.target.value)}
+                  placeholder="e.g. 26.9124"
+                  className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs font-mono text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-text-secondary mb-1">Longitude *</label>
+                <input
+                  required
+                  type="number"
+                  step="any"
+                  value={longitude}
+                  onChange={(e) => setLongitude(e.target.value)}
+                  placeholder="e.g. 75.7873"
+                  className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs font-mono text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-text-secondary mb-1">Accuracy</label>
+                <div className="px-3 py-2 bg-surface border border-border rounded-xl text-xs font-mono text-text-muted">
+                  {locationAccuracy ? `±${locationAccuracy} meters` : 'Not captured'}
+                </div>
+              </div>
+            </div>
+
+            {/* Location Tag Selector (Original vs Somewhere else) */}
+            <div>
+              <label className="block text-[11px] font-bold text-text-secondary mb-1.5">
+                Location Verification Tag *
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <label
+                  className={`p-3 rounded-xl border text-xs cursor-pointer flex items-start gap-2.5 transition-all ${
+                    locationTag === 'ORIGINAL'
+                      ? 'border-emerald-600 bg-emerald-50/60 dark:bg-emerald-950/20 text-emerald-900 dark:text-emerald-200'
+                      : 'border-border hover:bg-surface-hover text-text-primary'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="locationTagOption"
+                    checked={locationTag === 'ORIGINAL'}
+                    onChange={() => setLocationTag('ORIGINAL')}
+                    className="mt-0.5 text-emerald-600"
+                  />
+                  <div>
+                    <span className="font-bold flex items-center gap-1.5">
+                      <Navigation size={13} className="text-emerald-600" />
+                      <span>Original Shop / Site Location</span>
+                    </span>
+                    <p className="text-[11px] opacity-80 mt-0.5">
+                      Captured in-person directly at the dealer's physical business premises.
+                    </p>
+                  </div>
+                </label>
+
+                <label
+                  className={`p-3 rounded-xl border text-xs cursor-pointer flex items-start gap-2.5 transition-all ${
+                    locationTag === 'OTHER'
+                      ? 'border-amber-600 bg-amber-50/60 dark:bg-amber-950/20 text-amber-900 dark:text-amber-200'
+                      : 'border-border hover:bg-surface-hover text-text-primary'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="locationTagOption"
+                    checked={locationTag === 'OTHER'}
+                    onChange={() => setLocationTag('OTHER')}
+                    className="mt-0.5 text-amber-600"
+                  />
+                  <div>
+                    <span className="font-bold flex items-center gap-1.5">
+                      <Compass size={13} className="text-amber-600" />
+                      <span>Somewhere Else / Remote Entry</span>
+                    </span>
+                    <p className="text-[11px] opacity-80 mt-0.5">
+                      Captured from head office, warehouse, or manual map pointer entry.
+                    </p>
+                  </div>
+                </label>
+              </div>
+            </div>
+
+          </div>
+
+          {/* Actions */}
+          <div className="pt-3 flex justify-end gap-3 border-t border-border flex-shrink-0">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 border border-border text-text-secondary hover:bg-surface-hover rounded-xl text-xs font-semibold cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={loading}
+              className="px-5 py-2 bg-primary-600 hover:bg-primary-500 text-white rounded-xl text-xs font-semibold transition-all shadow-sm cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+            >
+              {loading && <Loader2 size={13} className="animate-spin" />}
+              <span>Save & Register Dealer</span>
             </button>
           </div>
         </form>
+
       </div>
     </div>
   );
 }
 
-// ─── IMPORT DEALERS MODAL ──────────────────────────────────
-function ImportDealersModal({ isOpen, onClose, onSuccess }: { isOpen: boolean; onClose: () => void; onSuccess: () => void }) {
-  const [csvText, setCsvText] = useState('');
+// ─── IMPORT EXCEL/CSV MODAL ────────────────────────────────
+function ImportDealersModal({
+  isOpen,
+  onClose,
+  onSuccess
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  onSuccess: () => void;
+}) {
+  const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<any>(null);
   const [error, setError] = useState('');
 
   if (!isOpen) return null;
 
-  // Simple CSV parser for browser
-  const handleParseAndUpload = async () => {
-    if (!csvText.trim()) {
-      setError('Please paste CSV contents or upload a CSV file.');
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files[0]) {
+      setFile(e.target.files[0]);
+      setError('');
+    }
+  };
+
+  const handleImport = async () => {
+    if (!file) {
+      setError('Please select an Excel or CSV file first.');
       return;
     }
 
     setLoading(true);
     setError('');
-    setResult(null);
 
     try {
-      const lines = csvText.trim().split('\n');
-      if (lines.length < 2) {
-        throw new Error('CSV must have a header line and at least one data row.');
-      }
+      // Dynamic import of xlsx in browser
+      const XLSX = await import('xlsx');
+      const reader = new FileReader();
 
-      const headers = lines[0].split(',').map((h) => h.trim().replace(/^"|"$/g, ''));
-      const rows: any[] = [];
+      reader.onload = async (e) => {
+        try {
+          const buffer = e.target?.result;
+          const workbook = XLSX.read(buffer, { type: 'binary' });
+          const sheetName = workbook.SheetNames[0];
+          const rawRows: any[] = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName]);
 
-      for (let i = 1; i < lines.length; i++) {
-        const line = lines[i].trim();
-        if (!line) continue;
-        const values = line.split(',').map((v) => v.trim().replace(/^"|"$/g, ''));
-        const obj: any = {};
-        headers.forEach((h, idx) => {
-          obj[h] = values[idx] || '';
-        });
-        rows.push(obj);
-      }
+          if (rawRows.length === 0) {
+            throw new Error('The selected spreadsheet contains no rows.');
+          }
 
-      const res = await api.post('/sales/dealers/bulk-import', { dealers: rows });
-      setResult(res.data);
-      onSuccess();
+          const res = await api.post('/sales/dealers/bulk-import', {
+            dealers: rawRows
+          });
+
+          setResult(res.data);
+          onSuccess();
+        } catch (innerErr: any) {
+          setError(innerErr.response?.data?.message || innerErr.message || 'Failed to process sheet');
+        } finally {
+          setLoading(false);
+        }
+      };
+
+      reader.readAsBinaryString(file);
     } catch (err: any) {
-      setError(err.response?.data?.message || err.message || 'Import failed');
-    } finally {
+      setError(err.message || 'Failed to read spreadsheet file');
       setLoading(false);
     }
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = (evt) => {
-      const text = evt.target?.result as string;
-      setCsvText(text || '');
-    };
-    reader.readAsText(file);
-  };
-
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-border shadow-2xl max-w-xl w-full overflow-hidden">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-border shadow-2xl max-w-lg w-full overflow-hidden">
         <div className="px-6 py-4 border-b border-border flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <FileSpreadsheet className="text-primary-600" size={20} />
+            <FileSpreadsheet className="text-emerald-600" size={18} />
             <h3 className="font-bold text-base text-text-primary">Bulk Import Dealers</h3>
           </div>
-          <button onClick={onClose} className="p-1 rounded-md text-text-muted hover:text-text-primary"><X size={18} /></button>
+          <button onClick={onClose} className="p-1 rounded-md text-text-muted hover:text-text-primary">
+            <X size={18} />
+          </button>
         </div>
 
         <div className="p-6 space-y-4">
-          <p className="text-xs text-text-secondary leading-relaxed">
-            Upload or paste a CSV file containing dealer records. Expected columns:
-            <br />
-            <code className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-[11px] text-primary-600 mt-1 inline-block">
-              Firm Name, Contact Person, Phone, State, District, Area, Pincode, GSTIN, Address
-            </code>
-          </p>
+          {error && <div className="p-3 bg-red-50 text-red-700 text-xs rounded-xl">{error}</div>}
 
-          <div>
-            <label className="block text-xs font-semibold text-text-secondary mb-1">Select CSV File</label>
-            <input type="file" accept=".csv" onChange={handleFileUpload}
-              className="w-full text-xs text-text-secondary file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100" />
-          </div>
+          {result ? (
+            <div className="space-y-3 text-xs">
+              <div className="p-3 bg-emerald-50 text-emerald-800 rounded-xl border border-emerald-200">
+                <span className="font-bold">Import Completed Successfully!</span>
+                <div className="mt-1 space-y-0.5">
+                  <div>Created: <span className="font-semibold">{result.createdCount}</span></div>
+                  <div>Updated: <span className="font-semibold">{result.updatedCount}</span></div>
+                  <div>Errors: <span className="font-semibold">{result.errorsCount}</span></div>
+                </div>
+              </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-text-secondary mb-1">Or Paste CSV Data</label>
-            <textarea
-              value={csvText}
-              onChange={(e) => setCsvText(e.target.value)}
-              rows={6}
-              placeholder="Firm Name, Contact Person, Phone, State, District, Area, Pincode&#10;Shree Kalyan Solar, Ramesh Sharma, 9829012345, Rajasthan, Jaipur, Sitapura, 302022"
-              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-xs font-mono text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
-            />
-          </div>
+              <div className="pt-2 flex justify-end">
+                <button
+                  onClick={onClose}
+                  className="px-4 py-2 bg-primary-600 text-white rounded-xl font-semibold"
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <p className="text-xs text-text-secondary leading-relaxed">
+                Upload your dealer directory spreadsheet (.xlsx, .xls, or .csv). Column headers like <b>Firm Name, Mobile, District, State, GSTIN, Pincode</b> are automatically matched.
+              </p>
 
-          {error && <div className="p-3 bg-red-50 text-red-700 text-xs rounded-lg">{error}</div>}
+              <label className="border-2 border-dashed border-border hover:border-primary-500 rounded-2xl p-6 flex flex-col items-center justify-center gap-2 cursor-pointer transition-colors bg-slate-50/50 dark:bg-slate-800/30">
+                <Upload size={24} className="text-text-muted" />
+                <span className="text-xs font-semibold text-text-primary">
+                  {file ? file.name : 'Click to select or drag and drop spreadsheet'}
+                </span>
+                <span className="text-[11px] text-text-muted">.xlsx, .xls, .csv up to 10MB</span>
+                <input
+                  type="file"
+                  accept=".xlsx,.xls,.csv"
+                  onChange={handleFileChange}
+                  className="hidden"
+                />
+              </label>
 
-          {result && (
-            <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-lg text-emerald-800 dark:text-emerald-200 text-xs space-y-1">
-              <div className="font-bold">Import Successful!</div>
-              <div>Added: {result.createdCount} new dealers</div>
-              <div>Updated: {result.updatedCount} existing dealers</div>
-              {result.errorsCount > 0 && <div className="text-red-600">Skipped with errors: {result.errorsCount}</div>}
+              <div className="pt-2 flex justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2 border border-border text-text-secondary rounded-xl text-xs font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={!file || loading}
+                  onClick={handleImport}
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold transition-all cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                >
+                  {loading && <Loader2 size={13} className="animate-spin" />}
+                  <span>Start Import</span>
+                </button>
+              </div>
             </div>
           )}
-
-          <div className="flex items-center justify-end gap-3 pt-3 border-t border-border">
-            <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-text-secondary border border-border rounded-lg">Close</button>
-            <button type="button" onClick={handleParseAndUpload} disabled={loading} className="px-5 py-2 text-sm font-semibold bg-primary-600 hover:bg-primary-500 text-white rounded-lg disabled:opacity-50">
-              {loading ? 'Processing...' : 'Import Now'}
-            </button>
-          </div>
         </div>
       </div>
     </div>
