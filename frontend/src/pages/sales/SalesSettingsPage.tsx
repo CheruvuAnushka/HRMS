@@ -17,10 +17,12 @@ import {
   Edit2,
   FileText,
   Info,
-  ExternalLink
+  ExternalLink,
+  Building2
 } from 'lucide-react';
 import api from '../../services/api';
 import Modal from '../../components/ui/Modal';
+import { useAuthStore } from '../../stores/authStore';
 
 const INPUT_CLS = 'block w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 transition-colors';
 const LABEL_CLS = 'block text-xs font-medium text-slate-700 mb-1';
@@ -36,6 +38,8 @@ const DEFAULT_ITEM_CATEGORIES = [
 type SettingsTab = 'access' | 'categories' | 'general';
 
 export default function SalesSettingsPage() {
+  const { isSuperAdmin } = useAuthStore();
+  const isAdmin = typeof isSuperAdmin === 'function' ? isSuperAdmin() : false;
   const [activeTab, setActiveTab] = useState<SettingsTab>('access');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -47,6 +51,13 @@ export default function SalesSettingsPage() {
   const [modalUserSearch, setModalUserSearch] = useState('');
   const [showAddUserModal, setShowAddUserModal] = useState(false);
   const [togglingUserId, setTogglingUserId] = useState<string | null>(null);
+
+  // Office Access State
+  const [offices, setOffices] = useState<any[]>([]);
+  const [selectedUserForOffices, setSelectedUserForOffices] = useState<any | null>(null);
+  const [allowedOfficeIdsDraft, setAllowedOfficeIdsDraft] = useState<string[]>([]);
+  const [allowAllOffices, setAllowAllOffices] = useState(false);
+  const [savingAllowedOffices, setSavingAllowedOffices] = useState(false);
 
   // General Config State
   const [generalForm, setGeneralForm] = useState({
@@ -66,6 +77,8 @@ export default function SalesSettingsPage() {
     bankName: 'ICICI BANK LTD.',
     bankAccountNumber: '777705514441',
     bankBranchAndIfsc: 'Vaishali Nagar & ICIC0005422',
+    gstApiKey: '',
+    gstApiUrl: '',
   });
 
   // Item Categories State
@@ -113,7 +126,13 @@ export default function SalesSettingsPage() {
         bankName: bank.bankName || 'ICICI BANK LTD.',
         bankAccountNumber: bank.accountNumber || '777705514441',
         bankBranchAndIfsc: bank.branchAndIfsc || 'Vaishali Nagar & ICIC0005422',
+        gstApiKey: data.gstApiKey || '',
+        gstApiUrl: data.gstApiUrl || '',
       });
+
+      if (Array.isArray(data.offices)) {
+        setOffices(data.offices);
+      }
 
       if (Array.isArray(data.itemCategories) && data.itemCategories.length > 0) {
         setItemCategories(data.itemCategories);
@@ -170,6 +189,8 @@ export default function SalesSettingsPage() {
         companyEmail: generalForm.companyEmail,
         companyLogoUrl: generalForm.companyLogoUrl,
         defaultTerms: generalForm.defaultTerms,
+        gstApiKey: generalForm.gstApiKey || null,
+        gstApiUrl: generalForm.gstApiUrl || null,
         bankDetails: {
           accountHolder: generalForm.bankAccountHolder,
           bankName: generalForm.bankName,
@@ -184,6 +205,40 @@ export default function SalesSettingsPage() {
       showToast('error', err?.response?.data?.message || 'Failed to save settings.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  // Office Access Helpers (Super Admin configuration)
+  const handleOpenOfficeModal = (targetUser: any) => {
+    setSelectedUserForOffices(targetUser);
+    const existing = targetUser.allowedOfficeIds || [];
+    // If user has all offices selected
+    const isAll = offices.length > 0 && existing.length === offices.length;
+    setAllowAllOffices(isAll);
+    setAllowedOfficeIdsDraft(existing);
+  };
+
+  const handleToggleOfficeInDraft = (officeId: string) => {
+    setAllowedOfficeIdsDraft(prev => 
+      prev.includes(officeId) ? prev.filter(id => id !== officeId) : [...prev, officeId]
+    );
+  };
+
+  const handleSaveAllowedOffices = async () => {
+    if (!selectedUserForOffices) return;
+    setSavingAllowedOffices(true);
+    try {
+      const finalIds = allowAllOffices ? offices.map(o => o.id) : allowedOfficeIdsDraft;
+      await api.put(`/sales/team/users/${selectedUserForOffices.id}/allowed-offices`, {
+        allowedOfficeIds: finalIds
+      });
+      setAllUsers(prev => prev.map(u => u.id === selectedUserForOffices.id ? { ...u, allowedOfficeIds: finalIds } : u));
+      showToast('success', `Allowed office GST details updated for ${selectedUserForOffices.firstName}`);
+      setSelectedUserForOffices(null);
+    } catch (err: any) {
+      showToast('error', err?.response?.data?.message || 'Failed to update office access.');
+    } finally {
+      setSavingAllowedOffices(false);
     }
   };
 
@@ -442,38 +497,71 @@ export default function SalesSettingsPage() {
               </div>
             ) : (
               <div className="divide-y divide-slate-100 max-h-[460px] overflow-y-auto pr-1">
-                {filteredActiveUsers.map((user) => (
-                  <div key={user.id} className="py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50/80 px-2 rounded-md transition-colors">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs bg-indigo-100 text-indigo-800 border border-indigo-200">
-                        {user.firstName?.[0]}{user.lastName?.[0]}
+                {filteredActiveUsers.map((user) => {
+                  const assignedOffice = user.employee?.office;
+                  const allowedCount = user.allowedOfficeIds?.length || 0;
+                  const isAllOffices = offices.length > 0 && allowedCount === offices.length;
+
+                  return (
+                    <div key={user.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/80 px-2 rounded-md transition-colors">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs bg-indigo-100 text-indigo-800 border border-indigo-200 flex-shrink-0">
+                          {user.firstName?.[0]}{user.lastName?.[0]}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5 flex-wrap">
+                            <span>{user.firstName} {user.lastName}</span>
+                            <span className="px-1.5 py-0.2 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded text-[10px] font-bold">
+                              Active
+                            </span>
+                            {assignedOffice && (
+                              <span className="px-1.5 py-0.2 bg-slate-100 text-slate-700 border border-slate-200 rounded text-[10px] font-medium">
+                                Base: {assignedOffice.name}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500 font-medium truncate">
+                            {user.email} &bull; {typeof user.employee?.designation === 'object' ? user.employee?.designation?.name : (user.employee?.designation || 'Sales Member')}
+                          </div>
+                        </div>
                       </div>
-                      <div>
-                        <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                          {user.firstName} {user.lastName}
-                          <span className="px-1.5 py-0.2 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded text-[10px] font-bold">
-                            Active
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-slate-500 font-medium">
-                          {user.email} &bull; {typeof user.employee?.designation === 'object' ? user.employee?.designation?.name : (user.employee?.designation || 'Portal User')}
-                        </div>
+
+                      <div className="flex items-center gap-2 self-end sm:self-center flex-shrink-0">
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenOfficeModal(user)}
+                            className="px-2.5 py-1 rounded-md text-xs font-semibold border transition-all flex items-center gap-1.5 bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100 cursor-pointer shadow-2xs"
+                            title="Configure multi-office GST details access for quotations"
+                          >
+                            <Building2 size={12} className="text-blue-600" />
+                            <span>
+                              {isAllOffices
+                                ? 'All Offices Allowed'
+                                : allowedCount > 0
+                                ? `${allowedCount} Offices Allowed`
+                                : assignedOffice
+                                ? `Assigned Office Only`
+                                : `Set Allowed Offices`}
+                            </span>
+                          </button>
+                        )}
+
+                        <button
+                          onClick={() => handleToggleAccess(user.id, true)}
+                          disabled={togglingUserId === user.id}
+                          className="px-3 py-1 rounded-md text-xs font-semibold border transition-all flex items-center gap-1 bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100 cursor-pointer"
+                        >
+                          {togglingUserId === user.id ? (
+                            <div className="w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                          ) : (
+                            'Revoke Access'
+                          )}
+                        </button>
                       </div>
                     </div>
-
-                    <button
-                      onClick={() => handleToggleAccess(user.id, true)}
-                      disabled={togglingUserId === user.id}
-                      className="px-3 py-1 rounded-md text-xs font-semibold border transition-all flex items-center gap-1 bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100"
-                    >
-                      {togglingUserId === user.id ? (
-                        <div className="w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" />
-                      ) : (
-                        'Revoke Access'
-                      )}
-                    </button>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -802,6 +890,52 @@ export default function SalesSettingsPage() {
             </div>
           </div>
 
+          {/* GST API Gateway Configuration */}
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+              <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                <Shield className="w-4 h-4 text-emerald-600" />
+                GST Search API Integration (Taxpayer Verification Gateway)
+              </h2>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="p-3 bg-emerald-50/60 border border-emerald-200 rounded-lg text-xs text-emerald-800">
+                Configure your GST API provider key to enable live legal business name and registered trade address lookup for dealers and customers across all Indian states. When no external key is configured, our offline cryptographic decoder reliably decodes the state and entity category.
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className={LABEL_CLS}>GST API Key (e.g. from sheet.gstincheck.co.in or private GSP gateway)</label>
+                  <input 
+                    type="password" 
+                    value={generalForm.gstApiKey}
+                    onChange={e => setGeneralForm({ ...generalForm, gstApiKey: e.target.value })}
+                    placeholder="Enter GST API Key"
+                    className={INPUT_CLS} 
+                  />
+                  <p className="text-[11px] text-slate-500 font-medium mt-1">
+                    Used to fetch live taxpayer records from GST registry.
+                  </p>
+                </div>
+
+                <div>
+                  <label className={LABEL_CLS}>Custom GST API Gateway URL (Optional)</label>
+                  <input 
+                    type="text" 
+                    value={generalForm.gstApiUrl}
+                    onChange={e => setGeneralForm({ ...generalForm, gstApiUrl: e.target.value })}
+                    placeholder="https://sheet.gstincheck.co.in/check/{apiKey} or custom"
+                    className={INPUT_CLS} 
+                  />
+                  <p className="text-[11px] text-slate-500 font-medium mt-1">
+                    Leave blank to use default GSTINCheck format.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
           {/* Numbering & Terms */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
@@ -1059,6 +1193,141 @@ export default function SalesSettingsPage() {
                 className="px-4 py-1.5 bg-slate-900 text-white rounded-md text-xs font-semibold hover:bg-slate-800 transition-colors"
               >
                 Done
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* Super Admin Office GST Access Modal */}
+      {selectedUserForOffices && (
+        <Modal
+          isOpen={Boolean(selectedUserForOffices)}
+          onClose={() => setSelectedUserForOffices(null)}
+          title={`Office GST Access Control: ${selectedUserForOffices?.firstName || ''} ${selectedUserForOffices?.lastName || ''}`}
+          maxWidth="max-w-xl"
+        >
+          <div className="space-y-4">
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs space-y-1">
+              <div className="text-slate-700">
+                Select which branch offices this user is authorized to issue quotations from. When generating a quotation, their office selector will only display these authorized offices with their respective GSTIN, state code, godown, and bank details.
+              </div>
+              {selectedUserForOffices.employee?.office && (
+                <div className="text-slate-900 font-semibold pt-1">
+                  Primary HR Assigned Office: <span className="text-indigo-700">{selectedUserForOffices.employee.office.name}</span>
+                </div>
+              )}
+            </div>
+
+            {/* All Offices Toggle */}
+            <div className="p-3 bg-indigo-50/60 border border-indigo-200 rounded-xl flex items-center justify-between">
+              <div>
+                <div className="text-xs font-bold text-indigo-900">Allow Access to ALL Offices</div>
+                <div className="text-[11px] text-indigo-700">User will be able to select and bill from any branch office GSTIN across the company.</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={allowAllOffices}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setAllowAllOffices(checked);
+                  if (checked) {
+                    setAllowedOfficeIdsDraft(offices.map(o => o.id));
+                  } else {
+                    setAllowedOfficeIdsDraft(selectedUserForOffices.employee?.officeId ? [selectedUserForOffices.employee.officeId] : []);
+                  }
+                }}
+                className="w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500 cursor-pointer"
+              />
+            </div>
+
+            {/* Individual Offices List */}
+            <div className="space-y-2">
+              <label className="block text-xs font-bold text-slate-800">
+                Authorized Branch Offices ({allowAllOffices ? offices.length : allowedOfficeIdsDraft.length} of {offices.length} Selected)
+              </label>
+
+              <div className="divide-y divide-slate-100 max-h-[300px] overflow-y-auto border border-slate-200 rounded-xl p-2 bg-white">
+                {offices.length === 0 ? (
+                  <div className="py-6 text-center text-xs text-slate-400">
+                    No offices configured in the organization.
+                  </div>
+                ) : (
+                  offices.map((office) => {
+                    const isChecked = allowAllOffices || allowedOfficeIdsDraft.includes(office.id);
+                    const isPrimary = office.id === selectedUserForOffices.employee?.officeId;
+
+                    return (
+                      <div
+                        key={office.id}
+                        onClick={() => {
+                          if (allowAllOffices) setAllowAllOffices(false);
+                          handleToggleOfficeInDraft(office.id);
+                        }}
+                        className={`p-2.5 rounded-lg flex items-center justify-between gap-3 cursor-pointer transition-colors ${
+                          isChecked ? 'bg-indigo-50/50' : 'hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5 flex-wrap">
+                            <span>{office.name}</span>
+                            {isPrimary && (
+                              <span className="px-1.5 py-0.2 bg-slate-200 text-slate-800 rounded text-[10px] font-semibold">
+                                Primary Office
+                              </span>
+                            )}
+                            {office.gstin && (
+                              <span className="px-1.5 py-0.2 bg-slate-900 text-white rounded font-mono text-[10px] font-bold">
+                                GST: {office.gstin}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                            {office.city ? `${office.city}, ` : ''}{office.stateName || 'Rajasthan'} ({office.stateCode || '08'}) &bull; {office.address || 'Address on record'}
+                          </div>
+                        </div>
+
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => {
+                            if (allowAllOffices) setAllowAllOffices(false);
+                            handleToggleOfficeInDraft(office.id);
+                          }}
+                          className="w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500 cursor-pointer"
+                        />
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setSelectedUserForOffices(null)}
+                className="px-3.5 py-1.5 border border-slate-300 text-slate-700 rounded-lg text-xs font-semibold hover:bg-slate-50 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveAllowedOffices}
+                disabled={savingAllowedOffices}
+                className="px-4 py-1.5 bg-slate-900 text-white rounded-lg text-xs font-semibold hover:bg-slate-800 transition-colors shadow-xs flex items-center gap-1.5"
+              >
+                {savingAllowedOffices ? (
+                  <>
+                    <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    <span>Saving...</span>
+                  </>
+                ) : (
+                  <>
+                    <Save size={13} />
+                    <span>Save Allowed Offices</span>
+                  </>
+                )}
               </button>
             </div>
           </div>

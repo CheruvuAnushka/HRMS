@@ -301,6 +301,7 @@ model User {
   lastName     String
   isActive     Boolean   @default(true)
   isSalesUser  Boolean   @default(false)
+  allowedOfficeIds String[] @default([])
   refreshToken String?
   profileImageUrl String?
   lastLoginAt  DateTime?
@@ -1507,6 +1508,8 @@ model SalesModuleConfig {
   bankDetails         Json?
   defaultTerms        String?
   itemCategories      Json?
+  gstApiKey           String?
+  gstApiUrl           String?
   quotationPrefix     String   @default("QTN")
   nextQuotationNumber Int      @default(1)
   defaultValidityDays Int      @default(15)

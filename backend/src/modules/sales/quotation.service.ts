@@ -33,6 +33,7 @@ export class QuotationService {
         lineItems: true,
         template: true,
         company: true,
+        office: { include: { company: true } },
         dealer: true,
         payments: true,
         createdBy: {
@@ -69,6 +70,7 @@ export class QuotationService {
         lineItems: true,
         template: true,
         company: true,
+        office: { include: { company: true } },
         dealer: true,
         payments: true,
         createdBy: {
@@ -266,6 +268,24 @@ export class QuotationService {
       if (employee?.office) {
         office = employee.office;
       }
+    }
+    if (!office) {
+      const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { allowedOfficeIds: true }
+      });
+      if (user?.allowedOfficeIds && user.allowedOfficeIds.length > 0) {
+        office = await prisma.office.findFirst({
+          where: { id: { in: user.allowedOfficeIds }, company: { tenantId }, isActive: true },
+          include: { company: true }
+        });
+      }
+    }
+    if (!office) {
+      office = await prisma.office.findFirst({
+        where: { company: { tenantId }, isActive: true },
+        include: { company: true }
+      });
     }
 
     let company: any = office?.company || null;

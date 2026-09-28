@@ -51,6 +51,52 @@ const EMPTY_LINE_ITEM: LineItem = {
   taxPercentage: 18,
 };
 
+function parseBankDetails(raw: any): {
+  accountHolder: string;
+  bankName: string;
+  accountNumber: string;
+  branch: string;
+  ifsc: string;
+} {
+  if (!raw) {
+    return { accountHolder: '', bankName: '', accountNumber: '', branch: '', ifsc: '' };
+  }
+  let obj = raw;
+  if (typeof raw === 'string') {
+    try {
+      obj = JSON.parse(raw);
+    } catch {
+      return { accountHolder: '', bankName: raw, accountNumber: '', branch: '', ifsc: '' };
+    }
+  }
+  if (!obj || typeof obj !== 'object') {
+    return { accountHolder: '', bankName: '', accountNumber: '', branch: '', ifsc: '' };
+  }
+
+  const branchAndIfsc = typeof obj.branchAndIfsc === 'string' ? obj.branchAndIfsc : '';
+  const splitIfsc = branchAndIfsc.includes('&')
+    ? branchAndIfsc.split('&')
+    : branchAndIfsc.includes('-')
+    ? branchAndIfsc.split('-')
+    : [];
+
+  const branch = (typeof obj.branch === 'string' && obj.branch)
+    ? obj.branch
+    : (splitIfsc[0]?.trim() || '');
+
+  const ifsc = (typeof obj.ifsc === 'string' && obj.ifsc)
+    ? obj.ifsc
+    : (splitIfsc[1]?.trim() || '');
+
+  return {
+    accountHolder: String(obj.accountHolder || obj.holderName || ''),
+    bankName: String(obj.bankName || ''),
+    accountNumber: String(obj.accountNumber || obj.accountNo || ''),
+    branch,
+    ifsc,
+  };
+}
+
 export default function CreateQuotationPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -215,7 +261,8 @@ export default function CreateQuotationPage() {
         } else {
           // Normal creation defaults
           const defaultTemplate = cfg?.quotationTemplates?.[0];
-          const issuingOffice = cfg?.userOffice || cfg?.offices?.[0];
+          const availableOffices = (cfg?.allowedOffices && cfg.allowedOffices.length > 0) ? cfg.allowedOffices : (cfg?.offices || []);
+          const issuingOffice = availableOffices[0] || cfg?.userOffice || cfg?.offices?.[0];
           const issuingCompany = issuingOffice?.company || cfg?.userCompany || cfg?.companies?.[0];
           const defaultTerms = issuingOffice?.defaultTerms || issuingCompany?.defaultTerms || cfg?.defaultTerms || 
             '1. Payment: As per agreed terms.\n2. Goods once sold will not be taken back.\n3. Warranty: As per manufacturer warranty terms.\n4. All disputes subject to Jaipur jurisdiction.';
@@ -229,7 +276,7 @@ export default function CreateQuotationPage() {
           validDate.setDate(validDate.getDate() + (cfg?.defaultValidityDays || 15));
           const validUntilStr = getLocalDateStr(validDate);
 
-          const bank = issuingOffice?.bankDetails || issuingCompany?.bankDetails || cfg?.bankDetails || {};
+          const bank = parseBankDetails(issuingOffice?.bankDetails || issuingCompany?.bankDetails || cfg?.bankDetails);
 
           setFormData(prev => ({
             ...prev,
@@ -241,11 +288,11 @@ export default function CreateQuotationPage() {
             date: getLocalDateStr(),
             validUntil: validUntilStr,
             termsConditions: defaultTerms,
-            bankHolderName: bank.accountHolder || bank.holderName || issuingOffice?.name || issuingCompany?.name || cfg?.companyName || '',
+            bankHolderName: bank.accountHolder || issuingOffice?.name || issuingCompany?.name || cfg?.companyName || '',
             bankName: bank.bankName || '',
-            bankAccountNo: bank.accountNumber || bank.accountNo || '',
-            bankIfsc: bank.ifsc || bank.branchAndIfsc?.split('&')?.[1]?.trim() || '',
-            bankBranch: bank.branch || bank.branchAndIfsc?.split('&')?.[0]?.trim() || '',
+            bankAccountNo: bank.accountNumber || '',
+            bankIfsc: bank.ifsc || '',
+            bankBranch: bank.branch || '',
           }));
 
           // If dealerId provided in URL, auto-fill from that dealer
@@ -583,33 +630,34 @@ export default function CreateQuotationPage() {
               <Building2 className="w-4 h-4 text-primary-600" />
               1. Document Reference & Issuing Profile
             </span>
-            {config?.offices?.length > 0 ? (
+            {((config?.allowedOffices && config.allowedOffices.length > 0 ? config.allowedOffices : config?.offices) || []).length > 0 ? (
               <div className="flex items-center gap-2">
                 <span className="text-xs text-text-secondary font-medium">Issuing Office:</span>
                 <select
                   value={formData.officeId}
                   onChange={(e) => {
                     const offId = e.target.value;
-                    const off = config.offices.find((item: any) => item.id === offId);
+                    const availableOffices = (config?.allowedOffices && config.allowedOffices.length > 0 ? config.allowedOffices : config?.offices) || [];
+                    const off = availableOffices.find((item: any) => item.id === offId);
                     const comp = off?.company || config.companies?.find((c: any) => c.id === off?.companyId);
-                    const bank = off?.bankDetails || comp?.bankDetails || config?.bankDetails || {};
+                    const bank = parseBankDetails(off?.bankDetails || comp?.bankDetails || config?.bankDetails);
                     setFormData(prev => ({
                       ...prev,
                       officeId: offId,
                       companyId: comp?.id || prev.companyId,
                       termsConditions: off?.defaultTerms || comp?.defaultTerms || prev.termsConditions,
-                      bankHolderName: bank.accountHolder || bank.holderName || off?.name || comp?.name || prev.bankHolderName,
+                      bankHolderName: bank.accountHolder || off?.name || comp?.name || prev.bankHolderName,
                       bankName: bank.bankName || prev.bankName,
-                      bankAccountNo: bank.accountNumber || bank.accountNo || prev.bankAccountNo,
-                      bankIfsc: bank.ifsc || bank.branchAndIfsc?.split('&')?.[1]?.trim() || prev.bankIfsc,
-                      bankBranch: bank.branch || bank.branchAndIfsc?.split('&')?.[0]?.trim() || prev.bankBranch,
+                      bankAccountNo: bank.accountNumber || prev.bankAccountNo,
+                      bankIfsc: bank.ifsc || prev.bankIfsc,
+                      bankBranch: bank.branch || prev.bankBranch,
                     }));
                   }}
                   className="text-xs font-semibold px-2.5 py-1 rounded-lg border border-border bg-surface text-text-primary shadow-2xs"
                 >
-                  {config.offices.map((o: any) => (
+                  {((config?.allowedOffices && config.allowedOffices.length > 0 ? config.allowedOffices : config?.offices) || []).map((o: any) => (
                     <option key={o.id} value={o.id}>
-                      {o.name} {o.company?.name ? `(${o.company.name})` : ''} {o.id === config?.userOffice?.id ? '★ (Your Office)' : ''}
+                      {o.name} {o.city ? `(${o.city})` : ''} {o.gstin ? `• GST: ${o.gstin}` : ''} {o.id === config?.userOffice?.id ? '★ (Your Office)' : ''}
                     </option>
                   ))}
                 </select>
@@ -639,6 +687,46 @@ export default function CreateQuotationPage() {
               </div>
             ) : null}
           </div>
+
+          {/* Issuing Office GST & Seller Profile Banner */}
+          {(() => {
+            const availableOffices = (config?.allowedOffices && config.allowedOffices.length > 0 ? config.allowedOffices : config?.offices) || [];
+            const activeOffice = availableOffices.find((o: any) => o.id === formData.officeId) || config?.userOffice || availableOffices[0];
+            const activeComp = activeOffice?.company || config?.userCompany || config?.companies?.[0];
+            const sellerGstin = activeOffice?.gstin || activeComp?.gstin || config?.gstin;
+            const sellerState = activeOffice?.stateName || activeComp?.stateName || config?.stateName || 'Rajasthan';
+            const sellerStateCd = activeOffice?.stateCode || activeComp?.stateCode || config?.stateCode || '08';
+            const sellerAddress = activeOffice?.address || activeComp?.address || config?.companyAddress;
+            const godownAddr = activeOffice?.godownAddress || activeComp?.godownAddress || config?.godownAddress;
+
+            return (
+              <div className="mx-5 mt-4 p-3.5 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                <div className="space-y-1">
+                  <div className="font-bold text-text-primary flex items-center gap-2 flex-wrap">
+                    <span>{activeOffice?.name || activeComp?.name || config?.companyName}</span>
+                    {sellerGstin && (
+                      <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-slate-900 text-white font-bold tracking-wider">
+                        GST: {sellerGstin}
+                      </span>
+                    )}
+                    <span className="text-[11px] px-2 py-0.5 rounded bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 font-semibold">
+                      State: {sellerState} ({sellerStateCd})
+                    </span>
+                  </div>
+                  <div className="text-text-secondary text-[11px] space-y-0.5">
+                    <div><span className="font-medium text-text-primary">Office:</span> {sellerAddress || 'Address on record'}</div>
+                    {godownAddr && (
+                      <div className="text-text-muted"><span className="font-medium">Godown:</span> {godownAddr}</div>
+                    )}
+                  </div>
+                </div>
+                <div className="sm:text-right text-[11px] text-text-muted space-y-0.5 flex-shrink-0">
+                  <div>CIN: <span className="font-mono font-medium text-text-secondary">{activeOffice?.cinNumber || activeComp?.cinNumber || config?.cinNumber || '—'}</span></div>
+                  <div>Bank: <span className="font-medium text-text-secondary">{formData.bankName || 'ICICI BANK LTD.'}</span> {formData.bankAccountNo ? `(A/C: ${formData.bankAccountNo})` : ''}</div>
+                </div>
+              </div>
+            );
+          })()}
 
           <div className="p-5 grid grid-cols-1 sm:grid-cols-4 gap-4">
             <div>

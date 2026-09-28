@@ -85,36 +85,99 @@ export class SalesConfigService {
       orderBy: { name: 'asc' }
     });
 
-    // Fetch active offices for this tenant
-    const offices = await prisma.office.findMany({
+    // Fetch active offices for this tenant with company billing details
+    const rawOffices = await prisma.office.findMany({
       where: { company: { tenantId }, isActive: true },
-      include: { company: { select: { id: true, name: true, logoUrl: true, gstin: true, bankDetails: true, defaultTerms: true, stateCode: true, stateName: true } } },
+      include: {
+        company: {
+          select: {
+            id: true,
+            name: true,
+            logoUrl: true,
+            gstin: true,
+            cinNumber: true,
+            panNumber: true,
+            bankDetails: true,
+            defaultTerms: true,
+            stateCode: true,
+            stateName: true,
+            address: true,
+            godownAddress: true,
+          }
+        }
+      },
       orderBy: { name: 'asc' }
     });
 
-    // Resolve user's assigned company and office if userId provided
+    // Ensure every office has resilient GST and billing data
+    const offices = rawOffices.map(o => ({
+      ...o,
+      gstin: o.gstin || o.company?.gstin || config.gstin || '08ABNCS8715P1ZC',
+      cinNumber: o.cinNumber || o.company?.cinNumber || config.cinNumber || 'U43222RJ2024PTC095938',
+      panNumber: o.panNumber || o.company?.panNumber || config.panNumber || 'ABNCS8715P',
+      stateCode: o.stateCode || o.company?.stateCode || config.stateCode || '08',
+      stateName: o.stateName || o.company?.stateName || config.stateName || 'Rajasthan',
+      godownAddress: o.godownAddress || o.company?.godownAddress || config.godownAddress,
+      address: o.address || o.company?.address || config.companyAddress,
+      bankDetails: o.bankDetails || o.company?.bankDetails || config.bankDetails,
+      defaultTerms: o.defaultTerms || o.company?.defaultTerms || config.defaultTerms,
+    }));
+
+    // Resolve user's assigned company, office, and allowed offices
     let userCompany: any = null;
     let userOffice: any = null;
+    let allowedOffices: any[] = offices;
+
     if (userId) {
-      const employee = await prisma.employee.findFirst({
-        where: { userId, tenantId },
-        include: { office: { include: { company: true } } }
+      const user = await prisma.user.findUnique({
+        where: { id: userId },
+        include: {
+          userRoles: { include: { role: true } },
+          employee: {
+            include: {
+              office: {
+                include: {
+                  company: true
+                }
+              }
+            }
+          }
+        }
       });
-      if (employee?.office) {
-        userOffice = employee.office;
+
+      if (user?.employee?.office) {
+        const off = user.employee.office;
+        userOffice = offices.find(o => o.id === off.id) || {
+          ...off,
+          gstin: off.gstin || off.company?.gstin || config.gstin || '08ABNCS8715P1ZC',
+          stateCode: off.stateCode || off.company?.stateCode || '08',
+          stateName: off.stateName || off.company?.stateName || 'Rajasthan',
+        };
       }
-      if (employee?.primaryCompanyId) {
-        userCompany = companies.find(c => c.id === employee.primaryCompanyId) || null;
+
+      if (user?.employee?.primaryCompanyId) {
+        userCompany = companies.find(c => c.id === user.employee!.primaryCompanyId) || null;
       }
       if (!userCompany && userOffice?.company) {
         userCompany = userOffice.company;
       }
-      if (!userCompany && employee) {
-        const empComp = await prisma.employeeCompany.findFirst({
-          where: { employeeId: employee.id }
-        });
-        if (empComp) {
-          userCompany = companies.find(c => c.id === empComp.companyId) || null;
+
+      const isSuperAdmin = user?.userRoles?.some((ur: any) =>
+        /super\s*admin/i.test(ur.role?.name || '')
+      ) || false;
+
+      // Access filter:
+      if (!isSuperAdmin) {
+        const allowedIds = user?.allowedOfficeIds || [];
+        const primaryOfficeId = user?.employee?.officeId;
+
+        if (allowedIds.includes('ALL')) {
+          allowedOffices = offices;
+        } else if (allowedIds.length > 0) {
+          allowedOffices = offices.filter(o => allowedIds.includes(o.id) || (primaryOfficeId && o.id === primaryOfficeId));
+        } else if (primaryOfficeId) {
+          allowedOffices = offices.filter(o => o.id === primaryOfficeId);
+          if (allowedOffices.length === 0) allowedOffices = offices;
         }
       }
     }
@@ -124,6 +187,7 @@ export class SalesConfigService {
       pipelineStages: [],
       companies,
       offices,
+      allowedOffices,
       userCompany,
       userOffice,
     };
@@ -138,7 +202,8 @@ export class SalesConfigService {
       'companyName', 'companyAddress', 'companyPhone', 'companyEmail',
       'companyWebsite', 'companyLogoUrl', 'gstin', 'panNumber',
       'cinNumber', 'godownAddress', 'stateCode', 'stateName',
-      'bankDetails', 'defaultTerms', 'isActive', 'itemCategories'
+      'bankDetails', 'defaultTerms', 'isActive', 'itemCategories',
+      'gstApiKey', 'gstApiUrl'
     ];
     const safeConfigData: Record<string, any> = {};
     for (const key of allowedFields) {
@@ -151,6 +216,30 @@ export class SalesConfigService {
     return prisma.salesModuleConfig.update({
       where: { tenantId },
       data: safeConfigData,
+    });
+  }
+
+  /**
+   * Update allowed offices for a user (Super Admin only)
+   */
+  async updateUserAllowedOffices(tenantId: string, targetUserId: string, allowedOfficeIds: string[]) {
+    const user = await prisma.user.findFirst({
+      where: { id: targetUserId, tenantId }
+    });
+    if (!user) throw new Error('User not found');
+
+    return prisma.user.update({
+      where: { id: targetUserId },
+      data: {
+        allowedOfficeIds: allowedOfficeIds || []
+      },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        email: true,
+        allowedOfficeIds: true
+      }
     });
   }
 

@@ -19,9 +19,12 @@ import {
   ShieldCheck,
   AlertTriangle,
   Loader2,
-  CheckCircle2
+  CheckCircle2,
+  Edit2,
+  Info
 } from 'lucide-react';
 import api from '../../services/api';
+import { useAuthStore } from '../../stores/authStore';
 
 interface Dealer {
   id: string;
@@ -44,6 +47,7 @@ interface Dealer {
   locationAccuracy?: number;
   locationTag?: 'ORIGINAL' | 'OTHER' | string;
   locationAddress?: string;
+  createdById?: string;
   assignedTo?: { id: string; firstName: string; lastName: string; email: string };
   createdBy?: { id: string; firstName: string; lastName: string };
   _count?: { meetings: number; quotations: number };
@@ -94,11 +98,14 @@ export default function DealersPage() {
   // Selected Dealers for Batch Actions
   const [selectedDealerIds, setSelectedDealerIds] = useState<Set<string>>(new Set());
 
+  const { user, isSuperAdmin } = useAuthStore();
+
   // Modals & Assignment State
   const [showAddModal, setShowAddModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [showAssignModal, setShowAssignModal] = useState(false);
   const [assigningDealerSingle, setAssigningDealerSingle] = useState<Dealer | null>(null);
+  const [editingDealer, setEditingDealer] = useState<Dealer | null>(null);
 
   // Load Geographic Hierarchy for cascading dropdowns
   const fetchGeoHierarchy = async () => {
@@ -536,7 +543,7 @@ export default function DealersPage() {
                       {d.assignedTo ? (
                         <div className="text-indigo-600 dark:text-indigo-400 font-semibold flex items-center justify-end gap-1">
                           <UserCheck size={11} />
-                          <span>{d.assignedTo.firstName} {d.assignedTo.lastName}</span>
+                          <span>{d.assignedTo.firstName || ''} {d.assignedTo.lastName || ''}</span>
                         </div>
                       ) : (
                         <div className="text-amber-600 dark:text-amber-400 font-medium">Unassigned</div>
@@ -544,6 +551,18 @@ export default function DealersPage() {
                     </div>
 
                     <div className="flex items-center gap-2">
+                      {/* Edit Dealer Button (Only Creator or Super Admin) */}
+                      {((typeof isSuperAdmin === 'function' ? isSuperAdmin() : false) || d.createdById === user?.id || d.createdBy?.id === user?.id) && (
+                        <button
+                          onClick={() => setEditingDealer(d)}
+                          className="px-2.5 py-1.5 text-xs font-semibold bg-surface border border-border hover:bg-surface-hover text-text-secondary hover:text-amber-600 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                          title="Edit dealer information"
+                        >
+                          <Edit2 size={13} className="text-amber-500" />
+                          <span>Edit</span>
+                        </button>
+                      )}
+
                       <button
                         onClick={() => {
                           setAssigningDealerSingle(d);
@@ -623,6 +642,21 @@ export default function DealersPage() {
           onSuccess={() => {
             fetchGeoHierarchy();
             fetchDealers();
+          }}
+        />
+      )}
+
+      {/* Edit Dealer Modal */}
+      {editingDealer && (
+        <EditDealerModal
+          key={editingDealer.id}
+          isOpen={Boolean(editingDealer)}
+          dealer={editingDealer}
+          onClose={() => setEditingDealer(null)}
+          onSuccess={(updated) => {
+            setDealers(prev => prev.map(d => d.id === updated.id ? { ...d, ...updated } : d));
+            setEditingDealer(null);
+            fetchGeoHierarchy();
           }}
         />
       )}
@@ -891,40 +925,48 @@ function AddDealerModal({
         setName(data.legalName);
       }
 
-      if (data.state) {
-        setState(data.state);
-      }
-      if (data.district) {
-        setDistrict(data.district);
-      }
-      if (data.area) {
-        setArea(data.area);
-      }
-      const pin = data.pincode || (data.address ? (data.address.match(/\b[1-9][0-9]{5}\b/)?.[0] || '') : '');
-      if (pin) {
-        setPincode(pin);
-      }
-      if (data.address) {
-        setAddress(data.address);
-      }
+      if (data.isValidFormat) {
+        if (data.state) {
+          setState(data.state);
+        }
+        if (data.district) {
+          setDistrict(data.district);
+        }
+        if (data.area) {
+          setArea(data.area);
+        }
+        const pin = data.pincode || (typeof data.address === 'string' ? (data.address.match(/\b[1-9][0-9]{5}\b/)?.[0] || '') : '');
+        if (pin) {
+          setPincode(pin);
+        }
+        if (data.address) {
+          setAddress(data.address);
+        }
 
-      if (data.verifiedOnline && (data.tradeName || data.legalName)) {
-        setGstFeedback({
-          success: true,
-          online: true,
-          message: `Auto-filled details for ${data.tradeName || data.legalName}`
-        });
-      } else if (data.verifiedOnline) {
-        setGstFeedback({
-          success: true,
-          online: true,
-          message: 'GSTIN verified online'
-        });
+        if (data.verifiedOnline && (data.tradeName || data.legalName)) {
+          setGstFeedback({
+            success: true,
+            online: true,
+            message: `Verified online: ${data.tradeName || data.legalName} (${data.state || ''})`
+          });
+        } else if (data.verifiedOnline) {
+          setGstFeedback({
+            success: true,
+            online: true,
+            message: `GSTIN verified online (${data.state || ''})`
+          });
+        } else {
+          setGstFeedback({
+            success: true,
+            online: false,
+            message: `GSTIN Valid (State: ${data.state} • PAN: ${data.pan} • ${data.businessType || 'Entity'}). State auto-filled.`
+          });
+        }
       } else {
         setGstFeedback({
           success: false,
           online: false,
-          message: data.message || 'Offline format verified (State & PAN). Live registry details require GST API key.'
+          message: data.message || 'Invalid GSTIN number. Please check format.'
         });
       }
     } catch (err: any) {
@@ -1055,15 +1097,26 @@ function AddDealerModal({
 
             {/* GST Verification Status Feedback */}
             {gstFeedback && !gstFeedback.success && (
-              <div className="p-2 rounded-lg text-xs bg-red-50 text-red-700 border border-red-200 flex items-center gap-1.5">
-                <AlertTriangle size={14} className="text-red-500 flex-shrink-0" />
+              <div className="p-2.5 rounded-xl text-xs bg-rose-50 text-rose-700 border border-rose-200 flex items-center gap-2">
+                <AlertTriangle size={15} className="text-rose-500 flex-shrink-0" />
                 <span>{gstFeedback.message}</span>
               </div>
             )}
-            {gstFeedback && gstFeedback.success && (
-              <div className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400 font-medium pt-0.5">
-                <CheckCircle2 size={14} className="text-emerald-500" />
-                <span>Business details & PIN code auto-filled</span>
+            {gstFeedback && gstFeedback.success && gstFeedback.online && (
+              <div className="p-2.5 rounded-xl text-xs bg-emerald-50 text-emerald-800 border border-emerald-200 flex items-center gap-2">
+                <CheckCircle2 size={15} className="text-emerald-600 flex-shrink-0" />
+                <span>{gstFeedback.message}</span>
+              </div>
+            )}
+            {gstFeedback && gstFeedback.success && !gstFeedback.online && (
+              <div className="p-2.5 rounded-xl text-xs bg-blue-50 text-blue-800 border border-blue-200 flex items-start gap-2">
+                <Info size={15} className="text-blue-600 flex-shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-semibold">{gstFeedback.message}</div>
+                  <div className="text-[11px] text-blue-600 mt-0.5">
+                    Live registry lookup quota expired. You can enter firm name & address manually, or configure a GST API Key in SRM Settings.
+                  </div>
+                </div>
               </div>
             )}
           </div>
@@ -1491,6 +1544,393 @@ function ImportDealersModal({
             </div>
           )}
         </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── EDIT DEALER MODAL ──────────────────────────────────────
+function EditDealerModal({
+  isOpen,
+  dealer,
+  onClose,
+  onSuccess
+}: {
+  isOpen: boolean;
+  dealer: Dealer;
+  onClose: () => void;
+  onSuccess: (updated: Dealer) => void;
+}) {
+  const [name, setName] = useState(dealer.name || '');
+  const [contactPerson, setContactPerson] = useState(dealer.contactPerson || '');
+  const [phone, setPhone] = useState(dealer.phone || '');
+  const [altPhone, setAltPhone] = useState(dealer.altPhone || '');
+  const [email, setEmail] = useState(dealer.email || '');
+  const [category, setCategory] = useState(dealer.category || 'Solar Dealer');
+  const [gstin, setGstin] = useState(dealer.gstin || '');
+  const [state, setState] = useState(dealer.state || 'Rajasthan');
+  const [district, setDistrict] = useState(dealer.district || '');
+  const [area, setArea] = useState(dealer.area || '');
+  const [pincode, setPincode] = useState(dealer.pincode || '');
+  const [address, setAddress] = useState(dealer.address || '');
+  const [notes, setNotes] = useState(dealer.notes || '');
+
+  // GST Verification States
+  const [verifyingGst, setVerifyingGst] = useState(false);
+  const [gstFeedback, setGstFeedback] = useState<{
+    success: boolean;
+    online: boolean;
+    message: string;
+  } | null>(null);
+
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  if (!isOpen) return null;
+
+  const handleVerifyGstin = async () => {
+    const cleanGstin = gstin.trim().toUpperCase();
+    if (!cleanGstin) {
+      setError('Please enter a 15-character GST number first.');
+      return;
+    }
+
+    setVerifyingGst(true);
+    setGstFeedback(null);
+    setError('');
+
+    try {
+      const res = await api.get(`/sales/dealers/gstin-lookup/${cleanGstin}`);
+      const data = res.data;
+
+      if (data.isValidFormat) {
+        if (data.tradeName) {
+          setName(data.tradeName);
+          if (data.legalName && data.legalName !== data.tradeName && !contactPerson) {
+            setContactPerson(data.legalName);
+          }
+        } else if (data.legalName) {
+          setName(data.legalName);
+        }
+
+        if (data.state) {
+          setState(data.state);
+        }
+        if (data.district) {
+          setDistrict(data.district);
+        }
+        if (data.area) {
+          setArea(data.area);
+        }
+        const pin = data.pincode || (typeof data.address === 'string' ? (data.address.match(/\b[1-9][0-9]{5}\b/)?.[0] || '') : '');
+        if (pin) {
+          setPincode(pin);
+        }
+        if (data.address) {
+          setAddress(data.address);
+        }
+
+        if (data.verifiedOnline && (data.tradeName || data.legalName)) {
+          setGstFeedback({
+            success: true,
+            online: true,
+            message: `Verified online: ${data.tradeName || data.legalName} (${data.state || ''})`
+          });
+        } else if (data.verifiedOnline) {
+          setGstFeedback({
+            success: true,
+            online: true,
+            message: `GSTIN verified online (${data.state || ''})`
+          });
+        } else {
+          setGstFeedback({
+            success: true,
+            online: false,
+            message: `GSTIN Valid (State: ${data.state} • PAN: ${data.pan} • ${data.businessType || 'Entity'}). State auto-filled.`
+          });
+        }
+      } else {
+        setGstFeedback({
+          success: false,
+          online: false,
+          message: data.message || 'Invalid GSTIN number. Please check format.'
+        });
+      }
+    } catch (err: any) {
+      setGstFeedback({
+        success: false,
+        online: false,
+        message: err.response?.data?.message || err.message || 'GSTIN verification failed'
+      });
+    } finally {
+      setVerifyingGst(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setError('');
+
+    try {
+      const res = await api.put(`/sales/dealers/${dealer.id}`, {
+        name,
+        contactPerson,
+        phone,
+        altPhone,
+        email,
+        category,
+        gstin: gstin.trim().toUpperCase() || null,
+        state,
+        district,
+        area,
+        pincode,
+        address,
+        notes
+      });
+
+      const updated = res.data?.data || res.data;
+      onSuccess(updated);
+      onClose();
+    } catch (err: any) {
+      setError(err.response?.data?.message || err.message || 'Failed to update dealer.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-border shadow-2xl max-w-2xl w-full overflow-hidden animate-in zoom-in-95 duration-150">
+        <div className="px-6 py-4 border-b border-border flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Building2 className="text-amber-500" size={18} />
+            <h3 className="font-bold text-base text-text-primary">Edit Dealer / Partner Record</h3>
+          </div>
+          <button onClick={onClose} className="p-1 rounded-md text-text-muted hover:text-text-primary">
+            <X size={18} />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[85vh] overflow-y-auto">
+          {error && <div className="p-3 bg-red-50 text-red-700 text-xs rounded-xl border border-red-200">{error}</div>}
+
+          {/* 1. GSTIN Auto-Verification */}
+          <div className="p-4 bg-slate-50/70 dark:bg-slate-800/40 rounded-xl border border-border space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-bold text-text-primary flex items-center gap-1.5">
+                <ShieldCheck size={14} className="text-primary-500" />
+                <span>GSTIN (GST Number)</span>
+              </label>
+              <span className="text-[10px] text-text-muted">Auto-populates firm identity & state across India</span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <input
+                value={gstin}
+                onChange={(e) => setGstin(e.target.value.toUpperCase())}
+                placeholder="e.g. 23AAACS0206P1ZL or 08ABNCS8715P1ZC"
+                maxLength={15}
+                className="flex-1 px-3 py-2 bg-surface border border-border rounded-xl text-xs font-mono font-medium text-text-primary uppercase tracking-wider focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={handleVerifyGstin}
+                disabled={verifyingGst || !gstin.trim()}
+                className="px-4 py-2 bg-primary-600 hover:bg-primary-500 text-white rounded-xl text-xs font-semibold transition-all cursor-pointer disabled:opacity-50 flex items-center gap-1.5 shrink-0"
+              >
+                {verifyingGst ? (
+                  <>
+                    <Loader2 size={14} className="animate-spin" />
+                    <span>Verifying...</span>
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck size={14} />
+                    <span>Verify & Auto-Fill</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {/* GST Verification Status Feedback */}
+            {gstFeedback && !gstFeedback.success && (
+              <div className="p-2.5 rounded-xl text-xs bg-rose-50 text-rose-700 border border-rose-200 flex items-center gap-2">
+                <AlertTriangle size={15} className="text-rose-500 flex-shrink-0" />
+                <span>{gstFeedback.message}</span>
+              </div>
+            )}
+            {gstFeedback && gstFeedback.success && gstFeedback.online && (
+              <div className="p-2.5 rounded-xl text-xs bg-emerald-50 text-emerald-800 border border-emerald-200 flex items-center gap-2">
+                <CheckCircle2 size={15} className="text-emerald-600 flex-shrink-0" />
+                <span>{gstFeedback.message}</span>
+              </div>
+            )}
+            {gstFeedback && gstFeedback.success && !gstFeedback.online && (
+              <div className="p-2.5 rounded-xl text-xs bg-blue-50 text-blue-800 border border-blue-200 flex items-start gap-2">
+                <Info size={15} className="text-blue-600 flex-shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-semibold">{gstFeedback.message}</div>
+                  <div className="text-[11px] text-blue-600 mt-0.5">
+                    Live registry lookup quota expired. You can enter firm name & address manually, or configure a GST API Key in SRM Settings.
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 2. Business Identity */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-text-secondary mb-1">Firm / Business Name *</label>
+              <input
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. Shree Kalyan Solar Energy"
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-text-secondary mb-1">Contact Person Name</label>
+              <input
+                value={contactPerson}
+                onChange={(e) => setContactPerson(e.target.value)}
+                placeholder="e.g. Ramesh Sharma"
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-text-secondary mb-1">Primary Phone *</label>
+              <input
+                required
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="10-digit mobile"
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-text-secondary mb-1">Alt Phone</label>
+              <input
+                value={altPhone}
+                onChange={(e) => setAltPhone(e.target.value)}
+                placeholder="Optional"
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-text-secondary mb-1">Email</label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="dealer@example.com"
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-text-secondary mb-1">Category</label>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              >
+                <option value="Solar Dealer">Solar Dealer</option>
+                <option value="Distributor">Distributor</option>
+                <option value="EPC Contractor">EPC Contractor</option>
+                <option value="Electrical Contractor">Electrical Contractor</option>
+                <option value="Retailer">Retailer</option>
+              </select>
+            </div>
+          </div>
+
+          {/* 3. Address */}
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-text-secondary mb-1">State *</label>
+              <input
+                required
+                value={state}
+                onChange={(e) => setState(e.target.value)}
+                placeholder="e.g. Madhya Pradesh"
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-text-secondary mb-1">District *</label>
+              <input
+                required
+                value={district}
+                onChange={(e) => setDistrict(e.target.value)}
+                placeholder="e.g. Bhopal"
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-text-secondary mb-1">Tehsil / Area</label>
+              <input
+                value={area}
+                onChange={(e) => setArea(e.target.value)}
+                placeholder="e.g. MP Nagar"
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-text-secondary mb-1">PIN Code</label>
+              <input
+                value={pincode}
+                onChange={(e) => setPincode(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))}
+                placeholder="6-digit PIN"
+                maxLength={6}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs font-mono text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-text-secondary mb-1">Full Street Address</label>
+            <textarea
+              rows={2}
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              placeholder="Shop No, Building Name, Street..."
+              className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none resize-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-text-secondary mb-1">Internal Notes</label>
+            <textarea
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Key dealer details, solar requirements, or customer notes..."
+              className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none resize-none"
+            />
+          </div>
+
+          <div className="pt-2 flex justify-end gap-3 border-t border-border">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 border border-border text-text-secondary rounded-xl text-xs font-semibold hover:bg-surface-hover transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={loading}
+              className="px-5 py-2 bg-primary-600 hover:bg-primary-500 text-white rounded-xl text-xs font-semibold transition-all cursor-pointer disabled:opacity-50 flex items-center gap-1.5 shadow-sm shadow-primary-500/20"
+            >
+              {loading && <Loader2 size={13} className="animate-spin" />}
+              <span>Save Changes</span>
+            </button>
+          </div>
+        </form>
       </div>
     </div>
   );

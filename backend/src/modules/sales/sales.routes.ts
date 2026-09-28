@@ -193,6 +193,20 @@ router.put('/team/users/:userId', requireSuperAdmin, async (req: any, res) => {
   }
 });
 
+router.put('/team/users/:userId/allowed-offices', requireSuperAdmin, async (req: any, res) => {
+  try {
+    const { allowedOfficeIds } = req.body;
+    const result = await salesConfigService.updateUserAllowedOffices(
+      req.user.tenantId,
+      req.params.userId,
+      Array.isArray(allowedOfficeIds) ? allowedOfficeIds : []
+    );
+    res.json(result);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to update allowed offices for user', error: error.message });
+  }
+});
+
 // -----------------------------------------------------
 // Products Catalog
 // -----------------------------------------------------
@@ -505,6 +519,7 @@ router.get('/quotations', async (req: any, res) => {
         lineItems: true,
         template: true,
         company: true,
+        office: { include: { company: true } },
         dealer: true,
         payments: true,
         createdBy: { select: { id: true, firstName: true, lastName: true } },
@@ -777,6 +792,24 @@ router.post('/dealers/bulk-import', async (req: any, res) => {
 
 router.put('/dealers/:id', async (req: any, res) => {
   try {
+    const existing = await prisma.dealer.findUnique({
+      where: { id: req.params.id }
+    });
+    if (!existing) {
+      return res.status(404).json({ message: 'Dealer not found' });
+    }
+
+    const isAddedPerson = existing.createdById === req.user.userId;
+    const isSuperAdmin = req.isSuperAdmin || (req.user?.roles || []).some((r: any) =>
+      /super\s*admin/i.test(r.roleName || r.name || '')
+    );
+
+    if (!isAddedPerson && !isSuperAdmin) {
+      return res.status(403).json({
+        message: 'Permission denied: Only the person who added this dealer or a Super Admin can edit dealer details.'
+      });
+    }
+
     const dealer = await dealerService.updateDealer(req.params.id, req.user.tenantId, req.body);
     res.json(dealer);
   } catch (error: any) {

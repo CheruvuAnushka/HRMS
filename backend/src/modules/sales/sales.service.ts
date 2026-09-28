@@ -903,7 +903,16 @@ export class SalesService {
         firstName: true,
         lastName: true,
         email: true,
-        employee: { select: { designation: { select: { name: true } }, department: { select: { name: true } } } }
+        isSalesUser: true,
+        allowedOfficeIds: true,
+        employee: {
+          select: {
+            officeId: true,
+            office: { select: { id: true, name: true, city: true, stateName: true } },
+            designation: { select: { name: true } },
+            department: { select: { name: true } }
+          }
+        }
       }
     });
   }
@@ -917,7 +926,15 @@ export class SalesService {
         lastName: true,
         email: true,
         isSalesUser: true,
-        employee: { select: { designation: { select: { name: true } }, department: { select: { name: true } } } }
+        allowedOfficeIds: true,
+        employee: {
+          select: {
+            officeId: true,
+            office: { select: { id: true, name: true, city: true, stateName: true } },
+            designation: { select: { name: true } },
+            department: { select: { name: true } }
+          }
+        }
       },
       orderBy: { firstName: 'asc' }
     });

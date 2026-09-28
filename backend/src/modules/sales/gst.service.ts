@@ -105,9 +105,44 @@ class GstService {
 
     const decoded = this.decodeGstin(cleanGstin)!;
 
-    // 1. Try Configured Live GST API First (when GST_API_KEY or GST_API_URL is configured)
-    const gstApiUrl = process.env.GST_API_URL;
-    const gstApiKey = process.env.GST_API_KEY || 'cb8a94859d55853b6257900ea20d7962';
+    // Decode entity type from 4th character of PAN
+    const panFourthChar = decoded.pan[3]?.toUpperCase();
+    const entityTypes: Record<string, string> = {
+      'C': 'Company',
+      'P': 'Proprietorship / Individual',
+      'F': 'Partnership Firm / LLP',
+      'H': 'Hindu Undivided Family (HUF)',
+      'A': 'Association of Persons (AOP)',
+      'T': 'Trust',
+      'B': 'Body of Individuals (BOI)',
+      'G': 'Government Agency',
+      'J': 'Artificial Juridical Person',
+      'L': 'Local Authority'
+    };
+    const entityType = entityTypes[panFourthChar] || 'Business Entity';
+
+    // 1. Try Configured Live GST API (database tenant config first, then process.env)
+    let gstApiUrl = process.env.GST_API_URL;
+    let gstApiKey = process.env.GST_API_KEY;
+
+    try {
+      const config = await prisma.salesModuleConfig.findFirst({
+        where: {
+          OR: [
+            { gstApiKey: { not: null } },
+            { gstApiUrl: { not: null } }
+          ]
+        }
+      });
+      if (config?.gstApiKey) gstApiKey = config.gstApiKey;
+      if (config?.gstApiUrl) gstApiUrl = config.gstApiUrl;
+    } catch (_) {}
+
+    // Fallback default key if none configured
+    if (!gstApiKey && !gstApiUrl) {
+      gstApiKey = 'cb8a94859d55853b6257900ea20d7962';
+    }
+
     const gstClientId = process.env.GST_CLIENT_ID;
     const gstClientSecret = process.env.GST_CLIENT_SECRET;
 
@@ -134,56 +169,48 @@ class GstService {
         });
 
         const resData = response.data;
+        // If the service explicitly returned an error (credit exhausted or not found), do not return incomplete object
         if (resData && resData.flag === false) {
-          return {
-            gstin: cleanGstin,
-            isValidFormat: true,
-            pan: decoded.pan,
-            stateCode: decoded.stateCode,
-            state: decoded.state,
-            verifiedOnline: true,
-            source: 'GSTIN Registry Gateway',
-            message: resData.message || 'GSTIN is formatted correctly, but was not found in active records.'
-          };
-        }
+          console.warn('Configured GST API returned flag: false:', resData.message || resData.errorCode);
+        } else {
+          const d = resData?.data || resData;
+          if (d && (d.tradeName || d.tradeNam || d.lgnm || d.legalName)) {
+            const pradr = d.pradr || {};
+            const addrObj = pradr.addr || {};
+            const fullAddress = pradr.adr || [
+              addrObj.bno && addrObj.bno !== '0' ? addrObj.bno : '',
+              addrObj.bnm,
+              addrObj.flno,
+              addrObj.st,
+              addrObj.loc,
+              addrObj.dst,
+              addrObj.stcd,
+              addrObj.pncd
+            ].filter(Boolean).join(', ');
 
-        const d = resData?.data || resData;
-        if (d && (d.tradeName || d.tradeNam || d.lgnm || d.legalName)) {
-          const pradr = d.pradr || {};
-          const addrObj = pradr.addr || {};
-          const fullAddress = pradr.adr || [
-            addrObj.bno && addrObj.bno !== '0' ? addrObj.bno : '',
-            addrObj.bnm,
-            addrObj.flno,
-            addrObj.st,
-            addrObj.loc,
-            addrObj.dst,
-            addrObj.stcd,
-            addrObj.pncd
-          ].filter(Boolean).join(', ');
+            const pinMatch = (fullAddress || '').match(/\b[1-9][0-9]{5}\b/);
+            const resolvedPincode = (addrObj.pncd ? String(addrObj.pncd) : '') || (pinMatch ? pinMatch[0] : '');
 
-          const pinMatch = (fullAddress || '').match(/\b[1-9][0-9]{5}\b/);
-          const resolvedPincode = (addrObj.pncd ? String(addrObj.pncd) : '') || (pinMatch ? pinMatch[0] : '');
-
-          return {
-            gstin: cleanGstin,
-            isValidFormat: true,
-            legalName: d.lgnm || d.legalName || d.tradeNam || d.tradeName,
-            tradeName: d.tradeNam || d.tradeName || d.lgnm || d.legalName,
-            pan: decoded.pan,
-            stateCode: decoded.stateCode,
-            state: addrObj.stcd || decoded.state,
-            district: addrObj.dst || d.district || '',
-            area: addrObj.loc || addrObj.st || '',
-            pincode: resolvedPincode,
-            address: fullAddress || d.address || '',
-            businessType: d.ctb || d.taxpayerType || '',
-            status: d.status || d.sts || 'ACTIVE',
-            registrationDate: d.rgdt || '',
-            verifiedOnline: true,
-            source: gstApiUrl ? 'Official GST Portal API (developer.gst.gov.in)' : 'GSTINCheck Live Registry API',
-            message: `Business details verified online for ${d.tradeNam || d.lgnm || d.legalName}.`
-          };
+            return {
+              gstin: cleanGstin,
+              isValidFormat: true,
+              legalName: d.lgnm || d.legalName || d.tradeNam || d.tradeName,
+              tradeName: d.tradeNam || d.tradeName || d.lgnm || d.legalName,
+              pan: decoded.pan,
+              stateCode: decoded.stateCode,
+              state: addrObj.stcd || decoded.state,
+              district: addrObj.dst || d.district || '',
+              area: addrObj.loc || addrObj.st || '',
+              pincode: resolvedPincode,
+              address: fullAddress || d.address || '',
+              businessType: d.ctb || d.taxpayerType || entityType,
+              status: d.status || d.sts || 'ACTIVE',
+              registrationDate: d.rgdt || '',
+              verifiedOnline: true,
+              source: gstApiUrl ? 'Official GST Portal API' : 'GSTIN Registry Gateway',
+              message: `Business details verified online for ${d.tradeNam || d.lgnm || d.legalName}.`
+            };
+          }
         }
       } catch (err: any) {
         console.warn('Configured GST API call failed, falling back to local records:', err.message);
@@ -277,9 +304,10 @@ class GstService {
       pan: decoded.pan,
       stateCode: decoded.stateCode,
       state: decoded.state,
+      businessType: entityType,
       verifiedOnline: false,
-      source: 'GSTIN Cryptographic & Regional Decoding',
-      message: `Valid Indian GSTIN detected. Registered in ${decoded.state} under PAN ${decoded.pan}. Live online API sync requires GST_API_KEY or GST_API_URL in backend .env.`
+      source: 'GSTIN Regional & Cryptographic Decoding',
+      message: `Valid Indian GSTIN detected. Registered in ${decoded.state} (State Code ${decoded.stateCode}) under PAN ${decoded.pan} (${entityType}).`
     };
   }
 }
