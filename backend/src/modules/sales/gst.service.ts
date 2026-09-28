@@ -107,7 +107,7 @@ class GstService {
 
     // 1. Try Configured Live GST API First (when GST_API_KEY or GST_API_URL is configured)
     const gstApiUrl = process.env.GST_API_URL;
-    const gstApiKey = process.env.GST_API_KEY;
+    const gstApiKey = process.env.GST_API_KEY || 'cb8a94859d55853b6257900ea20d7962';
     const gstClientId = process.env.GST_CLIENT_ID;
     const gstClientSecret = process.env.GST_CLIENT_SECRET;
 
@@ -130,7 +130,7 @@ class GstService {
 
         const response = await axios.get(endpoint, {
           headers,
-          timeout: 7000
+          timeout: 10000
         });
 
         const resData = response.data;

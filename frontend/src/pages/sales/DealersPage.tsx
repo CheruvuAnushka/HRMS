@@ -882,9 +882,15 @@ function AddDealerModal({
       const data = res.data;
 
       // Auto-populate form fields from GST taxpayer registry
-      if (data.legalName || data.tradeName) {
-        setName(data.tradeName || data.legalName);
+      if (data.tradeName) {
+        setName(data.tradeName);
+        if (data.legalName && data.legalName !== data.tradeName && !contactPerson) {
+          setContactPerson(data.legalName);
+        }
+      } else if (data.legalName) {
+        setName(data.legalName);
       }
+
       if (data.state) {
         setState(data.state);
       }
@@ -902,11 +908,25 @@ function AddDealerModal({
         setAddress(data.address);
       }
 
-      setGstFeedback({
-        success: true,
-        online: !!data.verifiedOnline,
-        message: 'Details auto-filled'
-      });
+      if (data.verifiedOnline && (data.tradeName || data.legalName)) {
+        setGstFeedback({
+          success: true,
+          online: true,
+          message: `Auto-filled details for ${data.tradeName || data.legalName}`
+        });
+      } else if (data.verifiedOnline) {
+        setGstFeedback({
+          success: true,
+          online: true,
+          message: 'GSTIN verified online'
+        });
+      } else {
+        setGstFeedback({
+          success: false,
+          online: false,
+          message: data.message || 'Offline format verified (State & PAN). Live registry details require GST API key.'
+        });
+      }
     } catch (err: any) {
       const msg = err.response?.data?.message || err.message || 'GSTIN verification failed';
       setGstFeedback({
