@@ -12,11 +12,13 @@ import {
   Truck, 
   ReceiptIndianRupee, 
   CreditCard,
-  Sparkles
+  Sparkles,
+  Lock
 } from 'lucide-react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams, useParams } from 'react-router-dom';
 import api from '../../services/api';
 import { getLocalDateStr } from '../../utils/date';
+import { useAuthStore } from '../../stores/authStore';
 
 const INPUT_CLS = 'block w-full bg-surface border border-border rounded-xl px-3.5 py-2.5 text-sm text-text-primary placeholder-text-muted focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors shadow-2xs';
 const LABEL_CLS = 'block text-xs font-semibold text-text-secondary mb-1.5';
@@ -52,11 +54,18 @@ const EMPTY_LINE_ITEM: LineItem = {
 export default function CreateQuotationPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const { id } = useParams<{ id: string }>();
+  const isEditMode = Boolean(id);
+  const { user, isSuperAdmin, hasPermission } = useAuthStore();
+
   const initialDealerId = searchParams.get('dealerId') || '';
 
   const [loadingConfig, setLoadingConfig] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [isLocked, setIsLocked] = useState(false);
+  const [lockReason, setLockReason] = useState('');
+  const [existingQuote, setExistingQuote] = useState<any>(null);
 
   const [config, setConfig] = useState<any>(null);
   const [products, setProducts] = useState<any[]>([]);
@@ -101,17 +110,23 @@ export default function CreateQuotationPage() {
     ] as LineItem[],
   });
 
-  // Load initial settings, product catalog, and dealers
+  // Load initial settings, product catalog, dealers, and quotation if in edit mode
   useEffect(() => {
     const initPage = async () => {
       setLoadingConfig(true);
       setError('');
       try {
-        const [cfgRes, prodRes, dealersRes] = await Promise.all([
+        const promises: Promise<any>[] = [
           api.get('/sales/config'),
           api.get('/sales/products'),
           api.get('/sales/dealers', { params: { limit: 200 } }),
-        ]);
+        ];
+
+        if (isEditMode && id) {
+          promises.push(api.get(`/sales/quotations/${id}`));
+        }
+
+        const [cfgRes, prodRes, dealersRes, quoteRes] = await Promise.all(promises);
 
         const cfg = cfgRes.data;
         setConfig(cfg);
@@ -119,55 +134,128 @@ export default function CreateQuotationPage() {
         const dealersList = dealersRes.data?.dealers || [];
         setDealers(dealersList);
 
-        const defaultTemplate = cfg?.quotationTemplates?.[0];
-        const issuingOffice = cfg?.userOffice || cfg?.offices?.[0];
-        const issuingCompany = issuingOffice?.company || cfg?.userCompany || cfg?.companies?.[0];
-        const defaultTerms = issuingOffice?.defaultTerms || issuingCompany?.defaultTerms || cfg?.defaultTerms || 
-          '1. Payment: As per agreed terms.\n2. Goods once sold will not be taken back.\n3. Warranty: As per manufacturer warranty terms.\n4. All disputes subject to Jaipur jurisdiction.';
+        if (isEditMode && quoteRes?.data) {
+          const q = quoteRes.data;
+          setExistingQuote(q);
 
-        const nextNo = cfg?.nextQuotationNumber || 1001;
-        const curYear = new Date().getFullYear();
-        const yearSlice = `${curYear.toString().slice(-2)}-${(curYear + 1).toString().slice(-2)}`;
-        const autoVoucher = `SO/${yearSlice}/${nextNo}`;
+          // 1. Check Lock: fully paid
+          const totalPaid = Number(q.totalPaid) || 0;
+          const grandTotal = Number(q.grandTotal) || 0;
+          if (q.canEdit === false || (grandTotal > 0 && totalPaid >= grandTotal)) {
+            setIsLocked(true);
+            setLockReason(`This quotation is locked because all money (₹${totalPaid.toLocaleString('en-IN', { minimumFractionDigits: 2 })}) has already been received.`);
+          }
 
-        const validDate = new Date();
-        validDate.setDate(validDate.getDate() + (cfg?.defaultValidityDays || 15));
-        const validUntilStr = getLocalDateStr(validDate);
+          // 2. Check Permission: Creator, Manager of creator, or Super Admin
+          const isCreator = user?.id === q.createdById;
+          const isManager = Boolean(user?.roles?.some((r: any) => /manager/i.test(r.name)) || hasPermission('sales:manage'));
+          const isAdmin = Boolean(isSuperAdmin || user?.roles?.some((r: any) => /admin/i.test(r.name)));
 
-        // Pre-fill office / company bank details if present
-        const bank = issuingOffice?.bankDetails || issuingCompany?.bankDetails || cfg?.bankDetails || {};
+          if (!isCreator && !isManager && !isAdmin) {
+            setIsLocked(true);
+            setLockReason('Only the creator of this quotation, their reporting manager, or a super administrator can edit it.');
+          }
 
-        setFormData(prev => ({
-          ...prev,
-          templateId: defaultTemplate?.id || '',
-          officeId: issuingOffice?.id || '',
-          companyId: issuingCompany?.id || '',
-          voucherNumber: autoVoucher,
-          buyersOrderNo: autoVoucher,
-          date: getLocalDateStr(),
-          validUntil: validUntilStr,
-          termsConditions: defaultTerms,
-          bankHolderName: bank.accountHolder || bank.holderName || issuingOffice?.name || issuingCompany?.name || cfg?.companyName || '',
-          bankName: bank.bankName || '',
-          bankAccountNo: bank.accountNumber || bank.accountNo || '',
-          bankIfsc: bank.ifsc || bank.branchAndIfsc?.split('&')?.[1]?.trim() || '',
-          bankBranch: bank.branch || bank.branchAndIfsc?.split('&')?.[0]?.trim() || '',
-        }));
+          if (q.dealerId) {
+            setSelectedDealerId(q.dealerId);
+          }
 
-        // If dealerId provided in URL, auto-fill from that dealer
-        if (initialDealerId) {
-          const matched = dealersList.find((d: any) => d.id === initialDealerId);
-          if (matched) {
-            applyDealerToForm(matched);
-          } else {
-            // Fetch directly from server
-            try {
-              const singleDealerRes = await api.get(`/sales/dealers/${initialDealerId}`);
-              if (singleDealerRes.data) {
-                applyDealerToForm(singleDealerRes.data);
+          setFormData({
+            templateId: q.templateId || '',
+            companyId: q.companyId || '',
+            officeId: q.officeId || '',
+            voucherNumber: q.voucherNumber || q.quotationNumber || '',
+            buyersOrderNo: q.buyersOrderNo || '',
+            date: q.date ? q.date.split('T')[0] : getLocalDateStr(),
+            validUntil: q.validUntil ? q.validUntil.split('T')[0] : '',
+            paymentTerms: q.paymentTerms || '',
+            dispatchedThrough: q.dispatchedThrough || '',
+            destination: q.destination || '',
+            termsOfDelivery: q.termsOfDelivery || '',
+            consigneeName: q.consigneeName || '',
+            consigneeAddress: q.consigneeAddress || '',
+            consigneeGst: q.consigneeGst || '',
+            consigneeState: q.consigneeState || 'Rajasthan',
+            consigneeStateCode: q.consigneeStateCode || '08',
+            buyerName: q.buyerName || '',
+            buyerAddress: q.buyerAddress || '',
+            buyerGst: q.buyerGst || '',
+            buyerState: q.buyerState || 'Rajasthan',
+            buyerStateCode: q.buyerStateCode || '08',
+            clientNotes: q.clientNotes || '',
+            termsConditions: q.termsConditions || '',
+            internalNotes: q.internalNotes || '',
+            bankHolderName: q.bankHolderName || '',
+            bankName: q.bankName || '',
+            bankAccountNo: q.bankAccountNo || '',
+            bankIfsc: q.bankIfsc || '',
+            bankBranch: q.bankBranch || '',
+            lineItems: (q.lineItems && q.lineItems.length > 0)
+              ? q.lineItems.map((it: any) => ({
+                  productId: it.productId || '',
+                  description: it.description || '',
+                  hsnSacCode: it.hsnSacCode || '8541',
+                  unit: it.unit || 'Nos',
+                  quantity: Number(it.quantity) || 1,
+                  unitRate: Number(it.unitRate) || 0,
+                  wattsPerPanel: it.wattsPerPanel || '',
+                  ratePerWatt: it.ratePerWatt || '',
+                  discount: Number(it.discount) || 0,
+                  discountPercentage: Number(it.discountPercentage) || 0,
+                  taxPercentage: Number(it.taxPercentage) || 18,
+                }))
+              : [{ ...EMPTY_LINE_ITEM, description: 'Solar PV Modules / Inverter System Package' }],
+          });
+        } else {
+          // Normal creation defaults
+          const defaultTemplate = cfg?.quotationTemplates?.[0];
+          const issuingOffice = cfg?.userOffice || cfg?.offices?.[0];
+          const issuingCompany = issuingOffice?.company || cfg?.userCompany || cfg?.companies?.[0];
+          const defaultTerms = issuingOffice?.defaultTerms || issuingCompany?.defaultTerms || cfg?.defaultTerms || 
+            '1. Payment: As per agreed terms.\n2. Goods once sold will not be taken back.\n3. Warranty: As per manufacturer warranty terms.\n4. All disputes subject to Jaipur jurisdiction.';
+
+          const nextNo = cfg?.nextQuotationNumber || 1001;
+          const curYear = new Date().getFullYear();
+          const yearSlice = `${curYear.toString().slice(-2)}-${(curYear + 1).toString().slice(-2)}`;
+          const autoVoucher = `SO/${yearSlice}/${nextNo}`;
+
+          const validDate = new Date();
+          validDate.setDate(validDate.getDate() + (cfg?.defaultValidityDays || 15));
+          const validUntilStr = getLocalDateStr(validDate);
+
+          const bank = issuingOffice?.bankDetails || issuingCompany?.bankDetails || cfg?.bankDetails || {};
+
+          setFormData(prev => ({
+            ...prev,
+            templateId: defaultTemplate?.id || '',
+            officeId: issuingOffice?.id || '',
+            companyId: issuingCompany?.id || '',
+            voucherNumber: autoVoucher,
+            buyersOrderNo: autoVoucher,
+            date: getLocalDateStr(),
+            validUntil: validUntilStr,
+            termsConditions: defaultTerms,
+            bankHolderName: bank.accountHolder || bank.holderName || issuingOffice?.name || issuingCompany?.name || cfg?.companyName || '',
+            bankName: bank.bankName || '',
+            bankAccountNo: bank.accountNumber || bank.accountNo || '',
+            bankIfsc: bank.ifsc || bank.branchAndIfsc?.split('&')?.[1]?.trim() || '',
+            bankBranch: bank.branch || bank.branchAndIfsc?.split('&')?.[0]?.trim() || '',
+          }));
+
+          // If dealerId provided in URL, auto-fill from that dealer
+          if (initialDealerId) {
+            const matched = dealersList.find((d: any) => d.id === initialDealerId);
+            if (matched) {
+              applyDealerToForm(matched);
+            } else {
+              try {
+                const singleDealerRes = await api.get(`/sales/dealers/${initialDealerId}`);
+                if (singleDealerRes.data) {
+                  applyDealerToForm(singleDealerRes.data);
+                }
+              } catch (dErr) {
+                console.warn('Could not load specific dealer', dErr);
               }
-            } catch (dErr) {
-              console.warn('Could not load specific dealer', dErr);
             }
           }
         }
@@ -180,7 +268,7 @@ export default function CreateQuotationPage() {
     };
 
     initPage();
-  }, [initialDealerId]);
+  }, [initialDealerId, id]);
 
   const applyDealerToForm = (d: any) => {
     setSelectedDealerId(d.id);
@@ -293,7 +381,10 @@ export default function CreateQuotationPage() {
 
   const subtotal = formData.lineItems.reduce((sum, it) => sum + calcLineBase(it), 0);
   const totalTax = formData.lineItems.reduce((sum, it) => sum + calcLineTax(it), 0);
-  const grandTotal = subtotal + totalTax;
+  const rawTotal = subtotal + totalTax;
+  // Standard half-up roundoff: 0.5 is 1, lesser is 0, greater is 1
+  const grandTotal = Math.round(rawTotal);
+  const roundOff = Number((grandTotal - rawTotal).toFixed(2));
 
   const isIntraState = formData.buyerState.toLowerCase().includes('rajasthan');
   const cgstAmount = isIntraState ? totalTax / 2 : 0;
@@ -302,6 +393,10 @@ export default function CreateQuotationPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLocked) {
+      setError(lockReason || 'This quotation is locked for editing.');
+      return;
+    }
     if (!formData.voucherNumber.trim()) {
       setError('Voucher / Quotation number is required.');
       return;
@@ -313,6 +408,14 @@ export default function CreateQuotationPage() {
     if (formData.lineItems.length === 0) {
       setError('Please add at least one line item.');
       return;
+    }
+
+    if (isEditMode && existingQuote) {
+      const totalPaid = Number(existingQuote.totalPaid) || 0;
+      if (grandTotal < totalPaid) {
+        setError(`New quotation total (₹${grandTotal.toLocaleString('en-IN')}) cannot be less than the amount already received (₹${totalPaid.toLocaleString('en-IN')}).`);
+        return;
+      }
     }
 
     setSubmitting(true);
@@ -332,11 +435,16 @@ export default function CreateQuotationPage() {
         dealerId: selectedDealerId || undefined,
       };
 
-      const res = await api.post('/sales/quotations', payload);
-      navigate(`/sales/quotations/${res.data.id}`);
+      if (isEditMode && id) {
+        await api.put(`/sales/quotations/${id}`, payload);
+        navigate(`/sales/quotations/${id}`);
+      } else {
+        const res = await api.post('/sales/quotations', payload);
+        navigate(`/sales/quotations/${res.data.id}`);
+      }
     } catch (err: any) {
-      console.error('Create quotation error', err);
-      setError(err?.response?.data?.message || err.message || 'Failed to generate quotation.');
+      console.error('Save quotation error', err);
+      setError(err?.response?.data?.message || err.message || 'Failed to save quotation.');
     } finally {
       setSubmitting(false);
     }
@@ -346,7 +454,9 @@ export default function CreateQuotationPage() {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] space-y-3">
         <div className="w-8 h-8 border-3 border-primary-600 border-t-transparent rounded-full animate-spin" />
-        <p className="text-sm font-medium text-text-secondary">Loading quotation generator...</p>
+        <p className="text-sm font-medium text-text-secondary">
+          {isEditMode ? 'Loading quotation details...' : 'Loading quotation generator...'}
+        </p>
       </div>
     );
   }
@@ -363,7 +473,14 @@ export default function CreateQuotationPage() {
               <span>Quotations</span>
             </Link>
             <span>/</span>
-            <span className="text-text-primary">New Quotation</span>
+            <span className="text-text-primary">
+              {isEditMode ? `Edit ${formData.voucherNumber || 'Quotation'}` : 'New Quotation'}
+            </span>
+            {isLocked && (
+              <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 text-[11px] font-bold">
+                <Lock className="w-3 h-3" /> Locked
+              </span>
+            )}
             {selectedDealerId && (
               <span className="px-2 py-0.5 rounded-full bg-primary-100 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 text-[11px] font-bold">
                 For Dealer
@@ -372,10 +489,12 @@ export default function CreateQuotationPage() {
           </div>
           <h1 className="text-2xl font-black text-text-primary tracking-tight flex items-center gap-2.5">
             <FileText className="w-6 h-6 text-primary-600" />
-            <span>Generate Quotation</span>
+            <span>{isEditMode ? 'Edit Quotation' : 'Generate Quotation'}</span>
           </h1>
           <p className="text-xs text-text-secondary mt-1">
-            Create an official GST quotation with itemized catalog pricing, terms, and payment milestones.
+            {isEditMode
+              ? 'Modify items, pricing, or terms. Editing remains enabled until all money is received.'
+              : 'Create an official GST quotation with itemized catalog pricing, terms, and payment milestones.'}
           </p>
         </div>
 
@@ -390,14 +509,30 @@ export default function CreateQuotationPage() {
           <button
             type="button"
             onClick={handleSubmit}
-            disabled={submitting}
+            disabled={submitting || isLocked}
             className="flex items-center gap-2 px-5 py-2 bg-primary-600 hover:bg-primary-500 text-white rounded-xl text-xs font-bold shadow-sm hover:shadow-md transition-all cursor-pointer disabled:opacity-50"
           >
-            <Save className="w-4 h-4" />
-            <span>{submitting ? 'Generating Quotation...' : 'Create & Save Quotation'}</span>
+            {isLocked ? <Lock className="w-4 h-4" /> : <Save className="w-4 h-4" />}
+            <span>
+              {submitting
+                ? (isEditMode ? 'Updating Quotation...' : 'Generating Quotation...')
+                : isLocked
+                ? 'Locked (Cannot Edit)'
+                : (isEditMode ? 'Update Quotation' : 'Create & Save Quotation')}
+            </span>
           </button>
         </div>
       </div>
+
+      {isLocked && (
+        <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/40 text-amber-800 dark:text-amber-200 text-sm flex items-start gap-3 shadow-xs">
+          <Lock className="w-5 h-5 flex-shrink-0 text-amber-600 mt-0.5" />
+          <div>
+            <p className="font-bold text-sm">Quotation Editing Locked</p>
+            <p className="text-xs mt-0.5">{lockReason}</p>
+          </div>
+        </div>
+      )}
 
       {error && (
         <div className="p-4 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/40 text-red-700 dark:text-red-300 text-sm flex items-center gap-3">
@@ -920,6 +1055,15 @@ export default function CreateQuotationPage() {
                 </div>
               )}
 
+              {roundOff !== 0 && (
+                <div className="flex justify-between py-1 text-text-secondary text-xs">
+                  <span className="italic">Round Off:</span>
+                  <span className="font-mono font-medium text-text-primary">
+                    {roundOff > 0 ? `+₹${roundOff.toFixed(2)}` : `-₹${Math.abs(roundOff).toFixed(2)}`}
+                  </span>
+                </div>
+              )}
+
               <div className="pt-2 border-t-2 border-border flex justify-between items-baseline">
                 <span className="font-bold text-sm text-text-primary">Grand Total:</span>
                 <span className="font-black text-lg text-primary-600 font-mono">
@@ -1059,11 +1203,17 @@ export default function CreateQuotationPage() {
             </button>
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || isLocked}
               className="flex items-center gap-2 px-6 py-2.5 bg-primary-600 hover:bg-primary-500 text-white rounded-xl text-xs font-bold shadow-md hover:shadow-lg transition-all cursor-pointer disabled:opacity-50"
             >
-              <CheckCircle2 className="w-4 h-4" />
-              <span>{submitting ? 'Generating Quotation...' : 'Create & Save Quotation'}</span>
+              {isLocked ? <Lock className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
+              <span>
+                {submitting
+                  ? (isEditMode ? 'Updating Quotation...' : 'Generating Quotation...')
+                  : isLocked
+                  ? 'Locked (Cannot Edit)'
+                  : (isEditMode ? 'Update Quotation' : 'Create & Save Quotation')}
+              </span>
             </button>
           </div>
         </div>

@@ -522,11 +522,14 @@ router.get('/quotations', async (req: any, res) => {
         ? 'PARTIALLY_PAID'
         : 'UNPAID';
 
+      const canEdit = q.grandTotal === 0 || totalPaid < q.grandTotal;
+
       return {
         ...q,
         totalPaid,
         balanceDue,
-        paymentStatus
+        paymentStatus,
+        canEdit
       };
     });
 
@@ -599,6 +602,24 @@ router.post('/leads/:leadId/quotations', async (req: any, res) => {
     res.status(201).json(quotation);
   } catch (error: any) {
     res.status(500).json({ message: 'Failed to create quotation', error: error.message });
+  }
+});
+
+// Update / Edit Quotation (Creator, Manager, or Super Admin; until full payment received)
+router.put('/quotations/:id', async (req: any, res) => {
+  try {
+    const roles = req.permissions?.roles || req.user?.roles || [];
+    const quotation = await quotationService.updateQuotation(
+      req.params.id,
+      req.user.tenantId,
+      req.user.userId,
+      roles,
+      req.isSuperAdmin,
+      req.body
+    );
+    res.json(quotation);
+  } catch (error: any) {
+    res.status(400).json({ message: error.message || 'Failed to update quotation', error: error.message });
   }
 });
 

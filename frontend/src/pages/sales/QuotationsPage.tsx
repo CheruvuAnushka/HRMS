@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
-import { Search, FileText, Eye, CheckCircle, XCircle, Clock, Send, IndianRupee, Download, Plus } from 'lucide-react';
+import { Search, FileText, Eye, CheckCircle, XCircle, Clock, Send, IndianRupee, Download, Plus, Edit2, Lock } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
 import { exportToCSV } from '../../utils/export';
+import { useAuthStore } from '../../stores/authStore';
 
 const INPUT_CLS = 'block w-full bg-surface border border-border rounded-lg px-3 py-2.5 text-sm text-text-primary placeholder-text-muted focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors';
 
@@ -21,6 +22,7 @@ const STATUS_CONFIG: Record<string, { label: string; cls: string; icon: any }> =
 export default function QuotationsPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const { user, isSuperAdmin, hasPermission } = useAuthStore();
   const [quotations, setQuotations] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -274,6 +276,36 @@ export default function QuotationsPage() {
                             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-primary-600 bg-primary-50 hover:bg-primary-100 rounded-lg transition-colors">
                             <Eye className="w-3.5 h-3.5" /> View
                           </Link>
+                          {(() => {
+                            const isCreator = user?.id === quote.createdById;
+                            const isManager = Boolean(user?.roles?.some((r: any) => /manager/i.test(r.name)) || hasPermission('sales:manage'));
+                            const isAdmin = Boolean(isSuperAdmin || user?.roles?.some((r: any) => /admin/i.test(r.name)));
+                            const isAuthorized = isCreator || isManager || isAdmin;
+                            const totalPaid = Number(quote.totalPaid) || 0;
+                            const grandTotal = Number(quote.grandTotal) || 0;
+                            const isLocked = quote.canEdit === false || (grandTotal > 0 && totalPaid >= grandTotal);
+
+                            if (isLocked) {
+                              return (
+                                <span
+                                  className="flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium text-slate-500 bg-slate-100 rounded-lg"
+                                  title="Editing locked: Full payment received"
+                                >
+                                  <Lock className="w-3 h-3" /> Paid
+                                </span>
+                              );
+                            }
+
+                            if (isAuthorized) {
+                              return (
+                                <Link to={`/sales/quotations/${quote.id}/edit`}
+                                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-amber-600 bg-amber-50 hover:bg-amber-100 rounded-lg transition-colors">
+                                  <Edit2 className="w-3.5 h-3.5" /> Edit
+                                </Link>
+                              );
+                            }
+                            return null;
+                          })()}
                         </div>
                       </td>
                     </tr>

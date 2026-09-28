@@ -12,11 +12,14 @@ import {
   CreditCard,
   Plus,
   Receipt,
-  X
+  X,
+  Edit2,
+  Lock
 } from 'lucide-react';
 import api from '../../services/api';
 import { exportToCSV } from '../../utils/export';
 import { getLocalDateStr } from '../../utils/date';
+import { useAuthStore } from '../../stores/authStore';
 
 const STATUS_CONFIG: Record<string, { label: string; cls: string; icon: any }> = {
   DRAFT:     { label: 'Draft',     cls: 'bg-gray-100 text-gray-700 border-gray-200',     icon: FileText },
@@ -55,6 +58,7 @@ function numberToWords(amount: number): string {
 
 export default function QuotationDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const { user, isSuperAdmin, hasPermission } = useAuthStore();
   const [quotation, setQuotation] = useState<any>(null);
   const [config, setConfig] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -247,6 +251,37 @@ export default function QuotationDetailPage() {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          {(() => {
+            const isCreator = user?.id === quotation.createdById;
+            const isManager = Boolean(user?.roles?.some((r: any) => /manager/i.test(r.name)) || hasPermission('sales:manage'));
+            const isAdmin = Boolean(isSuperAdmin || user?.roles?.some((r: any) => /admin/i.test(r.name)));
+            const isAuthorized = isCreator || isManager || isAdmin;
+            const isLocked = quotation.canEdit === false || (grandTotal > 0 && totalPaid >= grandTotal);
+
+            if (isLocked) {
+              return (
+                <span
+                  className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 text-slate-600 rounded-lg text-xs font-semibold border border-slate-200"
+                  title="Editing locked: All money has been received"
+                >
+                  <Lock className="w-3.5 h-3.5 text-slate-500" /> Locked (Paid)
+                </span>
+              );
+            }
+
+            if (isAuthorized) {
+              return (
+                <Link
+                  to={`/sales/quotations/${quotation.id}/edit`}
+                  className="flex items-center gap-1.5 px-3 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-xs font-bold transition-colors shadow-xs"
+                >
+                  <Edit2 className="w-3.5 h-3.5" /> Edit Quotation
+                </Link>
+              );
+            }
+            return null;
+          })()}
+
           <select
             value={quotation.status}
             disabled={updatingStatus}
@@ -765,6 +800,18 @@ export default function QuotationDetailPage() {
                   </td>
                   <td className="p-1 text-right px-2 font-bold whitespace-nowrap">
                     {igstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </td>
+                </tr>
+              )}
+
+              {quotation.roundOff !== null && quotation.roundOff !== undefined && quotation.roundOff !== 0 && (
+                <tr>
+                  <td className="border-r border-black"></td>
+                  <td className="border-r border-black p-1 px-2 text-right font-bold italic pr-6" colSpan={8}>
+                    ROUND OFF
+                  </td>
+                  <td className="p-1 text-right px-2 font-bold whitespace-nowrap">
+                    {Number(quotation.roundOff) > 0 ? `+${Number(quotation.roundOff).toFixed(2)}` : Number(quotation.roundOff).toFixed(2)}
                   </td>
                 </tr>
               )}

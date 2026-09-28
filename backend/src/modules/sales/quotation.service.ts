@@ -1,4 +1,5 @@
 import prisma from '../../config/database';
+import { getReporteeUserIds } from './sales-hierarchy.helper';
 
 // Convert number to Indian Currency Words (Lakhs / Crores)
 function convertNumberToWords(amount: number): string {
@@ -26,7 +27,7 @@ function convertNumberToWords(amount: number): string {
 
 export class QuotationService {
   async getQuotationsByLead(leadId: string) {
-    return prisma.quotation.findMany({
+    const quotes = await prisma.quotation.findMany({
       where: { leadId },
       include: {
         lineItems: true,
@@ -40,10 +41,29 @@ export class QuotationService {
       },
       orderBy: { createdAt: 'desc' }
     });
+
+    return quotes.map(quote => {
+      const totalPaid = (quote.payments || []).reduce((sum, p) => sum + p.amount, 0);
+      const balanceDue = Math.max(0, quote.grandTotal - totalPaid);
+      const paymentStatus = totalPaid >= quote.grandTotal && quote.grandTotal > 0
+        ? 'FULLY_PAID'
+        : totalPaid > 0
+        ? 'PARTIALLY_PAID'
+        : 'UNPAID';
+      const canEdit = quote.grandTotal === 0 || totalPaid < quote.grandTotal;
+
+      return {
+        ...quote,
+        totalPaid,
+        balanceDue,
+        paymentStatus,
+        canEdit
+      };
+    });
   }
 
   async getQuotationsByDealer(dealerId: string) {
-    return prisma.quotation.findMany({
+    const quotes = await prisma.quotation.findMany({
       where: { dealerId },
       include: {
         lineItems: true,
@@ -56,6 +76,25 @@ export class QuotationService {
         }
       },
       orderBy: { createdAt: 'desc' }
+    });
+
+    return quotes.map(quote => {
+      const totalPaid = (quote.payments || []).reduce((sum, p) => sum + p.amount, 0);
+      const balanceDue = Math.max(0, quote.grandTotal - totalPaid);
+      const paymentStatus = totalPaid >= quote.grandTotal && quote.grandTotal > 0
+        ? 'FULLY_PAID'
+        : totalPaid > 0
+        ? 'PARTIALLY_PAID'
+        : 'UNPAID';
+      const canEdit = quote.grandTotal === 0 || totalPaid < quote.grandTotal;
+
+      return {
+        ...quote,
+        totalPaid,
+        balanceDue,
+        paymentStatus,
+        canEdit
+      };
     });
   }
 
@@ -96,12 +135,14 @@ export class QuotationService {
       : totalPaid > 0
       ? 'PARTIALLY_PAID'
       : 'UNPAID';
+    const canEdit = quote.grandTotal === 0 || totalPaid < quote.grandTotal;
 
     return {
       ...quote,
       totalPaid,
       balanceDue,
-      paymentStatus
+      paymentStatus,
+      canEdit
     };
   }
 
@@ -308,7 +349,9 @@ export class QuotationService {
       };
     });
 
-    grandTotal = Math.round(grandTotal);
+    const rawTotal = subTotal + totalTax;
+    grandTotal = Math.round(rawTotal);
+    const roundOff = Math.round((grandTotal - rawTotal) * 100) / 100;
 
     let cgstAmount = 0;
     let sgstAmount = 0;
@@ -338,6 +381,7 @@ export class QuotationService {
         subTotal: Math.round(subTotal * 100) / 100,
         totalDiscount: Math.round(totalDiscount * 100) / 100,
         totalTax: Math.round(totalTax * 100) / 100,
+        roundOff,
         grandTotal,
         voucherNumber: voucherNumber || quotationNumber,
         buyersOrderNo: buyersOrderNo || null,
@@ -389,6 +433,225 @@ export class QuotationService {
     return prisma.quotation.update({
       where: { id },
       data: { status }
+    });
+  }
+
+  /**
+   * Update / Edit a Quotation
+   * Allowed ONLY if total payments received < grandTotal (all money not received)
+   * Allowed for: Creator, Manager of creator, or Super Admin
+   */
+  async updateQuotation(
+    id: string,
+    tenantId: string,
+    userId: string,
+    userRoles: any[],
+    isSuperAdmin: boolean,
+    data: any
+  ) {
+    const existing = await prisma.quotation.findUnique({
+      where: { id },
+      include: {
+        payments: true,
+        lineItems: true
+      }
+    });
+
+    if (!existing) {
+      throw new Error('Quotation not found');
+    }
+
+    // 1. Permission check: creator, manager, or super admin
+    const isCreator = existing.createdById === userId;
+    const isManagerRole = isSuperAdmin || userRoles?.some((r: any) =>
+      /super\s*admin|admin|director|manager|head|lead/i.test(r.roleName || r.name || '')
+    );
+    let isReportee = false;
+    if (!isSuperAdmin && !isCreator && !isManagerRole) {
+      const reporteeIds = await getReporteeUserIds(tenantId, userId);
+      isReportee = reporteeIds.includes(existing.createdById);
+    }
+
+    if (!isSuperAdmin && !isCreator && !isManagerRole && !isReportee) {
+      throw new Error('Permission denied: Only the quotation creator, their reporting manager, or Super Admin can edit this quotation.');
+    }
+
+    // 2. Payment check: allowed "until all money is not received"
+    const totalPaid = (existing.payments || []).reduce((sum, p) => sum + p.amount, 0);
+    if (existing.grandTotal > 0 && totalPaid >= existing.grandTotal) {
+      throw new Error('This quotation cannot be edited because all money has already been received in full (Fully Paid).');
+    }
+
+    // 3. Recalculate if line items are updated
+    let lineItemsToCreate: any[] | undefined = undefined;
+    let subTotal = existing.subTotal;
+    let totalDiscount = existing.totalDiscount;
+    let totalTax = existing.totalTax;
+    let grandTotal = existing.grandTotal;
+    let roundOff = existing.roundOff || 0;
+    let cgstAmount = existing.cgstAmount || 0;
+    let sgstAmount = existing.sgstAmount || 0;
+    let igstAmount = existing.igstAmount || 0;
+    let amountInWords = existing.amountInWords;
+
+    if (Array.isArray(data.lineItems) && data.lineItems.length > 0) {
+      subTotal = 0;
+      totalDiscount = 0;
+      totalTax = 0;
+      let rawGrandTotal = 0;
+
+      const buyerStateCode = data.buyerStateCode || existing.buyerStateCode || '08';
+      let sellerStateCode = '08';
+      const targetOfficeId = data.officeId !== undefined ? data.officeId : existing.officeId;
+      if (targetOfficeId) {
+        const off = await prisma.office.findUnique({ where: { id: targetOfficeId } });
+        if (off?.stateCode) sellerStateCode = off.stateCode;
+      }
+      const isInterState = sellerStateCode !== buyerStateCode;
+
+      lineItemsToCreate = data.lineItems.map((item: any, idx: number) => {
+        const qty = Number(item.quantity) || 1;
+        const watts = item.wattsPerPanel !== undefined && item.wattsPerPanel !== null && item.wattsPerPanel !== '' ? Number(item.wattsPerPanel) : null;
+        const rateW = item.ratePerWatt !== undefined && item.ratePerWatt !== null && item.ratePerWatt !== '' ? Number(item.ratePerWatt) : null;
+        let rate = Number(item.unitRate) || 0;
+        if (rate === 0 && watts && rateW) {
+          rate = watts * rateW;
+        }
+        const baseAmount = qty * rate;
+
+        let discount = Number(item.discount) || 0;
+        let discountPercentage = Number(item.discountPercentage) || 0;
+        if (discountPercentage > 0 && discount === 0) {
+          discount = (baseAmount * discountPercentage) / 100;
+        } else if (discount > 0 && baseAmount > 0) {
+          discountPercentage = (discount / baseAmount) * 100;
+        }
+
+        const taxableAmount = Math.max(0, baseAmount - discount);
+        const taxRate = Number(item.taxPercentage) || 0;
+        const taxAmount = (taxableAmount * taxRate) / 100;
+        const itemTotal = taxableAmount + taxAmount;
+
+        subTotal += taxableAmount;
+        totalDiscount += discount;
+        totalTax += taxAmount;
+        rawGrandTotal += itemTotal;
+
+        return {
+          order: idx,
+          productId: item.productId || null,
+          description: item.description || 'Solar Product',
+          hsnSacCode: item.hsnSacCode || '85414011',
+          dueOn: item.dueOn ? new Date(item.dueOn) : null,
+          quantity: qty,
+          unit: item.unit || 'Nos',
+          unitRate: rate,
+          wattsPerPanel: watts,
+          ratePerWatt: rateW,
+          discount,
+          discountPercentage,
+          taxPercentage: taxRate,
+          taxAmount,
+          totalAmount: itemTotal
+        };
+      });
+
+      // Roundoff rule: 0.5 is 1, lesser is 0, greater is 1
+      const rawTotal = subTotal + totalTax;
+      grandTotal = Math.round(rawTotal);
+      roundOff = Math.round((grandTotal - rawTotal) * 100) / 100;
+
+      if (totalPaid > grandTotal) {
+        throw new Error(`The updated quotation amount (₹${grandTotal.toLocaleString('en-IN')}) cannot be less than the payments already received (₹${totalPaid.toLocaleString('en-IN')}).`);
+      }
+
+      if (isInterState) {
+        igstAmount = totalTax;
+        cgstAmount = 0;
+        sgstAmount = 0;
+      } else {
+        cgstAmount = Math.round((totalTax / 2) * 100) / 100;
+        sgstAmount = Math.round((totalTax / 2) * 100) / 100;
+        igstAmount = 0;
+      }
+
+      amountInWords = convertNumberToWords(grandTotal);
+    }
+
+    return prisma.$transaction(async (tx) => {
+      if (lineItemsToCreate) {
+        await tx.quotationLineItem.deleteMany({
+          where: { quotationId: id }
+        });
+      }
+
+      const updated = await tx.quotation.update({
+        where: { id },
+        data: {
+          dealerId: data.dealerId !== undefined ? (data.dealerId || null) : existing.dealerId,
+          companyId: data.companyId !== undefined ? (data.companyId || null) : existing.companyId,
+          officeId: data.officeId !== undefined ? (data.officeId || null) : existing.officeId,
+          voucherNumber: data.voucherNumber || existing.voucherNumber,
+          buyersOrderNo: data.buyersOrderNo !== undefined ? data.buyersOrderNo : existing.buyersOrderNo,
+          paymentTerms: data.paymentTerms || existing.paymentTerms,
+          otherReferences: data.otherReferences !== undefined ? data.otherReferences : existing.otherReferences,
+          dispatchedThrough: data.dispatchedThrough !== undefined ? data.dispatchedThrough : existing.dispatchedThrough,
+          destination: data.destination !== undefined ? data.destination : existing.destination,
+          termsOfDelivery: data.termsOfDelivery !== undefined ? data.termsOfDelivery : existing.termsOfDelivery,
+          consigneeName: data.consigneeName !== undefined ? data.consigneeName : existing.consigneeName,
+          consigneeAddress: data.consigneeAddress !== undefined ? data.consigneeAddress : existing.consigneeAddress,
+          consigneeGst: data.consigneeGst !== undefined ? data.consigneeGst : existing.consigneeGst,
+          consigneeState: data.consigneeState || existing.consigneeState,
+          consigneeStateCode: data.consigneeStateCode || existing.consigneeStateCode,
+          buyerName: data.buyerName !== undefined ? data.buyerName : existing.buyerName,
+          buyerAddress: data.buyerAddress !== undefined ? data.buyerAddress : existing.buyerAddress,
+          buyerGst: data.buyerGst !== undefined ? data.buyerGst : existing.buyerGst,
+          buyerState: data.buyerState || existing.buyerState,
+          buyerStateCode: data.buyerStateCode || existing.buyerStateCode,
+          validUntil: data.validUntil ? new Date(data.validUntil) : existing.validUntil,
+          bankHolderName: data.bankHolderName || existing.bankHolderName,
+          bankName: data.bankName || existing.bankName,
+          bankAccountNo: data.bankAccountNo || existing.bankAccountNo,
+          bankIfsc: data.bankIfsc || existing.bankIfsc,
+          bankBranch: data.bankBranch || existing.bankBranch,
+          clientNotes: data.clientNotes !== undefined ? data.clientNotes : existing.clientNotes,
+          termsConditions: data.termsConditions !== undefined ? data.termsConditions : existing.termsConditions,
+          internalNotes: data.internalNotes !== undefined ? data.internalNotes : existing.internalNotes,
+          subTotal: Math.round(subTotal * 100) / 100,
+          totalDiscount: Math.round(totalDiscount * 100) / 100,
+          totalTax: Math.round(totalTax * 100) / 100,
+          roundOff,
+          grandTotal,
+          cgstAmount,
+          sgstAmount,
+          igstAmount,
+          amountInWords,
+          version: existing.version + 1,
+          lineItems: lineItemsToCreate ? {
+            create: lineItemsToCreate
+          } : undefined
+        },
+        include: {
+          lineItems: {
+            orderBy: { order: 'asc' }
+          },
+          template: true,
+          company: true,
+          office: { include: { company: true } },
+          dealer: true,
+          payments: {
+            orderBy: { paymentDate: 'desc' },
+            include: {
+              receivedBy: { select: { id: true, firstName: true, lastName: true } }
+            }
+          },
+          createdBy: {
+            select: { id: true, firstName: true, lastName: true }
+          }
+        }
+      });
+
+      return updated;
     });
   }
 

@@ -243,6 +243,7 @@ export default function App() {
                   <Route path="meetings/schedule" element={<ScheduleMeetingsPage />} />
                   <Route path="quotations" element={<QuotationsPage />} />
                   <Route path="quotations/new" element={<CreateQuotationPage />} />
+                  <Route path="quotations/:id/edit" element={<CreateQuotationPage />} />
                   <Route path="quotations/:id" element={<QuotationDetailPage />} />
                   <Route path="items" element={<SalesItemsPage />} />
                   <Route path="settings" element={<SalesSettingsPage />} />

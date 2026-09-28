@@ -1721,6 +1721,7 @@ model Quotation {
   subTotal      Float @default(0)
   totalDiscount Float @default(0)
   totalTax      Float @default(0)
+  roundOff      Float? @default(0)
   grandTotal    Float @default(0)
 
   voucherNumber   String?
