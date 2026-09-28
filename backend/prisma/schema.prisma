@@ -1722,6 +1722,10 @@ model Quotation {
   totalDiscount Float @default(0)
   totalTax      Float @default(0)
   roundOff      Float? @default(0)
+  freightCharges      Float?   @default(0)
+  freightGstRate      Float?   @default(0)
+  freightGstAmount    Float?   @default(0)
+  isFreightInclusive  Boolean? @default(false)
   grandTotal    Float @default(0)
 
   voucherNumber   String?

@@ -1,0 +1,5 @@
+-- AlterTable
+ALTER TABLE "sales_quotations" ADD COLUMN IF NOT EXISTS "freightCharges" DOUBLE PRECISION DEFAULT 0;
+ALTER TABLE "sales_quotations" ADD COLUMN IF NOT EXISTS "freightGstRate" DOUBLE PRECISION DEFAULT 0;
+ALTER TABLE "sales_quotations" ADD COLUMN IF NOT EXISTS "freightGstAmount" DOUBLE PRECISION DEFAULT 0;
+ALTER TABLE "sales_quotations" ADD COLUMN IF NOT EXISTS "isFreightInclusive" BOOLEAN DEFAULT false;

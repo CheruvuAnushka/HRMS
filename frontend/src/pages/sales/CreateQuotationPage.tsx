@@ -102,6 +102,9 @@ export default function CreateQuotationPage() {
     bankAccountNo: '',
     bankIfsc: '',
     bankBranch: '',
+    freightCharges: 0,
+    freightGstRate: 0,
+    isFreightInclusive: false,
     lineItems: [
       {
         ...EMPTY_LINE_ITEM,
@@ -190,6 +193,9 @@ export default function CreateQuotationPage() {
             bankAccountNo: q.bankAccountNo || '',
             bankIfsc: q.bankIfsc || '',
             bankBranch: q.bankBranch || '',
+            freightCharges: q.freightCharges || 0,
+            freightGstRate: q.freightGstRate || 0,
+            isFreightInclusive: Boolean(q.isFreightInclusive),
             lineItems: (q.lineItems && q.lineItems.length > 0)
               ? q.lineItems.map((it: any) => ({
                   productId: it.productId || '',
@@ -380,8 +386,32 @@ export default function CreateQuotationPage() {
   };
 
   const subtotal = formData.lineItems.reduce((sum, it) => sum + calcLineBase(it), 0);
-  const totalTax = formData.lineItems.reduce((sum, it) => sum + calcLineTax(it), 0);
-  const rawTotal = subtotal + totalTax;
+  const itemsTax = formData.lineItems.reduce((sum, it) => sum + calcLineTax(it), 0);
+
+  const rawFreight = Math.max(0, Number(formData.freightCharges) || 0);
+  const freightGstRate = Math.max(0, Number(formData.freightGstRate) || 0);
+  const isFreightInclusive = Boolean(formData.isFreightInclusive);
+
+  let baseFreight = 0;
+  let freightGstAmount = 0;
+
+  if (rawFreight > 0) {
+    if (freightGstRate > 0) {
+      if (isFreightInclusive) {
+        baseFreight = Number((rawFreight / (1 + freightGstRate / 100)).toFixed(2));
+        freightGstAmount = Number((rawFreight - baseFreight).toFixed(2));
+      } else {
+        baseFreight = rawFreight;
+        freightGstAmount = Number((baseFreight * (freightGstRate / 100)).toFixed(2));
+      }
+    } else {
+      baseFreight = rawFreight;
+      freightGstAmount = 0;
+    }
+  }
+
+  const totalTax = itemsTax + freightGstAmount;
+  const rawTotal = subtotal + baseFreight + totalTax;
   // Standard half-up roundoff: 0.5 is 1, lesser is 0, greater is 1
   const grandTotal = Math.round(rawTotal);
   const roundOff = Number((grandTotal - rawTotal).toFixed(2));
@@ -424,6 +454,9 @@ export default function CreateQuotationPage() {
     try {
       const payload = {
         ...formData,
+        freightCharges: rawFreight,
+        freightGstRate,
+        isFreightInclusive,
         officeId: formData.officeId || undefined,
         companyId: formData.companyId || undefined,
         lineItems: formData.lineItems.map(item => ({
@@ -1011,25 +1044,108 @@ export default function CreateQuotationPage() {
 
           {/* Pricing Summary Footers */}
           <div className="p-5 border-t border-border bg-slate-50/40 dark:bg-slate-800/20 flex flex-col md:flex-row justify-between items-start gap-6">
-            <div className="text-xs text-text-muted max-w-sm space-y-1">
-              <p className="font-semibold text-text-secondary flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                GST Auto-Split Logic:
-              </p>
-              <p>
-                {isIntraState 
-                  ? 'Intra-State Rajasthan supply detected: GST split equally into 50% CGST and 50% SGST.' 
-                  : 'Inter-State supply detected: 100% applied as IGST.'}
-              </p>
+            <div className="w-full md:max-w-md space-y-3">
+              {/* Freight Charges Card */}
+              <div className="bg-white dark:bg-slate-900/60 p-3.5 rounded-xl border border-border space-y-3 shadow-2xs">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-text-primary flex items-center gap-1.5">
+                    <Truck className="w-4 h-4 text-primary-600" />
+                    Freight & Transportation Charges
+                  </label>
+                  {rawFreight > 0 && (
+                    <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                      {freightGstRate > 0 ? `GST ${freightGstRate}%` : 'Without GST'}
+                      {isFreightInclusive ? ' (Incl.)' : ''}
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-text-secondary mb-1">
+                      Freight Amount (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      placeholder="0.00"
+                      value={formData.freightCharges || ''}
+                      onChange={(e) => setFormData(prev => ({ ...prev, freightCharges: parseFloat(e.target.value) || 0 }))}
+                      className="w-full bg-surface border border-border rounded-lg px-2.5 py-1.5 text-xs text-text-primary font-mono focus:outline-none focus:ring-2 focus:ring-primary-500/20"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-text-secondary mb-1">
+                      GST on Freight
+                    </label>
+                    <select
+                      value={formData.freightGstRate}
+                      onChange={(e) => setFormData(prev => ({ ...prev, freightGstRate: Number(e.target.value) }))}
+                      className="w-full bg-surface border border-border rounded-lg px-2 py-1.5 text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-primary-500/20"
+                    >
+                      <option value="0">Without GST (0% / Exempt)</option>
+                      <option value="5">5% GST (GTA Standard)</option>
+                      <option value="12">12% GST (GTA with ITC)</option>
+                      <option value="18">18% GST (Standard Freight)</option>
+                      <option value="28">28% GST</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/60">
+                  <label className="flex items-center gap-2 cursor-pointer text-xs text-text-secondary hover:text-text-primary select-none">
+                    <input
+                      type="checkbox"
+                      checked={formData.isFreightInclusive}
+                      onChange={(e) => setFormData(prev => ({ ...prev, isFreightInclusive: e.target.checked }))}
+                      className="rounded text-primary-600 focus:ring-primary-500 w-3.5 h-3.5"
+                    />
+                    <span>Amount is inclusive of GST</span>
+                  </label>
+
+                  {rawFreight > 0 && (
+                    <span className="text-[11px] text-text-muted font-mono">
+                      Base: ₹{baseFreight.toLocaleString('en-IN', { minimumFractionDigits: 2 })} + GST: ₹{freightGstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* GST split note */}
+              <div className="text-xs text-text-muted space-y-1 px-1">
+                <p className="font-semibold text-text-secondary flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                  GST Auto-Split Logic:
+                </p>
+                <p>
+                  {isIntraState 
+                    ? 'Intra-State Rajasthan supply detected: GST split equally into 50% CGST and 50% SGST.' 
+                    : 'Inter-State supply detected: 100% applied as IGST.'}
+                </p>
+              </div>
             </div>
 
             <div className="w-full md:w-80 space-y-2 text-xs">
               <div className="flex justify-between py-1 text-text-secondary">
-                <span>Taxable Subtotal:</span>
+                <span>Taxable Subtotal (Goods):</span>
                 <span className="font-mono font-semibold text-text-primary">
                   ₹{subtotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
               </div>
+
+              {rawFreight > 0 && (
+                <div className="flex justify-between py-1 text-text-secondary">
+                  <span>
+                    Freight ({freightGstRate > 0 ? `GST ${freightGstRate}%` : 'No GST'}
+                    {isFreightInclusive ? ', Incl.' : ''}):
+                  </span>
+                  <span className="font-mono font-semibold text-text-primary">
+                    ₹{baseFreight.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                </div>
+              )}
 
               {isIntraState ? (
                 <>

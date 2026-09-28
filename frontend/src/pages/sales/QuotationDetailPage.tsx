@@ -770,6 +770,32 @@ export default function QuotationDetailPage() {
                 </td>
               </tr>
 
+              {quotation.freightCharges !== null && quotation.freightCharges !== undefined && Number(quotation.freightCharges) > 0 && (() => {
+                const rawFreight = Number(quotation.freightCharges) || 0;
+                const freightGstRate = Number(quotation.freightGstRate) || 0;
+                const isFreightInclusive = Boolean(quotation.isFreightInclusive);
+                const freightGstAmount = Number(quotation.freightGstAmount) || 0;
+                const baseFreight = isFreightInclusive ? (rawFreight - freightGstAmount) : rawFreight;
+
+                return (
+                  <tr className="border-t border-black/40">
+                    <td className="border-r border-black"></td>
+                    <td className="border-r border-black p-1 px-2 font-bold" colSpan={8}>
+                      <div className="flex justify-between items-center">
+                        <span className="italic">
+                          FREIGHT & TRANSPORT CHARGES {freightGstRate > 0 ? `(GST ${freightGstRate}%)` : '(Without GST)'}
+                          {isFreightInclusive ? ' [Incl. GST]' : ''}
+                        </span>
+                        <span className="text-[9.5px] font-normal text-black font-mono">SAC: 9965</span>
+                      </div>
+                    </td>
+                    <td className="p-1 text-right px-2 font-bold whitespace-nowrap">
+                      {baseFreight.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </td>
+                  </tr>
+                );
+              })()}
+
               {/* Output CGST & SGST (or IGST) */}
               {isIntraState ? (
                 <>

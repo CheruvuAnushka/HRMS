@@ -349,7 +349,30 @@ export class QuotationService {
       };
     });
 
-    const rawTotal = subTotal + totalTax;
+    const rawFreight = Math.max(0, Number(data.freightCharges) || 0);
+    const freightGstRate = Math.max(0, Number(data.freightGstRate) || 0);
+    const isFreightInclusive = Boolean(data.isFreightInclusive);
+
+    let baseFreight = 0;
+    let freightGstAmount = 0;
+
+    if (rawFreight > 0) {
+      if (freightGstRate > 0) {
+        if (isFreightInclusive) {
+          baseFreight = Math.round((rawFreight / (1 + freightGstRate / 100)) * 100) / 100;
+          freightGstAmount = Math.round((rawFreight - baseFreight) * 100) / 100;
+        } else {
+          baseFreight = Math.round(rawFreight * 100) / 100;
+          freightGstAmount = Math.round((baseFreight * (freightGstRate / 100)) * 100) / 100;
+        }
+      } else {
+        baseFreight = Math.round(rawFreight * 100) / 100;
+        freightGstAmount = 0;
+      }
+    }
+
+    const totalTaxWithFreight = totalTax + freightGstAmount;
+    const rawTotal = subTotal + baseFreight + totalTaxWithFreight;
     grandTotal = Math.round(rawTotal);
     const roundOff = Math.round((grandTotal - rawTotal) * 100) / 100;
 
@@ -358,10 +381,10 @@ export class QuotationService {
     let igstAmount = 0;
 
     if (isInterState) {
-      igstAmount = totalTax;
+      igstAmount = Math.round(totalTaxWithFreight * 100) / 100;
     } else {
-      cgstAmount = Math.round((totalTax / 2) * 100) / 100;
-      sgstAmount = Math.round((totalTax / 2) * 100) / 100;
+      cgstAmount = Math.round((totalTaxWithFreight / 2) * 100) / 100;
+      sgstAmount = Math.round((totalTaxWithFreight / 2) * 100) / 100;
     }
 
     const amountInWords = convertNumberToWords(grandTotal);
@@ -380,7 +403,11 @@ export class QuotationService {
         status: status as any,
         subTotal: Math.round(subTotal * 100) / 100,
         totalDiscount: Math.round(totalDiscount * 100) / 100,
-        totalTax: Math.round(totalTax * 100) / 100,
+        totalTax: Math.round(totalTaxWithFreight * 100) / 100,
+        freightCharges: rawFreight,
+        freightGstRate,
+        freightGstAmount,
+        isFreightInclusive,
         roundOff,
         grandTotal,
         voucherNumber: voucherNumber || quotationNumber,
@@ -482,7 +509,36 @@ export class QuotationService {
       throw new Error('This quotation cannot be edited because all money has already been received in full (Fully Paid).');
     }
 
-    // 3. Recalculate if line items are updated
+    // 3. Freight resolution
+    const rawFreight = data.freightCharges !== undefined 
+      ? Math.max(0, Number(data.freightCharges) || 0) 
+      : (existing.freightCharges || 0);
+    const freightGstRate = data.freightGstRate !== undefined 
+      ? Math.max(0, Number(data.freightGstRate) || 0) 
+      : (existing.freightGstRate || 0);
+    const isFreightInclusive = data.isFreightInclusive !== undefined 
+      ? Boolean(data.isFreightInclusive) 
+      : Boolean(existing.isFreightInclusive);
+
+    let baseFreight = 0;
+    let freightGstAmount = 0;
+
+    if (rawFreight > 0) {
+      if (freightGstRate > 0) {
+        if (isFreightInclusive) {
+          baseFreight = Math.round((rawFreight / (1 + freightGstRate / 100)) * 100) / 100;
+          freightGstAmount = Math.round((rawFreight - baseFreight) * 100) / 100;
+        } else {
+          baseFreight = Math.round(rawFreight * 100) / 100;
+          freightGstAmount = Math.round((baseFreight * (freightGstRate / 100)) * 100) / 100;
+        }
+      } else {
+        baseFreight = Math.round(rawFreight * 100) / 100;
+        freightGstAmount = 0;
+      }
+    }
+
+    // 4. Recalculate if line items or freight are updated
     let lineItemsToCreate: any[] | undefined = undefined;
     let subTotal = existing.subTotal;
     let totalDiscount = existing.totalDiscount;
@@ -557,7 +613,8 @@ export class QuotationService {
       });
 
       // Roundoff rule: 0.5 is 1, lesser is 0, greater is 1
-      const rawTotal = subTotal + totalTax;
+      const totalTaxWithFreight = totalTax + freightGstAmount;
+      const rawTotal = subTotal + baseFreight + totalTaxWithFreight;
       grandTotal = Math.round(rawTotal);
       roundOff = Math.round((grandTotal - rawTotal) * 100) / 100;
 
@@ -566,15 +623,48 @@ export class QuotationService {
       }
 
       if (isInterState) {
-        igstAmount = totalTax;
+        igstAmount = Math.round(totalTaxWithFreight * 100) / 100;
         cgstAmount = 0;
         sgstAmount = 0;
       } else {
-        cgstAmount = Math.round((totalTax / 2) * 100) / 100;
-        sgstAmount = Math.round((totalTax / 2) * 100) / 100;
+        cgstAmount = Math.round((totalTaxWithFreight / 2) * 100) / 100;
+        sgstAmount = Math.round((totalTaxWithFreight / 2) * 100) / 100;
         igstAmount = 0;
       }
 
+      totalTax = Math.round(totalTaxWithFreight * 100) / 100;
+      amountInWords = convertNumberToWords(grandTotal);
+    } else if (data.freightCharges !== undefined || data.freightGstRate !== undefined || data.isFreightInclusive !== undefined) {
+      const buyerStateCode = data.buyerStateCode || existing.buyerStateCode || '08';
+      let sellerStateCode = '08';
+      const targetOfficeId = data.officeId !== undefined ? data.officeId : existing.officeId;
+      if (targetOfficeId) {
+        const off = await prisma.office.findUnique({ where: { id: targetOfficeId } });
+        if (off?.stateCode) sellerStateCode = off.stateCode;
+      }
+      const isInterState = sellerStateCode !== buyerStateCode;
+
+      const existingItemsTax = existing.totalTax - (existing.freightGstAmount || 0);
+      const totalTaxWithFreight = Math.max(0, existingItemsTax) + freightGstAmount;
+      const rawTotal = existing.subTotal + baseFreight + totalTaxWithFreight;
+      grandTotal = Math.round(rawTotal);
+      roundOff = Math.round((grandTotal - rawTotal) * 100) / 100;
+
+      if (totalPaid > grandTotal) {
+        throw new Error(`The updated quotation amount (₹${grandTotal.toLocaleString('en-IN')}) cannot be less than the payments already received (₹${totalPaid.toLocaleString('en-IN')}).`);
+      }
+
+      if (isInterState) {
+        igstAmount = Math.round(totalTaxWithFreight * 100) / 100;
+        cgstAmount = 0;
+        sgstAmount = 0;
+      } else {
+        cgstAmount = Math.round((totalTaxWithFreight / 2) * 100) / 100;
+        sgstAmount = Math.round((totalTaxWithFreight / 2) * 100) / 100;
+        igstAmount = 0;
+      }
+
+      totalTax = Math.round(totalTaxWithFreight * 100) / 100;
       amountInWords = convertNumberToWords(grandTotal);
     }
 
@@ -617,6 +707,10 @@ export class QuotationService {
           clientNotes: data.clientNotes !== undefined ? data.clientNotes : existing.clientNotes,
           termsConditions: data.termsConditions !== undefined ? data.termsConditions : existing.termsConditions,
           internalNotes: data.internalNotes !== undefined ? data.internalNotes : existing.internalNotes,
+          freightCharges: rawFreight,
+          freightGstRate,
+          freightGstAmount,
+          isFreightInclusive,
           subTotal: Math.round(subTotal * 100) / 100,
           totalDiscount: Math.round(totalDiscount * 100) / 100,
           totalTax: Math.round(totalTax * 100) / 100,
