@@ -379,7 +379,19 @@ export default function TravelLogsPage() {
                       <div className="font-medium text-text-primary">{log.employee?.firstName} {log.employee?.lastName}</div>
                       <div className="text-xs text-text-secondary">{log.employee?.employeeCode}</div>
                     </td>
-                    <td className="py-3 px-4 text-sm text-text-secondary">{new Date(log.date).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' })}</td>
+                    <td className="py-3 px-4 text-sm text-text-secondary">
+                      <div className="font-medium text-text-primary">{new Date(log.date).toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' })}</div>
+                      {(log.checkInTime || log.createdAt) && (
+                        <div className="text-xs text-text-muted mt-0.5 flex items-center gap-1 font-mono">
+                          <span>{new Date(log.checkInTime || log.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}</span>
+                          {log.checkOutTime ? (
+                            <span>– {new Date(log.checkOutTime).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}</span>
+                          ) : (
+                            <span className="text-amber-600 font-sans font-medium text-[11px]">(In Progress)</span>
+                          )}
+                        </div>
+                      )}
+                    </td>
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-1 text-sm text-text-primary"><MapPin size={12} className="text-text-muted" /> {log.fromLocation}</div>
                       <div className="flex items-center gap-1 text-sm text-text-primary mt-1"><Navigation size={12} className="text-primary-500" /> {log.toLocation}</div>

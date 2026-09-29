@@ -19,6 +19,7 @@ import { Link, useNavigate, useSearchParams, useParams } from 'react-router-dom'
 import api from '../../services/api';
 import { getLocalDateStr } from '../../utils/date';
 import { useAuthStore } from '../../stores/authStore';
+import ProductSearchableDropdown from '../../components/sales/ProductSearchableDropdown';
 
 const INPUT_CLS = 'block w-full bg-surface border border-border rounded-xl px-3.5 py-2.5 text-sm text-text-primary placeholder-text-muted focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors shadow-2xs';
 const LABEL_CLS = 'block text-xs font-semibold text-text-secondary mb-1.5';
@@ -969,18 +970,12 @@ export default function CreateQuotationPage() {
                     <td className="py-3 px-4 font-mono text-text-muted text-center">{idx + 1}</td>
                     <td className="py-3 px-4 space-y-1.5">
                       {products.length > 0 && (
-                        <select
-                          value={item.productId || 'CUSTOM'}
-                          onChange={(e) => handleProductSelect(idx, e.target.value)}
-                          className="w-full text-[11px] font-medium px-2 py-1 rounded-lg border border-border bg-surface text-text-secondary"
-                        >
-                          <option value="CUSTOM">Custom Line Item</option>
-                          {products.map((p: any) => (
-                            <option key={p.id} value={p.id}>
-                              {p.name} {p.sellingRate ? `(₹${p.sellingRate})` : ''}
-                            </option>
-                          ))}
-                        </select>
+                        <ProductSearchableDropdown
+                          products={products}
+                          configuredCategories={config?.itemCategories || []}
+                          value={item.productId || (item.productId === '' && item.description && item.description !== 'Solar PV Modules / Inverter System Package' ? 'CUSTOM' : '')}
+                          onChange={(productId) => handleProductSelect(idx, productId)}
+                        />
                       )}
                       <input
                         type="text"
@@ -1128,6 +1123,21 @@ export default function CreateQuotationPage() {
                 ))}
               </tbody>
             </table>
+          </div>
+
+          {/* Add Item Row Footer directly under the table items */}
+          <div className="p-3 bg-slate-50/70 dark:bg-slate-800/40 border-t border-border flex items-center justify-between">
+            <button
+              type="button"
+              onClick={addLineItem}
+              className="flex items-center gap-2 px-3.5 py-1.5 bg-primary-600 hover:bg-primary-500 text-white rounded-xl text-xs font-semibold shadow-xs hover:shadow-md transition-all cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add Another Item</span>
+            </button>
+            <span className="text-[11px] text-text-muted font-medium">
+              Total {formData.lineItems.length} line item{formData.lineItems.length === 1 ? '' : 's'} added
+            </span>
           </div>
 
           {/* Pricing Summary Footers */}
@@ -1398,6 +1408,15 @@ export default function CreateQuotationPage() {
           </div>
 
           <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={addLineItem}
+              className="flex items-center gap-1.5 px-3 py-2 border border-primary-200 dark:border-primary-800 bg-primary-50 hover:bg-primary-100 dark:bg-primary-950/40 dark:hover:bg-primary-900/60 text-primary-700 dark:text-primary-300 rounded-xl text-xs font-semibold transition-colors cursor-pointer shadow-2xs"
+              title="Add a new line item without having to scroll up"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Item</span>
+            </button>
             <button
               type="button"
               onClick={() => navigate(-1)}

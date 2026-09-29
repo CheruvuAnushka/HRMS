@@ -21,9 +21,21 @@ export const formatDisplayDate = (dateStr?: string | Date | null): string => {
 };
 
 /**
- * Format time in 12-hour AM/PM format: e.g. "10:30 AM"
+ * Format time in 12-hour AM/PM format in user's local timezone: e.g. "10:30 AM"
  */
-export const formatDisplayTime = (timeStr?: string | null): string => {
-  if (!timeStr) return '—';
-  return timeStr;
+export const formatDisplayTime = (timeInput?: string | Date | null): string => {
+  if (!timeInput) return '—';
+  const d = typeof timeInput === 'string' ? new Date(timeInput) : timeInput;
+  if (isNaN(d.getTime())) return String(timeInput);
+  return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+};
+
+/**
+ * Format full date & time in user's local timezone: e.g. "29 Sep 2026, 09:25 AM"
+ */
+export const formatDisplayDateTime = (dateTimeInput?: string | Date | null): string => {
+  if (!dateTimeInput) return '—';
+  const d = typeof dateTimeInput === 'string' ? new Date(dateTimeInput) : dateTimeInput;
+  if (isNaN(d.getTime())) return String(dateTimeInput);
+  return `${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}, ${d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}`;
 };
