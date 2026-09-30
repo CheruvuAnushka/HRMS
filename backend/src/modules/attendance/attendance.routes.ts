@@ -459,15 +459,15 @@ router.get('/', async (req, res) => {
     };
   }
   if (req.query.date) {
-    const dStr = req.query.date as string;
-    where.date = new Date(dStr.endsWith('Z') ? dStr : dStr + 'Z');
+    const dStr = (req.query.date as string).split('T')[0];
+    where.date = new Date(`${dStr}T00:00:00.000Z`);
   }
   if (req.query.startDate && req.query.endDate) {
-    const sStr = req.query.startDate as string;
-    const eStr = req.query.endDate as string;
+    const sStr = (req.query.startDate as string).split('T')[0];
+    const eStr = (req.query.endDate as string).split('T')[0];
     where.date = {
-      gte: new Date(sStr.endsWith('Z') ? sStr : sStr + 'Z'),
-      lte: new Date(eStr.endsWith('Z') ? eStr : eStr + 'Z'),
+      gte: new Date(`${sStr}T00:00:00.000Z`),
+      lte: new Date(`${eStr}T00:00:00.000Z`),
     };
   }
   if (req.query.status) {
@@ -603,11 +603,11 @@ router.get('/my-attendance', async (req, res) => {
 
   const where: any = { employeeId: employee.id };
   if (req.query.startDate && req.query.endDate) {
-    const sStr = req.query.startDate as string;
-    const eStr = req.query.endDate as string;
+    const sStr = (req.query.startDate as string).split('T')[0];
+    const eStr = (req.query.endDate as string).split('T')[0];
     where.date = {
-      gte: new Date(sStr.endsWith('Z') ? sStr : sStr + 'Z'),
-      lte: new Date(eStr.endsWith('Z') ? eStr : eStr + 'Z'),
+      gte: new Date(`${sStr}T00:00:00.000Z`),
+      lte: new Date(`${eStr}T00:00:00.000Z`),
     };
   }
 

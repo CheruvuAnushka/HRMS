@@ -19,8 +19,8 @@ router.get('/attendance-summary', async (req, res) => {
   })();
 
   const [year, m] = month.split('-').map(Number);
-  const startDate = new Date(year, m - 1, 1);
-  const endDate = new Date(year, m, 0);
+  const startDate = new Date(Date.UTC(year, m - 1, 1));
+  const endDate = new Date(Date.UTC(year, m, 0));
 
   // Scope: determine if manager/HR/admin
   const perms = (req as any).permissions;
@@ -226,8 +226,8 @@ router.get('/team-attendance', async (req, res) => {
   })();
 
   const [year, m] = month.split('-').map(Number);
-  const startDate = new Date(year, m - 1, 1);
-  const endDate = new Date(year, m, 0);
+  const startDate = new Date(Date.UTC(year, m - 1, 1));
+  const endDate = new Date(Date.UTC(year, m, 0));
 
   const perms = (req as any).permissions;
 

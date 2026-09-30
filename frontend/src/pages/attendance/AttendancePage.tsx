@@ -7,6 +7,7 @@ import { useFilterStore } from '../../stores/filterStore';
 import { exportToCSV } from '../../utils/export';
 import { Calendar, Clock, FileText, Users, Plus, CheckCircle, XCircle, AlertCircle, Download, X } from 'lucide-react';
 import ManualAttendanceModal from './ManualAttendanceModal';
+import { getLocalDateStr, getMonthDateRange, formatDisplayDate, formatDisplayTime } from '../../utils/date';
 
 type Tab = 'my-records' | 'all-records' | 'my-requests' | 'team-requests' | 'raw-logs';
 
@@ -108,13 +109,13 @@ function MyAttendanceTab() {
     const s = searchParams.get('startDate');
     const e = searchParams.get('endDate');
     if (s && e && s === e) return s;
-    return new Date().toISOString().split('T')[0];
+    return getLocalDateStr();
   });
   const [month, setMonth] = useState(() => {
     const startParam = searchParams.get('startDate');
-    if (startParam) {
-      const d = new Date(startParam);
-      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    if (startParam && startParam.includes('-')) {
+      const parts = startParam.split('T')[0].split('-');
+      if (parts.length >= 2) return `${parts[0]}-${parts[1]}`;
     }
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -132,14 +133,11 @@ function MyAttendanceTab() {
         changed = true;
       }
     } else {
-      const [y, m] = month.split('-');
-      if (y && m) {
-        const startD = new Date(Number(y), Number(m)-1, 1).toISOString().split('T')[0];
-        if (params.get('startDate') !== startD) {
-          params.set('startDate', startD);
-          params.set('endDate', new Date(Number(y), Number(m), 0).toISOString().split('T')[0]);
-          changed = true;
-        }
+      const { startDate: startD, endDate: endD } = getMonthDateRange(month);
+      if (params.get('startDate') !== startD || params.get('endDate') !== endD) {
+        params.set('startDate', startD);
+        params.set('endDate', endD);
+        changed = true;
       }
     }
 
@@ -159,9 +157,7 @@ function MyAttendanceTab() {
 
   useEffect(() => {
     setLoading(true);
-    const [year, m] = month.split('-').map(Number);
-    const startDate = new Date(year, m - 1, 1).toISOString().split('T')[0];
-    const endDate = new Date(year, m, 0).toISOString().split('T')[0];
+    const { startDate, endDate } = getMonthDateRange(month);
     api.get('/attendance/my-attendance', { params: { startDate, endDate } })
       .then(res => setRecords(res.data.data || []))
       .catch(() => {})
@@ -175,7 +171,7 @@ function MyAttendanceTab() {
   const onLeave = records.filter(r => r.status === 'ON_LEAVE').length;
 
   const filteredRecords = records.filter(r => {
-    if (view === 'list' && dateFilter && !r.date.startsWith(dateFilter)) return false;
+    if (view === 'list' && dateFilter && !r.date?.startsWith(dateFilter)) return false;
     if (statusFilter === 'ALL') return true;
     if (statusFilter === 'LATE') return (r.lateMinutes || 0) > 0;
     return r.status === statusFilter;
@@ -183,11 +179,11 @@ function MyAttendanceTab() {
 
   const handleExport = () => {
     const exportData = filteredRecords.map(att => ({
-      Date: new Date(att.date).toLocaleDateString('en', { day: '2-digit', month: 'short', year: 'numeric' }),
-      Day: new Date(att.date).toLocaleDateString('en', { weekday: 'short' }),
+      Date: formatDisplayDate(att.date),
+      Day: new Date(att.date).toLocaleDateString('en-IN', { weekday: 'short' }),
       Status: att.status,
-      CheckIn: att.checkInTime ? new Date(att.checkInTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : '',
-      CheckOut: att.checkOutTime ? new Date(att.checkOutTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : '',
+      CheckIn: formatDisplayTime(att.checkInTime),
+      CheckOut: formatDisplayTime(att.checkOutTime),
       Hours: att.workingHours || '',
       LateMinutes: att.lateMinutes || 0,
       EarlyLeaveMin: att.earlyLeaveMin || 0
@@ -268,11 +264,11 @@ function MyAttendanceTab() {
               <tr key={att.id}
                 onClick={() => navigate(`/attendance/${att.id}`)}
                 className="border-b border-border hover:bg-surface-hover transition-colors cursor-pointer">
-                <td className="px-4 py-3 text-sm text-text-primary whitespace-nowrap">{new Date(att.date).toLocaleDateString('en', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
-                <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">{new Date(att.date).toLocaleDateString('en', { weekday: 'short' })}</td>
+                <td className="px-4 py-3 text-sm text-text-primary whitespace-nowrap">{formatDisplayDate(att.date)}</td>
+                <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">{new Date(att.date).toLocaleDateString('en-IN', { weekday: 'short' })}</td>
                 <td className="px-4 py-3 whitespace-nowrap"><StatusBadge status={att.status} /></td>
-                <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">{att.checkInTime ? new Date(att.checkInTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : '—'}</td>
-                <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">{att.checkOutTime ? new Date(att.checkOutTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : '—'}</td>
+                <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">{formatDisplayTime(att.checkInTime)}</td>
+                <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">{formatDisplayTime(att.checkOutTime)}</td>
                 <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">{att.workingHours ? `${att.workingHours}h` : '—'}</td>
               </tr>
             ))}
@@ -331,8 +327,8 @@ function WeeklyAttendanceView({ records, month, navigate }: { records: any[], mo
      grid.push(null);
   }
   for (let i = 1; i <= daysInMonth; i++) {
-     const dateStr = new Date(Date.UTC(year, m - 1, i)).toISOString().split('T')[0];
-     const dayRecords = records.filter(r => r.date.startsWith(dateStr));
+     const dateStr = `${year}-${String(m).padStart(2, '0')}-${String(i).padStart(2, '0')}`;
+     const dayRecords = records.filter(r => r.date?.startsWith(dateStr));
      grid.push({ day: i, records: dayRecords, dateStr });
   }
 
@@ -419,8 +415,8 @@ function MonthlyAttendanceView({ records, month, navigate }: { records: any[], m
      grid.push(null);
   }
   for (let i = 1; i <= daysInMonth; i++) {
-     const dateStr = new Date(Date.UTC(year, m - 1, i)).toISOString().split('T')[0];
-     const dayRecords = records.filter(r => r.date.startsWith(dateStr));
+     const dateStr = `${year}-${String(m).padStart(2, '0')}-${String(i).padStart(2, '0')}`;
+     const dayRecords = records.filter(r => r.date?.startsWith(dateStr));
      grid.push({ day: i, records: dayRecords, dateStr });
   }
 
@@ -520,9 +516,7 @@ function RawPunchesTab({ isHR }: { isHR: boolean }) {
 
   useEffect(() => {
     setLoading(true);
-    const [year, m] = month.split('-').map(Number);
-    const startDate = new Date(year, m - 1, 1).toISOString().split('T')[0];
-    const endDate = new Date(year, m, 0).toISOString().split('T')[0];
+    const { startDate, endDate } = getMonthDateRange(month);
     
     const endpoint = isHR && selectedEmployeeId ? '/attendance' : '/attendance/my-attendance';
     const params: any = { startDate, endDate, pageSize: 2000 };
@@ -588,9 +582,9 @@ function RawPunchesTab({ isHR }: { isHR: boolean }) {
                 <tr><td colSpan={5} className="text-center py-12 text-text-muted">No raw punches found</td></tr>
              ) : logs.map(l => (
                 <tr key={l.id} className="border-b border-border hover:bg-surface-hover transition-colors">
-                  <td className="px-4 py-3 text-sm text-text-primary">{new Date(l.time).toLocaleDateString('en', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
+                  <td className="px-4 py-3 text-sm text-text-primary">{formatDisplayDate(l.time)}</td>
                   <td className="px-4 py-3 text-sm font-medium text-text-primary">{l.employee ? `${l.employee.firstName} ${l.employee.lastName}` : 'Me'}</td>
-                  <td className="px-4 py-3 text-sm text-text-secondary">{new Date(l.time).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</td>
+                  <td className="px-4 py-3 text-sm text-text-secondary">{new Date(l.time).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })}</td>
                   <td className="px-4 py-3 text-sm">
                      <span className={`px-2 py-0.5 rounded-md text-xs font-semibold ${l.type === 'Check In' ? 'bg-green-500/10 text-green-500' : 'bg-red-500/10 text-red-500'}`}>
                        {l.type}
@@ -628,9 +622,9 @@ function MyRequestsTab() {
     if (filter) params.status = filter;
     
     if (month) {
-      const [year, m] = month.split('-').map(Number);
-      params.startDate = new Date(year, m - 1, 1).toISOString().split('T')[0];
-      params.endDate = new Date(year, m, 0).toISOString().split('T')[0];
+      const { startDate, endDate } = getMonthDateRange(month);
+      params.startDate = startDate;
+      params.endDate = endDate;
     }
 
     api.get('/attendance/requests/my', { params })
@@ -733,9 +727,9 @@ function TeamRequestsTab({ isHR }: { isHR: boolean }) {
     if (companyId) params.companyId = companyId;
     if (officeId) params.officeId = officeId;
     if (month) {
-      const [year, m] = month.split('-').map(Number);
-      params.startDate = new Date(year, m - 1, 1).toISOString().split('T')[0];
-      params.endDate = new Date(year, m, 0).toISOString().split('T')[0];
+      const { startDate, endDate } = getMonthDateRange(month);
+      params.startDate = startDate;
+      params.endDate = endDate;
     }
     
     api.get('/attendance/requests/team', { params })
@@ -907,7 +901,7 @@ function ManualOverrideButton() {
 
 function AddRequestModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
   const [form, setForm] = useState({
-    date: new Date().toISOString().split('T')[0],
+    date: getLocalDateStr(),
     requestType: 'CORRECTION',
     requestedStatus: 'PRESENT',
     checkInTime: '09:00',
@@ -1017,13 +1011,13 @@ function AllRecordsTab() {
     const s = searchParams.get('startDate');
     const e = searchParams.get('endDate');
     if (s && e && s === e) return s;
-    return new Date().toISOString().split('T')[0];
+    return getLocalDateStr();
   });
   const [month, setMonth] = useState(() => {
     const startParam = searchParams.get('startDate');
-    if (startParam) {
-      const d = new Date(startParam);
-      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    if (startParam && startParam.includes('-')) {
+      const parts = startParam.split('T')[0].split('-');
+      if (parts.length >= 2) return `${parts[0]}-${parts[1]}`;
     }
     return globalMonth || `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
   });
@@ -1058,14 +1052,11 @@ function AllRecordsTab() {
         changed = true;
       }
     } else {
-      const [y, m] = month.split('-');
-      if (y && m) {
-        const startD = new Date(Number(y), Number(m)-1, 1).toISOString().split('T')[0];
-        if (params.get('startDate') !== startD) {
-          params.set('startDate', startD);
-          params.set('endDate', new Date(Number(y), Number(m), 0).toISOString().split('T')[0]);
-          changed = true;
-        }
+      const { startDate: startD, endDate: endD } = getMonthDateRange(month);
+      if (params.get('startDate') !== startD || params.get('endDate') !== endD) {
+        params.set('startDate', startD);
+        params.set('endDate', endD);
+        changed = true;
       }
     }
 
@@ -1089,9 +1080,7 @@ function AllRecordsTab() {
 
   useEffect(() => {
     setLoading(true);
-    const [year, m] = month.split('-').map(Number);
-    const startDate = new Date(year, m - 1, 1).toISOString().split('T')[0];
-    const endDate = new Date(year, m, 0).toISOString().split('T')[0];
+    const { startDate, endDate } = getMonthDateRange(month);
     
     const params: any = { startDate, endDate, pageSize: 2000 };
     if (selectedEmployeeId) params.employeeId = selectedEmployeeId;
@@ -1117,7 +1106,7 @@ function AllRecordsTab() {
 
   const filteredRecords = (() => {
     let baseRecords = records.filter(r => {
-      if (view === 'list' && dateFilter && !r.date.startsWith(dateFilter)) return false;
+      if (view === 'list' && dateFilter && !r.date?.startsWith(dateFilter)) return false;
       if (selectedOfficeId && r.employee?.officeId && r.employee.officeId !== selectedOfficeId && r.employee?.office?.id !== selectedOfficeId) return false;
       if (selectedCompanyId) {
         const emp = r.employee;
@@ -1133,7 +1122,7 @@ function AllRecordsTab() {
       return true;
     });
 
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = getLocalDateStr();
     if (view === 'list' && dateFilter === todayStr) {
       const existingEmployeeIds = new Set(baseRecords.map(r => r.employeeId));
       let empsToCheck = selectableEmployees;
@@ -1189,12 +1178,12 @@ function AllRecordsTab() {
 
   const handleExport = () => {
     const exportData = filteredRecords.map(att => ({
-      Date: new Date(att.date).toLocaleDateString(),
+      Date: formatDisplayDate(att.date),
       EmployeeCode: att.employee?.employeeCode,
       Employee: `${att.employee?.firstName} ${att.employee?.lastName}`,
       Status: att.status,
-      CheckIn: att.checkInTime ? new Date(att.checkInTime).toLocaleTimeString() : '',
-      CheckOut: att.checkOutTime ? new Date(att.checkOutTime).toLocaleTimeString() : '',
+      CheckIn: formatDisplayTime(att.checkInTime),
+      CheckOut: formatDisplayTime(att.checkOutTime),
       Hours: att.workingHours || '',
       LateMinutes: att.lateMinutes || 0
     }));
@@ -1332,8 +1321,8 @@ function AllRecordsTab() {
                       <StatusBadge status={att.status} />
                       {att.isPendingRemoteApproval && <span className="ml-2 inline-flex px-2 py-0.5 rounded text-[10px] font-bold bg-orange-500/20 text-orange-400 border border-orange-500/30">PENDING REMOTE</span>}
                     </td>
-                    <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">{att.checkInTime ? new Date(att.checkInTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : '—'}</td>
-                    <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">{att.checkOutTime ? new Date(att.checkOutTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : '—'}</td>
+                    <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">{formatDisplayTime(att.checkInTime)}</td>
+                    <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">{formatDisplayTime(att.checkOutTime)}</td>
                     <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">{att.workingHours ? `${att.workingHours}h` : '—'}</td>
                     <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">
                       {att.lateMinutes > 0 && <span className="text-red-500 flex items-center gap-1"><Clock size={12} /> {att.lateMinutes}m</span>}

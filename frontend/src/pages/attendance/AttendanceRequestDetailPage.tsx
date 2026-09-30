@@ -4,6 +4,7 @@ import api from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
 import { getImageUrl } from '../../utils/image';
 import { ArrowLeft, Clock, User, FileText, CheckCircle, XCircle } from 'lucide-react';
+import { formatDisplayDate, formatDisplayTime } from '../../utils/date';
 
 export default function AttendanceRequestDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -88,7 +89,10 @@ export default function AttendanceRequestDetailPage() {
           <div>
             <h1 className="text-xl font-bold text-text-primary">Attendance Request</h1>
             <p className="text-sm text-text-muted mt-1">
-              {request.requestType?.replace('_', ' ')} — {new Date(request.date).toLocaleDateString('en', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+              {request.requestType?.replace('_', ' ')} — {(() => {
+                const parts = typeof request.date === 'string' && request.date.includes('-') ? request.date.split('T')[0].split('-').map(Number) : null;
+                return parts ? new Date(parts[0], parts[1] - 1, parts[2]).toLocaleDateString('en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }) : formatDisplayDate(request.date);
+              })()}
             </p>
           </div>
           <span className={`px-4 py-1.5 rounded-full text-sm font-semibold ${workflowColors[request.workflowStatus] || ''}`}>
@@ -129,14 +133,14 @@ export default function AttendanceRequestDetailPage() {
               <Clock size={14} className="text-text-muted" />
               <span className="text-xs text-text-muted">Check In Time</span>
             </div>
-            <p className="text-sm font-medium text-text-primary">{request.checkInTime ? new Date(request.checkInTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : '—'}</p>
+            <p className="text-sm font-medium text-text-primary">{formatDisplayTime(request.checkInTime)}</p>
           </div>
           <div className="p-4 bg-surface border border-border rounded-xl">
             <div className="flex items-center gap-2 mb-2">
               <Clock size={14} className="text-text-muted" />
               <span className="text-xs text-text-muted">Check Out Time</span>
             </div>
-            <p className="text-sm font-medium text-text-primary">{request.checkOutTime ? new Date(request.checkOutTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : '—'}</p>
+            <p className="text-sm font-medium text-text-primary">{formatDisplayTime(request.checkOutTime)}</p>
           </div>
         </div>
 
@@ -153,11 +157,11 @@ export default function AttendanceRequestDetailPage() {
                  </div>
                  <div className="flex justify-between items-center bg-background border border-border py-2 px-3 rounded text-sm">
                     <span className="text-text-muted">Check In:</span>
-                    <span className="font-medium text-text-primary">{existingRecord.checkInTime ? new Date(existingRecord.checkInTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : '—'}</span>
+                    <span className="font-medium text-text-primary">{formatDisplayTime(existingRecord.checkInTime)}</span>
                  </div>
                  <div className="flex justify-between items-center bg-background border border-border py-2 px-3 rounded text-sm">
                     <span className="text-text-muted">Check Out:</span>
-                    <span className="font-medium text-text-primary">{existingRecord.checkOutTime ? new Date(existingRecord.checkOutTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : '—'}</span>
+                    <span className="font-medium text-text-primary">{formatDisplayTime(existingRecord.checkOutTime)}</span>
                  </div>
               </div>
            )}

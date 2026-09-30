@@ -8,6 +8,7 @@ import CheckInWidget from '../components/attendance/CheckInWidget';
 import PersonalStatsWidget from '../components/dashboard/PersonalStatsWidget';
 import StatusCard from '../components/dashboard/StatusCard';
 import { useNavigate } from 'react-router-dom';
+import { getMonthDateRange, getLocalDateStr, formatDisplayDate, formatDisplayTime } from '../utils/date';
 
 // Format a number as Indian currency (e.g. 3564903.75 → ₹35,64,904)
 const formatINR = (value?: number) => {
@@ -63,9 +64,7 @@ export default function DashboardPage() {
   const handleExport = async () => {
     try {
       setLoading(true);
-      const [year, m] = customMonth.split('-').map(Number);
-      const monthStartDate = new Date(year, m - 1, 1).toISOString().split('T')[0];
-      const monthEndDate = new Date(year, m, 0).toISOString().split('T')[0];
+      const { startDate: monthStartDate, endDate: monthEndDate } = getMonthDateRange(customMonth);
       
       const filterParams = {
         ...(companyId ? { companyId } : {}),
@@ -165,11 +164,11 @@ export default function DashboardPage() {
       // Sheet 2: Attendance Details
       if (Array.isArray(attendance) && attendance.length > 0) {
         const attData = attendance.map((a: any) => ({
-          'Date': new Date(a.date).toLocaleDateString(),
+          'Date': formatDisplayDate(a.date),
           'Employee': `${a.employee?.firstName || ''} ${a.employee?.lastName || ''}`.trim(),
           'Status': a.status,
-          'Check In': a.checkInTime ? new Date(a.checkInTime).toLocaleTimeString() : '',
-          'Check Out': a.checkOutTime ? new Date(a.checkOutTime).toLocaleTimeString() : '',
+          'Check In': a.checkInTime ? formatDisplayTime(a.checkInTime) : '',
+          'Check Out': a.checkOutTime ? formatDisplayTime(a.checkOutTime) : '',
           'Hours': a.workingHours || '',
           'Remarks': a.remarks || ''
         }));
@@ -520,7 +519,7 @@ export default function DashboardPage() {
           {/* Main Stats Grid */}
           {stats && (
             <div className="flex flex-col gap-6">
-              {stats.attendance?.today?.isHoliday && attendanceDate === new Date().toISOString().split('T')[0] && (
+              {stats.attendance?.today?.isHoliday && attendanceDate === getLocalDateStr() && (
                 <div className="bg-gradient-to-r from-emerald-400 to-teal-500 rounded-xl p-6 text-white shadow-lg flex items-center justify-between animate-fade-in">
                   <div>
                     <h2 className="text-2xl font-bold mb-1 flex items-center gap-2">🎉 Today is a Holiday!</h2>
@@ -534,7 +533,7 @@ export default function DashboardPage() {
                 {(() => {
                   const isSingleEmployee = stats.employees.total === 1;
                   const isTodayView = attendanceViewMode === 'today';
-                  const isCurrentDay = attendanceDate === new Date().toISOString().split('T')[0];
+                  const isCurrentDay = attendanceDate === getLocalDateStr();
                   
                   const formattedMonthBadge = customMonth 
                     ? new Date(`${customMonth}-01T00:00:00`).toLocaleDateString('en', { month: 'short', year: 'numeric' })

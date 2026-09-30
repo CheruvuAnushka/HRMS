@@ -14,6 +14,7 @@ import EmployeeDocumentsTab from '../../components/employees/EmployeeDocumentsTa
 import EmployeeAssetsTab from '../../components/employees/EmployeeAssetsTab';
 import EmployeeHistoryTab from '../../components/employees/EmployeeHistoryTab';
 import StatusCard from '../../components/dashboard/StatusCard';
+import { getMonthDateRange, formatDisplayDate, formatDisplayTime } from '../../utils/date';
 
 export default function EmployeeDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -1699,7 +1700,7 @@ function AttendanceHistoryTab({ employeeId }: { employeeId: string }) {
     e.stopPropagation();
     try {
       setSaving(true);
-      const formattedDate = new Date(att.date).toISOString().split('T')[0];
+      const formattedDate = att.date ? (typeof att.date === 'string' ? att.date.split('T')[0] : att.date.toISOString().split('T')[0]) : '';
       await api.put('/attendance/manual-update', {
         employeeId,
         records: [{
@@ -1711,9 +1712,7 @@ function AttendanceHistoryTab({ employeeId }: { employeeId: string }) {
       });
       setEditingId(null);
       // Let the useEffect reload by re-triggering (or we can manually refetch here)
-      const [year, m] = month.split('-').map(Number);
-      const startDate = new Date(year, m - 1, 1).toISOString().split('T')[0];
-      const endDate = new Date(year, m, 0).toISOString().split('T')[0];
+      const { startDate, endDate } = getMonthDateRange(month);
       const res = await api.get('/attendance', { params: { employeeId, startDate, endDate, pageSize: 100 } });
       setRecords(res.data.data || []);
     } catch (err) {
@@ -1725,11 +1724,9 @@ function AttendanceHistoryTab({ employeeId }: { employeeId: string }) {
   };
   const [month, setMonth] = useState(() => {
     const dateFilter = searchParams.get('dateFilter');
-    if (dateFilter) {
-      const d = new Date(dateFilter);
-      if (!isNaN(d.getTime())) {
-        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-      }
+    if (dateFilter && dateFilter.includes('-')) {
+      const parts = dateFilter.split('T')[0].split('-');
+      if (parts.length >= 2) return `${parts[0]}-${parts[1]}`;
     }
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -1737,9 +1734,7 @@ function AttendanceHistoryTab({ employeeId }: { employeeId: string }) {
 
   useEffect(() => {
     setLoading(true);
-    const [year, m] = month.split('-').map(Number);
-    const startDate = new Date(year, m - 1, 1).toISOString().split('T')[0];
-    const endDate = new Date(year, m, 0).toISOString().split('T')[0];
+    const { startDate, endDate } = getMonthDateRange(month);
     api.get('/attendance', {
       params: { employeeId, startDate, endDate, pageSize: 100 }
     })
@@ -1772,10 +1767,10 @@ function AttendanceHistoryTab({ employeeId }: { employeeId: string }) {
     const csvContent = [
       headers.join(','),
       ...records.map(r => {
-        const date = new Date(r.date).toLocaleDateString('en', { day: '2-digit', month: 'short', year: 'numeric' });
-        const day = new Date(r.date).toLocaleDateString('en', { weekday: 'short' });
-        const checkIn = r.checkInTime ? new Date(r.checkInTime).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '-';
-        const checkOut = r.checkOutTime ? new Date(r.checkOutTime).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '-';
+        const date = formatDisplayDate(r.date);
+        const day = new Date(r.date).toLocaleDateString('en-IN', { weekday: 'short' });
+        const checkIn = r.checkInTime ? formatDisplayTime(r.checkInTime) : '-';
+        const checkOut = r.checkOutTime ? formatDisplayTime(r.checkOutTime) : '-';
         const remarks = r.remarks ? `"${r.remarks.replace(/"/g, '""')}"` : '-';
         const checkInLoc = (r.checkInLat && r.checkInLng) ? `https://maps.google.com/?q=${r.checkInLat},${r.checkInLng}` : '-';
         const checkOutLoc = (r.checkOutLat && r.checkOutLng) ? `https://maps.google.com/?q=${r.checkOutLat},${r.checkOutLng}` : '-';
@@ -1917,7 +1912,7 @@ function AttendanceHistoryTab({ employeeId }: { employeeId: string }) {
                         onClick={(e) => e.stopPropagation()}
                       />
                     ) : (
-                      att.checkInTime ? new Date(att.checkInTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : '—'
+                      formatDisplayTime(att.checkInTime)
                     )}
                   </td>
                   <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">
@@ -1930,7 +1925,7 @@ function AttendanceHistoryTab({ employeeId }: { employeeId: string }) {
                         onClick={(e) => e.stopPropagation()}
                       />
                     ) : (
-                      att.checkOutTime ? new Date(att.checkOutTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : '—'
+                      formatDisplayTime(att.checkOutTime)
                     )}
                   </td>
                   <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">

@@ -4,6 +4,7 @@ import api from '../../services/api';
 import { ArrowLeft, Clock, MapPin, Timer, User, Camera } from 'lucide-react';
 import { getImageUrl } from '../../utils/image';
 import { getAddressFromCoordinates } from '../../utils/geocode';
+import { formatDisplayDate, formatDisplayTime } from '../../utils/date';
 
 export default function AttendanceDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -45,7 +46,10 @@ export default function AttendanceDetailPage() {
           <div>
             <h1 className="text-xl font-bold text-text-primary">Attendance Record</h1>
             <p className="text-sm text-text-muted mt-1">
-              {new Date(record.date).toLocaleDateString('en', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+              {(() => {
+                const parts = typeof record.date === 'string' && record.date.includes('-') ? record.date.split('T')[0].split('-').map(Number) : null;
+                return parts ? new Date(parts[0], parts[1] - 1, parts[2]).toLocaleDateString('en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }) : formatDisplayDate(record.date);
+              })()}
             </p>
           </div>
           <span className={`px-4 py-1.5 rounded-full text-sm font-semibold ${statusColors[record.status] || ''}`}>
@@ -64,8 +68,8 @@ export default function AttendanceDetailPage() {
         )}
 
         <div className="grid grid-cols-2 gap-4">
-          <InfoBox icon={Clock} label="Check In" value={record.checkInTime ? new Date(record.checkInTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : 'Not recorded'} />
-          <InfoBox icon={Clock} label="Check Out" value={record.checkOutTime ? new Date(record.checkOutTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : 'Not recorded'} />
+          <InfoBox icon={Clock} label="Check In" value={record.checkInTime ? formatDisplayTime(record.checkInTime) : 'Not recorded'} />
+          <InfoBox icon={Clock} label="Check Out" value={record.checkOutTime ? formatDisplayTime(record.checkOutTime) : 'Not recorded'} />
           <InfoBox icon={Timer} label="Working Hours" value={record.workingHours ? `${record.workingHours} hours` : '—'} />
           <InfoBox icon={Timer} label="Late Minutes" value={record.lateMinutes ? `${record.lateMinutes} min` : 'On time'} />
         </div>
@@ -134,8 +138,8 @@ export default function AttendanceDetailPage() {
                   <div className="flex items-center gap-3 mb-4">
                      <span className="bg-primary-100 text-primary-700 text-xs font-bold px-2 py-1 rounded">Session {i + 1}</span>
                      <span className="text-sm font-medium text-text-primary">
-                       {session.checkInTime ? new Date(session.checkInTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : ''} 
-                       {session.checkOutTime ? ` - ${new Date(session.checkOutTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' })}` : ' - Ongoing'}
+                       {session.checkInTime ? formatDisplayTime(session.checkInTime) : ''} 
+                       {session.checkOutTime ? ` - ${formatDisplayTime(session.checkOutTime)}` : ' - Ongoing'}
                      </span>
                   </div>
                   
