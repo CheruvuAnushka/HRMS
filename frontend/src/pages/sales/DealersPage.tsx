@@ -21,10 +21,14 @@ import {
   Loader2,
   CheckCircle2,
   Edit2,
-  Info
+  Info,
+  CreditCard,
+  Camera,
+  Trash2
 } from 'lucide-react';
 import api from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
+import { getImageUrl } from '../../utils/image';
 
 interface Dealer {
   id: string;
@@ -47,6 +51,8 @@ interface Dealer {
   locationAccuracy?: number;
   locationTag?: 'ORIGINAL' | 'OTHER' | string;
   locationAddress?: string;
+  visitingCardUrl?: string;
+  shopPhotoUrl?: string;
   createdById?: string;
   assignedTo?: { id: string; firstName: string; lastName: string; email: string };
   createdBy?: { id: string; firstName: string; lastName: string };
@@ -106,6 +112,7 @@ export default function DealersPage() {
   const [showAssignModal, setShowAssignModal] = useState(false);
   const [assigningDealerSingle, setAssigningDealerSingle] = useState<Dealer | null>(null);
   const [editingDealer, setEditingDealer] = useState<Dealer | null>(null);
+  const [previewImage, setPreviewImage] = useState<{ url: string; title: string } | null>(null);
 
   // Load Geographic Hierarchy for cascading dropdowns
   const fetchGeoHierarchy = async () => {
@@ -507,6 +514,44 @@ export default function DealersPage() {
                             <span>GST: {d.gstin}</span>
                           </span>
                         )}
+
+                        {/* Visiting Card Badge */}
+                        {d.visitingCardUrl && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPreviewImage({
+                                url: getImageUrl(d.visitingCardUrl),
+                                title: `${d.name} — Visiting Card`
+                              });
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors cursor-pointer shadow-2xs"
+                            title="View Visiting Card"
+                          >
+                            <CreditCard size={10} className="text-blue-600 dark:text-blue-400" />
+                            <span>Visiting Card</span>
+                          </button>
+                        )}
+
+                        {/* Shop Photo Badge */}
+                        {d.shopPhotoUrl && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPreviewImage({
+                                url: getImageUrl(d.shopPhotoUrl),
+                                title: `${d.name} — Shop Photo`
+                              });
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-purple-50 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300 border border-purple-200 dark:border-purple-800 hover:bg-purple-100 dark:hover:bg-purple-900/50 transition-colors cursor-pointer shadow-2xs"
+                            title="View Shop Photo"
+                          >
+                            <Camera size={10} className="text-purple-600 dark:text-purple-400" />
+                            <span>Shop Photo</span>
+                          </button>
+                        )}
                       </div>
 
                       <div className="text-xs text-text-secondary flex items-center gap-3 flex-wrap">
@@ -659,6 +704,37 @@ export default function DealersPage() {
             fetchGeoHierarchy();
           }}
         />
+      )}
+
+      {/* Lightbox / Image Preview Modal */}
+      {previewImage && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150"
+          onClick={() => setPreviewImage(null)}
+        >
+          <div
+            className="relative max-w-3xl max-h-[90vh] bg-surface rounded-2xl overflow-hidden shadow-2xl border border-border flex flex-col items-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-full flex items-center justify-between px-4 py-3 border-b border-border bg-surface-hover">
+              <span className="text-xs font-bold text-text-primary">{previewImage.title}</span>
+              <button
+                type="button"
+                onClick={() => setPreviewImage(null)}
+                className="p-1 rounded-md text-text-muted hover:text-text-primary hover:bg-surface transition-colors cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="p-3 overflow-auto max-h-[78vh] flex items-center justify-center bg-black/5 dark:bg-black/40">
+              <img
+                src={previewImage.url}
+                alt={previewImage.title}
+                className="max-h-[72vh] max-w-full rounded-lg object-contain shadow-md"
+              />
+            </div>
+          </div>
+        </div>
       )}
 
     </div>
@@ -857,6 +933,12 @@ function AddDealerModal({
   const [locationAccuracy, setLocationAccuracy] = useState<number | null>(null);
   const [locationTag, setLocationTag] = useState<'ORIGINAL' | 'OTHER'>('ORIGINAL');
 
+  // Visiting Card & Shop Photo Attachments
+  const [visitingCardFile, setVisitingCardFile] = useState<File | null>(null);
+  const [visitingCardPreview, setVisitingCardPreview] = useState<string | null>(null);
+  const [shopPhotoFile, setShopPhotoFile] = useState<File | null>(null);
+  const [shopPhotoPreview, setShopPhotoPreview] = useState<string | null>(null);
+
   // GST Verification States
   const [verifyingGst, setVerifyingGst] = useState(false);
   const [gstFeedback, setGstFeedback] = useState<{
@@ -873,6 +955,28 @@ function AddDealerModal({
   const [error, setError] = useState('');
 
   if (!isOpen) return null;
+
+  const handleVisitingCardChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      setError('Visiting Card image must be under 10MB.');
+      return;
+    }
+    setVisitingCardFile(file);
+    setVisitingCardPreview(URL.createObjectURL(file));
+  };
+
+  const handleShopPhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      setError('Shop Photo must be under 10MB.');
+      return;
+    }
+    setShopPhotoFile(file);
+    setShopPhotoPreview(URL.createObjectURL(file));
+  };
 
   // Trigger GPS Geolocation
   const handleDetectLocation = () => {
@@ -1008,6 +1112,27 @@ function AddDealerModal({
     }
 
     try {
+      let visitingCardUrl: string | undefined;
+      let shopPhotoUrl: string | undefined;
+
+      if (visitingCardFile) {
+        const fd = new FormData();
+        fd.append('file', visitingCardFile);
+        const res = await api.post('/sales/dealers/upload', fd, {
+          headers: { 'Content-Type': 'multipart/form-data' }
+        });
+        visitingCardUrl = res.data?.url || res.data?.data?.url;
+      }
+
+      if (shopPhotoFile) {
+        const fd = new FormData();
+        fd.append('file', shopPhotoFile);
+        const res = await api.post('/sales/dealers/upload', fd, {
+          headers: { 'Content-Type': 'multipart/form-data' }
+        });
+        shopPhotoUrl = res.data?.url || res.data?.data?.url;
+      }
+
       await api.post('/sales/dealers', {
         name,
         contactPerson,
@@ -1024,7 +1149,9 @@ function AddDealerModal({
         latitude: latNum,
         longitude: lngNum,
         locationAccuracy: locationAccuracy || undefined,
-        locationTag
+        locationTag,
+        visitingCardUrl,
+        shopPhotoUrl
       });
       onSuccess();
       onClose();
@@ -1371,6 +1498,128 @@ function AddDealerModal({
               </div>
             </div>
 
+            {/* 3. Visiting Card & Shop Photo Uploads */}
+            <div className="pt-2 border-t border-border">
+              <label className="block text-xs font-bold text-text-primary mb-1">
+                Visiting Card & Shop Photo <span className="font-normal text-text-muted">(Optional)</span>
+              </label>
+              <p className="text-[11px] text-text-muted mb-3">
+                Upload photos of the dealer's business visiting card or storefront for identity, visiting proof, and location verification.
+              </p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* Visiting Card Upload */}
+                <div className="p-3 rounded-xl border border-dashed border-border bg-slate-50/50 dark:bg-slate-800/20 flex flex-col justify-between">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-semibold text-text-primary flex items-center gap-1.5">
+                      <CreditCard size={14} className="text-blue-500" />
+                      <span>Visiting Card</span>
+                    </span>
+                    {visitingCardPreview && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVisitingCardFile(null);
+                          setVisitingCardPreview(null);
+                        }}
+                        className="text-text-muted hover:text-red-500 p-1 rounded transition-colors cursor-pointer"
+                        title="Remove photo"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    )}
+                  </div>
+
+                  {visitingCardPreview ? (
+                    <div className="relative rounded-lg overflow-hidden border border-border group bg-black/5 flex items-center justify-center">
+                      <img
+                        src={visitingCardPreview}
+                        alt="Visiting Card Preview"
+                        className="w-full h-28 object-contain rounded-lg"
+                      />
+                      <label className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center cursor-pointer text-white text-xs font-medium gap-1.5">
+                        <Upload size={14} />
+                        <span>Change Photo</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={handleVisitingCardChange}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+                  ) : (
+                    <label className="flex flex-col items-center justify-center p-4 border border-dashed border-slate-300 dark:border-slate-700 hover:border-blue-400 dark:hover:border-blue-500 rounded-lg cursor-pointer transition-colors bg-surface hover:bg-blue-50/30 dark:hover:bg-blue-950/10">
+                      <CreditCard size={20} className="text-slate-400 mb-1" />
+                      <span className="text-xs font-medium text-text-secondary">Upload Visiting Card</span>
+                      <span className="text-[10px] text-text-muted mt-0.5">JPG, PNG up to 10MB</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleVisitingCardChange}
+                        className="hidden"
+                      />
+                    </label>
+                  )}
+                </div>
+
+                {/* Shop Photo Upload */}
+                <div className="p-3 rounded-xl border border-dashed border-border bg-slate-50/50 dark:bg-slate-800/20 flex flex-col justify-between">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-semibold text-text-primary flex items-center gap-1.5">
+                      <Camera size={14} className="text-purple-500" />
+                      <span>Shop / Store Photo</span>
+                    </span>
+                    {shopPhotoPreview && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShopPhotoFile(null);
+                          setShopPhotoPreview(null);
+                        }}
+                        className="text-text-muted hover:text-red-500 p-1 rounded transition-colors cursor-pointer"
+                        title="Remove photo"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    )}
+                  </div>
+
+                  {shopPhotoPreview ? (
+                    <div className="relative rounded-lg overflow-hidden border border-border group bg-black/5 flex items-center justify-center">
+                      <img
+                        src={shopPhotoPreview}
+                        alt="Shop Photo Preview"
+                        className="w-full h-28 object-contain rounded-lg"
+                      />
+                      <label className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center cursor-pointer text-white text-xs font-medium gap-1.5">
+                        <Upload size={14} />
+                        <span>Change Photo</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={handleShopPhotoChange}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+                  ) : (
+                    <label className="flex flex-col items-center justify-center p-4 border border-dashed border-slate-300 dark:border-slate-700 hover:border-purple-400 dark:hover:border-purple-500 rounded-lg cursor-pointer transition-colors bg-surface hover:bg-purple-50/30 dark:hover:bg-purple-950/10">
+                      <Camera size={20} className="text-slate-400 mb-1" />
+                      <span className="text-xs font-medium text-text-secondary">Upload Shop Photo</span>
+                      <span className="text-[10px] text-text-muted mt-0.5">JPG, PNG up to 10MB</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleShopPhotoChange}
+                        className="hidden"
+                      />
+                    </label>
+                  )}
+                </div>
+              </div>
+            </div>
+
           </div>
 
           {/* Actions */}
@@ -1575,6 +1824,19 @@ function EditDealerModal({
   const [address, setAddress] = useState(dealer.address || '');
   const [notes, setNotes] = useState(dealer.notes || '');
 
+  // Visiting Card & Shop Photo Attachments
+  const [visitingCardUrl, setVisitingCardUrl] = useState<string | null>(dealer.visitingCardUrl || null);
+  const [visitingCardFile, setVisitingCardFile] = useState<File | null>(null);
+  const [visitingCardPreview, setVisitingCardPreview] = useState<string | null>(
+    dealer.visitingCardUrl ? getImageUrl(dealer.visitingCardUrl) : null
+  );
+
+  const [shopPhotoUrl, setShopPhotoUrl] = useState<string | null>(dealer.shopPhotoUrl || null);
+  const [shopPhotoFile, setShopPhotoFile] = useState<File | null>(null);
+  const [shopPhotoPreview, setShopPhotoPreview] = useState<string | null>(
+    dealer.shopPhotoUrl ? getImageUrl(dealer.shopPhotoUrl) : null
+  );
+
   // GST Verification States
   const [verifyingGst, setVerifyingGst] = useState(false);
   const [gstFeedback, setGstFeedback] = useState<{
@@ -1587,6 +1849,28 @@ function EditDealerModal({
   const [error, setError] = useState('');
 
   if (!isOpen) return null;
+
+  const handleVisitingCardChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      setError('Visiting Card image must be under 10MB.');
+      return;
+    }
+    setVisitingCardFile(file);
+    setVisitingCardPreview(URL.createObjectURL(file));
+  };
+
+  const handleShopPhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      setError('Shop Photo must be under 10MB.');
+      return;
+    }
+    setShopPhotoFile(file);
+    setShopPhotoPreview(URL.createObjectURL(file));
+  };
 
   const handleVerifyGstin = async () => {
     const cleanGstin = gstin.trim().toUpperCase();
@@ -1673,6 +1957,27 @@ function EditDealerModal({
     setError('');
 
     try {
+      let finalVisitingCardUrl: string | null = visitingCardPreview ? visitingCardUrl : null;
+      let finalShopPhotoUrl: string | null = shopPhotoPreview ? shopPhotoUrl : null;
+
+      if (visitingCardFile) {
+        const fd = new FormData();
+        fd.append('file', visitingCardFile);
+        const res = await api.post('/sales/dealers/upload', fd, {
+          headers: { 'Content-Type': 'multipart/form-data' }
+        });
+        finalVisitingCardUrl = res.data?.url || res.data?.data?.url;
+      }
+
+      if (shopPhotoFile) {
+        const fd = new FormData();
+        fd.append('file', shopPhotoFile);
+        const res = await api.post('/sales/dealers/upload', fd, {
+          headers: { 'Content-Type': 'multipart/form-data' }
+        });
+        finalShopPhotoUrl = res.data?.url || res.data?.data?.url;
+      }
+
       const res = await api.put(`/sales/dealers/${dealer.id}`, {
         name,
         contactPerson,
@@ -1686,7 +1991,9 @@ function EditDealerModal({
         area,
         pincode,
         address,
-        notes
+        notes,
+        visitingCardUrl: finalVisitingCardUrl,
+        shopPhotoUrl: finalShopPhotoUrl
       });
 
       const updated = res.data?.data || res.data;
@@ -1900,6 +2207,130 @@ function EditDealerModal({
               placeholder="Shop No, Building Name, Street..."
               className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none resize-none"
             />
+          </div>
+
+          {/* Visiting Card & Shop Photo Uploads */}
+          <div className="pt-2 border-t border-border">
+            <label className="block text-xs font-bold text-text-primary mb-1">
+              Visiting Card & Shop Photo <span className="font-normal text-text-muted">(Optional)</span>
+            </label>
+            <p className="text-[11px] text-text-muted mb-3">
+              Update photos of the dealer's business visiting card or storefront for records.
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* Visiting Card Upload */}
+              <div className="p-3 rounded-xl border border-dashed border-border bg-slate-50/50 dark:bg-slate-800/20 flex flex-col justify-between">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-semibold text-text-primary flex items-center gap-1.5">
+                    <CreditCard size={14} className="text-blue-500" />
+                    <span>Visiting Card</span>
+                  </span>
+                  {visitingCardPreview && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVisitingCardFile(null);
+                        setVisitingCardPreview(null);
+                        setVisitingCardUrl(null);
+                      }}
+                      className="text-text-muted hover:text-red-500 p-1 rounded transition-colors cursor-pointer"
+                      title="Remove photo"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  )}
+                </div>
+
+                {visitingCardPreview ? (
+                  <div className="relative rounded-lg overflow-hidden border border-border group bg-black/5 flex items-center justify-center">
+                    <img
+                      src={visitingCardPreview}
+                      alt="Visiting Card Preview"
+                      className="w-full h-28 object-contain rounded-lg"
+                    />
+                    <label className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center cursor-pointer text-white text-xs font-medium gap-1.5">
+                      <Upload size={14} />
+                      <span>Change Photo</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleVisitingCardChange}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                ) : (
+                  <label className="flex flex-col items-center justify-center p-4 border border-dashed border-slate-300 dark:border-slate-700 hover:border-blue-400 dark:hover:border-blue-500 rounded-lg cursor-pointer transition-colors bg-surface hover:bg-blue-50/30 dark:hover:bg-blue-950/10">
+                    <CreditCard size={20} className="text-slate-400 mb-1" />
+                    <span className="text-xs font-medium text-text-secondary">Upload Visiting Card</span>
+                    <span className="text-[10px] text-text-muted mt-0.5">JPG, PNG up to 10MB</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleVisitingCardChange}
+                      className="hidden"
+                    />
+                  </label>
+                )}
+              </div>
+
+              {/* Shop Photo Upload */}
+              <div className="p-3 rounded-xl border border-dashed border-border bg-slate-50/50 dark:bg-slate-800/20 flex flex-col justify-between">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-semibold text-text-primary flex items-center gap-1.5">
+                    <Camera size={14} className="text-purple-500" />
+                    <span>Shop / Store Photo</span>
+                  </span>
+                  {shopPhotoPreview && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShopPhotoFile(null);
+                        setShopPhotoPreview(null);
+                        setShopPhotoUrl(null);
+                      }}
+                      className="text-text-muted hover:text-red-500 p-1 rounded transition-colors cursor-pointer"
+                      title="Remove photo"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  )}
+                </div>
+
+                {shopPhotoPreview ? (
+                  <div className="relative rounded-lg overflow-hidden border border-border group bg-black/5 flex items-center justify-center">
+                    <img
+                      src={shopPhotoPreview}
+                      alt="Shop Photo Preview"
+                      className="w-full h-28 object-contain rounded-lg"
+                    />
+                    <label className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center cursor-pointer text-white text-xs font-medium gap-1.5">
+                      <Upload size={14} />
+                      <span>Change Photo</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleShopPhotoChange}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                ) : (
+                  <label className="flex flex-col items-center justify-center p-4 border border-dashed border-slate-300 dark:border-slate-700 hover:border-purple-400 dark:hover:border-purple-500 rounded-lg cursor-pointer transition-colors bg-surface hover:bg-purple-50/30 dark:hover:bg-purple-950/10">
+                    <Camera size={20} className="text-slate-400 mb-1" />
+                    <span className="text-xs font-medium text-text-secondary">Upload Shop Photo</span>
+                    <span className="text-[10px] text-text-muted mt-0.5">JPG, PNG up to 10MB</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleShopPhotoChange}
+                      className="hidden"
+                    />
+                  </label>
+                )}
+              </div>
+            </div>
           </div>
 
           <div>

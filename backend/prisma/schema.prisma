@@ -1848,7 +1848,10 @@ model Dealer {
   locationTag      String?  @default("ORIGINAL") // "ORIGINAL" (Captured on site) | "OTHER" (Somewhere else / office / remote)
   locationAddress  String?  // Formatted address or landmark noted at capture
 
-  
+  // Visiting Card & Shop Photo
+  visitingCardUrl  String?
+  shopPhotoUrl     String?
+
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 

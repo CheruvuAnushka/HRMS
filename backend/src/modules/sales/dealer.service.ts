@@ -38,6 +38,10 @@ export interface CreateDealerInput {
   locationAccuracy?: number;
   locationTag?: string; // 'ORIGINAL' (Captured on site) | 'OTHER' (Somewhere else / office / remote)
   locationAddress?: string;
+
+  // Visiting Card & Shop Photo
+  visitingCardUrl?: string;
+  shopPhotoUrl?: string;
 }
 
 class DealerService {
@@ -365,7 +369,9 @@ class DealerService {
         longitude: lng,
         locationAccuracy: data.locationAccuracy ? Number(data.locationAccuracy) : null,
         locationTag,
-        locationAddress: data.locationAddress?.trim() || null
+        locationAddress: data.locationAddress?.trim() || null,
+        visitingCardUrl: data.visitingCardUrl?.trim() || null,
+        shopPhotoUrl: data.shopPhotoUrl?.trim() || null
       },
       include: {
         assignedTo: { select: { id: true, firstName: true, lastName: true } }
@@ -597,6 +603,12 @@ class DealerService {
     }
     if (updateData.locationTag) {
       updateData.locationTag = updateData.locationTag.trim().toUpperCase() === 'OTHER' ? 'OTHER' : 'ORIGINAL';
+    }
+    if (updateData.visitingCardUrl !== undefined) {
+      updateData.visitingCardUrl = updateData.visitingCardUrl ? updateData.visitingCardUrl.trim() : null;
+    }
+    if (updateData.shopPhotoUrl !== undefined) {
+      updateData.shopPhotoUrl = updateData.shopPhotoUrl ? updateData.shopPhotoUrl.trim() : null;
     }
 
     return prisma.dealer.update({

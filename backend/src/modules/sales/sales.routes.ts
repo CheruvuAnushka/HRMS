@@ -1,4 +1,8 @@
 import { Router } from 'express';
+import multer from 'multer';
+import path from 'path';
+import fs from 'fs';
+import { v4 as uuidv4 } from 'uuid';
 import { authenticate } from '../../middleware/auth';
 import { loadPermissions } from '../../middleware/rbac';
 import prisma from '../../config/database';
@@ -683,6 +687,34 @@ router.delete('/quotations/payments/:paymentId', requireSuperAdmin, async (req: 
 // -----------------------------------------------------
 // Dealers Management & Geographic Registry
 // -----------------------------------------------------
+
+// Upload dealer visiting card or shop photo
+const dealerUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 } // 10MB limit
+});
+
+router.post('/dealers/upload', dealerUpload.single('file'), async (req: any, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: 'No file uploaded' });
+    }
+    const tenantId = req.user.tenantId;
+    const dir = path.resolve(__dirname, `../../../uploads/${tenantId}/dealers`);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+
+    const ext = path.extname(req.file.originalname) || '.jpg';
+    const filename = `${uuidv4()}${ext}`;
+    fs.writeFileSync(path.join(dir, filename), req.file.buffer);
+
+    const url = `/uploads/${tenantId}/dealers/${filename}`;
+    res.json({ success: true, url, data: { url } });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: 'Failed to upload dealer image', error: error.message });
+  }
+});
 
 router.get('/dealers', async (req: any, res) => {
   try {
