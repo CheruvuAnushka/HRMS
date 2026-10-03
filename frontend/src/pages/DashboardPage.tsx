@@ -18,19 +18,19 @@ const formatINR = (value?: number) => {
 
 interface DashboardStats {
   employees: { total: number };
-  attendance: { 
+  attendance: {
     total: number; present: number; absent: number; late: number; avgDailyAttendance: number;
     today: { total: number; present: number; absent: number; late: number; onLeave?: number; isHoliday?: boolean; holidayName?: string };
   };
   leaves: { total: number; pending: number; approved: number; rejected: number };
   expenses: { total: number; pending: number; approved: number; totalPayout: number };
   travelRequests: { total: number; pending: number; approved: number; rejected: number };
-  travelLogs: { 
-    total: number; 
-    pending: number; pendingKm?: number; pendingCost?: number; 
-    approved: number; approvedKm?: number; approvedCost?: number; 
-    rejected: number; rejectedKm?: number; rejectedCost?: number; 
-    totalKm: number; totalCost: number; 
+  travelLogs: {
+    total: number;
+    pending: number; pendingKm?: number; pendingCost?: number;
+    approved: number; approvedKm?: number; approvedCost?: number;
+    rejected: number; rejectedKm?: number; rejectedCost?: number;
+    totalKm: number; totalCost: number;
   };
   payroll: { runs: number; totalGross: number; totalNet: number; totalDeductions: number };
   upcomingHolidays: { name: string; date: string }[];
@@ -58,14 +58,14 @@ export default function DashboardPage() {
 
   // Sync local filter changes back to global store
   useEffect(() => { setGlobalFilters({ companyId, officeId, customMonth }); }, [companyId, officeId, customMonth]);
-  
+
   const isAdminLevel = user?.roles?.some((r: any) => r.isSuperHR || r.name === 'HR Manager' || r.name === 'Admin' || r.name === 'CEO' || r.scope === 'TENANT' || r.scope === 'COMPANY');
 
   const handleExport = async () => {
     try {
       setLoading(true);
       const { startDate: monthStartDate, endDate: monthEndDate } = getMonthDateRange(customMonth);
-      
+
       const filterParams = {
         ...(companyId ? { companyId } : {}),
         ...(officeId ? { officeId } : {})
@@ -232,7 +232,7 @@ export default function DashboardPage() {
         if (comps.length === 1 && !globalCompanyId) {
           setCompanyId(comps[0].id);
         }
-      }).catch(() => {});
+      }).catch(() => { });
 
       api.get('/org/offices').then(res => {
         const offs = res.data.data || [];
@@ -240,7 +240,7 @@ export default function DashboardPage() {
         if (offs.length === 1 && !globalOfficeId) {
           setOfficeId(offs[0].id);
         }
-      }).catch(() => {});
+      }).catch(() => { });
     }
   }, [isAdminLevel]);
 
@@ -294,12 +294,12 @@ export default function DashboardPage() {
           : 'Office Dashboard';
       }
     } else {
-      dashboardTitle = user.tenantName ? `${user.tenantName} Global Dashboard` : 'Global Dashboard';
+      dashboardTitle = user.tenantName ? `${user.tenantName}` : 'Global Dashboard';
     }
   }
 
   // Check user permissions
-  
+
   const qString = `?companyId=${companyId}&officeId=${officeId}&timeFilter=${timeFilter}&customMonth=${customMonth}`;
   return (
     <div className="space-y-6">
@@ -374,10 +374,10 @@ export default function DashboardPage() {
                 <option value="3months" className="text-gray-900">Last 3 Months</option>
                 <option value="custom_month" className="text-gray-900">Select Month</option>
               </select>
-              
+
               {timeFilter === 'custom_month' && (
-                <input 
-                  type="month" 
+                <input
+                  type="month"
                   value={customMonth}
                   onChange={(e) => setCustomMonth(e.target.value)}
                   className="bg-white/10 backdrop-blur-sm text-white border border-white/20 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-white/30 hover:bg-white/20 transition-all duration-200"
@@ -498,9 +498,9 @@ export default function DashboardPage() {
 
       {loading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 animate-pulse">
-           {[1, 2, 3, 4].map((i) => (
-             <div key={i} className="h-40 bg-surface-card rounded-xl"></div>
-           ))}
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="h-40 bg-surface-card rounded-xl"></div>
+          ))}
         </div>
       ) : (
         <>
@@ -534,8 +534,8 @@ export default function DashboardPage() {
                   const isSingleEmployee = stats.employees.total === 1;
                   const isTodayView = attendanceViewMode === 'today';
                   const isCurrentDay = attendanceDate === getLocalDateStr();
-                  
-                  const formattedMonthBadge = customMonth 
+
+                  const formattedMonthBadge = customMonth
                     ? new Date(`${customMonth}-01T00:00:00`).toLocaleDateString('en', { month: 'short', year: 'numeric' })
                     : 'This Month';
 
@@ -545,22 +545,20 @@ export default function DashboardPage() {
                         <button
                           type="button"
                           onClick={() => setAttendanceViewMode('today')}
-                          className={`px-2 py-0.5 rounded-md font-medium transition-all ${
-                            isTodayView
+                          className={`px-2 py-0.5 rounded-md font-medium transition-all ${isTodayView
                               ? 'bg-primary-500 text-white font-semibold shadow-xs'
                               : 'text-text-muted hover:text-text-primary'
-                          }`}
+                            }`}
                         >
                           Today
                         </button>
                         <button
                           type="button"
                           onClick={() => setAttendanceViewMode('monthly')}
-                          className={`px-2 py-0.5 rounded-md font-medium transition-all ${
-                            !isTodayView
+                          className={`px-2 py-0.5 rounded-md font-medium transition-all ${!isTodayView
                               ? 'bg-primary-500 text-white font-semibold shadow-xs'
                               : 'text-text-muted hover:text-text-primary'
-                          }`}
+                            }`}
                         >
                           Month
                         </button>
@@ -657,78 +655,78 @@ export default function DashboardPage() {
                     );
                   }
                 })()}
-              
-              <StatusCard
-                title="Leave Requests"
-                count={stats.leaves.total}
-                total={stats.leaves.total}
-                color="yellow"
-                icon={CalendarDays}
-                onClick={() => navigate('/leave' + qString + `&tab=${stats.employees.total === 1 ? 'my-applications' : 'all-applications'}`)}
-                subLinks={[
-                  { label: "Pending", count: stats.leaves.pending, color: "yellow", onClick: () => navigate('/leave' + qString + `&tab=${stats.employees.total === 1 ? 'my-applications' : 'all-applications'}&status=PENDING`) },
-                  { label: "Approved", count: stats.leaves.approved, color: "green", onClick: () => navigate('/leave' + qString + `&tab=${stats.employees.total === 1 ? 'my-applications' : 'all-applications'}&status=APPROVED`) },
-                  { label: "Rejected", count: stats.leaves.rejected, color: "red", onClick: () => navigate('/leave' + qString + `&tab=${stats.employees.total === 1 ? 'my-applications' : 'all-applications'}&status=REJECTED`) }
-                ]}
-              />
 
-              <StatusCard
-                title="Expenses & Claims"
-                count={stats.expenses.total}
-                total={stats.expenses.total}
-                color="purple"
-                icon={CreditCard}
-                onClick={() => navigate('/expenses' + qString + `&tab=${stats.employees.total === 1 ? 'my-claims' : 'team-claims'}`)}
-                subLinks={[
-                  { label: "Pending", count: stats.expenses.pending, color: "yellow", onClick: () => navigate('/expenses' + qString + `&tab=${stats.employees.total === 1 ? 'my-claims' : 'team-claims'}&status=PENDING`) },
-                  { label: "Approved", count: stats.expenses.approved, color: "green", onClick: () => navigate('/expenses' + qString + `&tab=${stats.employees.total === 1 ? 'my-claims' : 'team-claims'}&status=${stats.employees.total === 1 ? 'APPROVED' : 'HR_APPROVED'}`) }
-                ]}
-              />
+                <StatusCard
+                  title="Leave Requests"
+                  count={stats.leaves.total}
+                  total={stats.leaves.total}
+                  color="yellow"
+                  icon={CalendarDays}
+                  onClick={() => navigate('/leave' + qString + `&tab=${stats.employees.total === 1 ? 'my-applications' : 'all-applications'}`)}
+                  subLinks={[
+                    { label: "Pending", count: stats.leaves.pending, color: "yellow", onClick: () => navigate('/leave' + qString + `&tab=${stats.employees.total === 1 ? 'my-applications' : 'all-applications'}&status=PENDING`) },
+                    { label: "Approved", count: stats.leaves.approved, color: "green", onClick: () => navigate('/leave' + qString + `&tab=${stats.employees.total === 1 ? 'my-applications' : 'all-applications'}&status=APPROVED`) },
+                    { label: "Rejected", count: stats.leaves.rejected, color: "red", onClick: () => navigate('/leave' + qString + `&tab=${stats.employees.total === 1 ? 'my-applications' : 'all-applications'}&status=REJECTED`) }
+                  ]}
+                />
 
-              <StatusCard
-                title="Travel Requests"
-                count={stats.travelRequests.total}
-                total={stats.travelRequests.total}
-                color="yellow"
-                icon={Briefcase}
-                onClick={() => navigate('/travel-expense' + qString + `&tab=${stats.employees?.total === 1 ? 'my-applications' : 'team-applications'}`)}
-                subLinks={[
-                  { label: "Pending", count: stats.travelRequests.pending, color: "yellow", onClick: () => navigate('/travel-expense' + qString + `&tab=${stats.employees?.total === 1 ? 'my-applications' : 'team-applications'}&status=PENDING`) },
-                  { label: "Approved", count: stats.travelRequests.approved, color: "green", onClick: () => navigate('/travel-expense' + qString + `&tab=${stats.employees?.total === 1 ? 'my-applications' : 'team-applications'}&status=COMPLETED`) },
-                  { label: "Rejected", count: stats.travelRequests.rejected, color: "red", onClick: () => navigate('/travel-expense' + qString + `&tab=${stats.employees?.total === 1 ? 'my-applications' : 'team-applications'}&status=REJECTED`) }
-                ]}
-              />
+                <StatusCard
+                  title="Expenses & Claims"
+                  count={stats.expenses.total}
+                  total={stats.expenses.total}
+                  color="purple"
+                  icon={CreditCard}
+                  onClick={() => navigate('/expenses' + qString + `&tab=${stats.employees.total === 1 ? 'my-claims' : 'team-claims'}`)}
+                  subLinks={[
+                    { label: "Pending", count: stats.expenses.pending, color: "yellow", onClick: () => navigate('/expenses' + qString + `&tab=${stats.employees.total === 1 ? 'my-claims' : 'team-claims'}&status=PENDING`) },
+                    { label: "Approved", count: stats.expenses.approved, color: "green", onClick: () => navigate('/expenses' + qString + `&tab=${stats.employees.total === 1 ? 'my-claims' : 'team-claims'}&status=${stats.employees.total === 1 ? 'APPROVED' : 'HR_APPROVED'}`) }
+                  ]}
+                />
 
-              <StatusCard
-                title="Travel Logs"
-                count={stats.travelLogs.total}
-                total={stats.travelLogs.total}
-                color="blue"
-                icon={MapPin}
-                onClick={() => navigate('/travel-logs' + qString + `&tab=${stats.employees?.total === 1 ? 'my-logs' : 'team-logs'}`)}
-                subLinks={[
-                  { label: "Pending Km/Cost", count: `${stats.travelLogs.pendingKm || 0} / ${formatINR(stats.travelLogs.pendingCost || 0)}`, color: "yellow", onClick: () => navigate('/travel-logs' + qString + `&tab=${stats.employees?.total === 1 ? 'my-logs' : 'team-logs'}&status=SUBMITTED`) },
-                  { label: "Approved Km/Cost", count: `${stats.travelLogs.approvedKm || 0} / ${formatINR(stats.travelLogs.approvedCost || 0)}`, color: "green", onClick: () => navigate('/travel-logs' + qString + `&tab=${stats.employees?.total === 1 ? 'my-logs' : 'team-logs'}&status=COMPLETED`) },
-                  { label: "Rejected Km/Cost", count: `${stats.travelLogs.rejectedKm || 0} / ${formatINR(stats.travelLogs.rejectedCost || 0)}`, color: "red", onClick: () => navigate('/travel-logs' + qString + `&tab=${stats.employees?.total === 1 ? 'my-logs' : 'team-logs'}&status=REJECTED`) }
-                ]}
-              />
+                <StatusCard
+                  title="Travel Requests"
+                  count={stats.travelRequests.total}
+                  total={stats.travelRequests.total}
+                  color="yellow"
+                  icon={Briefcase}
+                  onClick={() => navigate('/travel-expense' + qString + `&tab=${stats.employees?.total === 1 ? 'my-applications' : 'team-applications'}`)}
+                  subLinks={[
+                    { label: "Pending", count: stats.travelRequests.pending, color: "yellow", onClick: () => navigate('/travel-expense' + qString + `&tab=${stats.employees?.total === 1 ? 'my-applications' : 'team-applications'}&status=PENDING`) },
+                    { label: "Approved", count: stats.travelRequests.approved, color: "green", onClick: () => navigate('/travel-expense' + qString + `&tab=${stats.employees?.total === 1 ? 'my-applications' : 'team-applications'}&status=COMPLETED`) },
+                    { label: "Rejected", count: stats.travelRequests.rejected, color: "red", onClick: () => navigate('/travel-expense' + qString + `&tab=${stats.employees?.total === 1 ? 'my-applications' : 'team-applications'}&status=REJECTED`) }
+                  ]}
+                />
 
-              {user?.roles?.some((r: any) => r.name === 'Super Admin' || r.name === 'SuperAdmin' || (r.scope === 'TENANT' && !r.isSuperHR)) && (
-              <StatusCard
-                title="Payroll Highlights"
-                count={`${stats.payroll.runs} Run${stats.payroll.runs !== 1 ? 's' : ''}`}
-                total={undefined}
-                color="indigo"
-                icon={Wallet}
-                subLinks={[
-                  { label: "Net Pay", count: formatINR(stats.payroll.totalNet), color: "green" },
-                  { label: "Deductions", count: formatINR(stats.payroll.totalDeductions), color: "red" },
-                  { label: "Gross Pay", count: formatINR(stats.payroll.totalGross), color: "blue" }
-                ]}
-              />
-              )}
+                <StatusCard
+                  title="Travel Logs"
+                  count={stats.travelLogs.total}
+                  total={stats.travelLogs.total}
+                  color="blue"
+                  icon={MapPin}
+                  onClick={() => navigate('/travel-logs' + qString + `&tab=${stats.employees?.total === 1 ? 'my-logs' : 'team-logs'}`)}
+                  subLinks={[
+                    { label: "Pending Km/Cost", count: `${stats.travelLogs.pendingKm || 0} / ${formatINR(stats.travelLogs.pendingCost || 0)}`, color: "yellow", onClick: () => navigate('/travel-logs' + qString + `&tab=${stats.employees?.total === 1 ? 'my-logs' : 'team-logs'}&status=SUBMITTED`) },
+                    { label: "Approved Km/Cost", count: `${stats.travelLogs.approvedKm || 0} / ${formatINR(stats.travelLogs.approvedCost || 0)}`, color: "green", onClick: () => navigate('/travel-logs' + qString + `&tab=${stats.employees?.total === 1 ? 'my-logs' : 'team-logs'}&status=COMPLETED`) },
+                    { label: "Rejected Km/Cost", count: `${stats.travelLogs.rejectedKm || 0} / ${formatINR(stats.travelLogs.rejectedCost || 0)}`, color: "red", onClick: () => navigate('/travel-logs' + qString + `&tab=${stats.employees?.total === 1 ? 'my-logs' : 'team-logs'}&status=REJECTED`) }
+                  ]}
+                />
+
+                {user?.roles?.some((r: any) => r.name === 'Super Admin' || r.name === 'SuperAdmin' || (r.scope === 'TENANT' && !r.isSuperHR)) && (
+                  <StatusCard
+                    title="Payroll Highlights"
+                    count={`${stats.payroll.runs} Run${stats.payroll.runs !== 1 ? 's' : ''}`}
+                    total={undefined}
+                    color="indigo"
+                    icon={Wallet}
+                    subLinks={[
+                      { label: "Net Pay", count: formatINR(stats.payroll.totalNet), color: "green" },
+                      { label: "Deductions", count: formatINR(stats.payroll.totalDeductions), color: "red" },
+                      { label: "Gross Pay", count: formatINR(stats.payroll.totalGross), color: "blue" }
+                    ]}
+                  />
+                )}
+              </div>
             </div>
-          </div>
           )}
 
           {/* Upcoming Holidays Section at the bottom */}
@@ -758,7 +756,7 @@ export default function DashboardPage() {
 
         </>
       )}
-      
+
       {leaveModal && (
         <DashboardLeaveModal
           title={leaveModal.title}
@@ -796,54 +794,54 @@ function DashboardAttendanceModal({ title, date, status, onClose, navigate }: { 
     setLoading(true);
     api.get('/attendance', { params: { date, status, pageSize: 2000 } })
       .then(res => {
-         let data = res.data.data || [];
-         if (title.startsWith('Late')) {
-           data = data.filter((r: any) => r.lateMinutes && r.lateMinutes > 0);
-         }
-         setRecords(data);
+        let data = res.data.data || [];
+        if (title.startsWith('Late')) {
+          data = data.filter((r: any) => r.lateMinutes && r.lateMinutes > 0);
+        }
+        setRecords(data);
       })
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => setLoading(false));
   }, [date, status, title]);
 
   return (
     <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
-       <div className="bg-surface-light border border-border rounded-2xl w-full max-w-lg p-6 shadow-2xl max-h-[80vh] flex flex-col" onClick={e => e.stopPropagation()}>
-          <div className="flex items-center justify-between mb-4">
-             <h2 className="text-lg font-bold text-text-primary">{title}</h2>
-             <button onClick={onClose} className="p-2 hover:bg-surface-hover rounded-full transition-colors">
-               <span className="text-gray-500 font-bold px-1">✕</span>
-             </button>
-          </div>
-          <div className="overflow-y-auto flex-1 border border-border rounded-xl">
-             <table className="w-full text-left">
-               <thead className="sticky top-0 bg-surface-card shadow-sm z-10">
-                 <tr className="border-b border-border">
-                   <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Employee</th>
-                   <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Code</th>
-                   <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Status</th>
-                 </tr>
-               </thead>
-               <tbody>
-                 {loading ? (
-                   <tr><td colSpan={3} className="px-4 py-8 text-center text-text-muted text-sm"><div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary-500 mx-auto" /></td></tr>
-                 ) : records.length === 0 ? (
-                   <tr><td colSpan={3} className="px-4 py-8 text-center text-text-muted text-sm">No employees found</td></tr>
-                 ) : records.map(r => (
-                   <tr key={r.id} className="border-b border-border hover:bg-surface-hover cursor-pointer transition-colors" onClick={() => navigate(`/attendance/${r.id}`)}>
-                     <td className="px-4 py-3 text-sm font-medium text-text-primary">{r.employee?.firstName} {r.employee?.lastName}</td>
-                     <td className="px-4 py-3 text-xs text-text-secondary">{r.employee?.employeeCode}</td>
-                     <td className="px-4 py-3 text-sm">
-                       <span className={`px-2 py-0.5 rounded text-xs font-semibold ${r.status === 'PRESENT' ? 'bg-green-500/20 text-green-700 dark:text-green-400' : 'bg-red-500/20 text-red-700 dark:text-red-400'}`}>
-                         {r.status}
-                       </span>
-                     </td>
-                   </tr>
-                 ))}
-               </tbody>
-             </table>
-          </div>
-       </div>
+      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-lg p-6 shadow-2xl max-h-[80vh] flex flex-col" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-lg font-bold text-text-primary">{title}</h2>
+          <button onClick={onClose} className="p-2 hover:bg-surface-hover rounded-full transition-colors">
+            <span className="text-gray-500 font-bold px-1">✕</span>
+          </button>
+        </div>
+        <div className="overflow-y-auto flex-1 border border-border rounded-xl">
+          <table className="w-full text-left">
+            <thead className="sticky top-0 bg-surface-card shadow-sm z-10">
+              <tr className="border-b border-border">
+                <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Employee</th>
+                <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Code</th>
+                <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr><td colSpan={3} className="px-4 py-8 text-center text-text-muted text-sm"><div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary-500 mx-auto" /></td></tr>
+              ) : records.length === 0 ? (
+                <tr><td colSpan={3} className="px-4 py-8 text-center text-text-muted text-sm">No employees found</td></tr>
+              ) : records.map(r => (
+                <tr key={r.id} className="border-b border-border hover:bg-surface-hover cursor-pointer transition-colors" onClick={() => navigate(`/attendance/${r.id}`)}>
+                  <td className="px-4 py-3 text-sm font-medium text-text-primary">{r.employee?.firstName} {r.employee?.lastName}</td>
+                  <td className="px-4 py-3 text-xs text-text-secondary">{r.employee?.employeeCode}</td>
+                  <td className="px-4 py-3 text-sm">
+                    <span className={`px-2 py-0.5 rounded text-xs font-semibold ${r.status === 'PRESENT' ? 'bg-green-500/20 text-green-700 dark:text-green-400' : 'bg-red-500/20 text-red-700 dark:text-red-400'}`}>
+                      {r.status}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   )
 }
@@ -856,60 +854,60 @@ function DashboardLeaveModal({ title, type, onClose, navigate }: { title: string
     setLoading(true);
     api.get('/leave/applications', { params: { pageSize: 2000 } })
       .then(res => {
-         let data = res.data.data || [];
-         if (type === 'PENDING') {
-           data = data.filter((r: any) => r.workflowStatus === 'SUBMITTED' || r.workflowStatus === 'RM_APPROVED');
-         } else if (type === 'APPROVED') {
-           data = data.filter((r: any) => r.workflowStatus === 'HR_APPROVED' || r.workflowStatus === 'COMPLETED');
-         } else if (type === 'REJECTED') {
-           data = data.filter((r: any) => r.workflowStatus === 'REJECTED');
-         }
-         setRecords(data);
+        let data = res.data.data || [];
+        if (type === 'PENDING') {
+          data = data.filter((r: any) => r.workflowStatus === 'SUBMITTED' || r.workflowStatus === 'RM_APPROVED');
+        } else if (type === 'APPROVED') {
+          data = data.filter((r: any) => r.workflowStatus === 'HR_APPROVED' || r.workflowStatus === 'COMPLETED');
+        } else if (type === 'REJECTED') {
+          data = data.filter((r: any) => r.workflowStatus === 'REJECTED');
+        }
+        setRecords(data);
       })
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => setLoading(false));
   }, [type]);
 
   return (
     <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
-       <div className="bg-surface-light border border-border rounded-2xl w-full max-w-2xl p-6 shadow-2xl max-h-[80vh] flex flex-col" onClick={e => e.stopPropagation()}>
-          <div className="flex items-center justify-between mb-4">
-             <h2 className="text-lg font-bold text-text-primary">{title}</h2>
-             <button onClick={onClose} className="p-2 hover:bg-surface-hover rounded-full transition-colors">
-               <span className="text-gray-500 font-bold px-1">✕</span>
-             </button>
-          </div>
-          <div className="overflow-y-auto flex-1 border border-border rounded-xl">
-             <table className="w-full text-left">
-               <thead className="sticky top-0 bg-surface-card shadow-sm z-10">
-                 <tr className="border-b border-border">
-                   <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Employee</th>
-                   <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Dates</th>
-                   <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Status</th>
-                 </tr>
-               </thead>
-               <tbody>
-                 {loading ? (
-                   <tr><td colSpan={3} className="px-4 py-8 text-center text-text-muted text-sm"><div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary-500 mx-auto" /></td></tr>
-                 ) : records.length === 0 ? (
-                   <tr><td colSpan={3} className="px-4 py-8 text-center text-text-muted text-sm">No leaves found</td></tr>
-                 ) : records.map(r => (
-                   <tr key={r.id} className="border-b border-border hover:bg-surface-hover cursor-pointer transition-colors" onClick={() => navigate(`/leave`)}>
-                     <td className="px-4 py-3 text-sm font-medium text-text-primary">{r.employee?.firstName} {r.employee?.lastName}</td>
-                     <td className="px-4 py-3 text-xs text-text-secondary">
-                        {new Date(r.startDate).toLocaleDateString()} - {new Date(r.endDate).toLocaleDateString()}
-                     </td>
-                     <td className="px-4 py-3 text-sm">
-                       <span className={`px-2 py-0.5 rounded text-xs font-semibold ${r.workflowStatus === 'COMPLETED' || r.workflowStatus === 'HR_APPROVED' ? 'bg-green-500/20 text-green-700 dark:text-green-400' : r.workflowStatus === 'REJECTED' ? 'bg-red-500/20 text-red-700 dark:text-red-400' : 'bg-yellow-500/20 text-yellow-700 dark:text-yellow-400'}`}>
-                         {r.workflowStatus.replace('_', ' ')}
-                       </span>
-                     </td>
-                   </tr>
-                 ))}
-               </tbody>
-             </table>
-          </div>
-       </div>
+      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-2xl p-6 shadow-2xl max-h-[80vh] flex flex-col" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-lg font-bold text-text-primary">{title}</h2>
+          <button onClick={onClose} className="p-2 hover:bg-surface-hover rounded-full transition-colors">
+            <span className="text-gray-500 font-bold px-1">✕</span>
+          </button>
+        </div>
+        <div className="overflow-y-auto flex-1 border border-border rounded-xl">
+          <table className="w-full text-left">
+            <thead className="sticky top-0 bg-surface-card shadow-sm z-10">
+              <tr className="border-b border-border">
+                <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Employee</th>
+                <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Dates</th>
+                <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr><td colSpan={3} className="px-4 py-8 text-center text-text-muted text-sm"><div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary-500 mx-auto" /></td></tr>
+              ) : records.length === 0 ? (
+                <tr><td colSpan={3} className="px-4 py-8 text-center text-text-muted text-sm">No leaves found</td></tr>
+              ) : records.map(r => (
+                <tr key={r.id} className="border-b border-border hover:bg-surface-hover cursor-pointer transition-colors" onClick={() => navigate(`/leave`)}>
+                  <td className="px-4 py-3 text-sm font-medium text-text-primary">{r.employee?.firstName} {r.employee?.lastName}</td>
+                  <td className="px-4 py-3 text-xs text-text-secondary">
+                    {new Date(r.startDate).toLocaleDateString()} - {new Date(r.endDate).toLocaleDateString()}
+                  </td>
+                  <td className="px-4 py-3 text-sm">
+                    <span className={`px-2 py-0.5 rounded text-xs font-semibold ${r.workflowStatus === 'COMPLETED' || r.workflowStatus === 'HR_APPROVED' ? 'bg-green-500/20 text-green-700 dark:text-green-400' : r.workflowStatus === 'REJECTED' ? 'bg-red-500/20 text-red-700 dark:text-red-400' : 'bg-yellow-500/20 text-yellow-700 dark:text-yellow-400'}`}>
+                      {r.workflowStatus.replace('_', ' ')}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   )
 }
@@ -922,17 +920,17 @@ function DashboardExpenseModal({ title, type, onClose, navigate }: { title: stri
     setLoading(true);
     api.get('/travel-expense/expense-claims', { params: { pageSize: 2000 } })
       .then(res => {
-         let data = res.data.data || [];
-         if (type === 'PENDING') {
-           data = data.filter((r: any) => r.workflowStatus !== 'COMPLETED' && r.workflowStatus !== 'REJECTED');
-         } else if (type === 'APPROVED') {
-           data = data.filter((r: any) => r.workflowStatus === 'COMPLETED');
-         } else if (type === 'REJECTED') {
-           data = data.filter((r: any) => r.workflowStatus === 'REJECTED');
-         }
-         setRecords(data);
+        let data = res.data.data || [];
+        if (type === 'PENDING') {
+          data = data.filter((r: any) => r.workflowStatus !== 'COMPLETED' && r.workflowStatus !== 'REJECTED');
+        } else if (type === 'APPROVED') {
+          data = data.filter((r: any) => r.workflowStatus === 'COMPLETED');
+        } else if (type === 'REJECTED') {
+          data = data.filter((r: any) => r.workflowStatus === 'REJECTED');
+        }
+        setRecords(data);
       })
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => setLoading(false));
   }, [type]);
 
@@ -940,44 +938,44 @@ function DashboardExpenseModal({ title, type, onClose, navigate }: { title: stri
 
   return (
     <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
-       <div className="bg-surface-light border border-border rounded-2xl w-full max-w-2xl p-6 shadow-2xl max-h-[80vh] flex flex-col" onClick={e => e.stopPropagation()}>
-          <div className="flex items-center justify-between mb-4">
-             <h2 className="text-lg font-bold text-text-primary">{title}</h2>
-             <button onClick={onClose} className="p-2 hover:bg-surface-hover rounded-full transition-colors">
-               <span className="text-gray-500 font-bold px-1">✕</span>
-             </button>
-          </div>
-          <div className="overflow-y-auto flex-1 border border-border rounded-xl">
-             <table className="w-full text-left">
-               <thead className="sticky top-0 bg-surface-card shadow-sm z-10">
-                 <tr className="border-b border-border">
-                   <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Employee</th>
-                   <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Amount</th>
-                   <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Status</th>
-                 </tr>
-               </thead>
-               <tbody>
-                 {loading ? (
-                   <tr><td colSpan={3} className="px-4 py-8 text-center text-text-muted text-sm"><div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary-500 mx-auto" /></td></tr>
-                 ) : records.length === 0 ? (
-                   <tr><td colSpan={3} className="px-4 py-8 text-center text-text-muted text-sm">No expenses found</td></tr>
-                 ) : records.map(r => (
-                   <tr key={r.id} className="border-b border-border hover:bg-surface-hover cursor-pointer transition-colors" onClick={() => navigate(`/travel-expense`)}>
-                     <td className="px-4 py-3 text-sm font-medium text-text-primary">{r.employee?.firstName} {r.employee?.lastName}</td>
-                     <td className="px-4 py-3 text-xs text-text-secondary">
-                        ₹{r.approvedAmount || r.totalAmount || 0}
-                     </td>
-                     <td className="px-4 py-3 text-sm">
-                       <span className={`px-2 py-0.5 rounded text-xs font-semibold ${r.workflowStatus === 'COMPLETED' ? 'bg-green-500/20 text-green-700 dark:text-green-400' : r.workflowStatus === 'REJECTED' ? 'bg-red-500/20 text-red-700 dark:text-red-400' : 'bg-yellow-500/20 text-yellow-700 dark:text-yellow-400'}`}>
-                         {r.workflowStatus.replace('_', ' ')}
-                       </span>
-                     </td>
-                   </tr>
-                 ))}
-               </tbody>
-             </table>
-          </div>
-       </div>
+      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-2xl p-6 shadow-2xl max-h-[80vh] flex flex-col" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-lg font-bold text-text-primary">{title}</h2>
+          <button onClick={onClose} className="p-2 hover:bg-surface-hover rounded-full transition-colors">
+            <span className="text-gray-500 font-bold px-1">✕</span>
+          </button>
+        </div>
+        <div className="overflow-y-auto flex-1 border border-border rounded-xl">
+          <table className="w-full text-left">
+            <thead className="sticky top-0 bg-surface-card shadow-sm z-10">
+              <tr className="border-b border-border">
+                <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Employee</th>
+                <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Amount</th>
+                <th className="px-4 py-3 text-xs font-medium text-text-muted uppercase">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr><td colSpan={3} className="px-4 py-8 text-center text-text-muted text-sm"><div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary-500 mx-auto" /></td></tr>
+              ) : records.length === 0 ? (
+                <tr><td colSpan={3} className="px-4 py-8 text-center text-text-muted text-sm">No expenses found</td></tr>
+              ) : records.map(r => (
+                <tr key={r.id} className="border-b border-border hover:bg-surface-hover cursor-pointer transition-colors" onClick={() => navigate(`/travel-expense`)}>
+                  <td className="px-4 py-3 text-sm font-medium text-text-primary">{r.employee?.firstName} {r.employee?.lastName}</td>
+                  <td className="px-4 py-3 text-xs text-text-secondary">
+                    ₹{r.approvedAmount || r.totalAmount || 0}
+                  </td>
+                  <td className="px-4 py-3 text-sm">
+                    <span className={`px-2 py-0.5 rounded text-xs font-semibold ${r.workflowStatus === 'COMPLETED' ? 'bg-green-500/20 text-green-700 dark:text-green-400' : r.workflowStatus === 'REJECTED' ? 'bg-red-500/20 text-red-700 dark:text-red-400' : 'bg-yellow-500/20 text-yellow-700 dark:text-yellow-400'}`}>
+                      {r.workflowStatus.replace('_', ' ')}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   )
 }

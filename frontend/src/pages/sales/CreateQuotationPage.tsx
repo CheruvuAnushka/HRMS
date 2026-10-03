@@ -118,6 +118,7 @@ export default function CreateQuotationPage() {
   const [products, setProducts] = useState<any[]>([]);
   const [dealers, setDealers] = useState<any[]>([]);
   const [selectedDealerId, setSelectedDealerId] = useState<string>(initialDealerId);
+  const [lastSelectedCategory, setLastSelectedCategory] = useState<string>('ALL');
 
   const [formData, setFormData] = useState({
     templateId: '',
@@ -975,6 +976,8 @@ export default function CreateQuotationPage() {
                           configuredCategories={config?.itemCategories || []}
                           value={item.productId || (item.productId === '' && item.description && item.description !== 'Solar PV Modules / Inverter System Package' ? 'CUSTOM' : '')}
                           onChange={(productId) => handleProductSelect(idx, productId)}
+                          selectedCategory={lastSelectedCategory}
+                          onCategoryChange={setLastSelectedCategory}
                         />
                       )}
                       <input

@@ -23,6 +23,8 @@ interface ProductSearchableDropdownProps {
   onChange: (productId: string) => void;
   placeholder?: string;
   className?: string;
+  selectedCategory?: string;
+  onCategoryChange?: (category: string) => void;
 }
 
 export default function ProductSearchableDropdown({
@@ -32,10 +34,21 @@ export default function ProductSearchableDropdown({
   onChange,
   placeholder = 'Select from Catalog or Custom Item...',
   className = '',
+  selectedCategory: controlledCategory,
+  onCategoryChange,
 }: ProductSearchableDropdownProps) {
   const [isOpen, setIsOpen] = useState(false);
-  const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+  const [internalCategory, setInternalCategory] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  
+  const selectedCategory = controlledCategory !== undefined ? controlledCategory : internalCategory;
+
+  const handleCategoryChange = (cat: string) => {
+    setInternalCategory(cat);
+    if (onCategoryChange) {
+      onCategoryChange(cat);
+    }
+  };
   const wrapperRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -198,7 +211,7 @@ export default function ProductSearchableDropdown({
             <div className="flex items-center gap-1.5 overflow-x-auto pt-2 pb-0.5 no-scrollbar">
               <button
                 type="button"
-                onClick={() => setSelectedCategory('ALL')}
+                onClick={() => handleCategoryChange('ALL')}
                 className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold transition-all cursor-pointer ${
                   selectedCategory === 'ALL'
                     ? 'bg-primary-600 text-white shadow-2xs'
@@ -214,7 +227,7 @@ export default function ProductSearchableDropdown({
                   <button
                     key={cat}
                     type="button"
-                    onClick={() => setSelectedCategory(cat)}
+                    onClick={() => handleCategoryChange(cat)}
                     className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-medium transition-all cursor-pointer flex items-center gap-1 ${
                       isSelected
                         ? 'bg-primary-600 text-white font-semibold shadow-2xs'
@@ -281,7 +294,7 @@ export default function ProductSearchableDropdown({
                 {selectedCategory !== 'ALL' && (
                   <button
                     type="button"
-                    onClick={() => setSelectedCategory('ALL')}
+                    onClick={() => handleCategoryChange('ALL')}
                     className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-primary-600 hover:underline"
                   >
                     View all categories

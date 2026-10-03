@@ -113,6 +113,9 @@ export default function DealersPage() {
   const [assigningDealerSingle, setAssigningDealerSingle] = useState<Dealer | null>(null);
   const [editingDealer, setEditingDealer] = useState<Dealer | null>(null);
   const [previewImage, setPreviewImage] = useState<{ url: string; title: string } | null>(null);
+  
+  // Assignment permission state
+  const [canAssign, setCanAssign] = useState(false);
 
   // Load Geographic Hierarchy for cascading dropdowns
   const fetchGeoHierarchy = async () => {
@@ -146,8 +149,19 @@ export default function DealersPage() {
     }
   };
 
+  // Check if current user can assign dealers
+  const checkAssignmentPermission = async () => {
+    try {
+      const res = await api.get('/sales/dealers/assignable-users');
+      setCanAssign(res.data?.canAssign || false);
+    } catch (err) {
+      console.error('Failed to check assignment permissions', err);
+    }
+  };
+
   useEffect(() => {
     fetchGeoHierarchy();
+    checkAssignmentPermission();
   }, []);
 
   useEffect(() => {
@@ -382,17 +396,19 @@ export default function DealersPage() {
               Deselect All
             </button>
 
-            {/* Assign Dealers Button */}
-            <button
-              onClick={() => {
-                setAssigningDealerSingle(null);
-                setShowAssignModal(true);
-              }}
-              className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl transition-all shadow-md cursor-pointer"
-            >
-              <UserCheck size={15} />
-              <span>Assign to Sales Rep</span>
-            </button>
+            {/* Assign Dealers Button (Managers only) */}
+            {canAssign && (
+              <button
+                onClick={() => {
+                  setAssigningDealerSingle(null);
+                  setShowAssignModal(true);
+                }}
+                className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl transition-all shadow-md cursor-pointer"
+              >
+                <UserCheck size={15} />
+                <span>Assign to Sales Rep</span>
+              </button>
+            )}
 
             {/* Schedule Meetings Button */}
             <button
@@ -608,17 +624,19 @@ export default function DealersPage() {
                         </button>
                       )}
 
-                      <button
-                        onClick={() => {
-                          setAssigningDealerSingle(d);
-                          setShowAssignModal(true);
-                        }}
-                        className="px-2.5 py-1.5 text-xs font-semibold bg-surface border border-border hover:bg-surface-hover text-text-secondary hover:text-indigo-600 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
-                        title="Assign or reassign sales representative"
-                      >
-                        <UserCheck size={13} className="text-indigo-500" />
-                        <span className="hidden sm:inline">Assign</span>
-                      </button>
+                      {canAssign && (
+                        <button
+                          onClick={() => {
+                            setAssigningDealerSingle(d);
+                            setShowAssignModal(true);
+                          }}
+                          className="px-2.5 py-1.5 text-xs font-semibold bg-surface border border-border hover:bg-surface-hover text-text-secondary hover:text-indigo-600 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
+                          title="Assign or reassign sales representative"
+                        >
+                          <UserCheck size={13} className="text-indigo-500" />
+                          <span className="hidden sm:inline">Assign</span>
+                        </button>
+                      )}
 
                       <button
                         onClick={() => navigate(`/sales/quotations/new?dealerId=${d.id}`)}
