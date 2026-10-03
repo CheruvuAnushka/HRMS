@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import { getReporteeUserIds } from './sales-hierarchy.helper';
 
 const prisma = new PrismaClient();
 
@@ -1064,24 +1065,40 @@ export class SalesService {
       paymentWhere.paymentDate = dateFilter;
     }
 
-    // If not super admin, filter to meetings and quotes for current user
+    // If not super admin, filter to meetings and quotes for current user or their team
     if (!userContext.isSuperAdmin) {
+      const reporteeUserIds = await getReporteeUserIds(tenantId, userContext.userId);
+      const isManager = reporteeUserIds.length > 0;
+      
+      const teamUserIds = [userContext.userId, ...reporteeUserIds];
+
       meetingWhere.OR = [
-        { assignedToId: userContext.userId },
-        { scheduledById: userContext.userId }
+        { assignedToId: { in: teamUserIds } },
+        { scheduledById: { in: teamUserIds } }
       ];
-      quoteWhere.createdById = userContext.userId;
+      
+      quoteWhere.createdById = { in: teamUserIds };
 
       const today = new Date();
       today.setHours(0, 0, 0, 0);
 
-      dealerWhere.OR = [
-        { assignedToId: userContext.userId },
-        { 
-          createdById: userContext.userId,
-          createdAt: { gte: today }
-        }
-      ];
+      const createdByMeToday = {
+        createdById: userContext.userId,
+        createdAt: { gte: today }
+      };
+
+      if (isManager) {
+        dealerWhere.OR = [
+          { assignedToId: userContext.userId },
+          { assignedToId: { in: reporteeUserIds } },
+          createdByMeToday
+        ];
+      } else {
+        dealerWhere.OR = [
+          { assignedToId: userContext.userId },
+          createdByMeToday
+        ];
+      }
     }
 
     // Fetch primary counters
