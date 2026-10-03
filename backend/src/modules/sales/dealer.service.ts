@@ -64,6 +64,14 @@ class DealerService {
     const reporteeUserIds = await getReporteeUserIds(tenantId, userContext.userId);
     const isManager = reporteeUserIds.length > 0;
 
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const createdByMeToday = {
+      createdById: userContext.userId,
+      createdAt: { gte: today }
+    };
+
     if (isManager) {
       if (scope === 'my') {
         return { assignedToId: userContext.userId };
@@ -71,21 +79,21 @@ class DealerService {
       if (scope === 'team') {
         return { assignedToId: { in: reporteeUserIds } };
       }
-      // Default for manager: see dealers assigned to self, team, or created by self
+      // Default for manager: see dealers assigned to self, team, or created by self (today)
       return {
         OR: [
           { assignedToId: userContext.userId },
           { assignedToId: { in: reporteeUserIds } },
-          { createdById: userContext.userId }
+          createdByMeToday
         ]
       };
     }
 
-    // Solo sales rep: can strictly see only dealers assigned to them or created by them
+    // Solo sales rep: can strictly see only dealers assigned to them or created by them (today)
     return {
       OR: [
         { assignedToId: userContext.userId },
-        { createdById: userContext.userId }
+        createdByMeToday
       ]
     };
   }

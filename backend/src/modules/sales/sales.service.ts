@@ -1056,6 +1056,7 @@ export class SalesService {
     const meetingWhere: any = { tenantId };
     const quoteWhere: any = { lead: { tenantId } };
     const paymentWhere: any = { tenantId };
+    const dealerWhere: any = { tenantId, isActive: true };
 
     if (Object.keys(dateFilter).length > 0) {
       meetingWhere.scheduledDate = dateFilter;
@@ -1070,6 +1071,17 @@ export class SalesService {
         { scheduledById: userContext.userId }
       ];
       quoteWhere.createdById = userContext.userId;
+
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+
+      dealerWhere.OR = [
+        { assignedToId: userContext.userId },
+        { 
+          createdById: userContext.userId,
+          createdAt: { gte: today }
+        }
+      ];
     }
 
     // Fetch primary counters
@@ -1084,7 +1096,7 @@ export class SalesService {
       todaysMeetingsList,
       pendingFollowUpsList
     ] = await Promise.all([
-      prisma.dealer.count({ where: { tenantId, isActive: true } }),
+      prisma.dealer.count({ where: dealerWhere }),
       prisma.dealerMeeting.count({ where: meetingWhere }),
       prisma.dealerMeeting.count({ where: { ...meetingWhere, status: 'COMPLETED' } }),
       prisma.dealerMeeting.count({ where: { ...meetingWhere, status: 'SCHEDULED' } }),
