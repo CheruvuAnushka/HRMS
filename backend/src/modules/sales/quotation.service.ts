@@ -25,6 +25,58 @@ function convertNumberToWords(amount: number): string {
   return res + ' Only';
 }
 
+// Get GST State Code from GSTIN or intelligently from state name
+function getGstStateCode(stateName: string, gstin?: string | null): string {
+  // 1. If GSTIN is provided, it's the ultimate source of truth (first 2 digits)
+  if (gstin && gstin.length >= 2) {
+    const code = gstin.substring(0, 2);
+    if (!isNaN(Number(code))) {
+      return code;
+    }
+  }
+
+  // 2. Fallback to intelligent state name matching
+  if (!stateName) return '08'; // Default to Rajasthan
+  const s = stateName.trim().toLowerCase().replace(/[\.\s-]/g, '');
+
+  const stateToCodeMap: Record<string, string> = {
+    'rajasthan': '08', 'raj': '08', 'rj': '08',
+    'uttarpradesh': '09', 'up': '09',
+    'madhyapradesh': '23', 'mp': '23',
+    'maharashtra': '27', 'mh': '27', 'maha': '27',
+    'delhi': '07', 'newdelhi': '07', 'dl': '07',
+    'gujarat': '24', 'guj': '24', 'gj': '24',
+    'tamilnadu': '33', 'tn': '33',
+    'andhrapradesh': '37', 'ap': '37',
+    'westbengal': '19', 'wb': '19',
+    'chhattisgarh': '22', 'chattisgarh': '22', 'cg': '22',
+    'haryana': '06', 'hr': '06',
+    'punjab': '03', 'pb': '03',
+    'karnataka': '29', 'karnatak': '29', 'ka': '29',
+    'kerala': '32', 'kl': '32',
+    'telangana': '36', 'ts': '36',
+    'uttarakhand': '05', 'uttrakhand': '05', 'uk': '05',
+    'himachalpradesh': '02', 'hp': '02',
+    'jharkhand': '20', 'jh': '20',
+    'odisha': '21', 'orissa': '21', 'od': '21',
+    'bihar': '10', 'br': '10',
+    'assam': '18', 'as': '18',
+    'jammuandkashmir': '01', 'jammukashmir': '01', 'jk': '01'
+  };
+
+  if (stateToCodeMap[s]) {
+    return stateToCodeMap[s];
+  }
+
+  for (const [key, code] of Object.entries(stateToCodeMap)) {
+    if (s.includes(key) || key.includes(s)) {
+      return code;
+    }
+  }
+
+  return '08'; // Default to Rajasthan
+}
+
 export class QuotationService {
   async getQuotationsByLead(leadId: string) {
     const quotes = await prisma.quotation.findMany({
@@ -311,15 +363,16 @@ export class QuotationService {
     // Inherit bank details, terms, and state code (Office -> Company -> Config)
     const compBank = (office?.bankDetails as any) || (company?.bankDetails as any) || (config?.bankDetails as any) || {};
     const compTerms = office?.defaultTerms || company?.defaultTerms || config?.defaultTerms || 'Payment: 50% advance, 50% on delivery.\nWarranty: As per manufacturer terms.';
-    const sellerStateCode = office?.stateCode || company?.stateCode || config?.stateCode || '08';
+    // For GST Calculation
+    const sellerStateCode = getGstStateCode(office?.state || company?.state || 'Rajasthan');
+    buyerStateCode = getGstStateCode(buyerState || 'Rajasthan', buyerGst);
+    const isInterState = sellerStateCode !== buyerStateCode;
 
     // Calculate totals
     let subTotal = 0;
     let totalDiscount = 0;
     let totalTax = 0;
     let grandTotal = 0;
-
-    const isInterState = sellerStateCode !== buyerStateCode;
 
     const processedLineItems = lineItems.map((item: any, idx: number) => {
       const qty = Number(item.quantity) || 1;
@@ -576,14 +629,14 @@ export class QuotationService {
       totalTax = 0;
       let rawGrandTotal = 0;
 
-      const buyerStateCode = data.buyerStateCode || existing.buyerStateCode || '08';
-      let sellerStateCode = '08';
+      const currentBuyerStateCode = getGstStateCode(data.buyerState || existing.buyerState || 'Rajasthan', data.buyerGst || existing.buyerGst);
+      let sellerState = 'Rajasthan';
       const targetOfficeId = data.officeId !== undefined ? data.officeId : existing.officeId;
       if (targetOfficeId) {
         const off = await prisma.office.findUnique({ where: { id: targetOfficeId } });
-        if (off?.stateCode) sellerStateCode = off.stateCode;
+        if (off?.state) sellerState = off.state;
       }
-      const isInterState = sellerStateCode !== buyerStateCode;
+      const isInterState = getGstStateCode(sellerState) !== currentBuyerStateCode;
 
       lineItemsToCreate = data.lineItems.map((item: any, idx: number) => {
         const qty = Number(item.quantity) || 1;
@@ -655,14 +708,14 @@ export class QuotationService {
       totalTax = Math.round(totalTaxWithFreight * 100) / 100;
       amountInWords = convertNumberToWords(grandTotal);
     } else if (data.freightCharges !== undefined || data.freightGstRate !== undefined || data.isFreightInclusive !== undefined) {
-      const buyerStateCode = data.buyerStateCode || existing.buyerStateCode || '08';
-      let sellerStateCode = '08';
+      const currentBuyerStateCode = getGstStateCode(data.buyerState || existing.buyerState || 'Rajasthan', data.buyerGst || existing.buyerGst);
+      let sellerState = 'Rajasthan';
       const targetOfficeId = data.officeId !== undefined ? data.officeId : existing.officeId;
       if (targetOfficeId) {
         const off = await prisma.office.findUnique({ where: { id: targetOfficeId } });
-        if (off?.stateCode) sellerStateCode = off.stateCode;
+        if (off?.state) sellerState = off.state;
       }
-      const isInterState = sellerStateCode !== buyerStateCode;
+      const isInterState = getGstStateCode(sellerState) !== currentBuyerStateCode;
 
       const existingItemsTax = existing.totalTax - (existing.freightGstAmount || 0);
       const totalTaxWithFreight = Math.max(0, existingItemsTax) + freightGstAmount;
