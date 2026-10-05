@@ -64,12 +64,12 @@ export default function LeavePage() {
         )}
       </div>
 
-      <div className="flex gap-1 bg-surface-card border border-border rounded-xl p-1">
+      <div className="flex gap-1 bg-surface-card border border-border rounded-xl p-1 overflow-x-auto">
         {tabs.map(({ key, label, icon: Icon }) => (
           <button key={key} onClick={() => setTab(key)}
             className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
               tab === key ? 'bg-primary-600 text-white' : 'text-text-secondary hover:bg-surface-hover'
-            }`}>
+            } whitespace-nowrap flex-shrink-0`}>
             <Icon size={16} /> {label}
           </button>
         ))}
@@ -136,7 +136,7 @@ function BalanceTab() {
   
   if (isOnlyMyAllocations && !isHR) {
     return (
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 lg:grid-cols-3 md:grid-cols-2 gap-4">
         {allocations.map((b: any) => (
           <div key={b.id} className="bg-surface-card border border-border rounded-xl p-5 hover:border-primary-500/30 transition-colors">
             <div className="flex items-center gap-2 mb-4">

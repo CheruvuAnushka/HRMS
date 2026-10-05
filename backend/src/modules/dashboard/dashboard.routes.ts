@@ -483,6 +483,7 @@ router.get('/export-monthly-summary', async (req, res) => {
           include: { company: true }
         },
         department: true,
+        designation: true,
         salaryAssignments: {
           where: { isActive: true },
           take: 1,
@@ -780,6 +781,15 @@ router.get('/export-monthly-summary', async (req, res) => {
         netSalary = Math.round(Math.max(0, grossSalary - totalDeductions));
       }
 
+      let decryptedAccountNo = '';
+      let decryptedIfsc = '';
+      try {
+        decryptedAccountNo = emp.bankAccountNumber ? (decrypt(emp.bankAccountNumber) || emp.bankAccountNumber) : '';
+      } catch(e) { decryptedAccountNo = emp.bankAccountNumber || ''; }
+      try {
+        decryptedIfsc = emp.bankIfsc ? (decrypt(emp.bankIfsc) || emp.bankIfsc) : '';
+      } catch(e) { decryptedIfsc = emp.bankIfsc || ''; }
+
       return {
         employeeId: emp.id,
         employeeCode: emp.employeeCode,
@@ -787,6 +797,15 @@ router.get('/export-monthly-summary', async (req, res) => {
         company: emp.office?.company?.name || '',
         office: emp.office?.name || '',
         department: emp.department?.name || '',
+        designation: emp.designation?.name || '',
+        dob: emp.dateOfBirth ? new Date(emp.dateOfBirth).toISOString().split('T')[0] : '',
+        doj: emp.joiningDate ? new Date(emp.joiningDate).toISOString().split('T')[0] : '',
+        address: emp.currentAddress || emp.permanentAddress || '',
+        pfNumber: emp.pfNumber || '',
+        esiNumber: emp.esiNumber || '',
+        accountNo: decryptedAccountNo,
+        ifscCode: decryptedIfsc,
+        perKmRate,
         totalWorkingDaysInMonth: totalWorkingDays,
         totalWorkingDaysTillNow: workingDaysTillNow,
         presentDays,

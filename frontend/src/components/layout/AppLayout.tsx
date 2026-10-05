@@ -15,7 +15,7 @@ export default function AppLayout() {
         <div className="print:hidden">
           <Header onMenuClick={() => setSidebarOpen(true)} />
         </div>
-        <main className="flex-1 overflow-y-auto p-4 lg:p-6 print:overflow-visible print:p-0">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 lg:p-6 print:overflow-visible print:p-0">
           <Outlet />
         </main>
       </div>

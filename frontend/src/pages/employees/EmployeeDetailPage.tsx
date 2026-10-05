@@ -329,7 +329,7 @@ export default function EmployeeDetailPage() {
           <div className="space-y-6">
             {dashLoading ? (
               <div className="space-y-6">
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 animate-pulse">
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 lg:grid-cols-3 md:grid-cols-2 gap-4 animate-pulse">
                   {[1, 2, 3, 4].map((i) => (
                     <div key={i} className="h-32 bg-surface-card border border-border rounded-xl"></div>
                   ))}
@@ -342,7 +342,7 @@ export default function EmployeeDetailPage() {
             ) : (
               <>
                 {/* Visual KPI Cards Grid */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 lg:grid-cols-3 md:grid-cols-2 gap-6">
                   {/* Attendance Card */}
                   <StatusCard
                     title="Attendance Rate"

@@ -56,7 +56,7 @@ export default function Sidebar({
     <>
       {isOpen && (
         <div
-          className="fixed inset-0 bg-black/70 z-40 lg:hidden"
+          className="fixed inset-0 bg-black/70 z-40 xl:hidden"
           onClick={onClose}
         />
       )}
@@ -65,7 +65,7 @@ export default function Sidebar({
         className={`fixed top-0 left-0 z-50 h-full w-64
           bg-[#0B1120] border-r border-slate-700
           transform transition-transform duration-200 ease-in-out
-          lg:translate-x-0 lg:static lg:z-auto
+          xl:translate-x-0 xl:static xl:z-auto
           ${isOpen ? 'translate-x-0' : '-translate-x-full'}`}
       >
         {/* Logo Section */}

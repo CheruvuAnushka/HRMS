@@ -98,7 +98,7 @@ export default function SalaryPage() {
         )}
       </div>
 
-      <div className="flex gap-1 bg-surface-card border border-border rounded-xl p-1 mt-6 print:hidden">
+      <div className="flex gap-1 bg-surface-card border border-border rounded-xl p-1 overflow-x-auto mt-6 print:hidden">
         {canManagePayroll && (
           <>
             <TabBtn active={tab === 'runs'} onClick={() => setTab('runs')} icon={Play} label="Payroll Runs" />
@@ -146,7 +146,7 @@ export default function SalaryPage() {
 
 function TabBtn({ active, onClick, icon: Icon, label }: any) {
   return (
-    <button onClick={onClick} className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${active ? 'bg-primary-600 text-white shadow' : 'text-text-secondary hover:bg-surface-hover'}`}>
+    <button onClick={onClick} className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${active ? 'bg-primary-600 text-white shadow' : 'text-text-secondary hover:bg-surface-hover'} whitespace-nowrap flex-shrink-0`}>
       <Icon size={16} /> {label}
     </button>
   );

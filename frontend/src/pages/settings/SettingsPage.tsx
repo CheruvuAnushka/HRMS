@@ -17,7 +17,7 @@ export default function SettingsPage() {
         <p className="text-sm text-text-muted">Manage tenant, roles, and users</p>
       </div>
 
-      <div className="flex gap-1 bg-surface-card border border-border rounded-lg p-1 w-fit">
+      <div className="flex gap-1 bg-surface-card border border-border rounded-lg p-1 overflow-x-auto w-fit">
         {[
           { key: 'tenant', label: 'Tenant', icon: Settings },
           { key: 'roles', label: 'Roles & Permissions', icon: Shield },
@@ -25,7 +25,7 @@ export default function SettingsPage() {
         ].map((t) => (
           <button key={t.key} onClick={() => setTab(t.key as any)}
             className={`flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-all
-              ${tab === t.key ? 'bg-primary-600 text-white shadow-sm' : 'text-text-secondary hover:text-text-primary hover:bg-surface-hover'}`}>
+              ${tab === t.key ? 'bg-primary-600 text-white shadow-sm' : 'text-text-secondary hover:text-text-primary hover:bg-surface-hover'} whitespace-nowrap flex-shrink-0`}>
             <t.icon size={16} /> {t.label}
           </button>
         ))}

@@ -107,34 +107,48 @@ export default function DashboardPage() {
       const sortedEarningKeys = Array.from(allEarningKeys);
       const sortedDeductionKeys = Array.from(allDeductionKeys);
 
+      const daysInMonth = summaryData?.daysInMonth || 30;
+
       // Sheet 1: Master Monthly Employee Summary (All requested columns + full Salary Structure)
-      const summarySheetData = records.map((r: any) => {
+      const summarySheetData = records.map((r: any, index: number) => {
         const eb = r.earningsBreakdown || {};
         const db = r.deductionsBreakdown || {};
+        
+        const companyWeekoffsHolidays = Math.max(0, daysInMonth - (r.totalWorkingDaysInMonth || 0));
+        const unexcusedAbsences = Math.max(0, (r.absentDays || 0) - (r.approvedLeaves || 0));
+        
+        const earnedGrossNoOvertime = Math.round(Number(r.grossSalary || 0)) - Math.round(Number(r.addsOnSundayWorkings || 0));
+        const totalDeductionsWithAdvance = Math.round(Number(r.totalDeductions || 0)) + Math.round(Number(r.advanceReverted || 0));
+        const netPayableSalary = Math.round(Number(r.grossSalary || 0)) - totalDeductionsWithAdvance;
+
+        const totalReimbursements = Math.round(Number(r.travelAmountApproved || 0)) + 
+                                   Math.round(Number(r.travelRequestsApproved || 0)) + 
+                                   Math.round(Number(r.expenseClaimsApproved || 0));
+        const finalBankTransfer = netPayableSalary + totalReimbursements;
 
         const row: Record<string, any> = {
-          'Employee Code': r.employeeCode || 'N/A',
+          'Sr. No.': index + 1,
+          'Emp. ID.': r.employeeCode || 'N/A',
           'Employee Name': r.employeeName,
-          'Company': r.company || 'N/A',
-          'Office': r.office || 'N/A',
-          'Department': r.department || 'N/A',
-          'Month Working Days': r.totalWorkingDaysInMonth,
-          'Working Days Till Date': r.totalWorkingDaysTillNow,
-          'Present Days': r.presentDays,
-          'Absent Days': r.absentDays,
-          'Leaves (Approved)': r.approvedLeaves,
-          'Leaves (Pending Approval)': r.pendingLeaves,
-          'Sundays / Holidays Worked': r.totalSundaysWorking,
-          'Travel Logs KM (Added)': Math.round((Number(r.travelKmAdded) || 0) * 100) / 100,
-          'Travel Logs KM (Approved)': Math.round((Number(r.travelKmApproved) || 0) * 100) / 100,
-          'Travel Amount Approved (₹)': Math.round(Number(r.travelAmountApproved) || 0),
-          'Expense Claims Total (₹)': Math.round(Number(r.expenseClaimsTotal) || 0),
-          'Expense Claims Approved (₹)': Math.round(Number(r.expenseClaimsApproved) || 0),
-          'Travel Request Requested (₹)': Math.round(Number(r.travelRequestsRequested) || 0),
-          'Travel Request Approved (₹)': Math.round(Number(r.travelRequestsApproved) || 0),
-          'Advance Taken (₹)': Math.round(Number(r.advanceTaken) || 0),
-          'Advance Reverted (₹)': Math.round(Number(r.advanceReverted) || 0),
-          'Base Salary (₹)': Math.round(Number(r.baseSalary) || 0),
+          'Designation': r.designation || 'N/A',
+          'Working Office': r.office || 'N/A',
+          'DOB': r.dob || 'N/A',
+          'DOJ': r.doj || 'N/A',
+          'Address': r.address || 'N/A',
+          'PF Number': r.pfNumber || 'N/A',
+          'ESI Number': r.esiNumber || 'N/A',
+          'Account No': r.accountNo || 'N/A',
+          'IFSC Code': r.ifscCode || 'N/A',
+          
+          'Total Month Days': daysInMonth,
+          'Company Weekoffs & Holidays': companyWeekoffsHolidays,
+          'Standard Working Days': r.totalWorkingDaysInMonth,
+          'Actual Present Days': r.presentDays,
+          'Paid Leaves Taken': r.approvedLeaves,
+          'Unpaid Leaves / LOP Days': unexcusedAbsences,
+          'Overtime Days (Worked on Off-days)': r.totalSundaysWorking,
+
+          'Assigned Gross Salary (₹)': Math.round(Number(r.baseSalary) || 0)
         };
 
         // Add all dynamic salary structure earning components
@@ -142,18 +156,29 @@ export default function DashboardPage() {
           row[`${k} (₹)`] = eb[k] != null ? Math.round(Number(eb[k]) || 0) : 0;
         });
 
-        row['Gross Salary (₹)'] = Math.round(Number(r.grossSalary) || 0);
-        row['Cut in Leaves & Absents (LOP ₹)'] = Math.round(Number(r.cutInLeavesAndAbsents) || 0);
-        row['Adds on Sunday Workings (₹)'] = Math.round(Number(r.addsOnSundayWorkings) || 0);
-        row['Total Additions (₹)'] = Math.round(Number(r.totalAdditions) || 0);
+        row['Earned Gross Salary (₹)'] = earnedGrossNoOvertime;
+        row['Overtime Pay (₹)'] = Math.round(Number(r.addsOnSundayWorkings) || 0);
+        row['Total Earned Salary (₹)'] = Math.round(Number(r.grossSalary) || 0);
 
         // Add all dynamic salary structure deduction components
         sortedDeductionKeys.forEach(k => {
           row[`${k} (₹)`] = db[k] != null ? Math.round(Number(db[k]) || 0) : 0;
         });
 
-        row['Total Deductions (₹)'] = Math.round(Number(r.totalDeductions) || 0);
-        row['Net Salary (₹)'] = Math.round(Number(r.netSalary) || 0);
+        row['Advance Taken This Month (₹)'] = Math.round(Number(r.advanceTaken) || 0);
+        row['Advance Recovered This Month (₹)'] = Math.round(Number(r.advanceReverted) || 0);
+        row['Total Deductions (₹)'] = totalDeductionsWithAdvance;
+
+        row['Net Payable Salary (₹)'] = netPayableSalary;
+
+        row['Per KM Assigned Rate (₹)'] = r.perKmRate || 0;
+        row['Travel Logs Approved (KM)'] = Math.round((Number(r.travelKmApproved) || 0) * 100) / 100;
+        row['Travel Logs Amount (₹)'] = Math.round(Number(r.travelAmountApproved) || 0);
+        row['Travel Requests Amount Approved (₹)'] = Math.round(Number(r.travelRequestsApproved) || 0);
+        row['Expense Claims Amount Approved (₹)'] = Math.round(Number(r.expenseClaimsApproved) || 0);
+        row['Total Reimbursements (₹)'] = totalReimbursements;
+
+        row['Final Bank Transfer (₹)'] = finalBankTransfer;
 
         return row;
       });
@@ -396,7 +421,7 @@ export default function DashboardPage() {
 
           {/* Quick Insights - 4 Transparent Cards with Breakdown */}
           {isAdminLevel && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 lg:grid-cols-3 md:grid-cols-2 gap-4 mt-6">
               {/* Card 1: Total Employees */}
               <div className="bg-white/10 hover:bg-white/[0.14] backdrop-blur-md rounded-2xl p-5 border border-white/20 shadow-lg transition-all duration-200 flex flex-col justify-between">
                 <div>
@@ -497,7 +522,7 @@ export default function DashboardPage() {
       </div>
 
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 animate-pulse">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 lg:grid-cols-3 md:grid-cols-2 gap-4 animate-pulse">
           {[1, 2, 3, 4].map((i) => (
             <div key={i} className="h-40 bg-surface-card rounded-xl"></div>
           ))}
@@ -528,7 +553,7 @@ export default function DashboardPage() {
                   <CalendarDays size={48} className="opacity-80" />
                 </div>
               )}
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 lg:grid-cols-3 md:grid-cols-2 gap-6">
                 {/* Attendance Card with In-Card View Toggle */}
                 {(() => {
                   const isSingleEmployee = stats.employees.total === 1;
