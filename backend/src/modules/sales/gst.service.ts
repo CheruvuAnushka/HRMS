@@ -170,14 +170,16 @@ class GstService {
 
         const resData = response.data;
         // If the service explicitly returned an error (credit exhausted or not found), do not return incomplete object
-        if (resData && resData.flag === false) {
-          console.warn('Configured GST API returned flag: false:', resData.message || resData.errorCode);
+        if (resData && (resData.flag === false || resData.success === false)) {
+          console.warn('Configured GST API returned failure:', resData.message || resData.errorCode || resData.error);
         } else {
           const d = resData?.data || resData;
           if (d && (d.tradeName || d.tradeNam || d.lgnm || d.legalName)) {
+            
+            // Format 1: Official GST API format
             const pradr = d.pradr || {};
             const addrObj = pradr.addr || {};
-            const fullAddress = pradr.adr || [
+            let fullAddress = pradr.adr || [
               addrObj.bno && addrObj.bno !== '0' ? addrObj.bno : '',
               addrObj.bnm,
               addrObj.flno,
@@ -188,8 +190,33 @@ class GstService {
               addrObj.pncd
             ].filter(Boolean).join(', ');
 
+            let resolvedPincode = addrObj.pncd ? String(addrObj.pncd) : '';
+            let district = addrObj.dst || d.district || '';
+            let area = addrObj.loc || addrObj.st || '';
+            let state = addrObj.stcd || decoded.state;
+            
+            // Format 2: New GSP / Ultra Plan API Format
+            if (d.principalAddress && d.principalAddress.address) {
+              const pa = d.principalAddress.address;
+              resolvedPincode = pa.pincode || resolvedPincode;
+              district = pa.district || district;
+              area = pa.locality || pa.location || area;
+              state = pa.streetcd || state;
+              fullAddress = fullAddress || [
+                pa.buildingNumber && pa.buildingNumber !== '0' ? pa.buildingNumber : '',
+                pa.buildingName,
+                pa.floorNumber,
+                pa.street,
+                pa.locality,
+                pa.location,
+                pa.district,
+                pa.streetcd,
+                pa.pincode
+              ].filter(Boolean).join(', ');
+            }
+
             const pinMatch = (fullAddress || '').match(/\b[1-9][0-9]{5}\b/);
-            const resolvedPincode = (addrObj.pncd ? String(addrObj.pncd) : '') || (pinMatch ? pinMatch[0] : '');
+            resolvedPincode = resolvedPincode || (pinMatch ? pinMatch[0] : '');
 
             return {
               gstin: cleanGstin,
@@ -198,17 +225,17 @@ class GstService {
               tradeName: d.tradeNam || d.tradeName || d.lgnm || d.legalName,
               pan: decoded.pan,
               stateCode: decoded.stateCode,
-              state: addrObj.stcd || decoded.state,
-              district: addrObj.dst || d.district || '',
-              area: addrObj.loc || addrObj.st || '',
+              state: state,
+              district: district,
+              area: area,
               pincode: resolvedPincode,
               address: fullAddress || d.address || '',
-              businessType: d.ctb || d.taxpayerType || entityType,
+              businessType: d.ctb || d.taxpayerType || d.constitutionOfBusiness || entityType,
               status: d.status || d.sts || 'ACTIVE',
-              registrationDate: d.rgdt || '',
+              registrationDate: d.rgdt || d.registrationDate || '',
               verifiedOnline: true,
               source: gstApiUrl ? 'Official GST Portal API' : 'GSTIN Registry Gateway',
-              message: `Business details verified online for ${d.tradeNam || d.lgnm || d.legalName}.`
+              message: `Business details verified online for ${d.tradeNam || d.tradeName || d.lgnm || d.legalName}.`
             };
           }
         }

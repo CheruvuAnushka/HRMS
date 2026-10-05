@@ -6,6 +6,7 @@ import { parsePagination } from '../../utils/pagination';
 import prisma from '../../config/database';
 import { processPayrollForMonth, reversePayroll } from './payrollService';
 import { encrypt, decrypt, decryptJson } from '../../utils/encryption';
+import { exportSalarySheet } from './salarySheetExportService';
 
 const router = Router();
 router.use(authenticate, loadPermissions);
@@ -195,6 +196,17 @@ router.delete('/runs/:id', requirePermission('payroll:manage'), async (req, res)
     sendSuccess(res, { deleted: true });
   } catch (err: any) {
     sendSuccess(res, null, 400, err.message);
+  }
+});
+
+router.get('/runs/:id/export', requirePermission('payroll:manage'), async (req, res) => {
+  const runId = req.params.id;
+  const tenantId = req.user!.tenantId;
+
+  try {
+    await exportSalarySheet(tenantId, runId, res);
+  } catch (err: any) {
+    res.status(400).json({ success: false, message: err.message });
   }
 });
 

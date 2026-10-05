@@ -186,6 +186,8 @@ function ProcessPayrollModal({ month, setMonth, onClose, onConfirm, processing }
 }
 
 function RunsView({ runs, onViewSlips, onRefresh }: { runs: any[], onViewSlips: (month: string) => void, onRefresh: () => void }) {
+  const [exportingId, setExportingId] = useState<string | null>(null);
+
   const handleDelete = async (e: React.MouseEvent, runId: string, month: string) => {
     e.stopPropagation();
     if (!window.confirm(`Are you sure you want to delete the payroll run for ${month}? This will reverse all associated transactions, including advance salary deductions. This action cannot be undone.`)) {
@@ -198,6 +200,28 @@ function RunsView({ runs, onViewSlips, onRefresh }: { runs: any[], onViewSlips: 
     } catch (err: any) {
       console.error('Failed to delete payroll run', err);
       alert(err.response?.data?.message || 'Failed to delete payroll run');
+    }
+  };
+
+  const handleExportExcel = async (e: React.MouseEvent, runId: string, month: string) => {
+    e.stopPropagation();
+    setExportingId(runId);
+    try {
+      const response = await api.get(`/payroll/runs/${runId}/export`, {
+        responseType: 'blob'
+      });
+      const url = window.URL.createObjectURL(new Blob([response.data]));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', `Salary_Sheet_${month}.xlsx`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } catch (err: any) {
+      console.error('Failed to export salary sheet', err);
+      alert('Failed to export salary sheet.');
+    } finally {
+      setExportingId(null);
     }
   };
 
@@ -220,13 +244,23 @@ function RunsView({ runs, onViewSlips, onRefresh }: { runs: any[], onViewSlips: 
               <span className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${run.status === 'COMPLETED' ? 'bg-green-500/20 text-green-400' : 'bg-blue-500/20 text-blue-400'}`}>
                 {run.status}
               </span>
-              <button 
-                onClick={(e) => handleDelete(e, run.id, run.month)}
-                className="flex items-center gap-1 text-xs text-red-500 hover:text-red-400 bg-red-500/10 px-2 py-1 rounded transition-colors"
-                title="Delete Payroll"
-              >
-                <Trash2 size={14} /> Delete
-              </button>
+              <div className="flex items-center gap-2">
+                <button 
+                  onClick={(e) => handleExportExcel(e, run.id, run.month)}
+                  disabled={exportingId === run.id}
+                  className="flex items-center gap-1 text-xs text-primary-500 hover:text-primary-400 bg-primary-500/10 px-2 py-1 rounded transition-colors disabled:opacity-50"
+                  title="Export Excel"
+                >
+                  <Download size={14} /> {exportingId === run.id ? 'Exporting...' : 'Export'}
+                </button>
+                <button 
+                  onClick={(e) => handleDelete(e, run.id, run.month)}
+                  className="flex items-center gap-1 text-xs text-red-500 hover:text-red-400 bg-red-500/10 px-2 py-1 rounded transition-colors"
+                  title="Delete Payroll"
+                >
+                  <Trash2 size={14} /> Delete
+                </button>
+              </div>
             </div>
           </div>
           <div className="bg-surface rounded-lg p-3 space-y-2 border border-border">
