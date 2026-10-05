@@ -236,13 +236,23 @@ router.get('/stats', async (req, res) => {
 
     // Expense Stats
     const pendingExpenses = expenses.filter(e => e.workflowStatus !== 'COMPLETED' && e.workflowStatus !== 'REJECTED').length;
-    const approvedExpenses = expenses.filter(e => e.workflowStatus === 'COMPLETED').length;
-    const totalExpensePayout = expenses.filter(e => e.workflowStatus === 'COMPLETED').reduce((sum, e) => sum + (e.approvedAmount || e.totalAmount || 0), 0);
+    const approvedExpenses = expenses.filter(e => e.workflowStatus === 'COMPLETED' || e.workflowStatus === 'HR_APPROVED').length;
+    const totalExpensePayout = expenses.filter(e => e.workflowStatus === 'COMPLETED' || e.workflowStatus === 'HR_APPROVED').reduce((sum, e) => sum + (e.approvedAmount || e.totalAmount || 0), 0);
+    const pendingExpensePayout = expenses.filter(e => e.workflowStatus !== 'COMPLETED' && e.workflowStatus !== 'REJECTED').reduce((sum, e) => sum + (e.totalAmount || 0), 0);
 
     // Travel Requests Stats
-    const pendingTravelRequests = travelRequests.filter(t => t.workflowStatus === 'SUBMITTED' || t.workflowStatus === 'RM_APPROVED').length;
-    const approvedTravelRequests = travelRequests.filter(t => t.workflowStatus === 'HR_APPROVED' || t.workflowStatus === 'COMPLETED').length;
-    const rejectedTravelRequests = travelRequests.filter(t => t.workflowStatus === 'REJECTED').length;
+    const pendingTravelRequestsArr = travelRequests.filter(t => t.workflowStatus === 'SUBMITTED' || t.workflowStatus === 'RM_APPROVED');
+    const approvedTravelRequestsArr = travelRequests.filter(t => t.workflowStatus === 'HR_APPROVED' || t.workflowStatus === 'COMPLETED');
+    const rejectedTravelRequestsArr = travelRequests.filter(t => t.workflowStatus === 'REJECTED');
+
+    const pendingTravelRequests = pendingTravelRequestsArr.length;
+    const approvedTravelRequests = approvedTravelRequestsArr.length;
+    const rejectedTravelRequests = rejectedTravelRequestsArr.length;
+    
+    const pendingTravelRequestsPayout = pendingTravelRequestsArr.reduce((sum, t) => sum + (t.advanceRequested || t.estimatedCost || 0), 0);
+    const approvedTravelRequestsPayout = approvedTravelRequestsArr.reduce((sum, t) => sum + (t.approvedAmount || 0), 0);
+    const totalTravelRequestsPayout = approvedTravelRequestsPayout;
+
 
     // Travel Logs Stats
     const pendingTravelLogsArr = travelLogs.filter(t => t.workflowStatus === 'SUBMITTED' || t.workflowStatus === 'RM_APPROVED');
@@ -316,8 +326,8 @@ router.get('/stats', async (req, res) => {
         }
       },
       leaves: { total: leaves.length, pending: pendingLeaves, approved: approvedLeaves, rejected: rejectedLeaves },
-      expenses: { total: expenses.length, pending: pendingExpenses, approved: approvedExpenses, totalPayout: totalExpensePayout },
-      travelRequests: { total: travelRequests.length, pending: pendingTravelRequests, approved: approvedTravelRequests, rejected: rejectedTravelRequests },
+      expenses: { total: expenses.length, pending: pendingExpenses, approved: approvedExpenses, totalPayout: totalExpensePayout, pendingPayout: pendingExpensePayout },
+      travelRequests: { total: travelRequests.length, pending: pendingTravelRequests, approved: approvedTravelRequests, rejected: rejectedTravelRequests, totalPayout: totalTravelRequestsPayout, pendingPayout: pendingTravelRequestsPayout, approvedPayout: approvedTravelRequestsPayout },
       travelLogs: { total: travelLogs.length, pending: pendingTravelLogs, pendingKm, pendingCost, approved: approvedTravelLogs, approvedKm, approvedCost, rejected: rejectedTravelLogs, rejectedKm, rejectedCost, totalKm: totalTravelLogsKm, totalCost: totalTravelLogsCost },
       payroll: { runs: matchingRunsCount, totalGross: Math.round(totalGross), totalNet: Math.round(totalNet), totalDeductions: Math.round(totalDeductions) },
       upcomingHolidays,
@@ -379,9 +389,17 @@ router.get('/my-stats', async (req, res) => {
 
     const approvedLeaves = leaves.filter(l => l.workflowStatus === 'HR_APPROVED' || l.workflowStatus === 'COMPLETED').length;
 
-    const pendingTravelRequests = travelRequests.filter(t => t.workflowStatus === 'SUBMITTED' || t.workflowStatus === 'RM_APPROVED').length;
-    const approvedTravelRequests = travelRequests.filter(t => t.workflowStatus === 'HR_APPROVED' || t.workflowStatus === 'COMPLETED').length;
-    const rejectedTravelRequests = travelRequests.filter(t => t.workflowStatus === 'REJECTED').length;
+    const pendingTravelRequestsArr = travelRequests.filter(t => t.workflowStatus === 'SUBMITTED' || t.workflowStatus === 'RM_APPROVED');
+    const approvedTravelRequestsArr = travelRequests.filter(t => t.workflowStatus === 'HR_APPROVED' || t.workflowStatus === 'COMPLETED');
+    const rejectedTravelRequestsArr = travelRequests.filter(t => t.workflowStatus === 'REJECTED');
+
+    const pendingTravelRequests = pendingTravelRequestsArr.length;
+    const approvedTravelRequests = approvedTravelRequestsArr.length;
+    const rejectedTravelRequests = rejectedTravelRequestsArr.length;
+    
+    const pendingTravelRequestsPayout = pendingTravelRequestsArr.reduce((sum, t) => sum + (t.advanceRequested || t.estimatedCost || 0), 0);
+    const approvedTravelRequestsPayout = approvedTravelRequestsArr.reduce((sum, t) => sum + (t.approvedAmount || 0), 0);
+    const totalTravelRequestsPayout = approvedTravelRequestsPayout;
 
     const pendingTravelLogsArr = travelLogs.filter(t => t.workflowStatus === 'SUBMITTED' || t.workflowStatus === 'RM_APPROVED');
     const approvedTravelLogsArr = travelLogs.filter(t => t.workflowStatus === 'HR_APPROVED' || t.workflowStatus === 'COMPLETED');
@@ -420,7 +438,7 @@ router.get('/my-stats', async (req, res) => {
       leaves: {
         approved: approvedLeaves
       },
-      travelRequests: { total: travelRequests.length, pending: pendingTravelRequests, approved: approvedTravelRequests, rejected: rejectedTravelRequests },
+      travelRequests: { total: travelRequests.length, pending: pendingTravelRequests, approved: approvedTravelRequests, rejected: rejectedTravelRequests, totalPayout: totalTravelRequestsPayout, pendingPayout: pendingTravelRequestsPayout, approvedPayout: approvedTravelRequestsPayout },
       travelLogs: { total: travelLogs.length, pending: pendingTravelLogs, pendingKm, pendingCost, approved: approvedTravelLogs, approvedKm, approvedCost, rejected: rejectedTravelLogs, rejectedKm, rejectedCost, totalKm: totalTravelLogsKm, totalCost: totalTravelLogsCost },
       upcomingHolidays
     });

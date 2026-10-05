@@ -23,8 +23,8 @@ interface DashboardStats {
     today: { total: number; present: number; absent: number; late: number; onLeave?: number; isHoliday?: boolean; holidayName?: string };
   };
   leaves: { total: number; pending: number; approved: number; rejected: number };
-  expenses: { total: number; pending: number; approved: number; totalPayout: number };
-  travelRequests: { total: number; pending: number; approved: number; rejected: number };
+  expenses: { total: number; pending: number; approved: number; totalPayout: number; pendingPayout?: number };
+  travelRequests: { total: number; pending: number; approved: number; rejected: number; totalPayout?: number; pendingPayout?: number; approvedPayout?: number };
   travelLogs: {
     total: number;
     pending: number; pendingKm?: number; pendingCost?: number;
@@ -441,7 +441,7 @@ export default function DashboardPage() {
                 </div>
               </div>
 
-              {/* Card 2: Total Payouts (Expenses & Travel breakdown) */}
+              {/* Card 2: Total Payouts (Expenses & Travel Requests breakdown) */}
               <div className="bg-white/10 hover:bg-white/[0.14] backdrop-blur-md rounded-2xl p-5 border border-white/20 shadow-lg transition-all duration-200 flex flex-col justify-between">
                 <div>
                   <div className="flex items-center justify-between mb-2">
@@ -451,7 +451,7 @@ export default function DashboardPage() {
                     </div>
                   </div>
                   <p className="text-3xl font-extrabold text-white tracking-tight">
-                    {formatINR((stats?.expenses?.totalPayout || 0) + (stats?.travelLogs?.approvedCost || 0))}
+                    {formatINR((stats?.expenses?.totalPayout || 0) + (stats?.travelRequests?.totalPayout || 0))}
                   </p>
                 </div>
                 <div className="mt-3 pt-3 border-t border-white/10 flex items-center justify-between text-xs text-primary-100">
@@ -460,9 +460,9 @@ export default function DashboardPage() {
                     <span className="font-semibold text-white">{formatINR(stats?.expenses?.totalPayout)}</span>
                   </div>
                   <div className="h-3 w-px bg-white/20"></div>
-                  <div className="flex items-center gap-1.5" title="Travel Reimbursements">
-                    <span className="text-white/70">Travel:</span>
-                    <span className="font-semibold text-white">{formatINR(stats?.travelLogs?.approvedCost)}</span>
+                  <div className="flex items-center gap-1.5" title="Travel Requests/Advances">
+                    <span className="text-white/70">Adv/Req:</span>
+                    <span className="font-semibold text-white">{formatINR(stats?.travelRequests?.totalPayout)}</span>
                   </div>
                 </div>
               </div>
@@ -477,13 +477,13 @@ export default function DashboardPage() {
                     </div>
                   </div>
                   <p className="text-3xl font-extrabold text-white tracking-tight">
-                    {(stats?.travelLogs?.approvedKm || 0).toLocaleString()} <span className="text-lg font-medium text-primary-100">km</span>
+                    {formatINR(stats?.travelLogs?.approvedCost || 0)}
                   </p>
                 </div>
                 <div className="mt-3 pt-3 border-t border-white/10 flex items-center justify-between text-xs text-primary-100">
-                  <div className="flex items-center gap-1.5" title="Approved Travel Reimbursement Amount">
-                    <span className="text-white/70">Amount:</span>
-                    <span className="font-semibold text-white">{formatINR(stats?.travelLogs?.approvedCost)}</span>
+                  <div className="flex items-center gap-1.5" title="Approved Travel KM">
+                    <span className="text-white/70">Travelled:</span>
+                    <span className="font-semibold text-white">{(stats?.travelLogs?.approvedKm || 0).toLocaleString()} km</span>
                   </div>
                   <span className="px-2 py-0.5 rounded-full bg-blue-400/20 text-blue-200 font-medium">
                     {stats?.travelLogs?.approved || 0} approved
@@ -553,56 +553,59 @@ export default function DashboardPage() {
                   <CalendarDays size={48} className="opacity-80" />
                 </div>
               )}
+              {(() => {
+                const isTodayView = attendanceViewMode === 'today';
+                const formattedMonthBadge = customMonth
+                  ? new Date(`${customMonth}-01T00:00:00`).toLocaleDateString('en', { month: 'short', year: 'numeric' })
+                  : 'This Month';
+
+                return (
+                  <div className="flex items-center justify-end mb-4 gap-3">
+                    <div className="inline-flex p-0.5 rounded-lg bg-surface border border-border text-[13px] font-medium shrink-0 shadow-sm">
+                      <button
+                        type="button"
+                        onClick={() => setAttendanceViewMode('today')}
+                        className={`px-3 py-1 rounded-md font-medium transition-all ${isTodayView
+                            ? 'bg-primary-500 text-white font-semibold shadow-xs'
+                            : 'text-text-muted hover:text-text-primary'
+                          }`}
+                      >
+                        Today
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAttendanceViewMode('monthly')}
+                        className={`px-3 py-1 rounded-md font-medium transition-all ${!isTodayView
+                            ? 'bg-primary-500 text-white font-semibold shadow-xs'
+                            : 'text-text-muted hover:text-text-primary'
+                          }`}
+                      >
+                        Month
+                      </button>
+                    </div>
+
+                    {isTodayView ? (
+                      <input
+                        type="date"
+                        value={attendanceDate}
+                        onChange={(e) => setAttendanceDate(e.target.value)}
+                        className="text-[13px] bg-surface border border-border rounded-md px-3 py-1.5 text-text-secondary focus:outline-none focus:ring-1 focus:ring-primary-500 w-[140px] shadow-sm"
+                      />
+                    ) : (
+                      <span className="text-[13px] font-medium text-primary-600 bg-primary-50 border border-primary-100 px-3 py-1.5 rounded-md shadow-sm">
+                        {formattedMonthBadge}
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
+              
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 lg:grid-cols-3 md:grid-cols-2 gap-6">
-                {/* Attendance Card with In-Card View Toggle */}
+                {/* Attendance Card */}
                 {(() => {
                   const isSingleEmployee = stats.employees.total === 1;
                   const isTodayView = attendanceViewMode === 'today';
                   const isCurrentDay = attendanceDate === getLocalDateStr();
-
-                  const formattedMonthBadge = customMonth
-                    ? new Date(`${customMonth}-01T00:00:00`).toLocaleDateString('en', { month: 'short', year: 'numeric' })
-                    : 'This Month';
-
-                  const attendanceHeaderControls = (
-                    <div className="flex items-center justify-between gap-1.5 w-full" onClick={(e) => e.stopPropagation()}>
-                      <div className="inline-flex p-0.5 rounded-lg bg-surface border border-border text-[11px] font-medium shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setAttendanceViewMode('today')}
-                          className={`px-2 py-0.5 rounded-md font-medium transition-all ${isTodayView
-                              ? 'bg-primary-500 text-white font-semibold shadow-xs'
-                              : 'text-text-muted hover:text-text-primary'
-                            }`}
-                        >
-                          Today
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setAttendanceViewMode('monthly')}
-                          className={`px-2 py-0.5 rounded-md font-medium transition-all ${!isTodayView
-                              ? 'bg-primary-500 text-white font-semibold shadow-xs'
-                              : 'text-text-muted hover:text-text-primary'
-                            }`}
-                        >
-                          Month
-                        </button>
-                      </div>
-
-                      {isTodayView ? (
-                        <input
-                          type="date"
-                          value={attendanceDate}
-                          onChange={(e) => setAttendanceDate(e.target.value)}
-                          className="text-[11px] bg-surface border border-border rounded-md px-1.5 py-0.5 text-text-secondary focus:outline-none focus:ring-1 focus:ring-primary-500 w-[114px] shrink-0"
-                        />
-                      ) : (
-                        <span className="text-[11px] font-medium text-text-muted bg-surface border border-border px-2 py-0.5 rounded-md shrink-0">
-                          {formattedMonthBadge}
-                        </span>
-                      )}
-                    </div>
-                  );
 
                   if (isSingleEmployee) {
                     if (isTodayView) {
@@ -615,7 +618,6 @@ export default function DashboardPage() {
                       return (
                         <StatusCard
                           title="Attendance"
-                          headerRight={attendanceHeaderControls}
                           count={selfStatus}
                           color={selfColor as any}
                           icon={UserCheck}
@@ -626,7 +628,6 @@ export default function DashboardPage() {
                       return (
                         <StatusCard
                           title="Attendance"
-                          headerRight={attendanceHeaderControls}
                           count={stats.attendance.total || 0}
                           color="blue"
                           icon={UserCheck}
@@ -646,7 +647,6 @@ export default function DashboardPage() {
                     return (
                       <StatusCard
                         title="Attendance"
-                        headerRight={attendanceHeaderControls}
                         count={stats.attendance.today.present}
                         total={stats.employees.total}
                         color="blue"
@@ -664,16 +664,15 @@ export default function DashboardPage() {
                     return (
                       <StatusCard
                         title="Attendance"
-                        headerRight={attendanceHeaderControls}
                         count={stats.attendance.avgDailyAttendance || 0}
                         total={stats.employees.total}
                         color="blue"
                         icon={UserCheck}
                         onClick={() => navigate('/attendance' + qString + '&tab=all-records')}
                         subLinks={[
-                          { label: "Avg Present", count: stats.attendance.avgDailyAttendance || 0, color: "green", onClick: () => navigate('/attendance' + qString + '&tab=all-records') },
-                          { label: "Total Late", count: stats.attendance.late || 0, color: "yellow", onClick: () => navigate('/attendance' + qString + '&tab=all-records') },
-                          { label: "Total Absent", count: stats.attendance.absent || 0, color: "red", onClick: () => navigate('/attendance' + qString + '&tab=all-records') },
+                          { label: "Total Presents", count: stats.attendance.avgDailyAttendance || 0, color: "green", onClick: () => navigate('/attendance' + qString + '&tab=all-records') },
+                          { label: "Total Lates", count: stats.attendance.late || 0, color: "yellow", onClick: () => navigate('/attendance' + qString + '&tab=all-records') },
+                          { label: "Total Absentees", count: stats.attendance.absent || 0, color: "red", onClick: () => navigate('/attendance' + qString + '&tab=all-records') },
                           { label: "Punches", count: stats.attendance.total || 0, color: "blue", onClick: () => navigate('/attendance' + qString + '&tab=all-records') }
                         ]}
                       />
@@ -697,42 +696,40 @@ export default function DashboardPage() {
 
                 <StatusCard
                   title="Expenses & Claims"
-                  count={stats.expenses.total}
-                  total={stats.expenses.total}
+                  count={formatINR(stats.expenses.totalPayout || 0)}
+                  total={`${stats.expenses.total} Requests`}
                   color="purple"
                   icon={CreditCard}
                   onClick={() => navigate('/expenses' + qString + `&tab=${stats.employees.total === 1 ? 'my-claims' : 'team-claims'}`)}
                   subLinks={[
-                    { label: "Pending", count: stats.expenses.pending, color: "yellow", onClick: () => navigate('/expenses' + qString + `&tab=${stats.employees.total === 1 ? 'my-claims' : 'team-claims'}&status=PENDING`) },
-                    { label: "Approved", count: stats.expenses.approved, color: "green", onClick: () => navigate('/expenses' + qString + `&tab=${stats.employees.total === 1 ? 'my-claims' : 'team-claims'}&status=${stats.employees.total === 1 ? 'APPROVED' : 'HR_APPROVED'}`) }
+                    { label: "Pending", count: formatINR(stats.expenses.pendingPayout || 0), color: "yellow", onClick: () => navigate('/expenses' + qString + `&tab=${stats.employees.total === 1 ? 'my-claims' : 'team-claims'}&status=PENDING`) },
+                    { label: "Approved", count: formatINR(stats.expenses.totalPayout || 0), color: "green", onClick: () => navigate('/expenses' + qString + `&tab=${stats.employees.total === 1 ? 'my-claims' : 'team-claims'}&status=${stats.employees.total === 1 ? 'APPROVED' : 'HR_APPROVED'}`) }
                   ]}
                 />
 
                 <StatusCard
                   title="Travel Requests"
-                  count={stats.travelRequests.total}
-                  total={stats.travelRequests.total}
+                  count={formatINR(stats.travelRequests.totalPayout || 0)}
+                  total={`${stats.travelRequests.total} Requests`}
                   color="yellow"
                   icon={Briefcase}
                   onClick={() => navigate('/travel-expense' + qString + `&tab=${stats.employees?.total === 1 ? 'my-applications' : 'team-applications'}`)}
                   subLinks={[
-                    { label: "Pending", count: stats.travelRequests.pending, color: "yellow", onClick: () => navigate('/travel-expense' + qString + `&tab=${stats.employees?.total === 1 ? 'my-applications' : 'team-applications'}&status=PENDING`) },
-                    { label: "Approved", count: stats.travelRequests.approved, color: "green", onClick: () => navigate('/travel-expense' + qString + `&tab=${stats.employees?.total === 1 ? 'my-applications' : 'team-applications'}&status=COMPLETED`) },
-                    { label: "Rejected", count: stats.travelRequests.rejected, color: "red", onClick: () => navigate('/travel-expense' + qString + `&tab=${stats.employees?.total === 1 ? 'my-applications' : 'team-applications'}&status=REJECTED`) }
+                    { label: "Pending", count: formatINR(stats.travelRequests.pendingPayout || 0), color: "yellow", onClick: () => navigate('/travel-expense' + qString + `&tab=${stats.employees?.total === 1 ? 'my-applications' : 'team-applications'}&status=PENDING`) },
+                    { label: "Approved", count: formatINR(stats.travelRequests.approvedPayout || 0), color: "green", onClick: () => navigate('/travel-expense' + qString + `&tab=${stats.employees?.total === 1 ? 'my-applications' : 'team-applications'}&status=COMPLETED`) },
                   ]}
                 />
 
                 <StatusCard
                   title="Travel Logs"
-                  count={stats.travelLogs.total}
-                  total={stats.travelLogs.total}
+                  count={formatINR(stats.travelLogs.totalCost || 0)}
+                  total={`${stats.travelLogs.totalKm || 0} km Logged`}
                   color="blue"
                   icon={MapPin}
                   onClick={() => navigate('/travel-logs' + qString + `&tab=${stats.employees?.total === 1 ? 'my-logs' : 'team-logs'}`)}
                   subLinks={[
-                    { label: "Pending Km/Cost", count: `${stats.travelLogs.pendingKm || 0} / ${formatINR(stats.travelLogs.pendingCost || 0)}`, color: "yellow", onClick: () => navigate('/travel-logs' + qString + `&tab=${stats.employees?.total === 1 ? 'my-logs' : 'team-logs'}&status=SUBMITTED`) },
-                    { label: "Approved Km/Cost", count: `${stats.travelLogs.approvedKm || 0} / ${formatINR(stats.travelLogs.approvedCost || 0)}`, color: "green", onClick: () => navigate('/travel-logs' + qString + `&tab=${stats.employees?.total === 1 ? 'my-logs' : 'team-logs'}&status=COMPLETED`) },
-                    { label: "Rejected Km/Cost", count: `${stats.travelLogs.rejectedKm || 0} / ${formatINR(stats.travelLogs.rejectedCost || 0)}`, color: "red", onClick: () => navigate('/travel-logs' + qString + `&tab=${stats.employees?.total === 1 ? 'my-logs' : 'team-logs'}&status=REJECTED`) }
+                    { label: "Pending", count: formatINR(stats.travelLogs.pendingCost || 0), color: "yellow", onClick: () => navigate('/travel-logs' + qString + `&tab=${stats.employees?.total === 1 ? 'my-logs' : 'team-logs'}&status=SUBMITTED`) },
+                    { label: "Approved", count: formatINR(stats.travelLogs.approvedCost || 0), color: "green", onClick: () => navigate('/travel-logs' + qString + `&tab=${stats.employees?.total === 1 ? 'my-logs' : 'team-logs'}&status=COMPLETED`) },
                   ]}
                 />
 
