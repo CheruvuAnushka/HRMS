@@ -795,6 +795,10 @@ router.get('/export-monthly-summary', async (req, res) => {
             let amt = 0;
             if (comp.calcType === 'percentage') {
               amt = (effectiveBase * compVal) / 100;
+            } else if (comp.calcType === 'conditional_percentage' || comp.calcType === 'capped_percentage') {
+              const baseForCalc = (!comp.baseComponent || comp.baseComponent === 'Gross') ? effectiveBase : (earningsBreakdown[comp.baseComponent] || 0);
+              const threshold = comp.conditionThreshold || Infinity;
+              amt = (Math.min(baseForCalc, threshold) * compVal) / 100;
             } else if (comp.calcType === 'fixed') {
               amt = compVal;
             }
@@ -811,6 +815,10 @@ router.get('/export-monthly-summary', async (req, res) => {
           let amt = 0;
           if (comp.calcType === 'percentage') {
             amt = (effectiveBase * compVal) / 100;
+          } else if (comp.calcType === 'conditional_percentage' || comp.calcType === 'capped_percentage') {
+            const baseForCalc = (!comp.baseComponent || comp.baseComponent === 'Gross') ? effectiveBase : (earningsBreakdown[comp.baseComponent] || 0);
+            const threshold = comp.conditionThreshold || Infinity;
+            amt = (Math.min(baseForCalc, threshold) * compVal) / 100;
           } else if (comp.calcType === 'fixed') {
             amt = compVal;
           }
