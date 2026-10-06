@@ -90,6 +90,9 @@ export class QuotationService {
         payments: true,
         createdBy: {
           select: { id: true, firstName: true, lastName: true }
+        },
+        updatedBy: {
+          select: { id: true, firstName: true, lastName: true }
         }
       },
       orderBy: { createdAt: 'desc' }
@@ -126,6 +129,9 @@ export class QuotationService {
         dealer: true,
         payments: true,
         createdBy: {
+          select: { id: true, firstName: true, lastName: true }
+        },
+        updatedBy: {
           select: { id: true, firstName: true, lastName: true }
         }
       },
@@ -170,6 +176,9 @@ export class QuotationService {
           }
         },
         createdBy: {
+          select: { id: true, firstName: true, lastName: true }
+        },
+        updatedBy: {
           select: { id: true, firstName: true, lastName: true }
         },
         lead: {
@@ -524,6 +533,9 @@ export class QuotationService {
         dealer: true,
         createdBy: {
           select: { id: true, firstName: true, lastName: true }
+        },
+        updatedBy: {
+          select: { id: true, firstName: true, lastName: true }
         }
       }
     });
@@ -793,6 +805,7 @@ export class QuotationService {
           sgstAmount,
           igstAmount,
           amountInWords,
+          updatedById: userId,
           version: existing.version + 1,
           lineItems: lineItemsToCreate ? {
             create: lineItemsToCreate
@@ -813,6 +826,9 @@ export class QuotationService {
             }
           },
           createdBy: {
+            select: { id: true, firstName: true, lastName: true }
+          },
+          updatedBy: {
             select: { id: true, firstName: true, lastName: true }
           }
         }

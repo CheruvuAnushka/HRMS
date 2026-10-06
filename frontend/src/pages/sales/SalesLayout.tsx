@@ -16,6 +16,7 @@ const salesNavItems = [
   { path: '/sales/meetings', label: 'Field Visits & Meetings', shortLabel: 'Visits', desc: 'Daily routes, check-ins & follow-ups', icon: CalendarCheck },
   { path: '/sales/quotations', label: 'Quotations & Invoicing', shortLabel: 'Quotations', desc: 'Proposals, estimates & payment ledger', icon: FileText },
   { path: '/sales/items', label: 'Items Catalog', shortLabel: 'Items', desc: 'Solar modules, inverters & prices', icon: Package },
+  { path: '/sales/catalogs', label: 'Supplier Catalogs', shortLabel: 'Catalogs', desc: 'Supplier PDFs and brochures', icon: FileText },
   { path: '/sales/settings', label: 'Settings', shortLabel: 'Settings', desc: 'Quotation defaults & team access', icon: Settings },
 ];
 

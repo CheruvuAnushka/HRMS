@@ -456,7 +456,7 @@ export default function DashboardPage() {
               <div className="bg-white/10 hover:bg-white/[0.14] backdrop-blur-md rounded-2xl p-5 border border-white/20 shadow-lg transition-all duration-200 flex flex-col justify-between">
                 <div>
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-primary-100">Total Payouts</span>
+                    <span className="text-xs font-semibold uppercase tracking-wider text-primary-100">Total Expense</span>
                     <div className="w-8 h-8 rounded-lg bg-white/15 flex items-center justify-center text-white">
                       <CreditCard className="w-4 h-4" />
                     </div>

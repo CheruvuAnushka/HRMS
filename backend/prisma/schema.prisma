@@ -144,23 +144,25 @@ model Tenant {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  companies         Company[]
-  users             User[]
-  employees         Employee[]
-  roles             Role[]
-  leaveTypes        LeaveType[]
-  expenseTypes      ExpenseType[]
-  holidays          Holiday[]
-  notifications     Notification[]
-  auditLogs         AuditLog[]
-  assets            Asset[]
-  reviewCycles      PerformanceReview[]
-  SalesModuleConfig SalesModuleConfig?
-  SalesContact      SalesContact[]
-  SalesLead         SalesLead[]
-  dealers           Dealer[]
-  dealerMeetings    DealerMeeting[]
-  quotationPayments QuotationPayment[]
+  companies               Company[]
+  users                   User[]
+  employees               Employee[]
+  roles                   Role[]
+  leaveTypes              LeaveType[]
+  expenseTypes            ExpenseType[]
+  holidays                Holiday[]
+  notifications           Notification[]
+  auditLogs               AuditLog[]
+  assets                  Asset[]
+  reviewCycles            PerformanceReview[]
+  SalesModuleConfig       SalesModuleConfig?
+  SalesContact            SalesContact[]
+  SalesLead               SalesLead[]
+  dealers                 Dealer[]
+  dealerMeetings          DealerMeeting[]
+  quotationPayments       QuotationPayment[]
+  SupplierCatalogCategory SupplierCatalogCategory[]
+  SupplierCatalog         SupplierCatalog[]
 
   @@map("tenants")
 }
@@ -185,8 +187,8 @@ model Company {
   panNumber     String?
   cinNumber     String?
   godownAddress String?
-  stateCode     String?  @default("08")
-  stateName     String?  @default("Rajasthan")
+  stateCode     String? @default("08")
+  stateName     String? @default("Rajasthan")
   bankDetails   Json?
   defaultTerms  String?
 
@@ -234,8 +236,8 @@ model Office {
   panNumber     String?
   cinNumber     String?
   godownAddress String?
-  stateCode     String?  @default("08")
-  stateName     String?  @default("Rajasthan")
+  stateCode     String? @default("08")
+  stateName     String? @default("Rajasthan")
   bankDetails   Json?
   defaultTerms  String?
 
@@ -293,20 +295,20 @@ model Department {
 // ─── USER & AUTH ────────────────────────────────────────
 
 model User {
-  id           String    @id @default(uuid())
-  tenantId     String
-  email        String
-  passwordHash String
-  firstName    String
-  lastName     String
-  isActive     Boolean   @default(true)
-  isSalesUser  Boolean   @default(false)
-  allowedOfficeIds String[] @default([])
-  refreshToken String?
-  profileImageUrl String?
-  lastLoginAt  DateTime?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  id               String    @id @default(uuid())
+  tenantId         String
+  email            String
+  passwordHash     String
+  firstName        String
+  lastName         String
+  isActive         Boolean   @default(true)
+  isSalesUser      Boolean   @default(false)
+  allowedOfficeIds String[]  @default([])
+  refreshToken     String?
+  profileImageUrl  String?
+  lastLoginAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   tenant            Tenant              @relation(fields: [tenantId], references: [id])
   employee          Employee?
@@ -319,13 +321,15 @@ model User {
   salesContactsCreated SalesContact[]  @relation("ContactCreator")
   salesActivities      SalesActivity[] @relation("ActivityPerformer")
   salesQuotations      Quotation[]     @relation("QuotationCreator")
+  updatedQuotations    Quotation[]     @relation("QuotationUpdater")
 
-  dealersAssigned      Dealer[]           @relation("DealerAssignee")
-  dealersCreated       Dealer[]           @relation("DealerCreator")
-  meetingsAssigned     DealerMeeting[]    @relation("MeetingAssignee")
-  meetingsScheduled    DealerMeeting[]    @relation("MeetingScheduler")
-  paymentsReceived     QuotationPayment[] @relation("PaymentReceiver")
-  notifications        Notification[]
+  dealersAssigned   Dealer[]           @relation("DealerAssignee")
+  dealersCreated    Dealer[]           @relation("DealerCreator")
+  meetingsAssigned  DealerMeeting[]    @relation("MeetingAssignee")
+  meetingsScheduled DealerMeeting[]    @relation("MeetingScheduler")
+  paymentsReceived  QuotationPayment[] @relation("PaymentReceiver")
+  notifications     Notification[]
+  SupplierCatalog   SupplierCatalog[]
 
   @@unique([tenantId, email])
   @@index([tenantId])
@@ -1607,8 +1611,8 @@ model SalesContact {
   updatedAt   DateTime @updatedAt
 
   createdById String?
-  createdBy   User?        @relation("ContactCreator", fields: [createdById], references: [id])
-  tenant      Tenant       @relation(fields: [tenantId], references: [id])
+  createdBy   User?       @relation("ContactCreator", fields: [createdById], references: [id])
+  tenant      Tenant      @relation(fields: [tenantId], references: [id])
   leads       SalesLead[]
 
   @@index([tenantId])
@@ -1648,14 +1652,14 @@ model SalesLead {
   gstNumber             String?
 
   // Addresses & Site Info
-  billingAddress        String?
-  deliveryAddress       String?
-  siteAddress           String? // Legacy / site description
+  billingAddress  String?
+  deliveryAddress String?
+  siteAddress     String? // Legacy / site description
 
   // Exact Site Geolocation (captured via GPS)
-  siteLatitude          Float?
-  siteLongitude         Float?
-  siteLocationAccuracy  Float? // In meters
+  siteLatitude         Float?
+  siteLongitude        Float?
+  siteLocationAccuracy Float? // In meters
 
   // Win/Loss
   closedAt     DateTime?
@@ -1665,12 +1669,12 @@ model SalesLead {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  createdById  String?
-  createdBy    User?               @relation("LeadCreator", fields: [createdById], references: [id])
-  tenant       Tenant              @relation(fields: [tenantId], references: [id])
-  contact      SalesContact        @relation(fields: [contactId], references: [id])
-  assignedTo   User?               @relation("LeadAssignee", fields: [assignedToId], references: [id])
-  stage        SalesPipelineStage? @relation(fields: [stageId], references: [id])
+  createdById String?
+  createdBy   User?               @relation("LeadCreator", fields: [createdById], references: [id])
+  tenant      Tenant              @relation(fields: [tenantId], references: [id])
+  contact     SalesContact        @relation(fields: [contactId], references: [id])
+  assignedTo  User?               @relation("LeadAssignee", fields: [assignedToId], references: [id])
+  stage       SalesPipelineStage? @relation(fields: [stageId], references: [id])
 
   activities SalesActivity[]
   quotations Quotation[]
@@ -1710,34 +1714,35 @@ model SalesActivity {
 
 model Quotation {
   id              String          @id @default(uuid())
-  leadId          String?         // Optional: for legacy or direct lead quotes
-  dealerId        String?         // Dealer this quotation is issued for
+  leadId          String? // Optional: for legacy or direct lead quotes
+  dealerId        String? // Dealer this quotation is issued for
   templateId      String
-  companyId       String?         // Company that issued this quotation
-  officeId        String?         // Office that issued this quotation
-  createdById     String          // User ID
+  companyId       String? // Company that issued this quotation
+  officeId        String? // Office that issued this quotation
+  createdById     String // User ID
+  updatedById     String? // User ID of the last editor
   quotationNumber String          @unique
   date            DateTime        @default(now())
   validUntil      DateTime
   status          QuotationStatus @default(DRAFT)
 
-  subTotal      Float @default(0)
-  totalDiscount Float @default(0)
-  totalTax      Float @default(0)
-  roundOff      Float? @default(0)
-  freightCharges      Float?   @default(0)
-  freightGstRate      Float?   @default(0)
-  freightGstAmount    Float?   @default(0)
-  isFreightInclusive  Boolean? @default(false)
-  grandTotal    Float @default(0)
+  subTotal           Float    @default(0)
+  totalDiscount      Float    @default(0)
+  totalTax           Float    @default(0)
+  roundOff           Float?   @default(0)
+  freightCharges     Float?   @default(0)
+  freightGstRate     Float?   @default(0)
+  freightGstAmount   Float?   @default(0)
+  isFreightInclusive Boolean? @default(false)
+  grandTotal         Float    @default(0)
 
-  voucherNumber   String?
-  buyersOrderNo   String?
-  paymentTerms    String?
-  otherReferences String?
+  voucherNumber     String?
+  buyersOrderNo     String?
+  paymentTerms      String?
+  otherReferences   String?
   dispatchedThrough String?
-  destination     String?
-  termsOfDelivery String?
+  destination       String?
+  termsOfDelivery   String?
 
   consigneeName      String?
   consigneeAddress   String?
@@ -1751,9 +1756,9 @@ model Quotation {
   buyerState     String?
   buyerStateCode String?
 
-  cgstAmount Float? @default(0)
-  sgstAmount Float? @default(0)
-  igstAmount Float? @default(0)
+  cgstAmount    Float?  @default(0)
+  sgstAmount    Float?  @default(0)
+  igstAmount    Float?  @default(0)
   amountInWords String?
 
   bankHolderName String?
@@ -1779,6 +1784,7 @@ model Quotation {
   company   Company?            @relation(fields: [companyId], references: [id])
   office    Office?             @relation(fields: [officeId], references: [id])
   createdBy User                @relation("QuotationCreator", fields: [createdById], references: [id])
+  updatedBy User?               @relation("QuotationUpdater", fields: [updatedById], references: [id])
   lineItems QuotationLineItem[]
   payments  QuotationPayment[]
 
@@ -1792,25 +1798,25 @@ model Quotation {
 }
 
 model QuotationLineItem {
-  id            String    @id @default(uuid())
-  quotationId   String
-  productId     String?
-  order         Int       @default(0)
-  description   String
-  hsnSacCode    String?
-  dueOn         DateTime?
-  quantity      Float     @default(1)
-  unit          String    @default("Nos")
-  unitRate      Float     @default(0)
-  wattsPerPanel Float?
-  ratePerWatt   Float?
-  discount            Float  @default(0)
-  discountPercentage  Float? @default(0)
-  taxPercentage Float     @default(0)
-  taxAmount     Float     @default(0)
-  totalAmount   Float     @default(0) // qty * rate - discount + tax
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  id                 String    @id @default(uuid())
+  quotationId        String
+  productId          String?
+  order              Int       @default(0)
+  description        String
+  hsnSacCode         String?
+  dueOn              DateTime?
+  quantity           Float     @default(1)
+  unit               String    @default("Nos")
+  unitRate           Float     @default(0)
+  wattsPerPanel      Float?
+  ratePerWatt        Float?
+  discount           Float     @default(0)
+  discountPercentage Float?    @default(0)
+  taxPercentage      Float     @default(0)
+  taxAmount          Float     @default(0)
+  totalAmount        Float     @default(0) // qty * rate - discount + tax
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
   quotation Quotation           @relation(fields: [quotationId], references: [id], onDelete: Cascade)
   product   ProductCatalogItem? @relation(fields: [productId], references: [id])
@@ -1821,45 +1827,45 @@ model QuotationLineItem {
 }
 
 model Dealer {
-  id            String   @id @default(uuid())
+  id            String  @id @default(uuid())
   tenantId      String
-  name          String   // Firm / Business Name
-  contactPerson String?  // Contact Person Name
+  name          String // Firm / Business Name
+  contactPerson String? // Contact Person Name
   phone         String
   altPhone      String?
   email         String?
   gstin         String?
   address       String?
-  state         String   // e.g. "Rajasthan"
-  district      String   // e.g. "Jaipur"
-  area          String?  // e.g. "Mansarovar"
-  pincode       String?  // e.g. "302020"
-  category      String?  @default("Dealer") // e.g. "Solar Dealer", "Distributor", "Retailer", "EPC Contractor"
-  isActive      Boolean  @default(true)
+  state         String // e.g. "Rajasthan"
+  district      String // e.g. "Jaipur"
+  area          String? // e.g. "Mansarovar"
+  pincode       String? // e.g. "302020"
+  category      String? @default("Dealer") // e.g. "Solar Dealer", "Distributor", "Retailer", "EPC Contractor"
+  isActive      Boolean @default(true)
   notes         String?
-  
-  createdById   String?
-  assignedToId  String?  // Assigned Sales Executive User ID
-  
+
+  createdById  String?
+  assignedToId String? // Assigned Sales Executive User ID
+
   // Exact Geographic Location & Tagging
   latitude         Float?
   longitude        Float?
-  locationAccuracy Float?   // In meters
-  locationTag      String?  @default("ORIGINAL") // "ORIGINAL" (Captured on site) | "OTHER" (Somewhere else / office / remote)
-  locationAddress  String?  // Formatted address or landmark noted at capture
+  locationAccuracy Float? // In meters
+  locationTag      String? @default("ORIGINAL") // "ORIGINAL" (Captured on site) | "OTHER" (Somewhere else / office / remote)
+  locationAddress  String? // Formatted address or landmark noted at capture
 
   // Visiting Card & Shop Photo
-  visitingCardUrl  String?
-  shopPhotoUrl     String?
+  visitingCardUrl String?
+  shopPhotoUrl    String?
 
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  tenant        Tenant          @relation(fields: [tenantId], references: [id])
-  createdBy     User?           @relation("DealerCreator", fields: [createdById], references: [id])
-  assignedTo    User?           @relation("DealerAssignee", fields: [assignedToId], references: [id])
-  meetings      DealerMeeting[]
-  quotations    Quotation[]
+  tenant     Tenant          @relation(fields: [tenantId], references: [id])
+  createdBy  User?           @relation("DealerCreator", fields: [createdById], references: [id])
+  assignedTo User?           @relation("DealerAssignee", fields: [assignedToId], references: [id])
+  meetings   DealerMeeting[]
+  quotations Quotation[]
 
   @@index([tenantId])
   @@index([state, district])
@@ -1871,39 +1877,39 @@ model Dealer {
 }
 
 model DealerMeeting {
-  id                  String              @id @default(uuid())
-  tenantId            String
-  dealerId            String
-  assignedToId        String              // User conducting the meeting
-  scheduledById       String              // User who scheduled the meeting (Admin or self)
-  scheduledDate       DateTime            // Date of the meeting
-  scheduledTime       String?             // e.g. "10:30 AM" or "14:00"
-  agenda              String?
-  remarks             String?             // Admin / scheduler remarks or agenda items
-  status              DealerMeetingStatus @default(SCHEDULED)
-  
+  id            String              @id @default(uuid())
+  tenantId      String
+  dealerId      String
+  assignedToId  String // User conducting the meeting
+  scheduledById String // User who scheduled the meeting (Admin or self)
+  scheduledDate DateTime // Date of the meeting
+  scheduledTime String? // e.g. "10:30 AM" or "14:00"
+  agenda        String?
+  remarks       String? // Admin / scheduler remarks or agenda items
+  status        DealerMeetingStatus @default(SCHEDULED)
+
   // Execution & GPS Verification
   completedAt         DateTime?
   completionLatitude  Float?
   completionLongitude Float?
-  completionAccuracy  Float?              // In meters
+  completionAccuracy  Float? // In meters
   googleMapsLink      String?
   meetingNotes        String?
-  outcome             String?             // e.g. "POSITIVE", "INTERESTED", "FOLLOW_UP_NEEDED", "NOT_INTERESTED", "ORDER_CLOSED"
-  
+  outcome             String? // e.g. "POSITIVE", "INTERESTED", "FOLLOW_UP_NEEDED", "NOT_INTERESTED", "ORDER_CLOSED"
+
   // Follow-up info created from this meeting
-  followUpDate        DateTime?
-  followUpType        String?             // e.g. "CALL", "MEETING"
-  followUpNotes       String?
-  followUpCompleted   Boolean             @default(false)
+  followUpDate      DateTime?
+  followUpType      String? // e.g. "CALL", "MEETING"
+  followUpNotes     String?
+  followUpCompleted Boolean   @default(false)
 
-  createdAt           DateTime            @default(now())
-  updatedAt           DateTime            @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  tenant              Tenant              @relation(fields: [tenantId], references: [id])
-  dealer              Dealer              @relation(fields: [dealerId], references: [id], onDelete: Cascade)
-  assignedTo          User                @relation("MeetingAssignee", fields: [assignedToId], references: [id])
-  scheduledBy         User                @relation("MeetingScheduler", fields: [scheduledById], references: [id])
+  tenant      Tenant @relation(fields: [tenantId], references: [id])
+  dealer      Dealer @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+  assignedTo  User   @relation("MeetingAssignee", fields: [assignedToId], references: [id])
+  scheduledBy User   @relation("MeetingScheduler", fields: [scheduledById], references: [id])
 
   @@index([tenantId])
   @@index([dealerId])
@@ -1920,16 +1926,16 @@ model QuotationPayment {
   amount          Float
   paymentDate     DateTime    @default(now())
   paymentMode     PaymentMode @default(UPI)
-  referenceNumber String?     // UTR, Cheque No, Transaction ID
+  referenceNumber String? // UTR, Cheque No, Transaction ID
   notes           String?
-  receivedById    String      // User ID who recorded the payment
+  receivedById    String // User ID who recorded the payment
 
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  tenant          Tenant      @relation(fields: [tenantId], references: [id])
-  quotation       Quotation   @relation(fields: [quotationId], references: [id], onDelete: Cascade)
-  receivedBy      User        @relation("PaymentReceiver", fields: [receivedById], references: [id])
+  tenant     Tenant    @relation(fields: [tenantId], references: [id])
+  quotation  Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  receivedBy User      @relation("PaymentReceiver", fields: [receivedById], references: [id])
 
   @@index([tenantId])
   @@index([quotationId])
@@ -1937,3 +1943,43 @@ model QuotationPayment {
   @@map("sales_quotation_payments")
 }
 
+// ─── SUPPLIER CATALOGS ──────────────────────────────────
+
+model SupplierCatalogCategory {
+  id        String   @id @default(uuid())
+  tenantId  String
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  catalogs SupplierCatalog[]
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId])
+  @@map("sales_supplier_catalog_categories")
+}
+
+model SupplierCatalog {
+  id           String  @id @default(uuid())
+  tenantId     String
+  categoryId   String
+  title        String
+  description  String?
+  fileUrl      String
+  fileType     String // 'application/pdf', 'image/jpeg', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  fileName     String
+  fileSize     Int? // bytes
+  uploadedById String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  category   SupplierCatalogCategory @relation(fields: [categoryId], references: [id])
+  tenant     Tenant                  @relation(fields: [tenantId], references: [id])
+  uploadedBy User                    @relation(fields: [uploadedById], references: [id])
+
+  @@index([tenantId])
+  @@index([categoryId])
+  @@map("sales_supplier_catalogs")
+}

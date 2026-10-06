@@ -246,7 +246,14 @@ export default function QuotationDetailPage() {
                 Quotation
               </span>
             </div>
-            <p className="text-xs text-slate-500">{lead?.title || 'Solar Quotation'}</p>
+            <p className="text-xs text-slate-500">
+              {lead?.title || 'Solar Quotation'}
+              {quotation.updatedBy && (
+                <span className="ml-2 pl-2 border-l border-slate-300">
+                  Last Edited By: {quotation.updatedBy.firstName} {quotation.updatedBy.lastName}
+                </span>
+              )}
+            </p>
           </div>
         </div>
 
@@ -911,8 +918,13 @@ export default function QuotationDetailPage() {
         )}
 
         {/* Bottom Generated Disclaimer */}
-        <div className="text-center py-1 text-[9px] text-black italic">
-          This is a Computer Generated Document
+        <div className="flex items-center justify-between py-1 text-[9px] text-black">
+          <div className="font-semibold text-left">
+            Quotation Prepared by: {quotation.createdBy?.firstName} {quotation.createdBy?.lastName}
+          </div>
+          <div className="italic text-right">
+            This is a Computer Generated Document
+          </div>
         </div>
       </div>
 

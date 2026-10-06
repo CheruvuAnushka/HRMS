@@ -31,6 +31,7 @@ import onboardingRoutes from './modules/onboarding/onboarding.routes';
 import reportsRoutes from './modules/reports/reports.routes';
 import advanceRoutes from './modules/advance/advance.routes';
 import salesRoutes from './modules/sales/sales.routes';
+import catalogRoutes from './modules/sales/catalog.routes';
 
 const app = express();
 
@@ -80,6 +81,7 @@ app.use('/api/onboarding', onboardingRoutes);
 app.use('/api/reports', reportsRoutes);
 app.use('/api/advances', advanceRoutes);
 app.use('/api/sales', salesRoutes);
+app.use('/api/sales/catalogs', catalogRoutes);
 
 // Error handler (must be last)
 app.use(errorHandler);

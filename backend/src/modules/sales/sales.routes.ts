@@ -527,6 +527,7 @@ router.get('/quotations', async (req: any, res) => {
         dealer: true,
         payments: true,
         createdBy: { select: { id: true, firstName: true, lastName: true } },
+        updatedBy: { select: { id: true, firstName: true, lastName: true } },
         lead: { include: { contact: true } }
       },
       orderBy: { createdAt: 'desc' }

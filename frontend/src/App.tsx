@@ -55,6 +55,7 @@ const ScheduleMeetingsPage = lazy(() => import('./pages/sales/ScheduleMeetingsPa
 const QuotationsPage = lazy(() => import('./pages/sales/QuotationsPage'));
 const CreateQuotationPage = lazy(() => import('./pages/sales/CreateQuotationPage'));
 const QuotationDetailPage = lazy(() => import('./pages/sales/QuotationDetailPage'));
+const CatalogsPage = lazy(() => import('./pages/sales/CatalogsPage'));
 const SalesItemsPage = lazy(() => import('./pages/sales/SalesItemsPage'));
 const SalesSettingsPage = lazy(() => import('./pages/sales/SalesSettingsPage'));
 
@@ -247,6 +248,7 @@ export default function App() {
                   <Route path="quotations/new" element={<CreateQuotationPage />} />
                   <Route path="quotations/:id/edit" element={<CreateQuotationPage />} />
                   <Route path="quotations/:id" element={<QuotationDetailPage />} />
+                  <Route path="catalogs" element={<CatalogsPage />} />
                   <Route path="items" element={<SalesItemsPage />} />
                   <Route path="settings" element={<SalesSettingsPage />} />
                   <Route path="leads" element={<Navigate to="/sales/dealers" replace />} />
