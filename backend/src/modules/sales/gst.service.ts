@@ -65,10 +65,6 @@ export interface GstLookupResult {
 }
 
 class GstService {
-  /**
-   * Validate GSTIN structure (15 alphanumeric characters)
-   * Format: 2 digits (state) + 10 chars (PAN) + 1 char (entity code) + 'Z' + 1 char (checksum)
-   */
   validateFormat(gstin: string): boolean {
     if (!gstin) return false;
     const clean = gstin.trim().toUpperCase();
@@ -76,9 +72,6 @@ class GstService {
     return gstRegex.test(clean);
   }
 
-  /**
-   * Decode state and PAN from GSTIN without external API
-   */
   decodeGstin(gstin: string): { stateCode: string; state: string; pan: string } | null {
     if (!this.validateFormat(gstin)) return null;
     const clean = gstin.trim().toUpperCase();
@@ -88,10 +81,6 @@ class GstService {
     return { stateCode, state, pan };
   }
 
-  /**
-   * Lookup GST details using the official developer portal / configured GST gateway
-   * Fallback to online search API or local checksum & decoding.
-   */
   async lookupTaxpayer(rawGstin: string): Promise<GstLookupResult> {
     const cleanGstin = (rawGstin || '').trim().toUpperCase();
 
@@ -100,151 +89,88 @@ class GstService {
     }
 
     if (!this.validateFormat(cleanGstin)) {
-      throw new Error(`Invalid GSTIN format: "${cleanGstin}". A valid GSTIN must be 15 characters (e.g. 08AAAAA0000A1Z5).`);
+      throw new Error(`Invalid GSTIN format: "${cleanGstin}". A valid GSTIN must be 15 characters.`);
     }
 
     const decoded = this.decodeGstin(cleanGstin)!;
 
-    // Decode entity type from 4th character of PAN
     const panFourthChar = decoded.pan[3]?.toUpperCase();
     const entityTypes: Record<string, string> = {
-      'C': 'Company',
-      'P': 'Proprietorship / Individual',
-      'F': 'Partnership Firm / LLP',
-      'H': 'Hindu Undivided Family (HUF)',
-      'A': 'Association of Persons (AOP)',
-      'T': 'Trust',
-      'B': 'Body of Individuals (BOI)',
-      'G': 'Government Agency',
-      'J': 'Artificial Juridical Person',
+      'C': 'Company', 'P': 'Proprietorship / Individual', 'F': 'Partnership Firm / LLP',
+      'H': 'Hindu Undivided Family (HUF)', 'A': 'Association of Persons (AOP)', 'T': 'Trust',
+      'B': 'Body of Individuals (BOI)', 'G': 'Government Agency', 'J': 'Artificial Juridical Person',
       'L': 'Local Authority'
     };
     const entityType = entityTypes[panFourthChar] || 'Business Entity';
 
-    // 1. Try Configured Live GST API (database tenant config first, then process.env)
-    let gstApiUrl = process.env.GST_API_URL;
-    let gstApiKey = process.env.GST_API_KEY;
-
+    // 1. Try Configured Live GST API via RapidAPI
     try {
-      const config = await prisma.salesModuleConfig.findFirst({
-        where: {
-          OR: [
-            { gstApiKey: { not: null } },
-            { gstApiUrl: { not: null } }
-          ]
-        }
+      const endpoint = `https://gst-insights-api.p.rapidapi.com/getGSTDetailsUsingGST/${cleanGstin}`;
+      
+      const response = await axios.get(endpoint, {
+        headers: {
+          'x-rapidapi-host': 'gst-insights-api.p.rapidapi.com',
+          'x-rapidapi-key': '5bc6224b28mshb46fec3036a8e46p18f13djsn4a1a89b41b42'
+        },
+        timeout: 15000
       });
-      if (config?.gstApiKey) gstApiKey = config.gstApiKey;
-      if (config?.gstApiUrl) gstApiUrl = config.gstApiUrl;
-    } catch (_) {}
 
-    // Fallback default key if none configured
-    if (!gstApiKey && !gstApiUrl) {
-      gstApiKey = 'cb8a94859d55853b6257900ea20d7962';
-    }
-
-    const gstClientId = process.env.GST_CLIENT_ID;
-    const gstClientSecret = process.env.GST_CLIENT_SECRET;
-
-    if (gstApiUrl || gstApiKey) {
-      try {
-        const headers: Record<string, string> = {
-          'Content-Type': 'application/json'
-        };
-        if (gstApiKey) headers['apiKey'] = gstApiKey;
-        if (gstClientId) headers['client_id'] = gstClientId;
-        if (gstClientSecret) headers['client_secret'] = gstClientSecret;
-        headers['state-cd'] = decoded.stateCode;
-
-        // If URL provided, use it; otherwise use GSTINCheck standard format with apiKey
-        const endpoint = gstApiUrl
-          ? (gstApiUrl.includes('?')
-              ? `${gstApiUrl}&gstin=${cleanGstin}`
-              : `${gstApiUrl.replace(/\/+$/, '')}/taxpayerapi/v1.3/search?action=TP&gstin=${cleanGstin}`)
-          : `https://sheet.gstincheck.co.in/check/${gstApiKey}/${cleanGstin}`;
-
-        const response = await axios.get(endpoint, {
-          headers,
-          timeout: 10000
-        });
-
-        const resData = response.data;
-        // If the service explicitly returned an error (credit exhausted or not found), do not return incomplete object
-        if (resData && (resData.flag === false || resData.success === false)) {
-          console.warn('Configured GST API returned failure:', resData.message || resData.errorCode || resData.error);
-        } else {
-          const d = resData?.data || resData;
-          if (d && (d.tradeName || d.tradeNam || d.lgnm || d.legalName)) {
-            
-            // Format 1: Official GST API format
-            const pradr = d.pradr || {};
-            const addrObj = pradr.addr || {};
-            let fullAddress = pradr.adr || [
-              addrObj.bno && addrObj.bno !== '0' ? addrObj.bno : '',
-              addrObj.bnm,
-              addrObj.flno,
-              addrObj.st,
-              addrObj.loc,
-              addrObj.dst,
-              addrObj.stcd,
-              addrObj.pncd
-            ].filter(Boolean).join(', ');
-
-            let resolvedPincode = addrObj.pncd ? String(addrObj.pncd) : '';
-            let district = addrObj.dst || d.district || '';
-            let area = addrObj.loc || addrObj.st || '';
-            let state = addrObj.stcd || decoded.state;
-            
-            // Format 2: New GSP / Ultra Plan API Format
-            if (d.principalAddress && d.principalAddress.address) {
-              const pa = d.principalAddress.address;
-              resolvedPincode = pa.pincode || resolvedPincode;
-              district = pa.district || district;
-              area = pa.locality || pa.location || area;
-              state = pa.streetcd || state;
-              fullAddress = fullAddress || [
-                pa.buildingNumber && pa.buildingNumber !== '0' ? pa.buildingNumber : '',
-                pa.buildingName,
-                pa.floorNumber,
-                pa.street,
-                pa.locality,
-                pa.location,
-                pa.district,
-                pa.streetcd,
-                pa.pincode
-              ].filter(Boolean).join(', ');
-            }
-
-            const pinMatch = (fullAddress || '').match(/\b[1-9][0-9]{5}\b/);
-            resolvedPincode = resolvedPincode || (pinMatch ? pinMatch[0] : '');
-
-            return {
-              gstin: cleanGstin,
-              isValidFormat: true,
-              legalName: d.lgnm || d.legalName || d.tradeNam || d.tradeName,
-              tradeName: d.tradeNam || d.tradeName || d.lgnm || d.legalName,
-              pan: decoded.pan,
-              stateCode: decoded.stateCode,
-              state: state,
-              district: district,
-              area: area,
-              pincode: resolvedPincode,
-              address: fullAddress || d.address || '',
-              businessType: d.ctb || d.taxpayerType || d.constitutionOfBusiness || entityType,
-              status: d.status || d.sts || 'ACTIVE',
-              registrationDate: d.rgdt || d.registrationDate || '',
-              verifiedOnline: true,
-              source: gstApiUrl ? 'Official GST Portal API' : 'GSTIN Registry Gateway',
-              message: `Business details verified online for ${d.tradeNam || d.tradeName || d.lgnm || d.legalName}.`
-            };
-          }
+      const resData = response.data;
+      if (resData && resData.success === true && Array.isArray(resData.data) && resData.data.length > 0) {
+        const d = resData.data[0];
+        
+        let fullAddress = '';
+        let resolvedPincode = '';
+        let district = '';
+        let area = '';
+        let state = decoded.state;
+        
+        if (d.principalAddress && d.principalAddress.address) {
+          const pa = d.principalAddress.address;
+          resolvedPincode = pa.pincode || '';
+          district = pa.district || '';
+          area = pa.locality || pa.location || '';
+          state = pa.stateCode || decoded.state;
+          fullAddress = [
+            pa.buildingNumber && pa.buildingNumber !== '0' ? pa.buildingNumber : '',
+            pa.buildingName,
+            pa.floorNumber,
+            pa.street,
+            pa.locality,
+            pa.location,
+            pa.district,
+            pa.stateCode,
+            pa.pincode
+          ].filter(Boolean).join(', ');
         }
-      } catch (err: any) {
-        console.warn('Configured GST API call failed, falling back to local records:', err.message);
+        
+        return {
+          gstin: cleanGstin,
+          isValidFormat: true,
+          legalName: d.legalName,
+          tradeName: d.tradeName || d.legalName,
+          pan: decoded.pan,
+          stateCode: decoded.stateCode,
+          state: state,
+          district: district,
+          area: area,
+          pincode: resolvedPincode,
+          address: fullAddress,
+          businessType: d.constitutionOfBusiness || entityType,
+          status: d.status || 'ACTIVE',
+          registrationDate: d.registrationDate || '',
+          verifiedOnline: true,
+          source: 'GST Insights RapidAPI',
+          message: `Business details verified online for ${d.tradeName || d.legalName}.`
+        };
+      } else {
+         console.warn('RapidAPI GST returned success: false or empty array:', resData);
       }
+    } catch (err: any) {
+      console.warn('Configured RapidAPI GST call failed, falling back to local records:', err.message);
     }
 
-    // 2. Fallback to internal verified database (Company, Office, or Dealer records)
+    // 2. Fallback to internal verified database
     try {
       const existingCompany = await prisma.company.findFirst({
         where: { gstin: { equals: cleanGstin, mode: 'insensitive' } }
@@ -323,8 +249,6 @@ class GstService {
       console.warn('Internal GST lookup fallback error:', err.message);
     }
 
-    // 2. Guaranteed Reliable Offline Decoding & Format Verification
-    // (Complies with Rule 10: State exactly what is missing without fake data)
     return {
       gstin: cleanGstin,
       isValidFormat: true,
