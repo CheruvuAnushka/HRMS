@@ -28,6 +28,9 @@ jobs:
             # Reset any local changes that might block pull (Optional but recommended)
             git reset --hard
             
+            # Remove any local untracked script that conflicts with the repository
+            rm -f backend/fix_components.js
+            
             # Pull latest changes from the repository
             git pull origin main
             
