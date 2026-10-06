@@ -228,8 +228,12 @@ export default function AttendanceRequestDetailPage() {
           <p className="text-xs font-medium text-text-secondary mb-3">Timeline</p>
           <div className="space-y-2 text-xs text-text-muted">
             <p>📋 Submitted: {new Date(request.createdAt).toLocaleString()}</p>
-            {request.approvedAt && <p>✅ Approved: {new Date(request.approvedAt).toLocaleString()}</p>}
-            {request.rejectedAt && <p>❌ Rejected: {new Date(request.rejectedAt).toLocaleString()}</p>}
+            {request.approvedAt && (
+              <p>✅ Approved: {new Date(request.approvedAt).toLocaleString()} {request.approvedByName ? `by ${request.approvedByName}` : ''}</p>
+            )}
+            {request.rejectedAt && (
+              <p>❌ Rejected: {new Date(request.rejectedAt).toLocaleString()} {request.rejectedByName ? `by ${request.rejectedByName}` : ''}</p>
+            )}
           </div>
         </div>
 

@@ -230,11 +230,9 @@ export default function TravelLogsPage() {
               <span>{exporting ? 'Exporting...' : 'Export Summary'}</span>
             </button>
           )}
-          {!isSuperAdmin && (
-            <button onClick={() => setShowAddModal(true)} className="px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-500 flex items-center gap-2 text-sm font-medium">
-              <Plus size={16} /> Add Travel Log
-            </button>
-          )}
+          <button onClick={() => setShowAddModal(true)} className="px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-500 flex items-center gap-2 text-sm font-medium">
+            <Plus size={16} /> Add Travel Log
+          </button>
         </div>
       </div>
 

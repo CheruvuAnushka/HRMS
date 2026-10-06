@@ -189,11 +189,11 @@ router.get('/travel-requests/:id', async (req, res) => {
   let approvedByName = null;
   let rejectedByName = null;
   if (request.approvedBy) {
-    const approver = await prisma.employee.findUnique({ where: { id: request.approvedBy }, select: { firstName: true, lastName: true } });
+    const approver = await prisma.user.findUnique({ where: { id: request.approvedBy }, select: { firstName: true, lastName: true } });
     if (approver) approvedByName = `${approver.firstName} ${approver.lastName}`;
   }
   if (request.rejectedBy) {
-    const rejecter = await prisma.employee.findUnique({ where: { id: request.rejectedBy }, select: { firstName: true, lastName: true } });
+    const rejecter = await prisma.user.findUnique({ where: { id: request.rejectedBy }, select: { firstName: true, lastName: true } });
     if (rejecter) rejectedByName = `${rejecter.firstName} ${rejecter.lastName}`;
   }
 
@@ -508,11 +508,11 @@ router.get('/expense-claims/:id', async (req, res) => {
   let approvedByName = null;
   let rejectedByName = null;
   if (claim.approvedBy) {
-    const approver = await prisma.employee.findUnique({ where: { id: claim.approvedBy }, select: { firstName: true, lastName: true } });
+    const approver = await prisma.user.findUnique({ where: { id: claim.approvedBy }, select: { firstName: true, lastName: true } });
     if (approver) approvedByName = `${approver.firstName} ${approver.lastName}`;
   }
   if (claim.rejectedBy) {
-    const rejecter = await prisma.employee.findUnique({ where: { id: claim.rejectedBy }, select: { firstName: true, lastName: true } });
+    const rejecter = await prisma.user.findUnique({ where: { id: claim.rejectedBy }, select: { firstName: true, lastName: true } });
     if (rejecter) rejectedByName = `${rejecter.firstName} ${rejecter.lastName}`;
   }
 

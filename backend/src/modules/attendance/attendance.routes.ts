@@ -972,7 +972,19 @@ router.get('/requests/:id', async (req, res) => {
     },
   });
   if (!request) return res.status(404).json({ success: false, message: 'Request not found' });
-  sendSuccess(res, request);
+
+  let approvedByName = null;
+  let rejectedByName = null;
+  if (request.approvedBy) {
+    const approver = await prisma.user.findUnique({ where: { id: request.approvedBy }, select: { firstName: true, lastName: true } });
+    if (approver) approvedByName = `${approver.firstName} ${approver.lastName}`;
+  }
+  if (request.rejectedBy) {
+    const rejecter = await prisma.user.findUnique({ where: { id: request.rejectedBy }, select: { firstName: true, lastName: true } });
+    if (rejecter) rejectedByName = `${rejecter.firstName} ${rejecter.lastName}`;
+  }
+
+  sendSuccess(res, { ...request, approvedByName, rejectedByName });
 });
 
 // ─── SUPER ADMIN MANUAL OVERRIDE ─────────────
