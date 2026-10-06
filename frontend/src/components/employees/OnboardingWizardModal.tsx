@@ -249,7 +249,7 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
 
   return (
     <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-2xl flex flex-col shadow-2xl overflow-hidden" onClick={e => e.stopPropagation()}>
+      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-2xl flex flex-col shadow-2xl overflow-visible" onClick={e => e.stopPropagation()}>
         
         {/* Wizard Header (Steps) */}
         <div className="bg-surface border-b border-border p-6 flex justify-between items-center relative">

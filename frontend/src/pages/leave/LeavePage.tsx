@@ -225,7 +225,7 @@ function BalanceTab() {
 function EditModal({ editAlloc, setEditAlloc, handleUpdate }: any) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div className="bg-surface-card w-full max-w-sm rounded-xl shadow-xl overflow-hidden border border-border" onClick={e => e.stopPropagation()}>
+      <div className="bg-surface-card w-full max-w-sm rounded-xl shadow-xl overflow-visible border border-border" onClick={e => e.stopPropagation()}>
         <div className="px-6 py-4 border-b border-border flex justify-between items-center">
           <h2 className="text-lg font-bold text-text-primary">Edit Allocation</h2>
           <button onClick={() => setEditAlloc(null)} className="text-text-muted hover:text-text-primary"><XCircle size={20} /></button>

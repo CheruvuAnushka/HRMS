@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { Search, ChevronDown, Check, Sparkles, X, Tag } from 'lucide-react';
 
 export interface ProductCatalogItem {
@@ -50,7 +51,9 @@ export default function ProductSearchableDropdown({
     }
   };
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const [rect, setRect] = useState<DOMRect | null>(null);
 
   // Find currently selected product
   const selectedProduct = useMemo(() => {
@@ -85,9 +88,13 @@ export default function ProductSearchableDropdown({
   // Handle outside click
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
-      if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
+      if (wrapperRef.current && wrapperRef.current.contains(event.target as Node)) {
+        return;
       }
+      if (menuRef.current && menuRef.current.contains(event.target as Node)) {
+        return;
+      }
+      setIsOpen(false);
     }
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
@@ -103,6 +110,26 @@ export default function ProductSearchableDropdown({
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleKeyDown);
     };
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (isOpen && wrapperRef.current) {
+      setRect(wrapperRef.current.getBoundingClientRect());
+      
+      const handleScroll = (e: Event) => {
+        if (menuRef.current && menuRef.current.contains(e.target as Node)) {
+          return;
+        }
+        setIsOpen(false);
+      };
+      
+      window.addEventListener('scroll', handleScroll, true);
+      window.addEventListener('resize', handleScroll);
+      return () => {
+        window.removeEventListener('scroll', handleScroll, true);
+        window.removeEventListener('resize', handleScroll);
+      };
+    }
   }, [isOpen]);
 
   // Filter products by selected category and search text
@@ -143,7 +170,12 @@ export default function ProductSearchableDropdown({
       {/* Trigger Box */}
       <button
         type="button"
-        onClick={() => setIsOpen(!isOpen)}
+        onClick={() => {
+          setIsOpen(!isOpen);
+          if (!isOpen && wrapperRef.current) {
+            setRect(wrapperRef.current.getBoundingClientRect());
+          }
+        }}
         className={`w-full text-left px-2.5 py-1.5 rounded-lg border text-xs flex items-center justify-between gap-2 transition-all cursor-pointer ${
           isOpen
             ? 'border-primary-500 ring-2 ring-primary-500/20 bg-surface'
@@ -182,8 +214,18 @@ export default function ProductSearchableDropdown({
       </button>
 
       {/* Dropdown Popover */}
-      {isOpen && (
-        <div className="absolute left-0 top-full mt-1.5 z-50 w-full sm:min-w-[360px] max-w-[480px] bg-white dark:bg-slate-900 border border-border rounded-xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-100 flex flex-col max-h-[380px]">
+      {isOpen && rect && createPortal(
+        <div 
+          ref={menuRef}
+          className="fixed z-[9999] bg-white dark:bg-slate-900 border border-border rounded-xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-100 flex flex-col"
+          style={{
+            top: rect.bottom + 4,
+            left: rect.left,
+            width: Math.max(rect.width, 360),
+            maxWidth: 480,
+            maxHeight: 380
+          }}
+        >
           {/* Search Box Header */}
           <div className="p-2 border-b border-border bg-slate-50/80 dark:bg-slate-800/50">
             <div className="relative">
@@ -361,7 +403,8 @@ export default function ProductSearchableDropdown({
               })
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

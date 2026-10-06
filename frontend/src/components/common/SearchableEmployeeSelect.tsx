@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Search, ChevronDown, X } from 'lucide-react';
 
 interface Employee {
@@ -28,16 +29,43 @@ export default function SearchableEmployeeSelect({
   const [searchQuery, setSearchQuery] = useState('');
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const dropdownMenuRef = useRef<HTMLDivElement>(null);
+  const [rect, setRect] = useState<DOMRect | null>(null);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setIsDropdownOpen(false);
+      if (dropdownRef.current && dropdownRef.current.contains(event.target as Node)) {
+        return;
       }
+      if (dropdownMenuRef.current && dropdownMenuRef.current.contains(event.target as Node)) {
+        return;
+      }
+      setIsDropdownOpen(false);
     }
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
+
+  useEffect(() => {
+    if (isDropdownOpen && dropdownRef.current) {
+      setRect(dropdownRef.current.getBoundingClientRect());
+      
+      const handleScroll = (e: Event) => {
+        // Don't close if scrolling inside the dropdown menu itself
+        if (dropdownMenuRef.current && dropdownMenuRef.current.contains(e.target as Node)) {
+          return;
+        }
+        setIsDropdownOpen(false);
+      };
+      
+      window.addEventListener('scroll', handleScroll, true);
+      window.addEventListener('resize', handleScroll);
+      return () => {
+        window.removeEventListener('scroll', handleScroll, true);
+        window.removeEventListener('resize', handleScroll);
+      };
+    }
+  }, [isDropdownOpen]);
 
   const filteredEmployees = employees.filter(emp => {
     const fullName = `${emp.firstName} ${emp.lastName}`.toLowerCase();
@@ -55,6 +83,9 @@ export default function SearchableEmployeeSelect({
           if (!disabled) {
             setIsDropdownOpen(!isDropdownOpen);
             setSearchQuery('');
+            if (!isDropdownOpen && dropdownRef.current) {
+               setRect(dropdownRef.current.getBoundingClientRect());
+            }
           }
         }}
       >
@@ -78,9 +109,18 @@ export default function SearchableEmployeeSelect({
         </div>
       </div>
 
-      {isDropdownOpen && (
-        <div className="absolute z-[100] mt-1 w-full bg-surface-light border border-border rounded-lg shadow-xl max-h-60 flex flex-col">
-          <div className="p-2 border-b border-border sticky top-0 bg-surface-light z-10 rounded-t-lg">
+      {isDropdownOpen && rect && createPortal(
+        <div 
+          ref={dropdownMenuRef}
+          className="fixed z-[9999] bg-surface-light border border-border rounded-lg shadow-xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-100"
+          style={{
+            top: rect.bottom + 4,
+            left: rect.left,
+            width: rect.width,
+            maxHeight: 240
+          }}
+        >
+          <div className="p-2 border-b border-border sticky top-0 bg-surface-light z-10">
             <div className="relative">
               <Search className="absolute left-2.5 top-2.5 text-text-muted" size={16} />
               <input
@@ -121,7 +161,8 @@ export default function SearchableEmployeeSelect({
               ))
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

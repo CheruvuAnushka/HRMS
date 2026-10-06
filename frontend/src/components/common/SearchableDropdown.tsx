@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { Search, ChevronDown, Check } from 'lucide-react';
 
 interface Option {
@@ -18,18 +19,44 @@ export default function SearchableDropdown({ options, value, onChange, placehold
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [rect, setRect] = useState<DOMRect | null>(null);
 
   const selectedOption = options.find((opt) => opt.value === value);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
-      if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
+      if (wrapperRef.current && wrapperRef.current.contains(event.target as Node)) {
+        return;
       }
+      if (menuRef.current && menuRef.current.contains(event.target as Node)) {
+        return;
+      }
+      setIsOpen(false);
     }
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [wrapperRef]);
+  }, []);
+
+  useEffect(() => {
+    if (isOpen && wrapperRef.current) {
+      setRect(wrapperRef.current.getBoundingClientRect());
+      
+      const handleScroll = (e: Event) => {
+        if (menuRef.current && menuRef.current.contains(e.target as Node)) {
+          return;
+        }
+        setIsOpen(false);
+      };
+      
+      window.addEventListener('scroll', handleScroll, true);
+      window.addEventListener('resize', handleScroll);
+      return () => {
+        window.removeEventListener('scroll', handleScroll, true);
+        window.removeEventListener('resize', handleScroll);
+      };
+    }
+  }, [isOpen]);
 
   const filteredOptions = options.filter((opt) =>
     opt.label.toLowerCase().includes(search.toLowerCase())
@@ -41,7 +68,12 @@ export default function SearchableDropdown({ options, value, onChange, placehold
         className={`w-full px-3 py-2 bg-surface border rounded-lg text-sm flex items-center justify-between cursor-pointer focus-within:ring-2 focus-within:ring-primary-500 ${
           error ? 'border-danger-500' : 'border-border'
         }`}
-        onClick={() => setIsOpen(!isOpen)}
+        onClick={() => {
+          setIsOpen(!isOpen);
+          if (!isOpen && wrapperRef.current) {
+            setRect(wrapperRef.current.getBoundingClientRect());
+          }
+        }}
       >
         <span className={selectedOption ? 'text-text-primary' : 'text-text-secondary truncate'}>
           {selectedOption ? selectedOption.label : placeholder}
@@ -49,8 +81,17 @@ export default function SearchableDropdown({ options, value, onChange, placehold
         <ChevronDown size={16} className="text-text-muted shrink-0 ml-2" />
       </div>
 
-      {isOpen && (
-        <div className="absolute z-50 w-full mt-1 bg-surface-light border border-border rounded-lg shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-100">
+      {isOpen && rect && createPortal(
+        <div 
+          ref={menuRef}
+          className="fixed z-[9999] bg-surface-light border border-border rounded-lg shadow-xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-100"
+          style={{
+            top: rect.bottom + 4,
+            left: rect.left,
+            width: rect.width,
+            maxHeight: 280
+          }}
+        >
           <div className="p-2 border-b border-border relative">
             <Search size={14} className="absolute left-4 top-1/2 -translate-y-1/2 text-text-muted" />
             <input
@@ -81,13 +122,14 @@ export default function SearchableDropdown({ options, value, onChange, placehold
                     setSearch('');
                   }}
                 >
-                  <span className="truncate">{opt.label}</span>
+                  <span className="truncate pr-2">{opt.label}</span>
                   {opt.value === value && <Check size={14} className="shrink-0 ml-2" />}
                 </div>
               ))
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
