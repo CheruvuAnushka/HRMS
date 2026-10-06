@@ -125,123 +125,103 @@ export default function SalaryAdvancePage() {
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-8 gap-4">
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center">
-            <Banknote className="w-6 h-6 mr-2 text-primary-600" />
+          <h1 className="text-2xl font-bold text-text-primary flex items-center gap-2">
+            <Banknote className="w-6 h-6 text-primary-600" />
             Salary Advances
           </h1>
-          <p className="mt-1 text-sm text-gray-500">
+          <p className="text-sm text-text-muted mt-1">
             Request and track your salary advances.
           </p>
         </div>
         <button
           onClick={() => setIsRequestModalOpen(true)}
-          className="inline-flex items-center px-4 py-2 bg-blue-600 border border-transparent rounded-md shadow-sm text-sm font-medium text-white hover:bg-blue-700 focus:outline-none"
+          className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-500 text-sm font-medium"
         >
-          <Plus className="w-4 h-4 mr-2" />
+          <Plus size={16} />
           {isSuperAdmin || isHR ? 'Grant / Add Advance' : 'Request Advance'}
         </button>
       </div>
 
-      {/* Tabs & Filters */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6 border-b border-gray-200">
-        <nav className="-mb-px flex space-x-6">
-          {/* Super Admin / HR: All Advances first */}
+      {/* Tabs */}
+      {((isSuperAdmin || isHR) || (isManager && !isSuperAdmin)) && (
+        <div className="flex gap-1 bg-surface-card border border-border rounded-xl p-1 overflow-x-auto">
           {(isSuperAdmin || isHR) && (
             <button
               onClick={() => setActiveTab('all')}
-              className={`${
-                activeTab === 'all'
-                  ? 'border-blue-500 text-blue-600'
-                  : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-              } whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm flex items-center`}
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap flex-shrink-0 ${activeTab === 'all' ? 'bg-primary-600 text-white' : 'text-text-secondary hover:bg-surface-hover'}`}
             >
-              <Banknote className="w-4 h-4 mr-2" />
-              All Advances
+              <Banknote size={16} /> All Advances
             </button>
           )}
-
-          {/* Team Requests: for Manager or HR */}
-          {(isManager || isHR) && (
+          {(isSuperAdmin || isHR || isManager) && (
             <button
               onClick={() => setActiveTab('team')}
-              className={`${
-                activeTab === 'team'
-                  ? 'border-blue-500 text-blue-600'
-                  : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-              } whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm flex items-center`}
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap flex-shrink-0 ${activeTab === 'team' ? 'bg-primary-600 text-white' : 'text-text-secondary hover:bg-surface-hover'}`}
             >
-              <Clock className="w-4 h-4 mr-2" />
-              Team Requests
+              <Clock size={16} /> Team Requests
               {teamAdvances.length > 0 && (
-                <span className="ml-2 bg-blue-100 text-blue-600 py-0.5 px-2 rounded-full text-xs">
+                <span className={`ml-2 py-0.5 px-2 rounded-full text-xs ${activeTab === 'team' ? 'bg-white/20' : 'bg-primary-100 text-primary-600'}`}>
                   {teamAdvances.length}
                 </span>
               )}
             </button>
           )}
-
-          {/* My Requests: ONLY if NOT Super Admin (Super Admin has no personal requests) */}
-          {!isSuperAdmin && (
+          {(!isSuperAdmin && !isHR) && (
             <button
               onClick={() => setActiveTab('my')}
-              className={`${
-                activeTab === 'my'
-                  ? 'border-blue-500 text-blue-600'
-                  : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-              } whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm flex items-center`}
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap flex-shrink-0 ${activeTab === 'my' ? 'bg-primary-600 text-white' : 'text-text-secondary hover:bg-surface-hover'}`}
             >
-              <User className="w-4 h-4 mr-2" />
-              My Requests
+              <User size={16} /> My Requests
             </button>
           )}
-        </nav>
+        </div>
+      )}
 
-        {/* Filters: Month, Company, Office */}
-        <div className="flex flex-wrap items-center gap-2 pb-2 md:pb-0">
-          <input
-            type="month"
-            value={month}
+      {/* Filters: Month, Company, Office */}
+      <div className="flex flex-wrap items-center gap-3">
+        <input
+          type="month"
+          value={month}
+          onChange={(e) => {
+            setMonth(e.target.value);
+            setGlobalFilters({ customMonth: e.target.value });
+          }}
+          className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+        />
+
+        {(isHR || isSuperAdmin) && companies.length > 0 && (
+          <select
+            value={companyId}
             onChange={(e) => {
-              setMonth(e.target.value);
-              setGlobalFilters({ customMonth: e.target.value });
+              setCompanyId(e.target.value);
+              setOfficeId('');
+              setGlobalFilters({ companyId: e.target.value, officeId: '' });
             }}
             className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
-          />
+          >
+            <option value="">All Companies</option>
+            {companies.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        )}
 
-          {(isHR || isSuperAdmin) && companies.length > 0 && (
-            <select
-              value={companyId}
-              onChange={(e) => {
-                setCompanyId(e.target.value);
-                setOfficeId('');
-                setGlobalFilters({ companyId: e.target.value, officeId: '' });
-              }}
-              className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
-            >
-              <option value="">All Companies</option>
-              {companies.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-          )}
-
-          {(isHR || isSuperAdmin) && offices.filter((o: any) => !companyId || o.companyId === companyId).length > 0 && (
-            <select
-              value={officeId}
-              onChange={(e) => {
-                setOfficeId(e.target.value);
-                setGlobalFilters({ officeId: e.target.value });
-              }}
-              className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
-            >
-              <option value="">All Offices</option>
-              {offices.filter((o: any) => !companyId || o.companyId === companyId).map((o: any) => (
-                <option key={o.id} value={o.id}>{o.name}</option>
-              ))}
-            </select>
-          )}
-        </div>
+        {(isHR || isSuperAdmin) && offices.filter((o: any) => !companyId || o.companyId === companyId).length > 0 && (
+          <select
+            value={officeId}
+            onChange={(e) => {
+              setOfficeId(e.target.value);
+              setGlobalFilters({ officeId: e.target.value });
+            }}
+            className="px-3 py-1.5 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+          >
+            <option value="">All Offices</option>
+            {offices.filter((o: any) => !companyId || o.companyId === companyId).map((o: any) => (
+              <option key={o.id} value={o.id}>{o.name}</option>
+            ))}
+          </select>
+        )}
       </div>
 
       {/* List */}

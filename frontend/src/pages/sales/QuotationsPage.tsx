@@ -108,10 +108,11 @@ export default function QuotationsPage() {
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-2 border-b border-slate-200">
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 tracking-tight">Quotations & Proposals</h1>
+          <h1 className="text-2xl font-bold text-text-primary">Quotations & Proposals</h1>
+          <p className="text-sm text-text-secondary">Manage sales quotations</p>
         </div>
         <div className="flex items-center gap-2">
           <button

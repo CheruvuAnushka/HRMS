@@ -64,16 +64,18 @@ export default function LeavePage() {
         )}
       </div>
 
-      <div className="flex gap-1 bg-surface-card border border-border rounded-xl p-1 overflow-x-auto">
-        {tabs.map(({ key, label, icon: Icon }) => (
-          <button key={key} onClick={() => setTab(key)}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-              tab === key ? 'bg-primary-600 text-white' : 'text-text-secondary hover:bg-surface-hover'
-            } whitespace-nowrap flex-shrink-0`}>
-            <Icon size={16} /> {label}
-          </button>
-        ))}
-      </div>
+      {tabs.length > 1 && (
+        <div className="flex gap-1 bg-surface-card border border-border rounded-xl p-1 overflow-x-auto">
+          {tabs.map(({ key, label, icon: Icon }) => (
+            <button key={key} onClick={() => setTab(key)}
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+                tab === key ? 'bg-primary-600 text-white' : 'text-text-secondary hover:bg-surface-hover'
+              } whitespace-nowrap flex-shrink-0`}>
+              <Icon size={16} /> {label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {tab === 'balance' && <BalanceTab />}
       {tab === 'my-applications' && <MyApplicationsTab setEditLeave={setEditLeave} />}

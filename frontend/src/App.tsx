@@ -6,6 +6,7 @@ import { ToastProvider } from './contexts/ToastContext';
 
 import AppLayout from './components/layout/AppLayout';
 import ProtectedRoute from './components/layout/ProtectedRoute';
+import { ChunkErrorBoundary } from './components/layout/ChunkErrorBoundary';
 
 import { lazy, Suspense } from 'react';
 
@@ -102,12 +103,13 @@ export default function App() {
       <ToastProvider>
         <BrowserRouter>
         <AuthLoader>
-          <Suspense fallback={
-            <div className="min-h-screen flex items-center justify-center bg-surface">
-              <div className="w-8 h-8 border-4 border-primary-600 border-t-transparent rounded-full animate-spin" />
-            </div>
-          }>
-            <Routes>
+          <ChunkErrorBoundary>
+            <Suspense fallback={
+              <div className="min-h-screen flex items-center justify-center bg-surface">
+                <div className="w-8 h-8 border-4 border-primary-600 border-t-transparent rounded-full animate-spin" />
+              </div>
+            }>
+              <Routes>
 
             {/* Login */}
             <Route
@@ -268,7 +270,8 @@ export default function App() {
             </Route>
 
             </Routes>
-          </Suspense>
+            </Suspense>
+          </ChunkErrorBoundary>
         </AuthLoader>
       </BrowserRouter>
       </ToastProvider>
