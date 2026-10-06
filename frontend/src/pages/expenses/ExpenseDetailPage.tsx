@@ -97,9 +97,23 @@ export default function ExpenseDetailPage() {
               )}
             </div>
           </div>
-          <span className={`px-3 py-1 rounded-full text-xs font-bold ${statusColors[claim.workflowStatus] || 'bg-gray-500/20 text-gray-400'}`}>
-            {claim.workflowStatus?.replace(/_/g, ' ')}
-          </span>
+          <div className="flex flex-col items-end gap-2">
+            <span className={`px-3 py-1 rounded-full text-xs font-bold ${statusColors[claim.workflowStatus] || 'bg-gray-500/20 text-gray-400'}`}>
+              {claim.workflowStatus?.replace(/_/g, ' ')}
+            </span>
+            {claim.approvedByName && (
+              <div className="text-right">
+                <p className="text-[10px] text-text-muted">Approved By</p>
+                <p className="text-xs font-medium text-green-400">{claim.approvedByName}</p>
+              </div>
+            )}
+            {claim.rejectedByName && (
+              <div className="text-right">
+                <p className="text-[10px] text-text-muted">Rejected By</p>
+                <p className="text-xs font-medium text-red-400">{claim.rejectedByName}</p>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Project / Lead tag */}

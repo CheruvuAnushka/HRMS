@@ -4,6 +4,7 @@ import api from "../../services/api";
 import { useAuthStore } from '../../stores/authStore';
 import { useFilterStore } from '../../stores/filterStore';
 import { exportToCSV } from '../../utils/export';
+import SearchableEmployeeSelect from '../../components/common/SearchableEmployeeSelect';
 
 type TabType = 'my' | 'team' | 'all';
 
@@ -156,27 +157,52 @@ export default function TravelLogsPage() {
         params.employeeId = filterEmployeeId;
       }
 
-      const res = await api.get('/travel-logs/monthly-summary', { params });
-      const summaryItems: any[] = res.data.data?.items || [];
+      if (!filterEmployeeId || activeTab === 'my') {
+        const res = await api.get('/travel-logs/monthly-summary', { params });
+        const summaryItems: any[] = res.data.data?.items || [];
 
-      if (!summaryItems.length) {
-        alert(`No approved travel KM found for ${targetMonth}`);
-        return;
+        if (!summaryItems.length) {
+          alert(`No approved travel KM found for ${targetMonth}`);
+          return;
+        }
+
+        const exportData = summaryItems.map(item => ({
+          'Employee Code': item.employeeCode || 'N/A',
+          'Employee Name': item.employeeName,
+          'Department': item.department || '-',
+          'Designation': item.designation || '-',
+          'Month': item.month,
+          'Approved Trips': item.totalTrips,
+          'Total Approved KM': item.totalKm,
+          'Rate Per KM (₹)': item.perKmRate,
+          'Total Amount (₹)': item.totalAmount,
+        }));
+
+        exportToCSV(exportData, `travel_summary_${targetMonth}`);
+      } else {
+        const res = await api.get('/travel-logs', { params: { ...params, limit: 1000 } });
+        const logs: any[] = res.data.data || [];
+        
+        if (!logs.length) {
+          alert(`No travel logs found for selected employee in ${targetMonth}`);
+          return;
+        }
+
+        const exportData = logs.map(item => ({
+          'Employee Name': item.employee?.firstName ? `${item.employee.firstName} ${item.employee.lastName || ''}` : 'N/A',
+          'Date': item.date ? new Date(item.date).toLocaleDateString() : 'N/A',
+          'Status': item.logStatus,
+          'From': item.fromLocation,
+          'To': item.toLocation,
+          'Start KM': item.startKm,
+          'End KM': item.endKm,
+          'Total KM': (item.endKm && item.startKm) ? (item.endKm - item.startKm).toFixed(2) : '0',
+          'Purpose': item.purpose || '-',
+          'Approver': item.approvedBy ? `${item.approvedBy.firstName} ${item.approvedBy.lastName || ''}` : '-'
+        }));
+        
+        exportToCSV(exportData, `travel_logs_${filterEmployeeId}_${targetMonth}`);
       }
-
-      const exportData = summaryItems.map(item => ({
-        'Employee Code': item.employeeCode || 'N/A',
-        'Employee Name': item.employeeName,
-        'Department': item.department || '-',
-        'Designation': item.designation || '-',
-        'Month': item.month,
-        'Approved Trips': item.totalTrips,
-        'Total Approved KM': item.totalKm,
-        'Rate Per KM (₹)': item.perKmRate,
-        'Total Amount (₹)': item.totalAmount,
-      }));
-
-      exportToCSV(exportData, `travel_summary_${targetMonth}`);
     } catch (err: any) {
       console.error('Failed to export travel summary:', err);
       alert(err.response?.data?.message || 'Failed to export travel summary. Please try again.');
@@ -258,16 +284,14 @@ export default function TravelLogsPage() {
            )}
            
            {activeTab !== 'my' && (
-             <select 
-               value={filterEmployeeId}
-               onChange={e => setFilterEmployeeId(e.target.value)}
-               className="px-3 py-2 bg-surface border border-border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 outline-none min-w-[150px]"
-             >
-               <option value="">All Employees</option>
-               {selectableEmployees.map(emp => (
-                 <option key={emp.id} value={emp.id}>{emp.firstName} {emp.lastName}</option>
-               ))}
-             </select>
+             <div className="w-full sm:w-64 min-w-[150px]">
+               <SearchableEmployeeSelect
+                 employees={selectableEmployees}
+                 value={filterEmployeeId}
+                 onChange={setFilterEmployeeId}
+                 placeholder="All Employees"
+               />
+             </div>
            )}
 
            <select
@@ -459,13 +483,13 @@ export default function TravelLogsPage() {
         )}
       </div>
 
-      {showAddModal && <AddTravelLogModal onClose={() => setShowAddModal(false)} onSuccess={() => { setShowAddModal(false); fetchLogs(activeTab); }} />}
+      {showAddModal && <AddTravelLogModal onClose={() => setShowAddModal(false)} onSuccess={() => { setShowAddModal(false); fetchLogs(activeTab); }} isAdmin={isSuperAdmin || isHR} employees={employees} />}
       {editingLog && <EditTravelLogModal log={editingLog} onClose={() => setEditingLog(null)} onSuccess={() => { setEditingLog(null); fetchLogs(activeTab); }} />}
     </div>
   );
 }
 
-function AddTravelLogModal({ onClose, onSuccess }: { onClose: () => void, onSuccess: () => void }) {
+function AddTravelLogModal({ onClose, onSuccess, isAdmin, employees }: { onClose: () => void, onSuccess: () => void, isAdmin?: boolean, employees?: any[] }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   
@@ -475,7 +499,8 @@ function AddTravelLogModal({ onClose, onSuccess }: { onClose: () => void, onSucc
     toLocation: '',
     startKm: '',
     endKm: '',
-    purpose: ''
+    purpose: '',
+    employeeId: ''
   });
 
   const [startPhoto, setStartPhoto] = useState<File | null>(null);
@@ -511,7 +536,8 @@ function AddTravelLogModal({ onClose, onSuccess }: { onClose: () => void, onSucc
         endKm: parseFloat(form.endKm),
         purpose: form.purpose,
         startPhotoUrl: startRes.data.data.url,
-        endPhotoUrl: endRes.data.data.url
+        endPhotoUrl: endRes.data.data.url,
+        employeeId: form.employeeId || undefined
       });
 
       onSuccess();
@@ -533,6 +559,17 @@ function AddTravelLogModal({ onClose, onSuccess }: { onClose: () => void, onSucc
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
+            {isAdmin && (
+              <div className="col-span-2">
+                <label className="block text-sm text-text-secondary mb-1">Employee</label>
+                <SearchableEmployeeSelect
+                  employees={employees || []}
+                  value={form.employeeId}
+                  onChange={val => setForm({...form, employeeId: val})}
+                  placeholder="Select Employee (Optional - for logging on behalf)"
+                />
+              </div>
+            )}
             <div className="col-span-2">
               <label className="block text-sm text-text-secondary mb-1">Travel Date *</label>
               <input type="date" required value={form.travelDate} onChange={e => setForm({...form, travelDate: e.target.value})} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm focus:ring-2 focus:ring-primary-500" />

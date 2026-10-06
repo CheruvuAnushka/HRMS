@@ -10,6 +10,7 @@ import {
 import api from '../../services/api';
 import Modal from '../../components/ui/Modal';
 import { useAuthStore } from '../../stores/authStore';
+import SearchableEmployeeSelect from '../../components/common/SearchableEmployeeSelect';
 
 const INPUT_CLS = 'block w-full bg-surface border border-border rounded-lg px-3 py-2.5 text-sm text-text-primary placeholder-text-muted focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors';
 const LABEL_CLS = 'block text-sm font-medium text-text-secondary mb-1';
@@ -1080,18 +1081,12 @@ export default function LeadDetailPage() {
           ) : (
             <div>
               <label className={LABEL_CLS}>Sales Representative</label>
-              <select
+              <SearchableEmployeeSelect
+                employees={teamUsers.map((u: any) => ({ ...u, employeeCode: u.email }))}
                 value={assigneeId}
-                onChange={(e) => setAssigneeId(e.target.value)}
-                className={INPUT_CLS}
-              >
-                <option value="">-- Unassigned --</option>
-                {teamUsers.map((u: any) => (
-                  <option key={u.id} value={u.id}>
-                    {u.firstName} {u.lastName} ({u.email})
-                  </option>
-                ))}
-              </select>
+                onChange={setAssigneeId}
+                placeholder="-- Unassigned --"
+              />
             </div>
           )}
           <div className="flex justify-end gap-3 pt-3 border-t border-gray-100">

@@ -665,7 +665,20 @@ router.get('/applications/:id', async (req, res) => {
     },
   });
   if (!application) return res.status(404).json({ success: false, message: 'Application not found' });
-  sendSuccess(res, application);
+  
+  // Attach approver/rejecter names if available
+  let approvedByName = null;
+  let rejectedByName = null;
+  if (application.approvedBy) {
+    const approver = await prisma.employee.findUnique({ where: { id: application.approvedBy }, select: { firstName: true, lastName: true } });
+    if (approver) approvedByName = `${approver.firstName} ${approver.lastName}`;
+  }
+  if (application.rejectedBy) {
+    const rejecter = await prisma.employee.findUnique({ where: { id: application.rejectedBy }, select: { firstName: true, lastName: true } });
+    if (rejecter) rejectedByName = `${rejecter.firstName} ${rejecter.lastName}`;
+  }
+
+  sendSuccess(res, { ...application, approvedByName, rejectedByName });
 });
 
 export default router;

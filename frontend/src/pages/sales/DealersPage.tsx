@@ -27,6 +27,7 @@ import {
   Trash2
 } from 'lucide-react';
 import api from '../../services/api';
+import SearchableEmployeeSelect from '../../components/common/SearchableEmployeeSelect';
 import { useAuthStore } from '../../stores/authStore';
 import { getImageUrl } from '../../utils/image';
 
@@ -860,42 +861,17 @@ function AssignDealersModal({
             ) : users.length === 0 ? (
               <p className="text-xs text-amber-600">No assignable sales representatives found.</p>
             ) : (
-              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                {users.map((u) => {
-                  const isChecked = selectedUserId === u.id;
-                  return (
-                    <div
-                      key={u.id}
-                      onClick={() => setSelectedUserId(u.id)}
-                      className={`p-3 rounded-xl border text-xs cursor-pointer transition-all flex items-center justify-between ${
-                        isChecked
-                          ? 'border-indigo-600 bg-indigo-50/50 dark:bg-indigo-950/20 text-indigo-900 dark:text-indigo-200'
-                          : 'border-border hover:bg-surface-hover text-text-primary'
-                      }`}
-                    >
-                      <div>
-                        <div className="font-bold flex items-center gap-2">
-                          <span>{u.name}</span>
-                          {u.isSelf && (
-                            <span className="px-1.5 py-0.2 rounded text-[10px] bg-slate-200 text-slate-700">You</span>
-                          )}
-                          {u.isReportee && (
-                            <span className="px-1.5 py-0.2 rounded text-[10px] bg-emerald-100 text-emerald-800">Reportee</span>
-                          )}
-                        </div>
-                        <div className="text-[11px] text-text-muted mt-0.5">{u.email}</div>
-                      </div>
-                      <input
-                        type="radio"
-                        name="assignTarget"
-                        checked={isChecked}
-                        onChange={() => setSelectedUserId(u.id)}
-                        className="text-indigo-600"
-                      />
-                    </div>
-                  );
-                })}
-              </div>
+              <SearchableEmployeeSelect
+                employees={users.map(u => ({
+                  id: u.id,
+                  firstName: u.name.split(' ')[0] || '',
+                  lastName: u.name.split(' ').slice(1).join(' ') || '',
+                  email: u.email
+                }))}
+                value={selectedUserId}
+                onChange={setSelectedUserId}
+                placeholder="Search Executive..."
+              />
             )}
           </div>
 

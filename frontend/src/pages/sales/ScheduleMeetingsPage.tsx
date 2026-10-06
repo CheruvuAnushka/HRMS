@@ -19,6 +19,7 @@ import {
 import { Link, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import api from '../../services/api';
 import { getLocalDateStr } from '../../utils/date';
+import SearchableEmployeeSelect from '../../components/common/SearchableEmployeeSelect';
 
 interface Dealer {
   id: string;
@@ -410,18 +411,12 @@ export default function ScheduleMeetingsPage() {
 
           <div>
             <label className={LABEL_CLS}>Assigned Sales Executive</label>
-            <select
+            <SearchableEmployeeSelect
+              employees={teamUsers.map((u: any) => ({ ...u, employeeCode: u.email }))}
               value={assignedToId}
-              onChange={(e) => setAssignedToId(e.target.value)}
-              className={INPUT_CLS}
-            >
-              <option value="">Assign to Myself / Default</option>
-              {teamUsers.map((u: any) => (
-                <option key={u.id} value={u.id}>
-                  {u.firstName} {u.lastName} ({u.email})
-                </option>
-              ))}
-            </select>
+              onChange={setAssignedToId}
+              placeholder="Assign to Myself / Default"
+            />
           </div>
 
           <div className="sm:col-span-2">

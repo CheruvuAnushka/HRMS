@@ -1177,17 +1177,47 @@ function AllRecordsTab() {
   };
 
   const handleExport = () => {
-    const exportData = filteredRecords.map(att => ({
-      Date: formatDisplayDate(att.date),
-      EmployeeCode: att.employee?.employeeCode,
-      Employee: `${att.employee?.firstName} ${att.employee?.lastName}`,
-      Status: att.status,
-      CheckIn: formatDisplayTime(att.checkInTime),
-      CheckOut: formatDisplayTime(att.checkOutTime),
-      Hours: att.workingHours || '',
-      LateMinutes: att.lateMinutes || 0
-    }));
-    exportToCSV(exportData, `company_attendance_${month}`);
+    if (!selectedEmployeeId) {
+      // Multiple employees -> group by employee and aggregate
+      const employeeMap: Record<string, any> = {};
+      filteredRecords.forEach(att => {
+        const empCode = att.employee?.employeeCode || 'N/A';
+        const empName = `${att.employee?.firstName} ${att.employee?.lastName}`;
+        const key = `${empCode}_${empName}`;
+        
+        if (!employeeMap[key]) {
+          employeeMap[key] = {
+            'Employee Code': empCode,
+            Employee: empName,
+            Present: 0,
+            Absent: 0,
+            'Half Day': 0,
+            Leave: 0,
+            'Total Late Mins': 0
+          };
+        }
+        
+        if (att.status === 'PRESENT') employeeMap[key].Present += 1;
+        if (att.status === 'ABSENT') employeeMap[key].Absent += 1;
+        if (att.status === 'HALF_DAY') employeeMap[key]['Half Day'] += 1;
+        if (att.status === 'LEAVE') employeeMap[key].Leave += 1;
+        employeeMap[key]['Total Late Mins'] += (att.lateMinutes || 0);
+      });
+      exportToCSV(Object.values(employeeMap), `company_attendance_summary_${month}`);
+    } else {
+      // Single employee -> date-wise everyday data
+      const exportData = filteredRecords.map(att => ({
+        Date: formatDisplayDate(att.date),
+        EmployeeCode: att.employee?.employeeCode,
+        Employee: `${att.employee?.firstName} ${att.employee?.lastName}`,
+        Status: att.status,
+        CheckIn: formatDisplayTime(att.checkInTime),
+        CheckOut: formatDisplayTime(att.checkOutTime),
+        Hours: att.workingHours || '',
+        LateMinutes: att.lateMinutes || 0
+      }));
+      exportToCSV(exportData, `company_attendance_${month}`);
+    }
   };
 
   return (

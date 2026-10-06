@@ -69,12 +69,28 @@ export default function LeaveDetailPage() {
         </div>
 
         {app.employee && (
-          <div className="flex items-center gap-3 mb-6 p-3 bg-surface border border-border rounded-xl">
-            <div className="p-2 rounded-lg bg-primary-500/10"><User size={18} className="text-primary-400" /></div>
-            <div>
-              <p className="text-sm font-medium text-text-primary">{app.employee.firstName} {app.employee.lastName}</p>
-              <p className="text-xs text-text-muted">{app.employee.department?.name || ''} · {app.employee.office?.name || ''} · EMP-{app.employee.employeeCode}</p>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 p-3 bg-surface border border-border rounded-xl">
+            <div className="flex items-center gap-3">
+              <div className="p-2 rounded-lg bg-primary-500/10"><User size={18} className="text-primary-400" /></div>
+              <div>
+                <p className="text-sm font-medium text-text-primary">{app.employee.firstName} {app.employee.lastName}</p>
+                <p className="text-xs text-text-muted">{app.employee.department?.name || ''} · {app.employee.office?.name || ''} · EMP-{app.employee.employeeCode}</p>
+              </div>
             </div>
+            
+            {app.approvedByName && (
+              <div className="text-right">
+                <p className="text-xs text-text-muted">Approved By</p>
+                <p className="text-sm font-medium text-green-400">{app.approvedByName}</p>
+              </div>
+            )}
+            
+            {app.rejectedByName && (
+              <div className="text-right">
+                <p className="text-xs text-text-muted">Rejected By</p>
+                <p className="text-sm font-medium text-red-400">{app.rejectedByName}</p>
+              </div>
+            )}
           </div>
         )}
 

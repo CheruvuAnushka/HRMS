@@ -61,6 +61,7 @@ const checkInSchema = z.object({
   endPhotoUrl: z.string().optional(),
   endLat: z.number().optional(),
   endLng: z.number().optional(),
+  employeeId: z.string().optional(),
 });
 
 // End Trip: toLocation + endKm required
@@ -477,21 +478,33 @@ router.get(['/all', '/logs', '/logs/all'], async (req, res) => {
 
 // ─── START TRIP (CHECK-IN) ───────────────────
 router.post('/', validate(checkInSchema), async (req, res) => {
+  const {
+    travelDate, fromLocation, startKm, purpose, startPhotoUrl,
+    startLat, startLng, toLocation, endKm, endPhotoUrl, endLat, endLng, employeeId
+  } = req.body;
+
+  let targetEmployeeId = '';
+  
   const currentUserEmployee = await prisma.employee.findUnique({
     where: { userId: req.user!.userId }
   });
-  if (!currentUserEmployee) return res.status(403).json({ success: false, message: 'You must be an employee to log travel' });
 
-  const {
-    travelDate, fromLocation, startKm, purpose, startPhotoUrl,
-    startLat, startLng, toLocation, endKm, endPhotoUrl, endLat, endLng,
-  } = req.body;
+  const perms = (req as any).permissions || {};
+  const isSuperAdmin = checkIsSuperAdmin(req);
+  const isSuperHR = Boolean(perms.isSuperHR);
+
+  if (employeeId && (isSuperAdmin || isSuperHR)) {
+    targetEmployeeId = employeeId;
+  } else {
+    if (!currentUserEmployee) return res.status(403).json({ success: false, message: 'You must be an employee to log travel' });
+    targetEmployeeId = currentUserEmployee.id;
+  }
 
   // Prevent starting a new trip if one is already active
   const activeLog = await prisma.travelLog.findFirst({
     where: {
       tenantId: req.user!.tenantId,
-      employeeId: currentUserEmployee.id,
+      employeeId: targetEmployeeId,
       logStatus: 'CHECKED_IN',
     }
   });
@@ -514,7 +527,7 @@ router.post('/', validate(checkInSchema), async (req, res) => {
   const log = await prisma.travelLog.create({
     data: {
       tenantId: req.user!.tenantId,
-      employeeId: currentUserEmployee.id,
+      employeeId: targetEmployeeId,
       date: new Date(travelDate),
       fromLocation,
       startKm,

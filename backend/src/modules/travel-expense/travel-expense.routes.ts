@@ -186,7 +186,18 @@ router.get('/travel-requests/:id', async (req, res) => {
   });
   if (!request) return res.status(404).json({ success: false, message: 'Request not found' });
   
-  const parsedRequest = { ...request, attachmentUrl: parseAttachmentUrl(request.attachmentUrl) };
+  let approvedByName = null;
+  let rejectedByName = null;
+  if (request.approvedBy) {
+    const approver = await prisma.employee.findUnique({ where: { id: request.approvedBy }, select: { firstName: true, lastName: true } });
+    if (approver) approvedByName = `${approver.firstName} ${approver.lastName}`;
+  }
+  if (request.rejectedBy) {
+    const rejecter = await prisma.employee.findUnique({ where: { id: request.rejectedBy }, select: { firstName: true, lastName: true } });
+    if (rejecter) rejectedByName = `${rejecter.firstName} ${rejecter.lastName}`;
+  }
+
+  const parsedRequest = { ...request, attachmentUrl: parseAttachmentUrl(request.attachmentUrl), approvedByName, rejectedByName };
   sendSuccess(res, parsedRequest);
 });
 
@@ -493,7 +504,19 @@ router.get('/expense-claims/:id', async (req, res) => {
     },
   });
   if (!claim) return res.status(404).json({ success: false, message: 'Expense claim not found' });
-  sendSuccess(res, claim);
+
+  let approvedByName = null;
+  let rejectedByName = null;
+  if (claim.approvedBy) {
+    const approver = await prisma.employee.findUnique({ where: { id: claim.approvedBy }, select: { firstName: true, lastName: true } });
+    if (approver) approvedByName = `${approver.firstName} ${approver.lastName}`;
+  }
+  if (claim.rejectedBy) {
+    const rejecter = await prisma.employee.findUnique({ where: { id: claim.rejectedBy }, select: { firstName: true, lastName: true } });
+    if (rejecter) rejectedByName = `${rejecter.firstName} ${rejecter.lastName}`;
+  }
+
+  sendSuccess(res, { ...claim, approvedByName, rejectedByName });
 });
 
 // ─── APPROVE / REJECT EXPENSE CLAIM ─────────

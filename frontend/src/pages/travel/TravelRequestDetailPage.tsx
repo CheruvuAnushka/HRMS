@@ -100,12 +100,27 @@ export default function TravelRequestDetailPage() {
         </div>
 
         {request.employee && (
-          <div className="flex items-center gap-3 mb-6 p-3 bg-surface border border-border rounded-xl">
-            <div className="p-2 rounded-lg bg-primary-500/10"><User size={18} className="text-primary-400" /></div>
-            <div>
-              <p className="text-sm font-medium text-text-primary">{request.employee.firstName} {request.employee.lastName}</p>
-              <p className="text-xs text-text-muted">{request.employee.department?.name || ''} · {request.employee.office?.name || ''} · EMP-{request.employee.employeeCode}</p>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 p-3 bg-surface border border-border rounded-xl">
+            <div className="flex items-center gap-3">
+              <div className="p-2 rounded-lg bg-primary-500/10"><User size={18} className="text-primary-400" /></div>
+              <div>
+                <p className="text-sm font-medium text-text-primary">{request.employee.firstName} {request.employee.lastName}</p>
+                <p className="text-xs text-text-muted">{request.employee.department?.name || ''} · {request.employee.office?.name || ''} · EMP-{request.employee.employeeCode}</p>
+              </div>
             </div>
+            {request.approvedByName && (
+              <div className="text-right">
+                <p className="text-xs text-text-muted">Approved By</p>
+                <p className="text-sm font-medium text-green-400">{request.approvedByName}</p>
+              </div>
+            )}
+            
+            {request.rejectedByName && (
+              <div className="text-right">
+                <p className="text-xs text-text-muted">Rejected By</p>
+                <p className="text-sm font-medium text-red-400">{request.rejectedByName}</p>
+              </div>
+            )}
           </div>
         )}
 

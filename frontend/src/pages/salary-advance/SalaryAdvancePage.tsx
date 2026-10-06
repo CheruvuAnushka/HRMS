@@ -9,6 +9,7 @@ import { useFilterStore } from '../../stores/filterStore';
 import api from '../../services/api';
 import { advanceService } from '../../services/advance.service';
 import type { AdvanceSalary } from '../../services/advance.service';
+import SearchableEmployeeSelect from '../../components/common/SearchableEmployeeSelect';
 
 type TabType = 'my' | 'team' | 'all';
 
@@ -440,21 +441,14 @@ function RequestModal({ onClose, onSubmit, isLoading, isSuperAdmin, isHR, employ
               <label className="block text-sm font-semibold text-gray-700 mb-1">
                 Select Employee <span className="text-red-500">*</span>
               </label>
-              <select
-                required
-                value={employeeId}
-                onChange={e => setEmployeeId(e.target.value)}
-                className="mt-1 block w-full border border-gray-300 rounded-lg shadow-xs py-2.5 px-3 bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
-              >
-                <option value="">-- Choose Employee --</option>
-                {employees.map((emp: any) => (
-                  <option key={emp.id} value={emp.id}>
-                    {emp.employeeCode ? `[${emp.employeeCode}] ` : ''}
-                    {emp.user?.firstName || emp.firstName || 'Employee'} {emp.user?.lastName || emp.lastName || ''}
-                    {emp.department?.name ? ` (${emp.department.name})` : ''}
-                  </option>
-                ))}
-              </select>
+              <div className="w-full">
+                <SearchableEmployeeSelect
+                  employees={employees}
+                  value={employeeId}
+                  onChange={setEmployeeId}
+                  placeholder="-- Choose Employee --"
+                />
+              </div>
             </div>
           )}
 

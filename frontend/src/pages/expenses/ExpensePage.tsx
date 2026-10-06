@@ -5,6 +5,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { useFilterStore } from '../../stores/filterStore';
 import { exportToCSV } from '../../utils/export';
 import { Wallet, FileText, Users, Plus, CheckCircle, XCircle, AlertCircle, Paperclip, X, Download } from 'lucide-react';
+import SearchableEmployeeSelect from '../../components/common/SearchableEmployeeSelect';
 
 type Tab = 'my-claims' | 'team-claims';
 
@@ -228,16 +229,40 @@ function TeamClaimsTab({ isHR }: { isHR: boolean }) {
   };
 
   const handleExport = () => {
-    const exportData = apps.map(app => ({
-      Employee: `${app.employee?.firstName} ${app.employee?.lastName}`,
-      Department: app.employee?.department?.name || '',
-      Title: app.title,
-      ProjectLead: app.projectLead || '',
-      Date: new Date(app.createdAt).toLocaleDateString(),
-      TotalAmount: app.totalAmount || 0,
-      Status: app.workflowStatus
-    }));
-    exportToCSV(exportData, 'team_expense_claims');
+    if (!selectedEmployeeId) {
+      // Multiple employees -> group by employee and aggregate
+      const employeeMap: Record<string, any> = {};
+      apps.forEach(app => {
+        const empName = `${app.employee?.firstName} ${app.employee?.lastName}`;
+        if (!employeeMap[empName]) {
+          employeeMap[empName] = {
+            Employee: empName,
+            Department: app.employee?.department?.name || '',
+            'Total Claims': 0,
+            'Total Amount': 0,
+            'Approved Amount': 0
+          };
+        }
+        employeeMap[empName]['Total Claims'] += 1;
+        employeeMap[empName]['Total Amount'] += (app.totalAmount || 0);
+        if (app.workflowStatus === 'HR_APPROVED' || app.workflowStatus === 'RM_APPROVED') {
+          employeeMap[empName]['Approved Amount'] += (app.totalAmount || 0);
+        }
+      });
+      exportToCSV(Object.values(employeeMap), `team_expense_claims_summary_${month}`);
+    } else {
+      // Single employee -> date-wise everyday data
+      const exportData = apps.map(app => ({
+        Employee: `${app.employee?.firstName} ${app.employee?.lastName}`,
+        Department: app.employee?.department?.name || '',
+        Title: app.title,
+        ProjectLead: app.projectLead || '',
+        Date: new Date(app.createdAt).toLocaleDateString(),
+        TotalAmount: app.totalAmount || 0,
+        Status: app.workflowStatus
+      }));
+      exportToCSV(exportData, `expense_claims_${month}`);
+    }
   };
 
   return (
@@ -267,14 +292,14 @@ function TeamClaimsTab({ isHR }: { isHR: boolean }) {
           />
           {isHR && (
             <>
-              <select
-                value={selectedEmployeeId}
-                onChange={(e) => setSelectedEmployeeId(e.target.value)}
-                className="w-full sm:w-auto px-3 py-2 bg-surface-card border border-border rounded-lg text-sm text-text-primary focus:outline-none focus:border-primary-500 transition-colors"
-              >
-                <option value="">All Employees</option>
-                {employees.map(emp => <option key={emp.id} value={emp.id}>{emp.firstName} {emp.lastName}</option>)}
-              </select>
+              <div className="w-full sm:w-64">
+                <SearchableEmployeeSelect
+                  employees={employees}
+                  value={selectedEmployeeId}
+                  onChange={setSelectedEmployeeId}
+                  placeholder="All Employees"
+                />
+              </div>
               <select
                 value={selectedCompanyId}
                 onChange={(e) => {

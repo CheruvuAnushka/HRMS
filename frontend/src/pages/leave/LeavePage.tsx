@@ -374,6 +374,8 @@ function TeamApplicationsTab({ isHR, setEditLeave }: { isHR: boolean; setEditLea
   const [apps, setApps] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState(searchParams.get('status') || '');
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>('');
+  const [employees, setEmployees] = useState<any[]>([]);
   const navigate = useNavigate();
   const isSuperAdmin = useAuthStore.getState().user?.roles?.some(r => r.name === 'Super Admin' || r.name === 'SuperAdmin');
 
@@ -381,6 +383,7 @@ function TeamApplicationsTab({ isHR, setEditLeave }: { isHR: boolean; setEditLea
     if (isHR || isSuperAdmin) {
       api.get('/org/companies').then(res => setCompanies(res.data.data || [])).catch(() => {});
       api.get('/org/offices').then(res => setOffices(res.data.data || [])).catch(() => {});
+      api.get('/employees?pageSize=1000').then(res => setEmployees(res.data.data || [])).catch(() => {});
     }
   }, [isHR, isSuperAdmin]);
 
@@ -401,6 +404,7 @@ function TeamApplicationsTab({ isHR, setEditLeave }: { isHR: boolean; setEditLea
     if (filter && !['PENDING', 'APPROVED'].includes(filter)) params.status = filter;
     if (companyId) params.companyId = companyId;
     if (officeId) params.officeId = officeId;
+    if (selectedEmployeeId) params.employeeId = selectedEmployeeId;
     if (month) {
       const [year, m] = month.split('-').map(Number);
       params.startDate = new Date(Date.UTC(year, m - 1, 1)).toISOString().split('T')[0];
@@ -420,7 +424,7 @@ function TeamApplicationsTab({ isHR, setEditLeave }: { isHR: boolean; setEditLea
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => { fetchApps(); }, [filter, companyId, officeId, month]);
+  useEffect(() => { fetchApps(); }, [filter, companyId, officeId, month, selectedEmployeeId]);
 
   const handleAction = async (id: string, status: string) => {
     try {
@@ -432,17 +436,41 @@ function TeamApplicationsTab({ isHR, setEditLeave }: { isHR: boolean; setEditLea
   };
 
   const handleExport = () => {
-    const exportData = apps.map(app => ({
-      Employee: `${app.employee?.firstName} ${app.employee?.lastName}`,
-      Department: app.employee?.department?.name || '',
-      LeaveType: app.leaveType?.name,
-      StartDate: new Date(app.startDate).toLocaleDateString(),
-      EndDate: new Date(app.endDate).toLocaleDateString(),
-      Days: app.totalDays,
-      Reason: app.reason || '',
-      Status: app.workflowStatus
-    }));
-    exportToCSV(exportData, 'team_leave_applications');
+    if (!selectedEmployeeId) {
+      // Multiple employees -> group by employee and aggregate
+      const employeeMap: Record<string, any> = {};
+      apps.forEach(app => {
+        const empName = `${app.employee?.firstName} ${app.employee?.lastName}`;
+        if (!employeeMap[empName]) {
+          employeeMap[empName] = {
+            Employee: empName,
+            Department: app.employee?.department?.name || '',
+            'Total Applications': 0,
+            'Total Days': 0,
+            'Approved Days': 0
+          };
+        }
+        employeeMap[empName]['Total Applications'] += 1;
+        employeeMap[empName]['Total Days'] += (app.totalDays || 0);
+        if (app.workflowStatus === 'APPROVED' || app.workflowStatus === 'HR_APPROVED' || app.workflowStatus === 'RM_APPROVED') {
+          employeeMap[empName]['Approved Days'] += (app.totalDays || 0);
+        }
+      });
+      exportToCSV(Object.values(employeeMap), `team_leave_applications_summary_${month}`);
+    } else {
+      // Single employee -> date-wise everyday data
+      const exportData = apps.map(app => ({
+        Employee: `${app.employee?.firstName} ${app.employee?.lastName}`,
+        Department: app.employee?.department?.name || '',
+        LeaveType: app.leaveType?.name,
+        StartDate: new Date(app.startDate).toLocaleDateString(),
+        EndDate: new Date(app.endDate).toLocaleDateString(),
+        Days: app.totalDays,
+        Reason: app.reason || '',
+        Status: app.workflowStatus
+      }));
+      exportToCSV(exportData, `leave_applications_${month}`);
+    }
   };
 
   return (
@@ -495,6 +523,16 @@ function TeamApplicationsTab({ isHR, setEditLeave }: { isHR: boolean; setEditLea
                 ))}
               </select>
             </>
+          )}
+          {(isHR || isSuperAdmin) && (
+            <div className="w-48">
+              <SearchableEmployeeSelect
+                employees={employees.map((u: any) => ({ ...u, employeeCode: u.employeeCode || u.email }))}
+                value={selectedEmployeeId}
+                onChange={setSelectedEmployeeId}
+                placeholder="All Employees"
+              />
+            </div>
           )}
         </div>
         
