@@ -301,13 +301,15 @@ export default function DashboardPage() {
   const [expenseModal, setExpenseModal] = useState<{ title: string; type: string } | null>(null);
   const navigate = useNavigate();
 
+  const effectiveTimeFilter = attendanceViewMode === 'daily' ? 'custom_date' : timeFilter;
+
   useEffect(() => {
     setLoading(true);
-    api.get(`/dashboard/stats?timeFilter=${timeFilter}&attendanceDate=${attendanceDate}&customMonth=${customMonth}&companyId=${companyId}&officeId=${officeId}`)
+    api.get(`/dashboard/stats?timeFilter=${effectiveTimeFilter}&attendanceDate=${attendanceDate}&customMonth=${customMonth}&companyId=${companyId}&officeId=${officeId}`)
       .then((res) => setStats(res.data.data))
       .catch(console.error)
       .finally(() => setLoading(false));
-  }, [timeFilter, customMonth, companyId, officeId, attendanceDate]);
+  }, [effectiveTimeFilter, customMonth, companyId, officeId, attendanceDate]);
 
   // Scoped Dashboard Title Logic
   let dashboardTitle = 'Dashboard';
@@ -334,7 +336,7 @@ export default function DashboardPage() {
 
   // Check user permissions
 
-  const qString = `?companyId=${companyId}&officeId=${officeId}&timeFilter=${timeFilter}&customMonth=${customMonth}`;
+  const qString = `?companyId=${companyId}&officeId=${officeId}&timeFilter=${effectiveTimeFilter}&customMonth=${customMonth}${attendanceViewMode === 'daily' ? `&attendanceDate=${attendanceDate}` : ''}`;
   return (
     <div className="space-y-6">
       {/* Dynamic Scoped Header with Gradient */}
