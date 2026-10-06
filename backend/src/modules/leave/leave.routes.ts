@@ -84,7 +84,11 @@ const allocateLeaveSchema = z.object({
 router.get('/allocations', async (req, res) => {
   const pagination = parsePagination(req.query as any);
   const where: any = { tenantId: req.user!.tenantId };
-  if (req.query.employeeId) where.employeeId = req.query.employeeId;
+  if (req.query.employeeId) {
+    where.employeeId = req.query.employeeId;
+  } else {
+    where.employee = { ...(where.employee || {}), isActive: true };
+  }
   if (req.query.year) where.year = parseInt(req.query.year as string);
 
   const perms = (req as any).permissions;
@@ -152,7 +156,11 @@ const applyLeaveSchema = z.object({
 router.get(['/applications', '/requests/all', '/requests'], async (req, res) => {
   const pagination = parsePagination(req.query as any);
   const where: any = { tenantId: req.user!.tenantId };
-  if (req.query.employeeId) where.employeeId = req.query.employeeId;
+  if (req.query.employeeId) {
+    where.employeeId = req.query.employeeId;
+  } else {
+    where.employee = { ...(where.employee || {}), isActive: true };
+  }
   if (req.query.status) where.workflowStatus = req.query.status;
   if (req.query.startDate && req.query.endDate) {
     where.startDate = { lte: new Date(req.query.endDate as string) };

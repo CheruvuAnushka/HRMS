@@ -54,13 +54,14 @@ export default function DashboardPage() {
   const [officeId, setOfficeId] = useState(globalOfficeId);
   const [companies, setCompanies] = useState<any[]>([]);
   const [offices, setOffices] = useState<any[]>([]);
-  const [attendanceViewMode, setAttendanceViewMode] = useState<'daily' | 'monthly'>('monthly');
+  const [attendanceViewMode, setAttendanceViewMode] = useState<'daily' | 'monthly'>('daily');
 
   // Sync local filter changes back to global store
   useEffect(() => { setGlobalFilters({ companyId, officeId, customMonth }); }, [companyId, officeId, customMonth]);
 
   useEffect(() => {
-    if (customMonth) {
+    const currentMonthStr = getLocalDateStr().slice(0, 7);
+    if (customMonth && customMonth !== currentMonthStr) {
       setAttendanceDate(`${customMonth}-01`);
     } else {
       setAttendanceDate(getLocalDateStr());
@@ -121,17 +122,17 @@ export default function DashboardPage() {
       const summarySheetData = records.map((r: any, index: number) => {
         const eb = r.earningsBreakdown || {};
         const db = r.deductionsBreakdown || {};
-        
+
         const companyWeekoffsHolidays = Math.max(0, daysInMonth - (r.totalWorkingDaysInMonth || 0));
         const unexcusedAbsences = Math.max(0, (r.absentDays || 0) - (r.approvedLeaves || 0));
-        
+
         const earnedGrossNoOvertime = Math.round(Number(r.grossSalary || 0)) - Math.round(Number(r.addsOnSundayWorkings || 0));
         const totalDeductionsWithAdvance = Math.round(Number(r.totalDeductions || 0)) + Math.round(Number(r.advanceReverted || 0));
         const netPayableSalary = Math.round(Number(r.grossSalary || 0)) - totalDeductionsWithAdvance;
 
-        const totalReimbursements = Math.round(Number(r.travelAmountApproved || 0)) + 
-                                   Math.round(Number(r.travelRequestsApproved || 0)) + 
-                                   Math.round(Number(r.expenseClaimsApproved || 0));
+        const totalReimbursements = Math.round(Number(r.travelAmountApproved || 0)) +
+          Math.round(Number(r.travelRequestsApproved || 0)) +
+          Math.round(Number(r.expenseClaimsApproved || 0));
         const finalBankTransfer = netPayableSalary + totalReimbursements;
 
         const row: Record<string, any> = {
@@ -147,7 +148,7 @@ export default function DashboardPage() {
           'ESI Number': r.esiNumber || 'N/A',
           'Account No': r.accountNo || 'N/A',
           'IFSC Code': r.ifscCode || 'N/A',
-          
+
           'Total Month Days': daysInMonth,
           'Company Weekoffs & Holidays': companyWeekoffsHolidays,
           'Standard Working Days': r.totalWorkingDaysInMonth,
@@ -479,7 +480,7 @@ export default function DashboardPage() {
               <div className="bg-white/10 hover:bg-white/[0.14] backdrop-blur-md rounded-2xl p-5 border border-white/20 shadow-lg transition-all duration-200 flex flex-col justify-between">
                 <div>
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-primary-100">Total Travel Log</span>
+                    <span className="text-xs font-semibold uppercase tracking-wider text-primary-100">Total Travel KM</span>
                     <div className="w-8 h-8 rounded-lg bg-white/15 flex items-center justify-center text-white">
                       <MapPin className="w-4 h-4" />
                     </div>
@@ -574,8 +575,8 @@ export default function DashboardPage() {
                         type="button"
                         onClick={() => setAttendanceViewMode('daily')}
                         className={`px-3 py-1 rounded-md font-medium transition-all ${isDailyView
-                            ? 'bg-primary-500 text-white font-semibold shadow-xs'
-                            : 'text-text-muted hover:text-text-primary'
+                          ? 'bg-primary-500 text-white font-semibold shadow-xs'
+                          : 'text-text-muted hover:text-text-primary'
                           }`}
                       >
                         Daily
@@ -584,8 +585,8 @@ export default function DashboardPage() {
                         type="button"
                         onClick={() => setAttendanceViewMode('monthly')}
                         className={`px-3 py-1 rounded-md font-medium transition-all ${!isDailyView
-                            ? 'bg-primary-500 text-white font-semibold shadow-xs'
-                            : 'text-text-muted hover:text-text-primary'
+                          ? 'bg-primary-500 text-white font-semibold shadow-xs'
+                          : 'text-text-muted hover:text-text-primary'
                           }`}
                       >
                         Monthly
@@ -607,7 +608,7 @@ export default function DashboardPage() {
                   </div>
                 );
               })()}
-              
+
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 lg:grid-cols-3 md:grid-cols-2 gap-6">
                 {/* Attendance Card */}
                 {(() => {

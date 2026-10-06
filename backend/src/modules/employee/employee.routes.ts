@@ -82,7 +82,24 @@ router.put('/exit-requests/:requestId/hr', requirePermission('employee:exit'), a
 
 // GET /api/employees/:id - Get employee details
 router.get('/:id', async (req, res) => {
+  const perms = (req as any).permissions;
+  const isGlobalViewer = perms.isSuperHR || perms.tenantScoped || perms.roles?.some((r: any) => /admin|super|hr|owner/i.test(r.roleName));
+
+  if (!isGlobalViewer) {
+    const currentEmp = await prisma.employee.findUnique({ where: { userId: req.user!.userId } });
+    if (!currentEmp) return res.status(403).json({ success: false, message: 'Forbidden' });
+    
+    // Check if looking at someone else's profile
+    if (currentEmp.id !== req.params.id) {
+       const descendants = await employeeService.getDescendantEmployeeIds(req.user!.tenantId, currentEmp.id);
+       if (!descendants.includes(req.params.id)) {
+           return res.status(403).json({ success: false, message: 'You do not have permission to view this employee' });
+       }
+    }
+  }
+
   const employee = await employeeService.getById(req.user!.tenantId, req.params.id);
+  if (!employee) return res.status(404).json({ success: false, message: 'Employee not found' });
   sendSuccess(res, employee);
 });
 
@@ -112,6 +129,21 @@ router.post('/:id/complete-exit', requirePermission('employee:exit'), async (req
 
 // GET /api/employees/:id/daily-view - Get comprehensive daily data
 router.get('/:id/daily-view', async (req, res) => {
+  const perms = (req as any).permissions;
+  const isGlobalViewer = perms.isSuperHR || perms.tenantScoped || perms.roles?.some((r: any) => /admin|super|hr|owner/i.test(r.roleName));
+
+  if (!isGlobalViewer) {
+    const currentEmp = await prisma.employee.findUnique({ where: { userId: req.user!.userId } });
+    if (!currentEmp) return res.status(403).json({ success: false, message: 'Forbidden' });
+    
+    if (currentEmp.id !== req.params.id) {
+       const descendants = await employeeService.getDescendantEmployeeIds(req.user!.tenantId, currentEmp.id);
+       if (!descendants.includes(req.params.id)) {
+           return res.status(403).json({ success: false, message: 'You do not have permission to view this employee' });
+       }
+    }
+  }
+
   const tenantId = req.user!.tenantId;
   const employeeId = req.params.id;
   const dStr = req.query.date as string || new Date().toISOString();

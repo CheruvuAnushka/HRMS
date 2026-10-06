@@ -33,7 +33,11 @@ router.post('/upload', upload.single('file'), async (req, res) => {
 router.get('/travel-requests', async (req, res) => {
   const pagination = parsePagination(req.query as any);
   const where: any = { tenantId: req.user!.tenantId };
-  if (req.query.employeeId) where.employeeId = req.query.employeeId;
+  if (req.query.employeeId) {
+    where.employeeId = req.query.employeeId;
+  } else {
+    where.employee = { ...(where.employee || {}), isActive: true };
+  }
   if (req.query.status) where.workflowStatus = req.query.status;
 
   const perms = (req as any).permissions;
@@ -362,7 +366,11 @@ router.get('/expense-claims', async (req, res) => {
 router.get(['/expense-claims/team', '/expense-claims/all', '/claims', '/claims/all'], async (req, res) => {
   const pagination = parsePagination(req.query as any);
   const where: any = { tenantId: req.user!.tenantId };
-  if (req.query.employeeId) where.employeeId = req.query.employeeId;
+  if (req.query.employeeId) {
+    where.employeeId = req.query.employeeId;
+  } else {
+    where.employee = { ...(where.employee || {}), isActive: true };
+  }
   if (req.query.status) where.workflowStatus = req.query.status;
 
   const perms = (req as any).permissions || {};

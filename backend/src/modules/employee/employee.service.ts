@@ -7,7 +7,7 @@ const employeeIncludes = {
   office: { select: { id: true, name: true, companyId: true, company: { select: { id: true, name: true } } } },
   department: { select: { id: true, name: true } },
   designation: { select: { id: true, name: true } },
-  reportingManager: { select: { id: true, firstName: true, lastName: true, employeeCode: true } },
+  reportingManager: { select: { id: true, firstName: true, lastName: true, employeeCode: true, status: true, isActive: true } },
   employeeCompanies: { select: { companyId: true, isPrimary: true } },
 };
 
@@ -101,7 +101,12 @@ export const employeeService = {
       isSuperHR?: boolean;
     }
   ) {
-    const where: any = { tenantId, isActive: true };
+    const where: any = { tenantId };
+    if (filters.status === 'EXITED') {
+      where.status = 'EXITED';
+    } else {
+      where.isActive = true;
+    }
 
     if (filters.search) {
       where.OR = [
@@ -161,7 +166,7 @@ export const employeeService = {
       where: { id, tenantId },
       include: {
         ...employeeIncludes,
-        directReports: { select: { id: true, firstName: true, lastName: true, employeeCode: true, designationId: true } },
+        directReports: { select: { id: true, firstName: true, lastName: true, employeeCode: true, designationId: true, status: true, isActive: true } },
         employeeCompanies: { include: { company: { select: { id: true, name: true } } } },
         user: { select: { id: true, email: true } },
         holidayGroup: { select: { id: true, name: true } },
@@ -380,24 +385,27 @@ export const employeeService = {
         tenantId,
         employeeId: id,
         initiatedById: changedBy || '',
-        reason: data.exitReason,
+        reason: data.reason || data.exitReason,
         lastWorkingDate: data.lastWorkingDay ? new Date(data.lastWorkingDay) : null,
         reportingManagerId: employee.reportingManagerId,
-        managerStatus: 'SUBMITTED',
-        hrManagerStatus: 'SUBMITTED',
-        status: 'SUBMITTED',
+        managerStatus: 'COMPLETED',
+        hrManagerStatus: 'COMPLETED',
+        status: 'COMPLETED',
       }
     });
 
     await prisma.employeeHistory.create({
       data: {
         employeeId: id,
-        fieldChanged: 'EXIT_REQUEST_CREATED',
-        newValue: JSON.stringify({ exitDate: data.exitDate, reason: data.exitReason, requestId: exitReq.id }),
+        fieldChanged: 'EXIT_REQUEST_CREATED_AND_APPROVED',
+        newValue: JSON.stringify({ exitDate: data.exitDate, reason: data.reason || data.exitReason, requestId: exitReq.id }),
         changedBy,
         remarks: data.remarks,
       },
     });
+
+    // Automatically complete exit (no approval needed)
+    await this.completeExit(tenantId, id, changedBy);
 
     return exitReq;
   },
@@ -664,6 +672,36 @@ export const employeeService = {
       where: { tenantId, reportingManagerId: managerId, isActive: true },
       include: employeeIncludes,
     });
+  },
+
+  async getDescendantEmployeeIds(tenantId: string, managerId: string): Promise<string[]> {
+    const descendantIds: string[] = [];
+    let currentManagerIds = [managerId];
+    const visitedIds = new Set<string>([managerId]);
+
+    while (currentManagerIds.length > 0) {
+      const directReports = await prisma.employee.findMany({
+        where: {
+          tenantId,
+          reportingManagerId: { in: currentManagerIds },
+          isActive: true
+        },
+        select: { id: true }
+      });
+
+      if (directReports.length === 0) break;
+
+      const nextManagerIds: string[] = [];
+      for (const report of directReports) {
+        if (!visitedIds.has(report.id)) {
+          visitedIds.add(report.id);
+          nextManagerIds.push(report.id);
+          descendantIds.push(report.id);
+        }
+      }
+      currentManagerIds = nextManagerIds;
+    }
+    return descendantIds;
   },
 
   // Dashboard stats

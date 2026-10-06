@@ -82,7 +82,11 @@ router.get('/assignments', async (req, res) => {
   const pagination = parsePagination(req.query as any);
   const where: any = { employee: { tenantId: req.user!.tenantId } };
 
-  if (req.query.employeeId) where.employeeId = req.query.employeeId;
+  if (req.query.employeeId) {
+    where.employeeId = req.query.employeeId;
+  } else {
+    where.employee = { ...(where.employee || {}), isActive: true };
+  }
   
   // If not Super HR, only view own salary and reportees
   const isSuperHR = (req as any).permissions?.isSuperHR;
@@ -226,7 +230,11 @@ router.get('/slips', async (req, res) => {
   const pagination = parsePagination(req.query as any);
   const where: any = { tenantId: req.user!.tenantId };
 
-  if (req.query.employeeId) where.employeeId = req.query.employeeId;
+  if (req.query.employeeId) {
+    where.employeeId = req.query.employeeId;
+  } else {
+    where.employee = { ...(where.employee || {}), isActive: true };
+  }
   if (req.query.month) where.month = req.query.month;
 
   // Filter for employee if not Super HR

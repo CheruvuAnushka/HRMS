@@ -445,7 +445,11 @@ router.post('/check-out', upload.single('selfie'), async (req, res) => {
 router.get('/', async (req, res) => {
   const pagination = parsePagination(req.query as any);
   const where: any = { tenantId: req.user!.tenantId };
-  if (req.query.employeeId) where.employeeId = req.query.employeeId;
+  if (req.query.employeeId) {
+    where.employeeId = req.query.employeeId;
+  } else {
+    where.employee = { ...where.employee, isActive: true };
+  }
   if (req.query.officeId) {
     where.employee = { ...where.employee, officeId: req.query.officeId as string };
   } else if (req.query.companyId) {
@@ -552,7 +556,7 @@ router.get('/', async (req, res) => {
         missingWhere.AND = [{ OR: where.employee.OR }];
       }
       const missingEmployees = await prisma.employee.findMany({ 
-        where: missingWhere,
+        where: { ...missingWhere, isActive: true },
         select: { id: true, firstName: true, lastName: true, employeeCode: true }
       });
       const actuallyMissing = missingEmployees.filter(emp => !employeesWithRecords.has(emp.id) && !employeesOnLeave.has(emp.id));
@@ -662,7 +666,11 @@ router.post('/requests', async (req, res) => {
 router.get('/requests', async (req, res) => {
   const pagination = parsePagination(req.query as any);
   const where: any = { tenantId: req.user!.tenantId };
-  if (req.query.employeeId) where.employeeId = req.query.employeeId;
+  if (req.query.employeeId) {
+    where.employeeId = req.query.employeeId;
+  } else {
+    where.employee = { ...where.employee, isActive: true };
+  }
   if (req.query.status) where.workflowStatus = req.query.status;
 
   const perms = (req as any).permissions;

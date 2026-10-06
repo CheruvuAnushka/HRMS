@@ -181,7 +181,7 @@ router.get('/headcount', async (req, res) => {
   }
 
   const employees = await prisma.employee.findMany({
-    where,
+    where: { ...where, isActive: true },
     select: {
       status: true,
       employmentType: true,
@@ -251,7 +251,7 @@ router.get('/team-attendance', async (req, res) => {
   }
 
   const employees = await prisma.employee.findMany({
-    where: empWhere,
+    where: { ...empWhere, isActive: true },
     select: {
       id: true,
       firstName: true,
@@ -358,7 +358,7 @@ router.get('/team-leave', async (req, res) => {
   }
 
   const employees = await prisma.employee.findMany({
-    where: empWhere,
+    where: { ...empWhere, isActive: true },
     select: {
       id: true,
       firstName: true,

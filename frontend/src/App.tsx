@@ -15,7 +15,7 @@ const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 
 const EmployeeListPage = lazy(() => import('./pages/employees/EmployeeListPage'));
 const EmployeeDetailPage = lazy(() => import('./pages/employees/EmployeeDetailPage'));
-const ExitRequestsPage = lazy(() => import('./pages/employees/ExitRequestsPage'));
+const ExitedEmployeesPage = lazy(() => import('./pages/employees/ExitedEmployeesPage'));
 const SalaryAdvancePage = lazy(() => import('./pages/salary-advance/SalaryAdvancePage'));
 
 const OrganizationPage = lazy(() => import('./pages/organization/OrganizationPage'));
@@ -144,7 +144,7 @@ export default function App() {
 
                 <Route
                   path="/exit-requests"
-                  element={<ExitRequestsPage />}
+                  element={<ExitedEmployeesPage />}
                 />
 
                 <Route

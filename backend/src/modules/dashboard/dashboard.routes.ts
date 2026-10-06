@@ -1,3 +1,5 @@
+import { employeeService } from "../employee/employee.service";
+
 import { Router } from 'express';
 import { authenticate } from '../../middleware/auth';
 import { loadPermissions } from '../../middleware/rbac';
@@ -74,6 +76,12 @@ router.get('/stats', async (req, res) => {
     const [y, m] = (customMonth as string).split('-');
     startDate = new Date(Date.UTC(Number(y), Number(m) - 1, 1));
     endDate = new Date(Date.UTC(Number(y), Number(m), 0, 23, 59, 59, 999));
+  } else if (timeFilter === 'custom_date' && req.query.attendanceDate) {
+    const parts = (req.query.attendanceDate as string).split('-');
+    if (parts.length === 3) {
+      startDate = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), 0, 0, 0, 0));
+      endDate = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), 23, 59, 59, 999));
+    }
   }
 
   try {
@@ -96,28 +104,43 @@ router.get('/stats', async (req, res) => {
     });
 
     const empDirectFilter: any = {};
-    if (isGlobalViewer) {
-      if (officeId && officeId !== '') {
-        empDirectFilter.officeId = officeId as string;
-      } else if (companyId && companyId !== '') {
-        empDirectFilter.office = { companyId: companyId as string };
+    const reqEmployeeId = req.query.employeeId as string;
+
+    if (reqEmployeeId) {
+      if (isGlobalViewer) {
+        empDirectFilter.id = reqEmployeeId;
+      } else if (currEmp) {
+        const descendantIds = await employeeService.getDescendantEmployeeIds(tenantId, currEmp.id);
+        if (currEmp.id === reqEmployeeId || descendantIds.includes(reqEmployeeId)) {
+          empDirectFilter.id = reqEmployeeId;
+        } else {
+          return res.status(403).json({ success: false, message: 'Not authorized to view this employee dashboard' });
+        }
       }
-    } else if (currEmp && (currEmp as any).directReports && (currEmp as any).directReports.length > 0) {
-      // Manager with reportees (or Super HR acting as manager)
-      empDirectFilter.OR = [
-        { id: currEmp.id },
-        { reportingManagerId: currEmp.id }
-      ];
-      // Apply office/company filters if they exist for team view
-      if (officeId && officeId !== '') {
-        empDirectFilter.officeId = officeId as string;
-      } else if (companyId && companyId !== '') {
-        empDirectFilter.office = { companyId: companyId as string };
+    } else {
+      if (isGlobalViewer) {
+        if (officeId && officeId !== '') {
+          empDirectFilter.officeId = officeId as string;
+        } else if (companyId && companyId !== '') {
+          empDirectFilter.office = { companyId: companyId as string };
+        }
+      } else if (currEmp && (currEmp as any).directReports && (currEmp as any).directReports.length > 0) {
+        // Manager with reportees (fetch entire hierarchy)
+        const descendantIds = await employeeService.getDescendantEmployeeIds(tenantId, currEmp.id);
+        
+        empDirectFilter.id = { in: [currEmp.id, ...descendantIds] };
+        // Apply office/company filters if they exist for team view
+        if (officeId && officeId !== '') {
+          empDirectFilter.officeId = officeId as string;
+        } else if (companyId && companyId !== '') {
+          empDirectFilter.office = { companyId: companyId as string };
+        }
+      } else if (currEmp) {
+        // Regular employee or manager without reportees
+        empDirectFilter.id = currEmp.id;
       }
-    } else if (currEmp) {
-      // Regular employee or manager without reportees
-      empDirectFilter.id = currEmp.id;
     }
+
     const empRelFilter = Object.keys(empDirectFilter).length > 0 ? { employee: empDirectFilter } : {};
 
     // Fetch everything in parallel

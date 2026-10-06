@@ -5,16 +5,26 @@ import SearchableEmployeeSelect from '../../components/common/SearchableEmployee
 import { 
   ArrowLeft, Mail, Phone, Building2, MapPin, Users, Briefcase, Clock, 
   Shield, Edit3, Plus, CalendarDays, Wallet, CreditCard, Award, 
-  Activity, ChevronRight, Eye, Laptop, UserX, RefreshCw, Trash2, Download, Camera
+  Activity, ChevronRight, Eye, UserX, RefreshCw, Trash2, Download, Camera
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { useAuthStore } from '../../stores/authStore';
+import { useFilterStore } from '../../stores/filterStore';
 
 import EmployeeDocumentsTab from '../../components/employees/EmployeeDocumentsTab';
 import EmployeeAssetsTab from '../../components/employees/EmployeeAssetsTab';
 import EmployeeHistoryTab from '../../components/employees/EmployeeHistoryTab';
 import StatusCard from '../../components/dashboard/StatusCard';
 import { getMonthDateRange, formatDisplayDate, formatDisplayTime } from '../../utils/date';
+import * as XLSX from 'xlsx';
+
+const formatINR = (amount: number) => {
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 0
+  }).format(amount);
+};
 
 export default function EmployeeDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -34,17 +44,29 @@ export default function EmployeeDetailPage() {
   const [exiting, setExiting] = useState(false);
 
   // Dashboard state variables
+  const { setGlobalFilters } = useFilterStore();
+  const [timeFilter, setTimeFilter] = useState('custom_month');
+  const [customMonth, setCustomMonth] = useState(() => {
+    const today = new Date();
+    return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+  });
+  const [attendanceDate, setAttendanceDate] = useState(() => new Date().toISOString().split('T')[0]);
+  
+  // Sync local filter changes back to global store if needed
+  useEffect(() => { setGlobalFilters({ customMonth }); }, [customMonth, setGlobalFilters]);
+
   const [attendance, setAttendance] = useState<any[]>([]);
   const [leavesAlloc, setLeavesAlloc] = useState<any[]>([]);
   const [leaveRequests, setLeaveRequests] = useState<any[]>([]);
-  const [assets, setAssets] = useState<any[]>([]);
   const [expenses, setExpenses] = useState<any[]>([]);
   const [goals, setGoals] = useState<any[]>([]);
   const [reviews, setReviews] = useState<any[]>([]);
   const [salaryAssignment, setSalaryAssignment] = useState<any>(null);
   const [salarySlips, setSalarySlips] = useState<any[]>([]);
   const [dashLoading, setDashLoading] = useState(true);
+  const [stats, setStats] = useState<any>(null);
   const [selectedSlip, setSelectedSlip] = useState<any>(null);
+  const [exporting, setExporting] = useState(false);
 
   const fetchEmployee = () => {
     if (!id) return;
@@ -62,23 +84,50 @@ export default function EmployeeDetailPage() {
     setDashLoading(true);
     const year = new Date().getFullYear();
 
-    Promise.allSettled([
-      api.get(`/attendance?employeeId=${id}&pageSize=30`).catch(() => ({ data: { data: [] } })),
-      api.get(`/leave/allocations?employeeId=${id}&year=${year}`).catch(() => ({ data: { data: [] } })),
-      api.get(`/leave/applications?employeeId=${id}&pageSize=10`).catch(() => ({ data: { data: [] } })),
-      api.get(`/assets/employee/${id}`).catch(() => ({ data: { data: [] } })),
-      api.get(`/travel-expense/expense-claims?employeeId=${id}&pageSize=10`).catch(() => ({ data: { data: [] } })),
-      api.get(`/performance/goals?employeeId=${id}`).catch(() => ({ data: { data: [] } })),
-      api.get(`/performance/reviews?employeeId=${id}`).catch(() => ({ data: { data: [] } })),
-      api.get(`/payroll/assignments?employeeId=${id}`).catch(() => ({ data: { data: [] } })),
-      api.get(`/payroll/slips?employeeId=${id}&pageSize=10`).catch(() => ({ data: { data: [] } }))
-    ]).then((results) => {
+    const fetchDashboard = async () => {
+      try {
+        let monthStartDate = '';
+        let monthEndDate = '';
+
+        if (timeFilter === 'custom_month' && customMonth) {
+          const [y, m] = customMonth.split('-');
+          const ms = new Date(parseInt(y), parseInt(m) - 1, 1);
+          const me = new Date(parseInt(y), parseInt(m), 0);
+          monthStartDate = ms.toISOString();
+          monthEndDate = me.toISOString();
+        } else if (timeFilter === 'custom_date' && attendanceDate) {
+          const start = new Date(attendanceDate);
+          start.setHours(0,0,0,0);
+          const end = new Date(attendanceDate);
+          end.setHours(23,59,59,999);
+          monthStartDate = start.toISOString();
+          monthEndDate = end.toISOString();
+        } else {
+           // Default to current month if all/7days not supported yet on employee details page
+           const today = new Date();
+           const ms = new Date(today.getFullYear(), today.getMonth(), 1);
+           const me = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+           monthStartDate = ms.toISOString();
+           monthEndDate = me.toISOString();
+        }
+
+        const results = await Promise.allSettled([
+          api.get(`/attendance`, { params: { employeeId: id, startDate: monthStartDate, endDate: monthEndDate, pageSize: 30 } }).catch(() => ({ data: { data: [] } })),
+          api.get(`/leave/allocations`, { params: { employeeId: id, year } }).catch(() => ({ data: { data: [] } })),
+          api.get(`/leave/applications`, { params: { employeeId: id, startDate: monthStartDate, endDate: monthEndDate, pageSize: 10 } }).catch(() => ({ data: { data: [] } })),
+          api.get(`/assets/employee/${id}`).catch(() => ({ data: { data: [] } })),
+          api.get(`/travel-expense/expense-claims`, { params: { employeeId: id, startDate: monthStartDate, endDate: monthEndDate, pageSize: 10 } }).catch(() => ({ data: { data: [] } })),
+          api.get(`/performance/goals?employeeId=${id}`).catch(() => ({ data: { data: [] } })),
+          api.get(`/performance/reviews?employeeId=${id}`).catch(() => ({ data: { data: [] } })),
+          api.get(`/payroll/assignments?employeeId=${id}`).catch(() => ({ data: { data: [] } })),
+          api.get(`/payroll/slips?employeeId=${id}&pageSize=10`).catch(() => ({ data: { data: [] } })),
+          api.get('/dashboard/stats', { params: { employeeId: id, timeFilter, customMonth, attendanceDate, isMonthView: timeFilter === 'custom_month' } }).catch(() => ({ data: { data: null } }))
+        ]);
       const getVal = (res: any) => res.status === 'fulfilled' ? (res.value.data?.data || res.value.data || []) : [];
       
       setAttendance(getVal(results[0]));
       setLeavesAlloc(getVal(results[1]));
       setLeaveRequests(getVal(results[2]));
-      setAssets(getVal(results[3]));
       setExpenses(getVal(results[4]));
       setGoals(getVal(results[5]));
       setReviews(getVal(results[6]));
@@ -92,12 +141,18 @@ export default function EmployeeDetailPage() {
       }
 
       setSalarySlips(getVal(results[8]));
-      setDashLoading(false);
-    }).catch(err => {
-      console.error("Error fetching dashboard details", err);
-      setDashLoading(false);
-    });
-  }, [id]);
+      
+      const statsRes = results[9];
+      setStats(statsRes.status === 'fulfilled' ? (statsRes.value.data?.data || statsRes.value.data) : null);
+      
+        setDashLoading(false);
+      } catch (err) {
+        console.error("Error fetching dashboard details", err);
+        setDashLoading(false);
+      }
+    };
+    fetchDashboard();
+  }, [id, timeFilter, customMonth, attendanceDate]);
 
   if (loading) {
     return (
@@ -110,6 +165,108 @@ export default function EmployeeDetailPage() {
   if (!employee) {
     return <div className="text-center py-20 text-text-muted">Employee not found.</div>;
   }
+
+  const handleExportData = async () => {
+    try {
+      setExporting(true);
+      
+      const today = new Date();
+      const monthStart = new Date(today.getFullYear(), today.getMonth(), 1).toISOString().split('T')[0];
+      const monthEnd = new Date(today.getFullYear(), today.getMonth() + 1, 0).toISOString().split('T')[0];
+      
+      const [fullAtt, fullTravelLogs, fullExpenses, fullTravelReq, fullLeaves] = await Promise.all([
+        api.get(`/attendance?employeeId=${id}&startDate=${monthStart}&endDate=${monthEnd}`),
+        api.get(`/travel-logs/all?employeeId=${id}&startDate=${monthStart}&endDate=${monthEnd}`),
+        api.get(`/travel-expense/expense-claims?employeeId=${id}&startDate=${monthStart}&endDate=${monthEnd}`),
+        api.get(`/travel-expense/travel-requests?employeeId=${id}&startDate=${monthStart}&endDate=${monthEnd}`),
+        api.get(`/leave/applications?employeeId=${id}&startDate=${monthStart}&endDate=${monthEnd}`)
+      ]);
+
+      const wb = XLSX.utils.book_new();
+
+      // Sheet 1: Employee Details
+      const profileData = [
+        ['Employee Name', `${employee.firstName} ${employee.lastName}`],
+        ['Employee Code', employee.employeeCode || 'N/A'],
+        ['Email', employee.email],
+        ['Phone', employee.phone || 'N/A'],
+        ['Company', employee.office?.company?.name || employee.primaryCompanyId || 'N/A'],
+        ['Office', employee.office?.name || 'N/A'],
+        ['Department', employee.department?.name || 'N/A'],
+        ['Designation', employee.designation?.name || 'N/A'],
+        ['Employment Type', employee.employmentType?.replace('_', ' ') || 'Full Time'],
+        ['Date of Joining', employee.joiningDate ? new Date(employee.joiningDate).toLocaleDateString() : 'N/A'],
+        ['Notice Period', employee.noticePeriodDays ? `${employee.noticePeriodDays} days` : 'N/A'],
+        ['Reporting To', employee.reportingManager ? `${employee.reportingManager.firstName} ${employee.reportingManager.lastName}` : 'N/A'],
+        ['Gender', employee.gender?.replace('_', ' ') || 'N/A'],
+        ['Date of Birth', employee.dateOfBirth ? new Date(employee.dateOfBirth).toLocaleDateString() : 'N/A'],
+        ['Blood Group', employee.bloodGroup || 'N/A'],
+        ['Marital Status', employee.maritalStatus?.replace('_', ' ') || 'N/A'],
+        ['Nationality', employee.nationality || 'N/A'],
+        ['Current Address', employee.currentAddress || 'N/A'],
+        ['Permanent Address', employee.permanentAddress || 'N/A'],
+        ['Multiple Check-ins', employee.allowMultipleCheckIn ? 'Enabled' : 'Disabled'],
+        ['Remote Check-in', employee.allowRemoteCheckIn ? 'Enabled' : 'Disabled'],
+        ['Holiday Group', employee.holidayGroup?.name || 'Default'],
+        ['Salary Basis', employee.salaryBasis || 'GROSS'],
+        ['Base Salary', salaryAssignment ? formatINR(parseFloat(salaryAssignment.baseSalary)) : 'N/A'],
+        ['PF / UAN Number', employee.pfNumber || 'N/A'],
+        ['PF Eligible', employee.pfEligible ? 'Yes' : 'No'],
+        ['ESI Number / IP', employee.esiNumber || 'N/A'],
+        ['ESI Eligible', employee.esiEligible ? 'Yes' : 'No']
+      ];
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(profileData), 'Profile Details');
+
+      // Sheet 2: Daily Logs
+      const dailyData = [['Date', 'Attendance', 'Leaves', 'Travel KM', 'Travel Req Amount', 'Expense Claim Amount']];
+      
+      const daysInMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
+      for (let i = 1; i <= daysInMonth; i++) {
+        const dStr = new Date(today.getFullYear(), today.getMonth(), i).toLocaleDateString('en-CA'); 
+        
+        const att = (fullAtt.data?.data || []).find((a: any) => a.date.startsWith(dStr));
+        const attStatus = att ? att.status : '-';
+        
+        const tLog = (fullTravelLogs.data?.data || []).filter((t: any) => t.date.startsWith(dStr)).reduce((sum: number, t: any) => sum + parseFloat(t.totalKm || 0), 0);
+        const tReq = (fullTravelReq.data?.data || []).filter((t: any) => t.travelStartDate.startsWith(dStr)).reduce((sum: number, t: any) => sum + parseFloat(t.estimatedCost || 0), 0);
+        const exp = (fullExpenses.data?.data || []).filter((e: any) => (e.createdAt || '').startsWith(dStr)).reduce((sum: number, e: any) => sum + parseFloat(e.amount || e.totalAmount || 0), 0);
+        
+        const isOnLeave = (fullLeaves.data?.data || []).some((l: any) => {
+           return dStr >= l.startDate.split('T')[0] && dStr <= l.endDate.split('T')[0] && (l.status === 'APPROVED' || l.workflowStatus === 'APPROVED');
+        });
+
+        dailyData.push([
+          dStr, 
+          attStatus,
+          isOnLeave ? 'Yes' : 'No', 
+          tLog > 0 ? tLog.toString() : '-', 
+          tReq > 0 ? formatINR(tReq) : '-', 
+          exp > 0 ? formatINR(exp) : '-'
+        ]);
+      }
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(dailyData), 'Daily Logs');
+
+      // Sheet 3: Totals
+      const totalsData = [
+        ['Metric', 'Value'],
+        ['Total Present', stats?.attendance?.present || 0],
+        ['Total Absent', stats?.attendance?.absent || 0],
+        ['Total Leaves Approved', stats?.leaves?.approved || 0],
+        ['Total Travel KM', stats?.travelLogs?.totalKm || 0],
+        ['Total Travel Expense Amount', formatINR(stats?.travelLogs?.totalCost || 0)],
+        ['Total Travel Request Amount', formatINR(stats?.travelRequests?.totalPayout || 0)],
+        ['Total Expense Claim Amount', formatINR(stats?.expenses?.totalPayout || 0)]
+      ];
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(totalsData), 'Monthly Totals');
+
+      XLSX.writeFile(wb, `${employee.employeeCode || 'EMP'}_${employee.firstName}_Dashboard.xlsx`);
+    } catch (err) {
+      console.error('Failed to export data', err);
+      alert('Failed to export data');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const handleCompleteExit = async () => {
     if (!confirm('Are you sure you want to exit this employee? This will immediately deactivate their account.')) return;
@@ -300,6 +457,13 @@ export default function EmployeeDetailPage() {
                 </button>
               )
             )}
+            <button 
+              onClick={handleExportData}
+              disabled={exporting || !stats}
+              className="flex items-center gap-2 px-4 py-2 bg-surface border border-border hover:bg-surface-hover text-text-primary rounded-lg text-sm font-medium transition-colors disabled:opacity-50"
+            >
+              <Download size={14} /> {exporting ? 'Exporting...' : 'Export Excel'}
+            </button>
             {hasPermission('employee:edit') && (
               <button onClick={() => setShowEdit(true)} 
                 className="flex items-center gap-2 px-4 py-2 bg-primary-600 hover:bg-primary-500 text-white rounded-lg text-sm font-medium transition-colors shadow-sm"
@@ -327,6 +491,35 @@ export default function EmployeeDetailPage() {
       <div className="animate-in fade-in slide-in-from-bottom-2 duration-300">
         {activeTab === 'dashboard' && (
           <div className="space-y-6">
+            <div className="flex items-center space-x-4 mb-4 bg-surface-card p-4 rounded-xl border border-border">
+              <select
+                value={timeFilter}
+                onChange={(e) => setTimeFilter(e.target.value)}
+                className="bg-surface text-text-primary border border-border rounded-lg px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+              >
+                <option value="custom_month">Month View</option>
+                <option value="custom_date">Day View</option>
+              </select>
+
+              {timeFilter === 'custom_month' && (
+                <input
+                  type="month"
+                  value={customMonth}
+                  onChange={(e) => setCustomMonth(e.target.value)}
+                  className="bg-surface text-text-primary border border-border rounded-lg px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+                />
+              )}
+
+              {timeFilter === 'custom_date' && (
+                <input
+                  type="date"
+                  value={attendanceDate}
+                  onChange={(e) => setAttendanceDate(e.target.value)}
+                  className="bg-surface text-text-primary border border-border rounded-lg px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+                />
+              )}
+            </div>
+
             {dashLoading ? (
               <div className="space-y-6">
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 lg:grid-cols-3 md:grid-cols-2 gap-4 animate-pulse">
@@ -342,57 +535,74 @@ export default function EmployeeDetailPage() {
             ) : (
               <>
                 {/* Visual KPI Cards Grid */}
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 lg:grid-cols-3 md:grid-cols-2 gap-6">
-                  {/* Attendance Card */}
-                  <StatusCard
-                    title="Attendance Rate"
-                    count={`${attendance.length > 0 ? Math.round((attendance.filter(a => a.status === 'PRESENT' || a.status === 'HALF_DAY').length / attendance.length) * 100) : 100}%`}
-                    total={attendance.length > 0 ? `${attendance.filter(a => a.status === 'PRESENT' || a.status === 'HALF_DAY').length} of ${attendance.length} Days` : '0 Days'}
-                    color="blue"
-                    icon={Clock}
-                    subLinks={[
-                      { label: "Present", count: attendance.filter(a => a.status === 'PRESENT').length, color: "green" },
-                      { label: "Half Day", count: attendance.filter(a => a.status === 'HALF_DAY').length, color: "yellow" },
-                      { label: "Absent", count: attendance.filter(a => a.status === 'ABSENT').length, color: "red" }
-                    ]}
-                  />
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                  {(() => {
+                    const isDailyView = timeFilter === 'custom_date';
+                    const isCurrentDay = isDailyView && attendanceDate === new Date().toISOString().split('T')[0];
+                    let selfStatus = isCurrentDay ? 'Not Checked In' : 'Absent';
+                    let selfColor = 'red';
+                    if (isDailyView) {
+                      if (stats?.attendance?.today?.present > 0) { selfStatus = 'Present'; selfColor = 'green'; }
+                      else if (stats?.attendance?.today?.late > 0) { selfStatus = 'Late'; selfColor = 'yellow'; }
+                      else if ((stats?.attendance?.today?.onLeave || 0) > 0) { selfStatus = 'On Leave'; selfColor = 'indigo'; }
+                    }
 
-                  {/* Leave Balance Card */}
+                    return isDailyView ? (
+                      <StatusCard
+                        title="Attendance"
+                        count={selfStatus}
+                        color={selfColor as any}
+                        icon={Clock}
+                      />
+                    ) : (
+                      <StatusCard
+                        title="Attendance"
+                        count={stats?.attendance?.present || 0}
+                        total={`${stats?.attendance?.total || 0} Days`}
+                        color="blue"
+                        icon={Clock}
+                        subLinks={[
+                          { label: "Absent", count: stats?.attendance?.absent || 0, color: "red" },
+                          { label: "Late", count: stats?.attendance?.late || 0, color: "yellow" },
+                        ]}
+                      />
+                    );
+                  })()}
+
                   <StatusCard
-                    title="Remaining Leaves"
-                    count={leavesAlloc.reduce((sum, curr) => sum + (curr.balance || 0), 0)}
-                    total={`${leavesAlloc.reduce((sum, curr) => sum + (curr.allocated || 0), 0)} allocated`}
+                    title="Leave Requests"
+                    count={timeFilter === 'custom_date' ? (stats?.attendance?.today?.onLeave || 0) : (stats?.leaves?.total || 0)}
+                    total={timeFilter === 'custom_date' ? "" : (stats?.leaves?.total || 0)}
                     color="yellow"
                     icon={CalendarDays}
-                    subLinks={[
-                      { label: "Approved Requests", count: leaveRequests.filter(l => ['APPROVED', 'HR_APPROVED', 'MANAGER_APPROVED'].includes(l.status || l.workflowStatus)).length, color: "green" },
-                      { label: "Pending Review", count: leaveRequests.filter(l => ['PENDING', 'SUBMITTED'].includes(l.status || l.workflowStatus)).length, color: "yellow" }
+                    subLinks={timeFilter === 'custom_date' ? undefined : [
+                      { label: "Pending", count: stats?.leaves?.pending || 0, color: "yellow" },
+                      { label: "Approved", count: stats?.leaves?.approved || 0, color: "green" },
+                      { label: "Rejected", count: stats?.leaves?.rejected || 0, color: "red" }
                     ]}
                   />
 
-                  {/* Assigned Assets Card */}
                   <StatusCard
-                    title="Assigned Assets"
-                    count={assets.length}
-                    color="indigo"
-                    icon={Laptop}
-                    subLinks={[
-                      { label: "Laptops", count: assets.filter(a => a.asset?.category === 'LAPTOP').length, color: "blue" },
-                      { label: "Mobiles", count: assets.filter(a => a.asset?.category === 'MOBILE').length, color: "purple" },
-                      { label: "Other Assets", count: assets.filter(a => !['LAPTOP', 'MOBILE'].includes(a.asset?.category)).length, color: "gray" }
-                    ]}
-                  />
-
-                  {/* Expense Claims Card */}
-                  <StatusCard
-                    title="Expense Claims"
-                    count={`₹${expenses.reduce((sum, curr) => sum + (parseFloat(curr.amount) || 0), 0).toLocaleString('en-IN')}`}
-                    total={`${expenses.length} claims`}
+                    title="Expenses & Claims"
+                    count={formatINR(stats?.expenses?.totalPayout || 0)}
+                    total={`${stats?.expenses?.total || 0} Requests`}
                     color="purple"
                     icon={CreditCard}
-                    subLinks={[
-                      { label: "Approved Claims", count: expenses.filter(e => ['APPROVED', 'PAID'].includes(e.status)).length, color: "green" },
-                      { label: "Pending Approval", count: expenses.filter(e => ['PENDING', 'SUBMITTED'].includes(e.status)).length, color: "yellow" }
+                    subLinks={timeFilter === 'custom_date' ? undefined : [
+                      { label: "Pending", count: `${formatINR(stats?.expenses?.pendingPayout || 0)} (${stats?.expenses?.pending || 0})`, color: "yellow" },
+                      { label: "Approved", count: `${formatINR(stats?.expenses?.totalPayout || 0)} (${stats?.expenses?.approved || 0})`, color: "green" }
+                    ]}
+                  />
+
+                  <StatusCard
+                    title="Travel KM"
+                    count={formatINR(stats?.travelLogs?.totalCost || 0)}
+                    total={`${stats?.travelLogs?.totalKm || 0} km`}
+                    color="blue"
+                    icon={MapPin}
+                    subLinks={timeFilter === 'custom_date' ? undefined : [
+                      { label: "Pending", count: `${formatINR(stats?.travelLogs?.pendingCost || 0)} (${stats?.travelLogs?.pending || 0})`, color: "yellow" },
+                      { label: "Approved", count: `${formatINR(stats?.travelLogs?.approvedCost || 0)} (${stats?.travelLogs?.approved || 0})`, color: "green" }
                     ]}
                   />
                 </div>
@@ -421,7 +631,7 @@ export default function EmployeeDetailPage() {
                                 {employee.reportingManager.firstName[0]}{employee.reportingManager.lastName[0]}
                               </div>
                               <div className="min-w-0">
-                                <p className="text-sm font-medium text-text-primary truncate">{employee.reportingManager.firstName} {employee.reportingManager.lastName}</p>
+                                <p className={`text-sm font-medium truncate ${employee.reportingManager.isActive === false || employee.reportingManager.status === 'EXITED' ? 'text-error-600' : 'text-text-primary'}`}>{employee.reportingManager.firstName} {employee.reportingManager.lastName}</p>
                                 <p className="text-xs text-text-muted truncate">Code: {employee.reportingManager.employeeCode || '—'}</p>
                               </div>
                             </div>
@@ -445,7 +655,7 @@ export default function EmployeeDetailPage() {
                                     {report.firstName[0]}{report.lastName[0]}
                                   </div>
                                   <div className="min-w-0 flex-1">
-                                    <p className="text-xs font-medium text-text-primary truncate">{report.firstName} {report.lastName}</p>
+                                    <p className={`text-xs font-medium truncate ${report.isActive === false || report.status === 'EXITED' ? 'text-error-600' : 'text-text-primary'}`}>{report.firstName} {report.lastName}</p>
                                   </div>
                                   <ChevronRight size={14} className="text-text-muted shrink-0" />
                                 </div>
@@ -505,9 +715,9 @@ export default function EmployeeDetailPage() {
                         {/* Working Hours Chart */}
                         <div className="md:col-span-2 bg-surface border border-border rounded-lg p-4">
                           <p className="text-xs text-text-muted mb-3 uppercase font-semibold">Daily Working Hours (Recent check-ins)</p>
-                          <div className="h-40 w-full">
+                          <div className="h-48 w-full min-h-[160px]">
                             {attendance.length > 0 ? (
-                              <ResponsiveContainer width="100%" height="100%">
+                              <ResponsiveContainer width="100%" height={160} minHeight={160}>
                                 <BarChart
                                   data={[...attendance].reverse().slice(-7).map(a => ({
                                     date: new Date(a.date).toLocaleDateString('en', { month: 'short', day: 'numeric' }),
@@ -883,7 +1093,7 @@ export default function EmployeeDetailPage() {
             </div>
             <div className="flex justify-end gap-3 mt-6">
               <button onClick={() => setShowExitModal(false)} className="px-4 py-2 text-text-secondary hover:text-text-primary">Cancel</button>
-              <button onClick={handleCompleteExit} disabled={exiting} className="px-4 py-2 bg-error-600 text-white rounded-lg hover:bg-error-500 disabled:opacity-50">
+              <button onClick={handleCompleteExit} disabled={exiting} className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-500 disabled:opacity-50">
                 {exiting ? 'Processing...' : 'Confirm Exit'}
               </button>
             </div>

@@ -20,7 +20,7 @@ const navItems = [
   { label: 'Organization', path: '/organization', icon: Building2 },
   { label: 'Leave', path: '/leave', icon: CalendarDays },
   { label: 'Holidays', path: '/holidays', icon: Calendar },
-  { label: 'Exit Requests', path: '/exit-requests', icon: Users },
+  { label: 'Exited Employees', path: '/exit-requests', icon: Users },
   { label: 'Salary Advances', path: '/salary-advances', icon: Wallet },
   { label: 'Reports', path: '/reports', icon: BarChart3 },
 
