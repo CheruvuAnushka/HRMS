@@ -800,6 +800,9 @@ router.get('/dealers/:id', async (req: any, res) => {
 
 router.post('/dealers', async (req: any, res) => {
   try {
+    if (!req.isSuperAdmin && req.body.assignedToId) {
+      delete req.body.assignedToId;
+    }
     const dealer = await dealerService.createDealer(req.user.tenantId, req.body, req.user.userId);
     res.status(201).json(dealer);
   } catch (error: any) {
@@ -839,6 +842,12 @@ router.put('/dealers/:id', async (req: any, res) => {
     if (!isAddedPerson && !isSuperAdmin) {
       return res.status(403).json({
         message: 'Permission denied: Only the person who added this dealer or a Super Admin can edit dealer details.'
+      });
+    }
+
+    if (!isSuperAdmin && req.body.assignedToId !== undefined && req.body.assignedToId !== existing.assignedToId) {
+      return res.status(403).json({
+        message: 'Permission denied: Only Super Admin can change dealer assignment.'
       });
     }
 

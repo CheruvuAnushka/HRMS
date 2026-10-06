@@ -421,41 +421,9 @@ class DealerService {
     }
 
     if (!isSuperAdmin) {
-      // Check if current user is a manager
-      const reporteeUserIds = await getReporteeUserIds(tenantId, currentUserId);
-      const isManager = reporteeUserIds.length > 0;
-
-      if (!isManager) {
-        throw new Error('Permission denied: Only Super Admin and Managers can assign dealers.');
-      }
-
-      // Manager can assign to reportees or to themselves
-      const allowedTargetIds = [currentUserId, ...reporteeUserIds];
-      if (!allowedTargetIds.includes(targetUserId)) {
-        throw new Error('Permission denied: Managers can only assign dealers to themselves or their direct/indirect reportees.');
-      }
-
-      // Check that the dealers being assigned belong to the manager or their reportees
-      const managerDealers = await prisma.dealer.findMany({
-        where: {
-          id: { in: dealerIds },
-          tenantId,
-          OR: [
-            { assignedToId: currentUserId },
-            { assignedToId: { in: reporteeUserIds } },
-            { createdById: currentUserId }
-          ]
-        },
-        select: { id: true }
-      });
-
-      const allowedDealerIds = managerDealers.map((d) => d.id);
-      const unauthorizedIds = dealerIds.filter((id) => !allowedDealerIds.includes(id));
-
-      if (unauthorizedIds.length > 0) {
-        throw new Error(`Permission denied: You can only assign dealers that belong to your team. ${unauthorizedIds.length} dealer(s) are outside your assigned pool.`);
-      }
+      throw new Error('Permission denied: Only Super Admin can assign dealers.');
     }
+
 
     // Perform batch update
     const result = await prisma.dealer.updateMany({
