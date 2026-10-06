@@ -668,7 +668,7 @@ function StructuresView({ structures, onRefresh }: { structures: any[], onRefres
                 <div className="flex flex-wrap gap-1">
                   {(s.components as any[]).map((c, i) => (
                     <span key={i} className={`px-2 py-1 text-[10px] rounded border ${c.type === 'earning' ? 'bg-green-500/10 border-green-500/20 text-green-600' : 'bg-red-500/10 border-red-500/20 text-red-600'}`}>
-                      {c.name} {c.calcType === 'percentage' || c.calcType === 'conditional_percentage' ? `(${c.value}%)` : `(₹${c.value})`}
+                      {c.name} {c.calcType === 'percentage' || c.calcType === 'conditional_percentage' || c.calcType === 'capped_percentage' ? `(${c.value}%)` : `(₹${c.value})`}
                     </span>
                   ))}
                 </div>
@@ -697,11 +697,11 @@ function StructureModal({ structure, onClose, onRefresh }: { structure: any, onC
   const [description, setDescription] = useState(structure?.description || '');
   const [isActive, setIsActive] = useState(structure ? structure.isActive : true);
   
-  // Format: { name, type: "earning"|"deduction", calcType: "fixed"|"percentage"|"conditional_percentage", value, baseComponent?, isStatutory? }
+  // Format: { name, type: "earning"|"deduction", calcType: "fixed"|"percentage"|"capped_percentage", value, baseComponent?, conditionThreshold?, isStatutory? }
   const [components, setComponents] = useState<any[]>(structure?.components || [
     { name: 'Basic', type: 'earning', calcType: 'percentage', value: 50, baseComponent: 'Gross', isStatutory: true },
-    { name: 'PF', type: 'deduction', calcType: 'percentage', value: 12, baseComponent: 'Basic', isStatutory: true },
-    { name: 'ESI', type: 'deduction', calcType: 'percentage', value: 0.75, baseComponent: 'Gross', isStatutory: true }
+    { name: 'PF', type: 'deduction', calcType: 'capped_percentage', value: 24, baseComponent: 'Basic', conditionThreshold: 15000, isStatutory: true },
+    { name: 'ESI', type: 'deduction', calcType: 'capped_percentage', value: 4, baseComponent: 'Gross', conditionThreshold: 21000, isStatutory: true }
   ]);
 
   const [saving, setSaving] = useState(false);
@@ -818,6 +818,7 @@ function StructureModal({ structure, onClose, onRefresh }: { structure: any, onC
                   <select value={comp.calcType} onChange={e => updateComponent(idx, 'calcType', e.target.value)} className="w-full px-2 py-1.5 bg-surface-light border border-border rounded text-sm">
                     <option value="percentage">% Percentage</option>
                     <option value="fixed">Fixed Amount (₹)</option>
+                    <option value="capped_percentage">% with Cap</option>
                   </select>
                 </div>
                 <div>
@@ -840,6 +841,20 @@ function StructureModal({ structure, onClose, onRefresh }: { structure: any, onC
                   <input type="number" step="0.01" value={comp.value} onChange={e => updateComponent(idx, 'value', parseFloat(e.target.value))} className="w-full px-2 py-1.5 bg-surface-light border border-border rounded text-sm" />
                 </div>
               </div>
+              
+              {comp.calcType === 'capped_percentage' && (
+                <div className="mt-3 bg-blue-50/50 p-2 rounded border border-blue-100 flex items-center gap-3">
+                  <label className="text-xs font-medium text-blue-800 whitespace-nowrap">Cap Limit (₹):</label>
+                  <input 
+                    type="number" 
+                    value={comp.conditionThreshold || ''} 
+                    onChange={e => updateComponent(idx, 'conditionThreshold', Number(e.target.value))} 
+                    className="flex-1 px-2 py-1 bg-white border border-blue-200 rounded text-sm" 
+                    placeholder="e.g. 15000"
+                  />
+                  <p className="text-[10px] text-blue-600 mb-0">The component will be calculated on the base amount up to this limit.</p>
+                </div>
+              )}
             </div>
           ))}
         </div>

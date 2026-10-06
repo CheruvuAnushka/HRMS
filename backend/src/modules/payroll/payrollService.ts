@@ -185,11 +185,11 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
         } else if (comp.calcType === 'fixed') {
           const proRateFactor = daysInMonth > 0 ? Math.max(0, (daysInMonth - lopDays) / daysInMonth) : 1;
           amount = compVal * proRateFactor;
-        } else if (comp.calcType === 'conditional_percentage') {
+        } else if (comp.calcType === 'conditional_percentage' || comp.calcType === 'capped_percentage') {
           const baseForCalc = (!comp.baseComponent || comp.baseComponent === 'Gross') ? adjustedBaseNum : (earningsMap[comp.baseComponent] || 0);
-          if (baseForCalc <= (comp.conditionThreshold || Infinity)) {
-            amount = (baseForCalc * compVal) / 100;
-          }
+          const threshold = comp.conditionThreshold || Infinity;
+          const cappedBase = Math.min(baseForCalc, threshold);
+          amount = (cappedBase * compVal) / 100;
         }
 
         const roundedAmount = Math.round(amount || 0);
@@ -231,13 +231,13 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
         amount = (baseForCalc * percentageToUse) / 100;
       } else if (comp.calcType === 'fixed') {
         amount = parseFloat(comp.value) || 0;
-      } else if (comp.calcType === 'conditional_percentage') {
+      } else if (comp.calcType === 'conditional_percentage' || comp.calcType === 'capped_percentage') {
         let baseForCalc = (!comp.baseComponent || comp.baseComponent === 'Gross') ? adjustedBaseNum : (earningsMap[comp.baseComponent] || 0);
         if (isCtcOverride) baseForCalc = adjustedBaseNum;
 
-        if (baseForCalc <= (comp.conditionThreshold || Infinity)) {
-          amount = (baseForCalc * percentageToUse) / 100;
-        }
+        const threshold = comp.conditionThreshold || Infinity;
+        const cappedBase = Math.min(baseForCalc, threshold);
+        amount = (cappedBase * percentageToUse) / 100;
       }
 
       const roundedDeduction = Math.round(amount || 0);
