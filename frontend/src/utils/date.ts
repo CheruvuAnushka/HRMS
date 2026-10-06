@@ -41,11 +41,14 @@ export const getMonthDateRange = (monthStr?: string): { startDate: string; endDa
  */
 export const formatDisplayDate = (dateStr?: string | Date | null): string => {
   if (!dateStr) return '—';
-  if (typeof dateStr === 'string' && /^\d{4}-\d{2}-\d{2}/.test(dateStr)) {
-    const [y, m, d] = dateStr.slice(0, 10).split('-').map(Number);
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
-      return `${d} ${months[m - 1]} ${y}`;
+  if (typeof dateStr === 'string') {
+    const isPureDate = /^\d{4}-\d{2}-\d{2}$/.test(dateStr) || dateStr.endsWith('T00:00:00.000Z') || dateStr.endsWith('T00:00:00Z');
+    if (isPureDate) {
+      const [y, m, d] = dateStr.slice(0, 10).split('-').map(Number);
+      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+        return `${d} ${months[m - 1]} ${y}`;
+      }
     }
   }
   const d = typeof dateStr === 'string' ? new Date(dateStr) : dateStr;

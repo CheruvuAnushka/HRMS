@@ -3,12 +3,22 @@ import { getReporteeUserIds } from './sales-hierarchy.helper';
 
 const prisma = new PrismaClient();
 
-// Helper: start/end of today in UTC aware manner
+// Helper: start/end of today in UTC aware manner (IST)
+function getISTBoundary(date: Date, isStart: boolean): Date {
+  const istFormatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  const istDateStr = istFormatter.format(date);
+  return new Date(`${istDateStr}T${isStart ? '00:00:00' : '23:59:59.999'}+05:30`);
+}
+
 function todayRange() {
-  const start = new Date();
-  start.setHours(0, 0, 0, 0);
-  const end = new Date();
-  end.setHours(23, 59, 59, 999);
+  const now = new Date();
+  const start = getISTBoundary(now, true);
+  const end = getISTBoundary(now, false);
   return { start, end };
 }
 
@@ -16,11 +26,12 @@ function weekRange() {
   const now = new Date();
   const start = new Date(now);
   start.setDate(now.getDate() - now.getDay());
-  start.setHours(0, 0, 0, 0);
   const end = new Date(start);
   end.setDate(start.getDate() + 6);
-  end.setHours(23, 59, 59, 999);
-  return { start, end };
+  return { 
+    start: getISTBoundary(start, true), 
+    end: getISTBoundary(end, false) 
+  };
 }
 
 export class SalesService {
@@ -1079,8 +1090,14 @@ export class SalesService {
       
       quoteWhere.createdById = { in: teamUserIds };
 
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
+      const istFormatter = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      });
+      const istDateStr = istFormatter.format(new Date());
+      const today = new Date(`${istDateStr}T00:00:00+05:30`);
 
       const createdByMeToday = {
         createdById: userContext.userId,

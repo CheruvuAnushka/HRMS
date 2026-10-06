@@ -64,8 +64,14 @@ class DealerService {
     const reporteeUserIds = await getReporteeUserIds(tenantId, userContext.userId);
     const isManager = reporteeUserIds.length > 0;
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const istFormatter = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+    const istDateStr = istFormatter.format(new Date());
+    const today = new Date(`${istDateStr}T00:00:00+05:30`);
 
     const createdByMeToday = {
       createdById: userContext.userId,
