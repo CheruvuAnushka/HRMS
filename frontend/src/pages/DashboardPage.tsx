@@ -54,10 +54,18 @@ export default function DashboardPage() {
   const [officeId, setOfficeId] = useState(globalOfficeId);
   const [companies, setCompanies] = useState<any[]>([]);
   const [offices, setOffices] = useState<any[]>([]);
-  const [attendanceViewMode, setAttendanceViewMode] = useState<'today' | 'monthly'>('today');
+  const [attendanceViewMode, setAttendanceViewMode] = useState<'daily' | 'monthly'>('monthly');
 
   // Sync local filter changes back to global store
   useEffect(() => { setGlobalFilters({ companyId, officeId, customMonth }); }, [companyId, officeId, customMonth]);
+
+  useEffect(() => {
+    if (customMonth) {
+      setAttendanceDate(`${customMonth}-01`);
+    } else {
+      setAttendanceDate(getLocalDateStr());
+    }
+  }, [customMonth]);
 
   const isAdminLevel = user?.roles?.some((r: any) => r.isSuperHR || r.name === 'HR Manager' || r.name === 'Admin' || r.name === 'CEO' || r.scope === 'TENANT' || r.scope === 'COMPANY');
 
@@ -172,8 +180,8 @@ export default function DashboardPage() {
         row['Net Payable Salary (₹)'] = netPayableSalary;
 
         row['Per KM Assigned Rate (₹)'] = r.perKmRate || 0;
-        row['Travel Logs Approved (KM)'] = Math.round((Number(r.travelKmApproved) || 0) * 100) / 100;
-        row['Travel Logs Amount (₹)'] = Math.round(Number(r.travelAmountApproved) || 0);
+        row['Travel KM Approved (KM)'] = Math.round((Number(r.travelKmApproved) || 0) * 100) / 100;
+        row['Travel KM Amount (₹)'] = Math.round(Number(r.travelAmountApproved) || 0);
         row['Travel Requests Amount Approved (₹)'] = Math.round(Number(r.travelRequestsApproved) || 0);
         row['Expense Claims Amount Approved (₹)'] = Math.round(Number(r.expenseClaimsApproved) || 0);
         row['Total Reimbursements (₹)'] = totalReimbursements;
@@ -214,7 +222,7 @@ export default function DashboardPage() {
         XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(leaveData), 'Leaves Details');
       }
 
-      // Sheet 4: Travel Logs
+      // Sheet 4: Travel KM
       if (Array.isArray(travelLogs) && travelLogs.length > 0) {
         const tlData = travelLogs.map((l: any) => ({
           'Employee': `${l.employee?.firstName || ''} ${l.employee?.lastName || ''}`.trim(),
@@ -224,7 +232,7 @@ export default function DashboardPage() {
           'Distance (km)': l.totalKm || l.distanceKm || 0,
           'Status': l.workflowStatus || l.status
         }));
-        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(tlData), 'Travel Logs');
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(tlData), 'Travel KM');
       }
 
       // Sheet 5: Expense Claims
@@ -554,7 +562,7 @@ export default function DashboardPage() {
                 </div>
               )}
               {(() => {
-                const isTodayView = attendanceViewMode === 'today';
+                const isDailyView = attendanceViewMode === 'daily';
                 const formattedMonthBadge = customMonth
                   ? new Date(`${customMonth}-01T00:00:00`).toLocaleDateString('en', { month: 'short', year: 'numeric' })
                   : 'This Month';
@@ -564,27 +572,27 @@ export default function DashboardPage() {
                     <div className="inline-flex p-0.5 rounded-lg bg-surface border border-border text-[13px] font-medium shrink-0 shadow-sm">
                       <button
                         type="button"
-                        onClick={() => setAttendanceViewMode('today')}
-                        className={`px-3 py-1 rounded-md font-medium transition-all ${isTodayView
+                        onClick={() => setAttendanceViewMode('daily')}
+                        className={`px-3 py-1 rounded-md font-medium transition-all ${isDailyView
                             ? 'bg-primary-500 text-white font-semibold shadow-xs'
                             : 'text-text-muted hover:text-text-primary'
                           }`}
                       >
-                        Today
+                        Daily
                       </button>
                       <button
                         type="button"
                         onClick={() => setAttendanceViewMode('monthly')}
-                        className={`px-3 py-1 rounded-md font-medium transition-all ${!isTodayView
+                        className={`px-3 py-1 rounded-md font-medium transition-all ${!isDailyView
                             ? 'bg-primary-500 text-white font-semibold shadow-xs'
                             : 'text-text-muted hover:text-text-primary'
                           }`}
                       >
-                        Month
+                        Monthly
                       </button>
                     </div>
 
-                    {isTodayView ? (
+                    {isDailyView ? (
                       <input
                         type="date"
                         value={attendanceDate}
@@ -604,11 +612,11 @@ export default function DashboardPage() {
                 {/* Attendance Card */}
                 {(() => {
                   const isSingleEmployee = stats.employees.total === 1;
-                  const isTodayView = attendanceViewMode === 'today';
+                  const isDailyView = attendanceViewMode === 'daily';
                   const isCurrentDay = attendanceDate === getLocalDateStr();
 
                   if (isSingleEmployee) {
-                    if (isTodayView) {
+                    if (isDailyView) {
                       let selfStatus = isCurrentDay ? 'Not Checked In' : 'Absent';
                       let selfColor = 'red';
                       if (stats.attendance.today.present > 0) { selfStatus = 'Present'; selfColor = 'green'; }
@@ -643,12 +651,12 @@ export default function DashboardPage() {
                   }
 
                   // Multi-employee mode
-                  if (isTodayView) {
+                  if (isDailyView) {
                     return (
                       <StatusCard
                         title="Attendance"
                         count={stats.attendance.today.present}
-                        total={stats.employees.total}
+                        total={isDailyView ? stats.employees.total : undefined}
                         color="blue"
                         icon={UserCheck}
                         onClick={() => navigate('/attendance' + qString)}
@@ -664,13 +672,13 @@ export default function DashboardPage() {
                     return (
                       <StatusCard
                         title="Attendance"
-                        count={stats.attendance.avgDailyAttendance || 0}
-                        total={stats.employees.total}
+                        count={stats.attendance.present || 0}
+                        total={isDailyView ? stats.employees.total : undefined}
                         color="blue"
                         icon={UserCheck}
                         onClick={() => navigate('/attendance' + qString + '&tab=all-records')}
                         subLinks={[
-                          { label: "Total Presents", count: stats.attendance.avgDailyAttendance || 0, color: "green", onClick: () => navigate('/attendance' + qString + '&tab=all-records') },
+                          { label: "Total Presents", count: stats.attendance.present || 0, color: "green", onClick: () => navigate('/attendance' + qString + '&tab=all-records') },
                           { label: "Total Lates", count: stats.attendance.late || 0, color: "yellow", onClick: () => navigate('/attendance' + qString + '&tab=all-records') },
                           { label: "Total Absentees", count: stats.attendance.absent || 0, color: "red", onClick: () => navigate('/attendance' + qString + '&tab=all-records') },
                           { label: "Punches", count: stats.attendance.total || 0, color: "blue", onClick: () => navigate('/attendance' + qString + '&tab=all-records') }
@@ -702,8 +710,8 @@ export default function DashboardPage() {
                   icon={CreditCard}
                   onClick={() => navigate('/expenses' + qString + `&tab=${stats.employees.total === 1 ? 'my-claims' : 'team-claims'}`)}
                   subLinks={[
-                    { label: "Pending", count: formatINR(stats.expenses.pendingPayout || 0), color: "yellow", onClick: () => navigate('/expenses' + qString + `&tab=${stats.employees.total === 1 ? 'my-claims' : 'team-claims'}&status=PENDING`) },
-                    { label: "Approved", count: formatINR(stats.expenses.totalPayout || 0), color: "green", onClick: () => navigate('/expenses' + qString + `&tab=${stats.employees.total === 1 ? 'my-claims' : 'team-claims'}&status=${stats.employees.total === 1 ? 'APPROVED' : 'HR_APPROVED'}`) }
+                    { label: "Pending", count: `${formatINR(stats.expenses.pendingPayout || 0)} (${stats.expenses.pending})`, color: "yellow", onClick: () => navigate('/expenses' + qString + `&tab=${stats.employees.total === 1 ? 'my-claims' : 'team-claims'}&status=PENDING`) },
+                    { label: "Approved", count: `${formatINR(stats.expenses.totalPayout || 0)} (${stats.expenses.approved})`, color: "green", onClick: () => navigate('/expenses' + qString + `&tab=${stats.employees.total === 1 ? 'my-claims' : 'team-claims'}&status=${stats.employees.total === 1 ? 'APPROVED' : 'HR_APPROVED'}`) }
                   ]}
                 />
 
@@ -715,21 +723,21 @@ export default function DashboardPage() {
                   icon={Briefcase}
                   onClick={() => navigate('/travel-expense' + qString + `&tab=${stats.employees?.total === 1 ? 'my-applications' : 'team-applications'}`)}
                   subLinks={[
-                    { label: "Pending", count: formatINR(stats.travelRequests.pendingPayout || 0), color: "yellow", onClick: () => navigate('/travel-expense' + qString + `&tab=${stats.employees?.total === 1 ? 'my-applications' : 'team-applications'}&status=PENDING`) },
-                    { label: "Approved", count: formatINR(stats.travelRequests.approvedPayout || 0), color: "green", onClick: () => navigate('/travel-expense' + qString + `&tab=${stats.employees?.total === 1 ? 'my-applications' : 'team-applications'}&status=COMPLETED`) },
+                    { label: "Pending", count: `${formatINR(stats.travelRequests.pendingPayout || 0)} (${stats.travelRequests.pending})`, color: "yellow", onClick: () => navigate('/travel-expense' + qString + `&tab=${stats.employees?.total === 1 ? 'my-applications' : 'team-applications'}&status=PENDING`) },
+                    { label: "Approved", count: `${formatINR(stats.travelRequests.approvedPayout || 0)} (${stats.travelRequests.approved})`, color: "green", onClick: () => navigate('/travel-expense' + qString + `&tab=${stats.employees?.total === 1 ? 'my-applications' : 'team-applications'}&status=COMPLETED`) },
                   ]}
                 />
 
                 <StatusCard
-                  title="Travel Logs"
+                  title="Travel KM"
                   count={formatINR(stats.travelLogs.totalCost || 0)}
-                  total={`${stats.travelLogs.totalKm || 0} km Logged`}
+                  total={`${stats.travelLogs.totalKm || 0} km`}
                   color="blue"
                   icon={MapPin}
                   onClick={() => navigate('/travel-logs' + qString + `&tab=${stats.employees?.total === 1 ? 'my-logs' : 'team-logs'}`)}
                   subLinks={[
-                    { label: "Pending", count: formatINR(stats.travelLogs.pendingCost || 0), color: "yellow", onClick: () => navigate('/travel-logs' + qString + `&tab=${stats.employees?.total === 1 ? 'my-logs' : 'team-logs'}&status=SUBMITTED`) },
-                    { label: "Approved", count: formatINR(stats.travelLogs.approvedCost || 0), color: "green", onClick: () => navigate('/travel-logs' + qString + `&tab=${stats.employees?.total === 1 ? 'my-logs' : 'team-logs'}&status=COMPLETED`) },
+                    { label: "Pending", count: `${formatINR(stats.travelLogs.pendingCost || 0)} (${stats.travelLogs.pending})`, color: "yellow", onClick: () => navigate('/travel-logs' + qString + `&tab=${stats.employees?.total === 1 ? 'my-logs' : 'team-logs'}&status=SUBMITTED`) },
+                    { label: "Approved", count: `${formatINR(stats.travelLogs.approvedCost || 0)} (${stats.travelLogs.approved})`, color: "green", onClick: () => navigate('/travel-logs' + qString + `&tab=${stats.employees?.total === 1 ? 'my-logs' : 'team-logs'}&status=COMPLETED`) },
                   ]}
                 />
 

@@ -160,7 +160,7 @@ export default function TravelLogsPage() {
       const summaryItems: any[] = res.data.data?.items || [];
 
       if (!summaryItems.length) {
-        alert(`No approved travel logs found for ${targetMonth}`);
+        alert(`No approved travel KM found for ${targetMonth}`);
         return;
       }
 
@@ -189,7 +189,7 @@ export default function TravelLogsPage() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-text-primary">Travel Logs</h1>
+          <h1 className="text-2xl font-bold text-text-primary">Travel KM</h1>
           <p className="text-sm text-text-secondary">Log your daily travel for remote or multi-site work</p>
         </div>
         <div className="flex items-center gap-3">
@@ -356,7 +356,7 @@ export default function TravelLogsPage() {
         {loading ? (
           <div className="p-8 text-center text-text-secondary">Loading logs...</div>
         ) : logs.length === 0 ? (
-          <div className="p-8 text-center text-text-secondary">No travel logs found.</div>
+          <div className="p-8 text-center text-text-secondary">No travel KM found.</div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full">
