@@ -8,12 +8,22 @@ import CheckInWidget from '../components/attendance/CheckInWidget';
 import PersonalStatsWidget from '../components/dashboard/PersonalStatsWidget';
 import StatusCard from '../components/dashboard/StatusCard';
 import { useNavigate } from 'react-router-dom';
-import { getMonthDateRange, getLocalDateStr, formatDisplayDate, formatDisplayTime } from '../utils/date';
+import { getMonthDateRange, getLocalDateStr, formatDisplayTime } from '../utils/date';
 
 // Format a number as Indian currency (e.g. 3564903.75 → ₹35,64,904)
 const formatINR = (value?: number) => {
   if (value === undefined || value === null) return '₹0';
   return '₹' + Number(value).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+};
+
+const formatExcelDate = (dateStr: string | Date | null) => {
+  if (!dateStr) return '';
+  const d = new Date(dateStr);
+  if (isNaN(d.getTime())) return '';
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  return `${dd}/${mm}/${yyyy}`;
 };
 
 interface DashboardStats {
@@ -54,7 +64,7 @@ export default function DashboardPage() {
   const [officeId, setOfficeId] = useState(globalOfficeId);
   const [companies, setCompanies] = useState<any[]>([]);
   const [offices, setOffices] = useState<any[]>([]);
-  const [attendanceViewMode, setAttendanceViewMode] = useState<'daily' | 'monthly'>('daily');
+  const [attendanceViewMode, setAttendanceViewMode] = useState<'daily' | 'monthly'>('monthly');
 
   // Sync local filter changes back to global store
   useEffect(() => { setGlobalFilters({ companyId, officeId, customMonth }); }, [companyId, officeId, customMonth]);
@@ -198,7 +208,7 @@ export default function DashboardPage() {
       // Sheet 2: Attendance Details
       if (Array.isArray(attendance) && attendance.length > 0) {
         const attData = attendance.map((a: any) => ({
-          'Date': formatDisplayDate(a.date),
+          'Date': formatExcelDate(a.date),
           'Employee': `${a.employee?.firstName || ''} ${a.employee?.lastName || ''}`.trim(),
           'Status': a.status,
           'Check In': a.checkInTime ? formatDisplayTime(a.checkInTime) : '',
@@ -214,8 +224,8 @@ export default function DashboardPage() {
         const leaveData = leaves.map((l: any) => ({
           'Employee': `${l.employee?.firstName || ''} ${l.employee?.lastName || ''}`.trim(),
           'Type': l.leaveType?.name || '',
-          'Start Date': new Date(l.startDate).toLocaleDateString(),
-          'End Date': new Date(l.endDate).toLocaleDateString(),
+          'Start Date': formatExcelDate(l.startDate),
+          'End Date': formatExcelDate(l.endDate),
           'Days': l.totalDays || l.daysCount || 0,
           'Status': l.workflowStatus || l.status,
           'Reason': l.reason || ''
@@ -227,7 +237,7 @@ export default function DashboardPage() {
       if (Array.isArray(travelLogs) && travelLogs.length > 0) {
         const tlData = travelLogs.map((l: any) => ({
           'Employee': `${l.employee?.firstName || ''} ${l.employee?.lastName || ''}`.trim(),
-          'Date': new Date(l.date).toLocaleDateString(),
+          'Date': formatExcelDate(l.date),
           'From': l.fromLocation || '',
           'To': l.toLocation || '',
           'Distance (km)': l.totalKm || l.distanceKm || 0,
@@ -416,9 +426,44 @@ export default function DashboardPage() {
                   type="month"
                   value={customMonth}
                   onChange={(e) => setCustomMonth(e.target.value)}
-                  className="bg-white/10 backdrop-blur-sm text-white border border-white/20 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-white/30 hover:bg-white/20 transition-all duration-200"
+                  className="bg-white/10 backdrop-blur-sm text-white border border-white/20 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-white/30 hover:bg-white/20 transition-all duration-200 [color-scheme:dark]"
                 />
               )}
+
+              <div className="w-px h-8 bg-white/20 mx-1 hidden sm:block"></div>
+
+              <div className="flex items-center gap-2">
+                <div className="inline-flex p-1 rounded-xl bg-white/10 backdrop-blur-sm border border-white/20 text-sm font-medium shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setAttendanceViewMode('daily')}
+                    className={`px-3 py-1.5 rounded-lg transition-all ${attendanceViewMode === 'daily'
+                      ? 'bg-white text-primary-700 shadow-sm'
+                      : 'text-white hover:bg-white/10'
+                      }`}
+                  >
+                    Daily
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAttendanceViewMode('monthly')}
+                    className={`px-3 py-1.5 rounded-lg transition-all ${attendanceViewMode === 'monthly'
+                      ? 'bg-white text-primary-700 shadow-sm'
+                      : 'text-white hover:bg-white/10'
+                      }`}
+                  >
+                    Monthly
+                  </button>
+                </div>
+                {attendanceViewMode === 'daily' && (
+                  <input
+                    type="date"
+                    value={attendanceDate}
+                    onChange={(e) => setAttendanceDate(e.target.value)}
+                    className="bg-white/10 backdrop-blur-sm text-white border border-white/20 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-white/30 hover:bg-white/20 transition-all duration-200 [color-scheme:dark]"
+                  />
+                )}
+              </div>
             </div>
 
             <button
@@ -565,50 +610,7 @@ export default function DashboardPage() {
                 </div>
               )}
               {(() => {
-                const isDailyView = attendanceViewMode === 'daily';
-                const formattedMonthBadge = customMonth
-                  ? new Date(`${customMonth}-01T00:00:00`).toLocaleDateString('en', { month: 'short', year: 'numeric' })
-                  : 'This Month';
-
-                return (
-                  <div className="flex items-center justify-end mb-4 gap-3">
-                    <div className="inline-flex p-0.5 rounded-lg bg-surface border border-border text-[13px] font-medium shrink-0 shadow-sm">
-                      <button
-                        type="button"
-                        onClick={() => setAttendanceViewMode('daily')}
-                        className={`px-3 py-1 rounded-md font-medium transition-all ${isDailyView
-                          ? 'bg-primary-500 text-white font-semibold shadow-xs'
-                          : 'text-text-muted hover:text-text-primary'
-                          }`}
-                      >
-                        Daily
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAttendanceViewMode('monthly')}
-                        className={`px-3 py-1 rounded-md font-medium transition-all ${!isDailyView
-                          ? 'bg-primary-500 text-white font-semibold shadow-xs'
-                          : 'text-text-muted hover:text-text-primary'
-                          }`}
-                      >
-                        Monthly
-                      </button>
-                    </div>
-
-                    {isDailyView ? (
-                      <input
-                        type="date"
-                        value={attendanceDate}
-                        onChange={(e) => setAttendanceDate(e.target.value)}
-                        className="text-[13px] bg-surface border border-border rounded-md px-3 py-1.5 text-text-secondary focus:outline-none focus:ring-1 focus:ring-primary-500 w-[140px] shadow-sm"
-                      />
-                    ) : (
-                      <span className="text-[13px] font-medium text-primary-600 bg-primary-50 border border-primary-100 px-3 py-1.5 rounded-md shadow-sm">
-                        {formattedMonthBadge}
-                      </span>
-                    )}
-                  </div>
-                );
+                return null;
               })()}
 
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 lg:grid-cols-3 md:grid-cols-2 gap-6">

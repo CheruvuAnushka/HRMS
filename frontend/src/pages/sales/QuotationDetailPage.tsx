@@ -210,6 +210,7 @@ export default function QuotationDetailPage() {
   const cinNumber = office?.cinNumber || comp?.cinNumber || config?.cinNumber || 'U43222RJ2024PTC095938';
   const gstin = office?.gstin || comp?.gstin || config?.gstin || '08ABNCS8715P1ZC';
   const stateName = office?.stateName || comp?.stateName || config?.stateName || 'Rajasthan';
+  const sellerStateCode = office?.stateCode || comp?.stateCode || config?.stateCode || '08';
   const email = office?.email || comp?.email || config?.companyEmail || 'sksolarenergy87@gmail.com';
   const logoUrl = office?.logoUrl || comp?.logoUrl || config?.companyLogoUrl || '/SK LOGO.png';
 
