@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
 import { 
-  FolderTree, 
   Search, 
   Upload, 
   Download, 
@@ -9,7 +8,9 @@ import {
   Trash2,
   AlertCircle,
   File,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Pencil,
+  Filter
 } from 'lucide-react';
 import api from '../../services/api';
 import Modal from '../../components/ui/Modal';
@@ -34,6 +35,16 @@ export default function CatalogsPage() {
     description: '',
     categoryId: '',
     file: null as File | null
+  });
+
+  // Edit Modal State
+  const [editModalOpen, setEditModalOpen] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  const [editingCatalogId, setEditingCatalogId] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState({
+    title: '',
+    description: '',
+    categoryId: ''
   });
 
   const [error, setError] = useState('');
@@ -94,9 +105,40 @@ export default function CatalogsPage() {
     if (!window.confirm(`Are you sure you want to delete ${title}?`)) return;
     try {
       await api.delete(`/sales/catalogs/files/${id}`);
-      fetchData();
+      setCatalogs(prev => prev.filter(c => c.id !== id));
     } catch (err) {
       console.error('Delete failed', err);
+    }
+  };
+
+  const handleEditClick = (catalog: any) => {
+    setEditingCatalogId(catalog.id);
+    setEditForm({
+      title: catalog.title,
+      description: catalog.description || '',
+      categoryId: catalog.categoryId
+    });
+    setEditModalOpen(true);
+  };
+
+  const handleUpdate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editForm.title || !editForm.categoryId || !editingCatalogId) {
+      setError('Title and category are required.');
+      return;
+    }
+
+    setUpdating(true);
+    setError('');
+    
+    try {
+      const { data } = await api.put(`/sales/catalogs/files/${editingCatalogId}`, editForm);
+      setEditModalOpen(false);
+      setCatalogs(prev => prev.map(c => c.id === editingCatalogId ? data : c));
+    } catch (err: any) {
+      setError(err?.response?.data?.message || 'Update failed');
+    } finally {
+      setUpdating(false);
     }
   };
 
@@ -121,54 +163,38 @@ export default function CatalogsPage() {
   };
 
   return (
-    <div className="flex flex-col md:flex-row gap-6">
-      {/* Sidebar: Categories */}
-      <div className="w-full md:w-64 flex-shrink-0 space-y-4">
-        <div className="bg-white rounded-xl border border-slate-200 p-4">
-          <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-4 flex items-center gap-2">
-            <FolderTree className="w-4 h-4 text-blue-600" />
-            Categories
-          </h2>
-          <div className="space-y-1">
-            <button
-              onClick={() => setSelectedCategoryId(null)}
-              className={`w-full text-left px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                selectedCategoryId === null 
-                  ? 'bg-blue-50 text-blue-700' 
-                  : 'text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              All Catalogs
-            </button>
-            {categories.map(cat => (
-              <button
-                key={cat.id}
-                onClick={() => setSelectedCategoryId(cat.id)}
-                className={`w-full text-left px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                  selectedCategoryId === cat.id 
-                    ? 'bg-blue-50 text-blue-700' 
-                    : 'text-slate-600 hover:bg-slate-50'
-                }`}
-              >
-                {cat.name}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
+    <div className="flex flex-col gap-6">
       {/* Main Content */}
       <div className="flex-1 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="relative flex-1 max-w-md">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Search catalogs..."
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-colors"
-            />
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-1 max-w-2xl">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Search catalogs..."
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                className="w-full pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-colors"
+              />
+            </div>
+            
+            <div className="relative">
+              <Filter className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 pointer-events-none" />
+              <select
+                value={selectedCategoryId || ''}
+                onChange={e => setSelectedCategoryId(e.target.value || null)}
+                className="w-full sm:w-auto pl-9 pr-8 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-colors appearance-none cursor-pointer font-medium text-slate-700"
+              >
+                <option value="">All Categories</option>
+                {categories.map(cat => (
+                  <option key={cat.id} value={cat.id}>{cat.name}</option>
+                ))}
+              </select>
+              <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
+                <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7"></path></svg>
+              </div>
+            </div>
           </div>
           
           {isAdmin && (
@@ -242,13 +268,22 @@ export default function CatalogsPage() {
                   </div>
 
                   {isAdmin && (
-                    <button
-                      onClick={() => handleDelete(catalog.id, catalog.title)}
-                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-                      title="Delete Catalog"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center gap-1">
+                      <button
+                        onClick={() => handleEditClick(catalog)}
+                        className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                        title="Edit Catalog"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => handleDelete(catalog.id, catalog.title)}
+                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                        title="Delete Catalog"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>
@@ -343,6 +378,87 @@ export default function CatalogsPage() {
                   <>
                     <Upload className="w-4 h-4" />
                     Upload
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
+        </div>
+      </Modal>
+
+      {/* Edit Modal */}
+      <Modal
+        isOpen={editModalOpen}
+        onClose={() => setEditModalOpen(false)}
+        title="Edit Catalog Details"
+      >
+        <div className="p-5">
+          {error && (
+            <div className="mb-4 p-3 bg-rose-50 text-rose-700 text-xs font-semibold rounded-lg flex items-center gap-2">
+              <AlertCircle className="w-4 h-4" />
+              {error}
+            </div>
+          )}
+          
+          <form onSubmit={handleUpdate} className="space-y-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Catalog Title <span className="text-rose-500">*</span></label>
+              <input
+                type="text"
+                required
+                value={editForm.title}
+                onChange={e => setEditForm({ ...editForm, title: e.target.value })}
+                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+              />
+            </div>
+            
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Category <span className="text-rose-500">*</span></label>
+              <select
+                required
+                value={editForm.categoryId}
+                onChange={e => setEditForm({ ...editForm, categoryId: e.target.value })}
+                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+              >
+                <option value="">Select a category...</option>
+                {categories.map(cat => (
+                  <option key={cat.id} value={cat.id}>{cat.name}</option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Description</label>
+              <textarea
+                rows={2}
+                value={editForm.description}
+                onChange={e => setEditForm({ ...editForm, description: e.target.value })}
+                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 resize-none"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-4">
+              <button
+                type="button"
+                onClick={() => setEditModalOpen(false)}
+                className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg text-sm font-semibold transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={updating}
+                className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+              >
+                {updating ? (
+                  <>
+                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    Saving...
+                  </>
+                ) : (
+                  <>
+                    <Pencil className="w-4 h-4" />
+                    Save Changes
                   </>
                 )}
               </button>

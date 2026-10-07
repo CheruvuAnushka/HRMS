@@ -155,6 +155,33 @@ router.post('/files', ensureSuperAdmin, upload.single('file'), async (req: any, 
   }
 });
 
+router.put('/files/:id', ensureSuperAdmin, async (req: any, res) => {
+  try {
+    const { title, description, categoryId } = req.body;
+    
+    if (!title || !categoryId) {
+      return res.status(400).json({ message: 'Title and Category are required' });
+    }
+
+    const catalog = await prisma.supplierCatalog.update({
+      where: { id: req.params.id, tenantId: req.user.tenantId },
+      data: {
+        title,
+        description,
+        categoryId
+      },
+      include: {
+        category: true,
+        uploadedBy: { select: { id: true, firstName: true, lastName: true } }
+      }
+    });
+
+    res.json(catalog);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to update catalog', error: error.message });
+  }
+});
+
 router.delete('/files/:id', ensureSuperAdmin, async (req: any, res) => {
   try {
     const catalog = await prisma.supplierCatalog.findUnique({
