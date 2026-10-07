@@ -223,7 +223,7 @@ export default function CatalogsPage() {
                 <div className="mt-auto pt-4 border-t border-slate-100 flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <a
-                      href={import.meta.env.VITE_API_URL?.replace('/api', '') + catalog.fileUrl}
+                      href={catalog.fileUrl}
                       target="_blank"
                       rel="noreferrer"
                       className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
@@ -232,7 +232,7 @@ export default function CatalogsPage() {
                       <Eye className="w-4 h-4" />
                     </a>
                     <a
-                      href={import.meta.env.VITE_API_URL?.replace('/api', '') + catalog.fileUrl}
+                      href={catalog.fileUrl}
                       download
                       className="p-1.5 text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
                       title="Download"
