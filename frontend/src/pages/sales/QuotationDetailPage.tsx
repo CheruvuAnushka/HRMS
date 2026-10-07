@@ -179,9 +179,17 @@ export default function QuotationDetailPage() {
   const comp = quotation.company || office?.company || config?.userCompany;
 
   // Tax calculations
-  const sellerStateCode = office?.stateCode || comp?.stateCode || config?.stateCode || '08';
-  const buyerCode = quotation.buyerStateCode || quotation.consigneeStateCode || '08';
-  const isIntraState = buyerCode === sellerStateCode;
+  const sellerGstin = office?.gstin || comp?.gstin || config?.gstin || '';
+  const buyerGstin = quotation.buyerGst || quotation.consigneeGst || '';
+  
+  let isIntraState = true;
+  if (sellerGstin && buyerGstin) {
+    isIntraState = sellerGstin.substring(0, 2) === buyerGstin.substring(0, 2);
+  } else {
+    const sellerStateCode = office?.stateCode || comp?.stateCode || config?.stateCode || '08';
+    const buyerCode = quotation.buyerStateCode || quotation.consigneeStateCode || '08';
+    isIntraState = buyerCode === sellerStateCode;
+  }
 
   const subTotal = Number(quotation.subTotal) || 0;
   const totalTax = Number(quotation.totalTax) || 0;

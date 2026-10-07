@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { Search, ChevronDown, Check, Sparkles, X, Tag } from 'lucide-react';
+import { Search, ChevronDown, Check, Sparkles, X, Tag, Filter } from 'lucide-react';
 
 export interface ProductCatalogItem {
   id: string;
@@ -228,69 +228,46 @@ export default function ProductSearchableDropdown({
         >
           {/* Search Box Header */}
           <div className="p-2 border-b border-border bg-slate-50/80 dark:bg-slate-800/50">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                placeholder="Search items by name, SKU, wattage, rate..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-8.5 pr-8 py-1.5 bg-surface border border-border rounded-lg text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-primary-500"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary p-0.5"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              )}
-            </div>
-
-            {/* Category Filter Chips / Pills */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pt-2 pb-0.5 no-scrollbar">
-              <button
-                type="button"
-                onClick={() => handleCategoryChange('ALL')}
-                className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold transition-all cursor-pointer ${
-                  selectedCategory === 'ALL'
-                    ? 'bg-primary-600 text-white shadow-2xs'
-                    : 'bg-surface border border-border text-text-secondary hover:bg-surface-hover'
-                }`}
-              >
-                All ({products.length})
-              </button>
-              {categories.map((cat) => {
-                const count = categoryCounts[cat] || 0;
-                const isSelected = selectedCategory.toLowerCase() === cat.toLowerCase();
-                return (
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  placeholder="Search items by name, SKU, wattage, rate..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full pl-8.5 pr-8 py-1.5 bg-surface border border-border rounded-lg text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-primary-500"
+                />
+                {searchQuery && (
                   <button
-                    key={cat}
                     type="button"
-                    onClick={() => handleCategoryChange(cat)}
-                    className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-medium transition-all cursor-pointer flex items-center gap-1 ${
-                      isSelected
-                        ? 'bg-primary-600 text-white font-semibold shadow-2xs'
-                        : 'bg-surface border border-border text-text-secondary hover:bg-surface-hover'
-                    }`}
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary p-0.5"
                   >
-                    <span>{cat}</span>
-                    {count > 0 && (
-                      <span
-                        className={`text-[9px] px-1 rounded-full ${
-                          isSelected
-                            ? 'bg-white/20 text-white'
-                            : 'bg-slate-200 dark:bg-slate-800 text-text-muted'
-                        }`}
-                      >
-                        {count}
-                      </span>
-                    )}
+                    <X className="w-3 h-3" />
                   </button>
-                );
-              })}
+                )}
+              </div>
+              
+              <div className="relative shrink-0 flex items-center justify-center">
+                <select
+                  value={selectedCategory}
+                  onChange={(e) => handleCategoryChange(e.target.value)}
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
+                  title="Filter by category"
+                >
+                  <option value="ALL">All Categories ({products.length})</option>
+                  {categories.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat} ({categoryCounts[cat] || 0})
+                    </option>
+                  ))}
+                </select>
+                <div className={`p-1.5 rounded-lg border flex items-center justify-center transition-colors ${selectedCategory !== 'ALL' ? 'bg-primary-50 border-primary-200 text-primary-600' : 'bg-surface border-border text-text-muted hover:text-text-primary'}`}>
+                  <Filter className="w-4 h-4" />
+                </div>
+              </div>
             </div>
           </div>
 

@@ -465,7 +465,20 @@ export default function CreateQuotationPage() {
   const grandTotal = Math.round(rawTotal);
   const roundOff = Number((grandTotal - rawTotal).toFixed(2));
 
-  const isIntraState = formData.buyerState.toLowerCase().includes('rajasthan');
+  const availableOffices = (config?.allowedOffices && config.allowedOffices.length > 0 ? config.allowedOffices : config?.offices) || [];
+  const activeOffice = availableOffices.find((o: any) => o.id === formData.officeId) || config?.userOffice || availableOffices[0];
+  const activeComp = activeOffice?.company || config?.userCompany || config?.companies?.[0];
+  const sellerGstin = activeOffice?.gstin || activeComp?.gstin || config?.gstin || '';
+  
+  let isIntraState = true;
+  if (sellerGstin && formData.buyerGst) {
+    isIntraState = sellerGstin.substring(0, 2) === formData.buyerGst.substring(0, 2);
+  } else {
+    // Fallback if GST is missing
+    const sellerState = activeOffice?.stateName || activeComp?.stateName || config?.stateName || 'Rajasthan';
+    isIntraState = formData.buyerState.toLowerCase() === sellerState.toLowerCase();
+  }
+
   const cgstAmount = isIntraState ? totalTax / 2 : 0;
   const sgstAmount = isIntraState ? totalTax / 2 : 0;
   const igstAmount = !isIntraState ? totalTax : 0;
