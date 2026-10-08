@@ -23,7 +23,7 @@ export const DEFAULTS = {
   PAGE_SIZE: 20,
 
   /** Maximum upload file size in bytes (10MB) */
-  MAX_FILE_SIZE: 10 * 1024 * 1024,
+  MAX_FILE_SIZE: 50 * 1024 * 1024,
 
   /** Allowed file extensions for uploads */
   ALLOWED_FILE_EXTENSIONS: ['.pdf', '.jpg', '.jpeg', '.png', '.doc', '.docx', '.xls', '.xlsx'],

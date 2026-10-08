@@ -692,7 +692,7 @@ router.delete('/quotations/payments/:paymentId', requireSuperAdmin, async (req: 
 // Upload dealer visiting card or shop photo
 const dealerUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024 } // 10MB limit
+  limits: { fileSize: 50 * 1024 * 1024 } // 50MB limit
 });
 
 router.post('/dealers/upload', dealerUpload.single('file'), async (req: any, res) => {
