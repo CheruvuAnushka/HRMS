@@ -314,7 +314,8 @@ class DealerService {
   }
 
   /**
-   * Create a single dealer with mandatory GSTIN, PIN Code, exact location coordinates, and location tag
+   * Create a single dealer with optional GSTIN, PIN Code, exact location coordinates, and location tag.
+   * Enforces independent uniqueness for phone and GSTIN.
    */
   async createDealer(tenantId: string, data: CreateDealerInput, createdById: string) {
     if (!data.name || data.name.trim() === '') {
@@ -330,13 +331,28 @@ class DealerService {
       throw new Error('District is mandatory.');
     }
 
-    // Requirement 1: GST number and PIN code are mandatory for manual addition
-    if (!data.gstin || data.gstin.trim() === '') {
-      throw new Error('GST Number is mandatory when adding a dealer.');
+    // Phone format and uniqueness validation
+    const cleanPhone = data.phone.trim();
+    const existingByPhone = await prisma.dealer.findFirst({
+      where: { tenantId, phone: cleanPhone }
+    });
+    if (existingByPhone) {
+      throw new Error(`Mobile number "${cleanPhone}" is already registered with dealer "${existingByPhone.name}".`);
     }
-    const cleanGstin = data.gstin.trim().toUpperCase();
-    if (!gstService.validateFormat(cleanGstin)) {
-      throw new Error(`Invalid GSTIN format: "${cleanGstin}". It must be 15 alphanumeric characters (e.g. 08AAAAA0000A1Z5).`);
+
+    // Optional GSTIN: If provided, validate 15-char format and uniqueness. If not provided, store null.
+    let cleanGstin: string | null = null;
+    if (data.gstin && data.gstin.trim() !== '') {
+      cleanGstin = data.gstin.trim().toUpperCase();
+      if (!gstService.validateFormat(cleanGstin)) {
+        throw new Error(`Invalid GSTIN format: "${cleanGstin}". It must be 15 alphanumeric characters (e.g. 08AAAAA0000A1Z5).`);
+      }
+      const existingByGstin = await prisma.dealer.findFirst({
+        where: { tenantId, gstin: cleanGstin }
+      });
+      if (existingByGstin) {
+        throw new Error(`GSTIN "${cleanGstin}" is already registered with dealer "${existingByGstin.name}".`);
+      }
     }
 
     if (!data.pincode || data.pincode.trim() === '') {
@@ -347,7 +363,7 @@ class DealerService {
       throw new Error(`Invalid Indian PIN code: "${cleanPin}". It must be a 6-digit postal code.`);
     }
 
-    // Requirement 1: Exact location and location tag (Original vs Somewhere else)
+    // Exact location and location tag (Original vs Somewhere else)
     const lat = data.latitude !== undefined && data.latitude !== null ? Number(data.latitude) : null;
     const lng = data.longitude !== undefined && data.longitude !== null ? Number(data.longitude) : null;
 
@@ -361,36 +377,50 @@ class DealerService {
       locationTag = 'ORIGINAL';
     }
 
-    return prisma.dealer.create({
-      data: {
-        tenantId,
-        name: data.name.trim(),
-        contactPerson: data.contactPerson?.trim() || null,
-        phone: data.phone.trim(),
-        altPhone: data.altPhone?.trim() || null,
-        email: data.email?.trim() || null,
-        gstin: cleanGstin,
-        address: data.address?.trim() || null,
-        state: data.state.trim(),
-        district: data.district.trim(),
-        area: data.area?.trim() || null,
-        pincode: cleanPin,
-        category: data.category?.trim() || 'Dealer',
-        notes: data.notes?.trim() || null,
-        assignedToId: data.assignedToId || null,
-        createdById,
-        latitude: lat,
-        longitude: lng,
-        locationAccuracy: data.locationAccuracy ? Number(data.locationAccuracy) : null,
-        locationTag,
-        locationAddress: data.locationAddress?.trim() || null,
-        visitingCardUrl: data.visitingCardUrl?.trim() || null,
-        shopPhotoUrl: data.shopPhotoUrl?.trim() || null
-      },
-      include: {
-        assignedTo: { select: { id: true, firstName: true, lastName: true } }
+    try {
+      return await prisma.dealer.create({
+        data: {
+          tenantId,
+          name: data.name.trim(),
+          contactPerson: data.contactPerson?.trim() || null,
+          phone: cleanPhone,
+          altPhone: data.altPhone?.trim() || null,
+          email: data.email?.trim() || null,
+          gstin: cleanGstin,
+          address: data.address?.trim() || null,
+          state: data.state.trim(),
+          district: data.district.trim(),
+          area: data.area?.trim() || null,
+          pincode: cleanPin,
+          category: data.category?.trim() || 'Dealer',
+          notes: data.notes?.trim() || null,
+          assignedToId: data.assignedToId || null,
+          createdById,
+          latitude: lat,
+          longitude: lng,
+          locationAccuracy: data.locationAccuracy ? Number(data.locationAccuracy) : null,
+          locationTag,
+          locationAddress: data.locationAddress?.trim() || null,
+          visitingCardUrl: data.visitingCardUrl?.trim() || null,
+          shopPhotoUrl: data.shopPhotoUrl?.trim() || null
+        },
+        include: {
+          assignedTo: { select: { id: true, firstName: true, lastName: true } }
+        }
+      });
+    } catch (err: any) {
+      if (err.code === 'P2002') {
+        const target = (err.meta?.target || []).join(' ');
+        if (target.includes('phone')) {
+          throw new Error(`Mobile number "${cleanPhone}" is already registered with another dealer.`);
+        }
+        if (target.includes('gstin') && cleanGstin) {
+          throw new Error(`GSTIN "${cleanGstin}" is already registered with another dealer.`);
+        }
+        throw new Error('A dealer with the same mobile number or GSTIN already exists.');
       }
-    });
+      throw err;
+    }
   }
 
   /**
@@ -573,6 +603,60 @@ class DealerService {
   }
 
   /**
+   * Check whether a phone number or GSTIN is already registered to a dealer in the tenant.
+   * Can be used for early validation as user types or on blur.
+   */
+  async checkDuplicate(
+    tenantId: string,
+    params: { phone?: string; gstin?: string; excludeDealerId?: string }
+  ) {
+    let phoneError: string | null = null;
+    let gstinError: string | null = null;
+    let existingDealer: any = null;
+
+    if (params.phone && params.phone.trim() !== '') {
+      const cleanPhone = params.phone.trim();
+      const wherePhone: any = { tenantId, phone: cleanPhone };
+      if (params.excludeDealerId) {
+        wherePhone.id = { not: params.excludeDealerId };
+      }
+      const duplicatePhone = await prisma.dealer.findFirst({
+        where: wherePhone,
+        select: { id: true, name: true, phone: true, gstin: true }
+      });
+      if (duplicatePhone) {
+        phoneError = `Mobile number "${cleanPhone}" is already registered with dealer "${duplicatePhone.name}".`;
+        existingDealer = duplicatePhone;
+      }
+    }
+
+    if (params.gstin && params.gstin.trim() !== '') {
+      const cleanGstin = params.gstin.trim().toUpperCase();
+      const whereGstin: any = { tenantId, gstin: cleanGstin };
+      if (params.excludeDealerId) {
+        whereGstin.id = { not: params.excludeDealerId };
+      }
+      const duplicateGstin = await prisma.dealer.findFirst({
+        where: whereGstin,
+        select: { id: true, name: true, phone: true, gstin: true }
+      });
+      if (duplicateGstin) {
+        gstinError = `GSTIN "${cleanGstin}" is already registered with dealer "${duplicateGstin.name}".`;
+        if (!existingDealer) {
+          existingDealer = duplicateGstin;
+        }
+      }
+    }
+
+    return {
+      isDuplicate: Boolean(phoneError || gstinError),
+      phoneError,
+      gstinError,
+      existingDealer
+    };
+  }
+
+  /**
    * Update dealer details
    */
   async updateDealer(id: string, tenantId: string, data: Partial<CreateDealerInput>) {
@@ -580,9 +664,46 @@ class DealerService {
     delete updateData.id;
     delete updateData.tenantId;
 
-    if (updateData.gstin) {
-      updateData.gstin = updateData.gstin.trim().toUpperCase();
+    if (updateData.phone !== undefined) {
+      const cleanPhone = updateData.phone.trim();
+      if (!cleanPhone) {
+        throw new Error('Contact Phone number cannot be empty.');
+      }
+      const existingByPhone = await prisma.dealer.findFirst({
+        where: { tenantId, phone: cleanPhone, id: { not: id } }
+      });
+      if (existingByPhone) {
+        throw new Error(`Mobile number "${cleanPhone}" is already registered with dealer "${existingByPhone.name}".`);
+      }
+      updateData.phone = cleanPhone;
     }
+
+    if (updateData.gstin !== undefined) {
+      if (updateData.gstin && updateData.gstin.trim() !== '') {
+        const cleanGstin = updateData.gstin.trim().toUpperCase();
+        if (!gstService.validateFormat(cleanGstin)) {
+          throw new Error(`Invalid GSTIN format: "${cleanGstin}". It must be 15 alphanumeric characters (e.g. 08AAAAA0000A1Z5).`);
+        }
+        const existingByGstin = await prisma.dealer.findFirst({
+          where: { tenantId, gstin: cleanGstin, id: { not: id } }
+        });
+        if (existingByGstin) {
+          throw new Error(`GSTIN "${cleanGstin}" is already registered with dealer "${existingByGstin.name}".`);
+        }
+        updateData.gstin = cleanGstin;
+      } else {
+        updateData.gstin = null;
+      }
+    }
+
+    if (updateData.pincode !== undefined) {
+      const cleanPin = updateData.pincode.trim();
+      if (cleanPin && !/^[1-9][0-9]{5}$/.test(cleanPin)) {
+        throw new Error(`Invalid Indian PIN code: "${cleanPin}". It must be a 6-digit postal code.`);
+      }
+      updateData.pincode = cleanPin || null;
+    }
+
     if (updateData.locationTag) {
       updateData.locationTag = updateData.locationTag.trim().toUpperCase() === 'OTHER' ? 'OTHER' : 'ORIGINAL';
     }
@@ -593,13 +714,27 @@ class DealerService {
       updateData.shopPhotoUrl = updateData.shopPhotoUrl ? updateData.shopPhotoUrl.trim() : null;
     }
 
-    return prisma.dealer.update({
-      where: { id },
-      data: updateData,
-      include: {
-        assignedTo: { select: { id: true, firstName: true, lastName: true } }
+    try {
+      return await prisma.dealer.update({
+        where: { id },
+        data: updateData,
+        include: {
+          assignedTo: { select: { id: true, firstName: true, lastName: true } }
+        }
+      });
+    } catch (err: any) {
+      if (err.code === 'P2002') {
+        const target = (err.meta?.target || []).join(' ');
+        if (target.includes('phone')) {
+          throw new Error('Mobile number is already registered with another dealer.');
+        }
+        if (target.includes('gstin')) {
+          throw new Error('GSTIN is already registered with another dealer.');
+        }
+        throw new Error('A dealer with the same mobile number or GSTIN already exists.');
       }
-    });
+      throw err;
+    }
   }
 
   /**

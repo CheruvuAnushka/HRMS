@@ -1867,11 +1867,12 @@ model Dealer {
   meetings   DealerMeeting[]
   quotations Quotation[]
 
+  @@unique([tenantId, phone])
+  @@unique([tenantId, gstin])
   @@index([tenantId])
   @@index([state, district])
   @@index([area])
   @@index([pincode])
-  @@index([phone])
   @@index([assignedToId])
   @@map("dealers")
 }

@@ -62,6 +62,13 @@ export interface GstLookupResult {
   verifiedOnline: boolean;
   source: string;
   message?: string;
+  isDuplicate?: boolean;
+  duplicateDealer?: {
+    id: string;
+    name: string;
+    phone: string;
+  };
+  duplicateMessage?: string;
 }
 
 class GstService {
@@ -81,7 +88,7 @@ class GstService {
     return { stateCode, state, pan };
   }
 
-  async lookupTaxpayer(rawGstin: string): Promise<GstLookupResult> {
+  async lookupTaxpayer(rawGstin: string, tenantId?: string): Promise<GstLookupResult> {
     const cleanGstin = (rawGstin || '').trim().toUpperCase();
 
     if (!cleanGstin) {
@@ -90,6 +97,20 @@ class GstService {
 
     if (!this.validateFormat(cleanGstin)) {
       throw new Error(`Invalid GSTIN format: "${cleanGstin}". A valid GSTIN must be 15 characters.`);
+    }
+
+    // Check if GSTIN is already registered in this tenant for early duplicate detection
+    let duplicateDealer: { id: string; name: string; phone: string } | null = null;
+    let duplicateMessage: string | undefined = undefined;
+    if (tenantId) {
+      const existingInTenant = await prisma.dealer.findFirst({
+        where: { tenantId, gstin: cleanGstin },
+        select: { id: true, name: true, phone: true }
+      });
+      if (existingInTenant) {
+        duplicateDealer = existingInTenant;
+        duplicateMessage = `GSTIN "${cleanGstin}" is already registered with dealer "${existingInTenant.name}" (Phone: ${existingInTenant.phone}).`;
+      }
     }
 
     const decoded = this.decodeGstin(cleanGstin)!;
@@ -161,7 +182,10 @@ class GstService {
           registrationDate: d.registrationDate || '',
           verifiedOnline: true,
           source: 'GST Insights RapidAPI',
-          message: `Business details verified online for ${d.tradeName || d.legalName}.`
+          message: duplicateMessage || `Business details verified online for ${d.tradeName || d.legalName}.`,
+          isDuplicate: Boolean(duplicateDealer),
+          duplicateDealer: duplicateDealer || undefined,
+          duplicateMessage
         };
       } else {
          console.warn('RapidAPI GST returned success: false or empty array:', resData);
@@ -192,7 +216,10 @@ class GstService {
           status: 'ACTIVE',
           verifiedOnline: true,
           source: 'Verified Organization Records',
-          message: `Business details retrieved for ${existingCompany.name}.`
+          message: duplicateMessage || `Business details retrieved for ${existingCompany.name}.`,
+          isDuplicate: Boolean(duplicateDealer),
+          duplicateDealer: duplicateDealer || undefined,
+          duplicateMessage
         };
       }
 
@@ -217,7 +244,10 @@ class GstService {
           status: 'ACTIVE',
           verifiedOnline: true,
           source: 'Verified Organization Office Records',
-          message: `Business details retrieved for ${existingOffice.name}.`
+          message: duplicateMessage || `Business details retrieved for ${existingOffice.name}.`,
+          isDuplicate: Boolean(duplicateDealer),
+          duplicateDealer: duplicateDealer || undefined,
+          duplicateMessage
         };
       }
 
@@ -229,7 +259,7 @@ class GstService {
         return {
           gstin: cleanGstin,
           isValidFormat: true,
-          legalName: existingDealer.name,
+          legalName: existingDealer.contactPerson || existingDealer.name,
           tradeName: existingDealer.name,
           pan: decoded.pan,
           stateCode: decoded.stateCode,
@@ -242,7 +272,10 @@ class GstService {
           status: 'ACTIVE',
           verifiedOnline: true,
           source: 'Verified Dealer Directory',
-          message: `Business details retrieved for ${existingDealer.name}.`
+          message: duplicateMessage || `Business details retrieved for ${existingDealer.name}.`,
+          isDuplicate: Boolean(duplicateDealer),
+          duplicateDealer: duplicateDealer || undefined,
+          duplicateMessage
         };
       }
     } catch (err: any) {
@@ -258,7 +291,10 @@ class GstService {
       businessType: entityType,
       verifiedOnline: false,
       source: 'GSTIN Regional & Cryptographic Decoding',
-      message: `Valid Indian GSTIN detected. Registered in ${decoded.state} (State Code ${decoded.stateCode}) under PAN ${decoded.pan} (${entityType}).`
+      message: duplicateMessage || `Valid Indian GSTIN detected. Registered in ${decoded.state} (State Code ${decoded.stateCode}) under PAN ${decoded.pan} (${entityType}).`,
+      isDuplicate: Boolean(duplicateDealer),
+      duplicateDealer: duplicateDealer || undefined,
+      duplicateMessage
     };
   }
 }

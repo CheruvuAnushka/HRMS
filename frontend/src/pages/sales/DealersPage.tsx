@@ -898,6 +898,12 @@ function AssignDealersModal({
   );
 }
 
+const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
+const isCorporateName = (str?: string | null) => {
+  if (!str) return false;
+  return /\b(ltd|limited|pvt|private|llp|inc|corp|corporation|enterprises|infra|industries)\b/i.test(str);
+};
+
 // ─── ADD MANUAL DEALER MODAL (GST + PIN + EXACT GPS LOCATION) ────────────────
 function AddDealerModal({
   isOpen,
@@ -940,6 +946,12 @@ function AddDealerModal({
     online: boolean;
     message: string;
   } | null>(null);
+
+  // Early Duplicate Validation States
+  const [phoneError, setPhoneError] = useState('');
+  const [gstinError, setGstinError] = useState('');
+  const [, setCheckingPhone] = useState(false);
+  const [, setCheckingGstin] = useState(false);
 
   // GPS Detection State
   const [detectingGps, setDetectingGps] = useState(false);
@@ -997,11 +1009,73 @@ function AddDealerModal({
     );
   };
 
+  // Early check for duplicate Phone
+  const handlePhoneBlur = async () => {
+    const clean = phone.trim().replace(/\D/g, '');
+    if (!clean) {
+      setPhoneError('');
+      return;
+    }
+    if (clean.length !== 10) {
+      setPhoneError('Please enter a valid 10-digit mobile number.');
+      return;
+    }
+    setCheckingPhone(true);
+    try {
+      const res = await api.get('/sales/dealers/check-duplicate', {
+        params: { phone: clean }
+      });
+      if (res.data?.phoneDuplicate) {
+        setPhoneError(res.data.message || 'This mobile number is already registered to another dealer.');
+      } else {
+        setPhoneError('');
+      }
+    } catch {
+      // Non-blocking, backend validates on submit
+    } finally {
+      setCheckingPhone(false);
+    }
+  };
+
+  // Early check for duplicate GSTIN
+  const handleGstinBlur = async () => {
+    const clean = gstin.trim().toUpperCase();
+    if (!clean) {
+      setGstinError('');
+      return;
+    }
+    if (!GSTIN_REGEX.test(clean)) {
+      setGstinError('Invalid GSTIN format. Expected 15 characters, e.g. 08AAAAA0000A1Z5');
+      return;
+    }
+    setCheckingGstin(true);
+    try {
+      const res = await api.get('/sales/dealers/check-duplicate', {
+        params: { gstin: clean }
+      });
+      if (res.data?.gstinDuplicate) {
+        setGstinError(res.data.message || 'This GSTIN is already registered to another dealer.');
+      } else {
+        setGstinError('');
+      }
+    } catch {
+      // Non-blocking
+    } finally {
+      setCheckingGstin(false);
+    }
+  };
+
   // Trigger GSTIN Lookup (developer.gst.gov.in integration)
   const handleVerifyGstin = async () => {
     const cleanGstin = gstin.trim().toUpperCase();
     if (!cleanGstin) {
       setError('Please enter a 15-character GST number first.');
+      return;
+    }
+
+    if (!GSTIN_REGEX.test(cleanGstin)) {
+      setGstinError('Invalid GSTIN format. Expected 15 characters, e.g. 08AAAAA0000A1Z5');
+      setError('Invalid GSTIN format. Expected 15 characters.');
       return;
     }
 
@@ -1013,14 +1087,23 @@ function AddDealerModal({
       const res = await api.get(`/sales/dealers/gstin-lookup/${cleanGstin}`);
       const data = res.data;
 
-      // Auto-populate form fields from GST taxpayer registry
-      if (data.tradeName) {
-        setName(data.tradeName);
-        if (data.legalName && data.legalName !== data.tradeName && !contactPerson) {
-          setContactPerson(data.legalName);
-        }
-      } else if (data.legalName) {
-        setName(data.legalName);
+      // Duplicate check from lookup
+      if (data.isDuplicate) {
+        setGstinError(data.duplicateMessage || 'This GSTIN is already registered to another dealer.');
+      } else {
+        setGstinError('');
+      }
+
+      // Auto-populate form fields:
+      // Row 2: Firm / Business Name -> tradeName || legalName
+      const firmName = data.tradeName || data.legalName || '';
+      if (firmName) {
+        setName(firmName);
+      }
+
+      // Row 2: Contact Person -> if legalName is distinct and not corporate entity
+      if (data.legalName && data.legalName !== firmName && !isCorporateName(data.legalName)) {
+        setContactPerson(data.legalName);
       }
 
       if (data.isValidFormat) {
@@ -1041,11 +1124,17 @@ function AddDealerModal({
           setAddress(data.address);
         }
 
-        if (data.verifiedOnline && (data.tradeName || data.legalName)) {
+        if (data.isDuplicate) {
+          setGstFeedback({
+            success: false,
+            online: Boolean(data.verifiedOnline),
+            message: data.duplicateMessage || `Duplicate GSTIN! Already registered to ${data.duplicateDealer?.name || 'another dealer'}.`
+          });
+        } else if (data.verifiedOnline && (data.tradeName || data.legalName)) {
           setGstFeedback({
             success: true,
             online: true,
-            message: `Verified online: ${data.tradeName || data.legalName} (${data.state || ''})`
+            message: `Verified online: ${firmName} (${data.state || ''})`
           });
         } else if (data.verifiedOnline) {
           setGstFeedback({
@@ -1084,11 +1173,32 @@ function AddDealerModal({
     setLoading(true);
     setError('');
 
-    // Requirement validations
-    if (!gstin.trim()) {
-      setError('GST Number is mandatory.');
+    // Phone validation
+    const cleanPhone = phone.trim().replace(/\D/g, '');
+    if (!cleanPhone || cleanPhone.length !== 10) {
+      setError('A valid 10-digit primary mobile number is mandatory.');
       setLoading(false);
       return;
+    }
+    if (phoneError) {
+      setError(phoneError);
+      setLoading(false);
+      return;
+    }
+
+    // Optional GSTIN validation
+    const cleanGstin = gstin.trim().toUpperCase();
+    if (cleanGstin) {
+      if (!GSTIN_REGEX.test(cleanGstin)) {
+        setError('Invalid GSTIN format. Expected 15 alphanumeric characters (e.g. 08AAAAA0000A1Z5), or leave blank for unregistered dealers.');
+        setLoading(false);
+        return;
+      }
+      if (gstinError) {
+        setError(gstinError);
+        setLoading(false);
+        return;
+      }
     }
 
     if (!pincode.trim() || !/^[1-9][0-9]{5}$/.test(pincode.trim())) {
@@ -1128,17 +1238,17 @@ function AddDealerModal({
       }
 
       await api.post('/sales/dealers', {
-        name,
-        contactPerson,
-        phone,
-        altPhone,
-        email,
-        gstin: gstin.trim().toUpperCase(),
+        name: name.trim(),
+        contactPerson: contactPerson.trim() || undefined,
+        phone: cleanPhone,
+        altPhone: altPhone.trim() || undefined,
+        email: email.trim() || undefined,
+        gstin: cleanGstin || null,
         state,
         district,
-        area,
+        area: area.trim() || undefined,
         pincode: pincode.trim(),
-        address,
+        address: address.trim() || undefined,
         category,
         latitude: latNum,
         longitude: lngNum,
@@ -1164,7 +1274,7 @@ function AddDealerModal({
         <div className="px-6 py-4 border-b border-border flex items-center justify-between flex-shrink-0">
           <div>
             <h3 className="font-bold text-base text-text-primary">Add New Dealer / Business Partner</h3>
-            <p className="text-xs text-text-muted mt-0.5">Enter business details, GSTIN, PIN code, and exact GPS coordinates.</p>
+            <p className="text-xs text-text-muted mt-0.5">Enter business details, GSTIN (optional for unregistered), PIN code, and exact GPS coordinates.</p>
           </div>
           <button onClick={onClose} className="p-1 rounded-md text-text-muted hover:text-text-primary">
             <X size={18} />
@@ -1175,26 +1285,29 @@ function AddDealerModal({
         <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto flex-1">
           {error && <div className="p-3 bg-red-50 text-red-700 text-xs rounded-xl border border-red-200">{error}</div>}
 
-          {/* 1. GST Number Section (With Lookup) */}
+          {/* 1. GST Number Section (Optional for Unregistered, With Lookup) */}
           <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-border space-y-2">
             <div className="flex items-center justify-between">
               <label className="block text-xs font-bold text-text-primary">
-                1. GST Number (GSTIN) *
+                1. GST Number (GSTIN) <span className="text-text-muted font-normal">(Optional for Unregistered)</span>
               </label>
               <span className="text-[11px] text-text-muted font-mono">15 Alphanumeric Characters</span>
             </div>
 
             <div className="flex gap-2">
               <input
-                required
                 value={gstin}
                 onChange={(e) => {
                   setGstin(e.target.value.toUpperCase());
                   setGstFeedback(null);
+                  setGstinError('');
                 }}
+                onBlur={handleGstinBlur}
                 maxLength={15}
-                placeholder="e.g. 08AAAAA0000A1Z5"
-                className="flex-1 px-3.5 py-2.5 bg-surface border border-border rounded-xl text-sm font-mono font-bold text-text-primary uppercase tracking-wide focus:ring-2 focus:ring-primary-500 focus:outline-none"
+                placeholder="e.g. 08AAAAA0000A1Z5 (Leave blank if unregistered)"
+                className={`flex-1 px-3.5 py-2.5 bg-surface border rounded-xl text-sm font-mono font-bold text-text-primary uppercase tracking-wide focus:ring-2 focus:ring-primary-500 focus:outline-none ${
+                  gstinError ? 'border-red-400 bg-red-50/20' : 'border-border'
+                }`}
               />
               <button
                 type="button"
@@ -1215,6 +1328,13 @@ function AddDealerModal({
                 )}
               </button>
             </div>
+
+            {gstinError && (
+              <p className="text-[11px] text-red-600 font-medium flex items-center gap-1">
+                <AlertTriangle size={12} />
+                <span>{gstinError}</span>
+              </p>
+            )}
 
             {/* GST Verification Status Feedback */}
             {gstFeedback && !gstFeedback.success && (
@@ -1271,10 +1391,20 @@ function AddDealerModal({
               <input
                 required
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
+                onChange={(e) => {
+                  setPhone(e.target.value);
+                  setPhoneError('');
+                }}
+                onBlur={handlePhoneBlur}
                 placeholder="10-digit mobile"
-                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+                maxLength={10}
+                className={`w-full px-3 py-2 bg-surface border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none ${
+                  phoneError ? 'border-red-400 bg-red-50/20' : 'border-border'
+                }`}
               />
+              {phoneError && (
+                <p className="text-[10px] text-red-600 mt-1 leading-tight">{phoneError}</p>
+              )}
             </div>
             <div>
               <label className="block text-xs font-semibold text-text-secondary mb-1">Alt Phone</label>
@@ -1839,6 +1969,12 @@ function EditDealerModal({
     message: string;
   } | null>(null);
 
+  // Early Duplicate Validation States
+  const [phoneError, setPhoneError] = useState('');
+  const [gstinError, setGstinError] = useState('');
+  const [, setCheckingPhone] = useState(false);
+  const [, setCheckingGstin] = useState(false);
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -1866,10 +2002,70 @@ function EditDealerModal({
     setShopPhotoPreview(URL.createObjectURL(file));
   };
 
+  const handlePhoneBlur = async () => {
+    const clean = phone.trim().replace(/\D/g, '');
+    if (!clean) {
+      setPhoneError('');
+      return;
+    }
+    if (clean.length !== 10) {
+      setPhoneError('Please enter a valid 10-digit mobile number.');
+      return;
+    }
+    setCheckingPhone(true);
+    try {
+      const res = await api.get('/sales/dealers/check-duplicate', {
+        params: { phone: clean, excludeDealerId: dealer.id }
+      });
+      if (res.data?.phoneDuplicate) {
+        setPhoneError(res.data.message || 'This mobile number is already registered to another dealer.');
+      } else {
+        setPhoneError('');
+      }
+    } catch {
+      // Non-blocking
+    } finally {
+      setCheckingPhone(false);
+    }
+  };
+
+  const handleGstinBlur = async () => {
+    const clean = gstin.trim().toUpperCase();
+    if (!clean) {
+      setGstinError('');
+      return;
+    }
+    if (!GSTIN_REGEX.test(clean)) {
+      setGstinError('Invalid GSTIN format. Expected 15 characters, e.g. 08AAAAA0000A1Z5');
+      return;
+    }
+    setCheckingGstin(true);
+    try {
+      const res = await api.get('/sales/dealers/check-duplicate', {
+        params: { gstin: clean, excludeDealerId: dealer.id }
+      });
+      if (res.data?.gstinDuplicate) {
+        setGstinError(res.data.message || 'This GSTIN is already registered to another dealer.');
+      } else {
+        setGstinError('');
+      }
+    } catch {
+      // Non-blocking
+    } finally {
+      setCheckingGstin(false);
+    }
+  };
+
   const handleVerifyGstin = async () => {
     const cleanGstin = gstin.trim().toUpperCase();
     if (!cleanGstin) {
       setError('Please enter a 15-character GST number first.');
+      return;
+    }
+
+    if (!GSTIN_REGEX.test(cleanGstin)) {
+      setGstinError('Invalid GSTIN format. Expected 15 characters, e.g. 08AAAAA0000A1Z5');
+      setError('Invalid GSTIN format. Expected 15 characters.');
       return;
     }
 
@@ -1881,14 +2077,19 @@ function EditDealerModal({
       const res = await api.get(`/sales/dealers/gstin-lookup/${cleanGstin}`);
       const data = res.data;
 
+      if (data.isDuplicate && data.duplicateDealer?.id !== dealer.id) {
+        setGstinError(data.duplicateMessage || 'This GSTIN is already registered to another dealer.');
+      } else {
+        setGstinError('');
+      }
+
       if (data.isValidFormat) {
-        if (data.tradeName) {
-          setName(data.tradeName);
-          if (data.legalName && data.legalName !== data.tradeName && !contactPerson) {
-            setContactPerson(data.legalName);
-          }
-        } else if (data.legalName) {
-          setName(data.legalName);
+        const firmName = data.tradeName || data.legalName || '';
+        if (firmName) {
+          setName(firmName);
+        }
+        if (data.legalName && data.legalName !== firmName && !isCorporateName(data.legalName)) {
+          setContactPerson(data.legalName);
         }
 
         if (data.state) {
@@ -1908,11 +2109,17 @@ function EditDealerModal({
           setAddress(data.address);
         }
 
-        if (data.verifiedOnline && (data.tradeName || data.legalName)) {
+        if (data.isDuplicate && data.duplicateDealer?.id !== dealer.id) {
+          setGstFeedback({
+            success: false,
+            online: Boolean(data.verifiedOnline),
+            message: data.duplicateMessage || `Duplicate GSTIN! Already registered to ${data.duplicateDealer?.name || 'another dealer'}.`
+          });
+        } else if (data.verifiedOnline && (data.tradeName || data.legalName)) {
           setGstFeedback({
             success: true,
             online: true,
-            message: `Verified online: ${data.tradeName || data.legalName} (${data.state || ''})`
+            message: `Verified online: ${firmName} (${data.state || ''})`
           });
         } else if (data.verifiedOnline) {
           setGstFeedback({
@@ -1950,6 +2157,32 @@ function EditDealerModal({
     setLoading(true);
     setError('');
 
+    const cleanPhone = phone.trim().replace(/\D/g, '');
+    if (!cleanPhone || cleanPhone.length !== 10) {
+      setError('A valid 10-digit primary mobile number is mandatory.');
+      setLoading(false);
+      return;
+    }
+    if (phoneError) {
+      setError(phoneError);
+      setLoading(false);
+      return;
+    }
+
+    const cleanGstin = gstin.trim().toUpperCase();
+    if (cleanGstin) {
+      if (!GSTIN_REGEX.test(cleanGstin)) {
+        setError('Invalid GSTIN format. Expected 15 alphanumeric characters (e.g. 08AAAAA0000A1Z5), or leave blank.');
+        setLoading(false);
+        return;
+      }
+      if (gstinError) {
+        setError(gstinError);
+        setLoading(false);
+        return;
+      }
+    }
+
     try {
       let finalVisitingCardUrl: string | null = visitingCardPreview ? visitingCardUrl : null;
       let finalShopPhotoUrl: string | null = shopPhotoPreview ? shopPhotoUrl : null;
@@ -1973,19 +2206,19 @@ function EditDealerModal({
       }
 
       const res = await api.put(`/sales/dealers/${dealer.id}`, {
-        name,
-        contactPerson,
-        phone,
-        altPhone,
-        email,
+        name: name.trim(),
+        contactPerson: contactPerson.trim() || undefined,
+        phone: cleanPhone,
+        altPhone: altPhone.trim() || undefined,
+        email: email.trim() || undefined,
         category,
-        gstin: gstin.trim().toUpperCase() || null,
+        gstin: cleanGstin || null,
         state,
         district,
-        area,
-        pincode,
-        address,
-        notes,
+        area: area.trim() || undefined,
+        pincode: pincode.trim(),
+        address: address.trim() || undefined,
+        notes: notes.trim() || undefined,
         visitingCardUrl: finalVisitingCardUrl,
         shopPhotoUrl: finalShopPhotoUrl
       });
@@ -2022,6 +2255,7 @@ function EditDealerModal({
               <label className="text-xs font-bold text-text-primary flex items-center gap-1.5">
                 <ShieldCheck size={14} className="text-primary-500" />
                 <span>GSTIN (GST Number)</span>
+                <span className="text-text-muted font-normal text-[11px]">(Optional for Unregistered)</span>
               </label>
               <span className="text-[10px] text-text-muted">Auto-populates firm identity & state across India</span>
             </div>
@@ -2029,10 +2263,16 @@ function EditDealerModal({
             <div className="flex items-center gap-2">
               <input
                 value={gstin}
-                onChange={(e) => setGstin(e.target.value.toUpperCase())}
-                placeholder="e.g. 23AAACS0206P1ZL or 08ABNCS8715P1ZC"
+                onChange={(e) => {
+                  setGstin(e.target.value.toUpperCase());
+                  setGstinError('');
+                }}
+                onBlur={handleGstinBlur}
+                placeholder="e.g. 23AAACS0206P1ZL (Leave blank if unregistered)"
                 maxLength={15}
-                className="flex-1 px-3 py-2 bg-surface border border-border rounded-xl text-xs font-mono font-medium text-text-primary uppercase tracking-wider focus:ring-2 focus:ring-primary-500 focus:outline-none"
+                className={`flex-1 px-3 py-2 bg-surface border rounded-xl text-xs font-mono font-medium text-text-primary uppercase tracking-wider focus:ring-2 focus:ring-primary-500 focus:outline-none ${
+                  gstinError ? 'border-red-400 bg-red-50/20' : 'border-border'
+                }`}
               />
               <button
                 type="button"
@@ -2053,6 +2293,13 @@ function EditDealerModal({
                 )}
               </button>
             </div>
+
+            {gstinError && (
+              <p className="text-[11px] text-red-600 font-medium flex items-center gap-1">
+                <AlertTriangle size={12} />
+                <span>{gstinError}</span>
+              </p>
+            )}
 
             {/* GST Verification Status Feedback */}
             {gstFeedback && !gstFeedback.success && (
@@ -2109,10 +2356,20 @@ function EditDealerModal({
               <input
                 required
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
+                onChange={(e) => {
+                  setPhone(e.target.value);
+                  setPhoneError('');
+                }}
+                onBlur={handlePhoneBlur}
                 placeholder="10-digit mobile"
-                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+                maxLength={10}
+                className={`w-full px-3 py-2 bg-surface border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none ${
+                  phoneError ? 'border-red-400 bg-red-50/20' : 'border-border'
+                }`}
               />
+              {phoneError && (
+                <p className="text-[10px] text-red-600 mt-1 leading-tight">{phoneError}</p>
+              )}
             </div>
             <div>
               <label className="block text-xs font-semibold text-text-secondary mb-1">Alt Phone</label>

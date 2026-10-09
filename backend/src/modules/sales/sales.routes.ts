@@ -741,10 +741,25 @@ router.get('/dealers/geo-hierarchy', async (req: any, res) => {
   }
 });
 
+// Check dealer duplicate (phone, gstin) early before form submit
+router.get('/dealers/check-duplicate', async (req: any, res) => {
+  try {
+    const { phone, gstin, excludeDealerId } = req.query;
+    const result = await dealerService.checkDuplicate(req.user.tenantId, {
+      phone: typeof phone === 'string' ? phone : undefined,
+      gstin: typeof gstin === 'string' ? gstin : undefined,
+      excludeDealerId: typeof excludeDealerId === 'string' ? excludeDealerId : undefined
+    });
+    res.json(result);
+  } catch (error: any) {
+    res.status(500).json({ message: error.message || 'Failed to check duplicate' });
+  }
+});
+
 // Taxpayer GSTIN Lookup & Verification
 router.get('/dealers/gstin-lookup/:gstin', async (req: any, res) => {
   try {
-    const result = await gstService.lookupTaxpayer(req.params.gstin);
+    const result = await gstService.lookupTaxpayer(req.params.gstin, req.user.tenantId);
     res.json(result);
   } catch (error: any) {
     res.status(400).json({ message: error.message || 'GSTIN verification failed' });
