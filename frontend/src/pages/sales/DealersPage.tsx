@@ -1125,11 +1125,8 @@ function AddDealerModal({
         }
 
         if (data.isDuplicate) {
-          setGstFeedback({
-            success: false,
-            online: Boolean(data.verifiedOnline),
-            message: data.duplicateMessage || `Duplicate GSTIN! Already registered to ${data.duplicateDealer?.name || 'another dealer'}.`
-          });
+          // Already shown via gstinError; avoid double printing
+          setGstFeedback(null);
         } else if (data.verifiedOnline && (data.tradeName || data.legalName)) {
           setGstFeedback({
             success: true,
@@ -1337,7 +1334,7 @@ function AddDealerModal({
             )}
 
             {/* GST Verification Status Feedback */}
-            {gstFeedback && !gstFeedback.success && (
+            {gstFeedback && !gstFeedback.success && !gstinError && (
               <div className="p-2.5 rounded-xl text-xs bg-rose-50 text-rose-700 border border-rose-200 flex items-center gap-2">
                 <AlertTriangle size={15} className="text-rose-500 flex-shrink-0" />
                 <span>{gstFeedback.message}</span>
@@ -1385,6 +1382,51 @@ function AddDealerModal({
             </div>
           </div>
 
+          {/* Row 2: Location & Mandatory PIN Code */}
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-text-secondary mb-1">State *</label>
+              <input
+                required
+                value={state}
+                onChange={(e) => setState(e.target.value)}
+                placeholder="Rajasthan"
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-text-secondary mb-1">District *</label>
+              <input
+                required
+                value={district}
+                onChange={(e) => setDistrict(e.target.value)}
+                placeholder="Jaipur"
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-text-secondary mb-1">Area / Tehsil</label>
+              <input
+                value={area}
+                onChange={(e) => setArea(e.target.value)}
+                placeholder="Mansarovar"
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-text-primary mb-1">PIN Code *</label>
+              <input
+                required
+                value={pincode}
+                onChange={(e) => setPincode(e.target.value)}
+                maxLength={6}
+                placeholder="302020"
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs font-bold text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {/* Row 3: Contact & Category */}
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
             <div>
               <label className="block text-xs font-semibold text-text-secondary mb-1">Primary Phone *</label>
@@ -1438,50 +1480,6 @@ function AddDealerModal({
                 <option value="Electrical Contractor">Electrical Contractor</option>
                 <option value="Retailer">Retailer</option>
               </select>
-            </div>
-          </div>
-
-          {/* 3. Address & Mandatory PIN Code */}
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">State *</label>
-              <input
-                required
-                value={state}
-                onChange={(e) => setState(e.target.value)}
-                placeholder="Rajasthan"
-                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">District *</label>
-              <input
-                required
-                value={district}
-                onChange={(e) => setDistrict(e.target.value)}
-                placeholder="Jaipur"
-                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">Area / Tehsil</label>
-              <input
-                value={area}
-                onChange={(e) => setArea(e.target.value)}
-                placeholder="Mansarovar"
-                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-text-primary mb-1">PIN Code *</label>
-              <input
-                required
-                value={pincode}
-                onChange={(e) => setPincode(e.target.value)}
-                maxLength={6}
-                placeholder="302020"
-                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs font-bold text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
-              />
             </div>
           </div>
 
@@ -2110,11 +2108,8 @@ function EditDealerModal({
         }
 
         if (data.isDuplicate && data.duplicateDealer?.id !== dealer.id) {
-          setGstFeedback({
-            success: false,
-            online: Boolean(data.verifiedOnline),
-            message: data.duplicateMessage || `Duplicate GSTIN! Already registered to ${data.duplicateDealer?.name || 'another dealer'}.`
-          });
+          // Already shown via gstinError; avoid double printing
+          setGstFeedback(null);
         } else if (data.verifiedOnline && (data.tradeName || data.legalName)) {
           setGstFeedback({
             success: true,
@@ -2302,7 +2297,7 @@ function EditDealerModal({
             )}
 
             {/* GST Verification Status Feedback */}
-            {gstFeedback && !gstFeedback.success && (
+            {gstFeedback && !gstFeedback.success && !gstinError && (
               <div className="p-2.5 rounded-xl text-xs bg-rose-50 text-rose-700 border border-rose-200 flex items-center gap-2">
                 <AlertTriangle size={15} className="text-rose-500 flex-shrink-0" />
                 <span>{gstFeedback.message}</span>
@@ -2350,6 +2345,50 @@ function EditDealerModal({
             </div>
           </div>
 
+          {/* Row 2: Location & Address */}
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-text-secondary mb-1">State *</label>
+              <input
+                required
+                value={state}
+                onChange={(e) => setState(e.target.value)}
+                placeholder="e.g. Madhya Pradesh"
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-text-secondary mb-1">District *</label>
+              <input
+                required
+                value={district}
+                onChange={(e) => setDistrict(e.target.value)}
+                placeholder="e.g. Bhopal"
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-text-secondary mb-1">Tehsil / Area</label>
+              <input
+                value={area}
+                onChange={(e) => setArea(e.target.value)}
+                placeholder="e.g. MP Nagar"
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-text-secondary mb-1">PIN Code</label>
+              <input
+                value={pincode}
+                onChange={(e) => setPincode(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))}
+                placeholder="6-digit PIN"
+                maxLength={6}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs font-mono text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {/* Row 3: Contact & Category */}
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
             <div>
               <label className="block text-xs font-semibold text-text-secondary mb-1">Primary Phone *</label>
@@ -2403,49 +2442,6 @@ function EditDealerModal({
                 <option value="Electrical Contractor">Electrical Contractor</option>
                 <option value="Retailer">Retailer</option>
               </select>
-            </div>
-          </div>
-
-          {/* 3. Address */}
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">State *</label>
-              <input
-                required
-                value={state}
-                onChange={(e) => setState(e.target.value)}
-                placeholder="e.g. Madhya Pradesh"
-                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">District *</label>
-              <input
-                required
-                value={district}
-                onChange={(e) => setDistrict(e.target.value)}
-                placeholder="e.g. Bhopal"
-                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">Tehsil / Area</label>
-              <input
-                value={area}
-                onChange={(e) => setArea(e.target.value)}
-                placeholder="e.g. MP Nagar"
-                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">PIN Code</label>
-              <input
-                value={pincode}
-                onChange={(e) => setPincode(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))}
-                placeholder="6-digit PIN"
-                maxLength={6}
-                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs font-mono text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
-              />
             </div>
           </div>
 
