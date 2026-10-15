@@ -11,16 +11,17 @@ const router = Router();
 router.use(authenticate, loadPermissions);
 
 router.get('/stats', async (req, res) => {
-  let tenantId = req.user!.tenantId;
+  let tenantId: string | undefined = req.user?.tenantId;
   const { timeFilter, customMonth, companyId, officeId } = req.query;
+
+  const cleanCompanyId = typeof companyId === 'string' && companyId.trim() !== '' && companyId !== 'undefined' && companyId !== 'null' ? companyId.trim() : undefined;
+  const cleanOfficeId = typeof officeId === 'string' && officeId.trim() !== '' && officeId !== 'undefined' && officeId !== 'null' ? officeId.trim() : undefined;
 
   let user: any = null;
   let isSuperAdmin = false;
   let isAdminLevel = false;
 
   try {
-    let tenantId: string | undefined = req.user!.tenantId;
-
     // Check if user is Super Admin
     user = await prisma.user.findFirst({
       where: {
@@ -32,18 +33,17 @@ router.get('/stats', async (req, res) => {
     isSuperAdmin = req.user!.email === 'admin@mk.com' || user?.email === 'admin@mk.com' || user?.userRoles.some((ur: any) => ur.role.name === 'SUPER_ADMIN' || ur.role.name === 'SYSTEM_ADMIN');
     isAdminLevel = isSuperAdmin || user?.userRoles?.some((ur: any) => ur.role.isSuperHR || ur.role.name === 'HR Manager' || ur.role.name === 'Admin' || ur.role.name === 'CEO' || ur.role.scope === 'TENANT' || ur.role.scope === 'COMPANY');
 
-
     if (isSuperAdmin) {
-      if (companyId && companyId !== '') {
-        const comp = await prisma.company.findUnique({ where: { id: companyId as string } });
+      if (cleanCompanyId) {
+        const comp = await prisma.company.findUnique({ where: { id: cleanCompanyId } });
         tenantId = comp ? comp.tenantId : undefined;
       } else {
         tenantId = undefined; // Undefined means skip tenant filtering (query all tenants)
       }
     } else {
       if (!tenantId) {
-        if (companyId) {
-          const comp = await prisma.company.findUnique({ where: { id: companyId as string } });
+        if (cleanCompanyId) {
+          const comp = await prisma.company.findUnique({ where: { id: cleanCompanyId } });
           if (comp) tenantId = comp.tenantId;
         }
         if (!tenantId) {
@@ -119,10 +119,10 @@ router.get('/stats', async (req, res) => {
       }
     } else {
       if (isGlobalViewer) {
-        if (officeId && officeId !== '') {
-          empDirectFilter.officeId = officeId as string;
-        } else if (companyId && companyId !== '') {
-          empDirectFilter.office = { companyId: companyId as string };
+        if (cleanOfficeId) {
+          empDirectFilter.officeId = cleanOfficeId;
+        } else if (cleanCompanyId) {
+          empDirectFilter.office = { companyId: cleanCompanyId };
         }
       } else if (currEmp && (currEmp as any).directReports && (currEmp as any).directReports.length > 0) {
         // Manager with reportees (fetch entire hierarchy)
@@ -130,10 +130,10 @@ router.get('/stats', async (req, res) => {
         
         empDirectFilter.id = { in: [currEmp.id, ...descendantIds] };
         // Apply office/company filters if they exist for team view
-        if (officeId && officeId !== '') {
-          empDirectFilter.officeId = officeId as string;
-        } else if (companyId && companyId !== '') {
-          empDirectFilter.office = { companyId: companyId as string };
+        if (cleanOfficeId) {
+          empDirectFilter.officeId = cleanOfficeId;
+        } else if (cleanCompanyId) {
+          empDirectFilter.office = { companyId: cleanCompanyId };
         }
       } else if (currEmp) {
         // Regular employee or manager without reportees
@@ -168,8 +168,8 @@ router.get('/stats', async (req, res) => {
         where: { 
           tenantId, 
           date: targetDate,
-          ...(officeId ? { OR: [{ officeId: officeId as string }, { officeId: null, companyId: null }] }
-            : companyId ? { OR: [{ companyId: companyId as string }, { officeId: null, companyId: null }] }
+          ...(cleanOfficeId ? { OR: [{ officeId: cleanOfficeId }, { officeId: null, companyId: null }] }
+            : cleanCompanyId ? { OR: [{ companyId: cleanCompanyId }, { officeId: null, companyId: null }] }
             : {}),
           ...(currEmp?.holidayGroupId ? { OR: [{ holidayGroupId: currEmp.holidayGroupId }, { holidayGroupId: null }] } : {})
         } 
@@ -189,8 +189,8 @@ router.get('/stats', async (req, res) => {
         where: { 
           tenantId, 
           date: { gte: now },
-          ...(officeId ? { OR: [{ officeId: officeId as string }, { officeId: null, companyId: null }] }
-            : companyId ? { OR: [{ companyId: companyId as string }, { officeId: null, companyId: null }] }
+          ...(cleanOfficeId ? { OR: [{ officeId: cleanOfficeId }, { officeId: null, companyId: null }] }
+            : cleanCompanyId ? { OR: [{ companyId: cleanCompanyId }, { officeId: null, companyId: null }] }
             : {}),
           ...(currEmp?.holidayGroupId ? { OR: [{ holidayGroupId: currEmp.holidayGroupId }, { holidayGroupId: null }] } : {})
         }, 
@@ -214,7 +214,7 @@ router.get('/stats', async (req, res) => {
           ...(timeFilter === 'custom_month' && customMonth
             ? { month: customMonth as string }
             : { createdAt: { gte: startDate, lte: endDate } }),
-          ...(companyId && companyId !== '' ? { companyId: companyId as string } : {})
+          ...(cleanCompanyId ? { companyId: cleanCompanyId } : {})
         },
         include: {
           salarySlips: {

@@ -674,7 +674,7 @@ export const employeeService = {
     });
   },
 
-  async getDescendantEmployeeIds(tenantId: string, managerId: string): Promise<string[]> {
+  async getDescendantEmployeeIds(tenantId: string | undefined | null, managerId: string): Promise<string[]> {
     const descendantIds: string[] = [];
     let currentManagerIds = [managerId];
     const visitedIds = new Set<string>([managerId]);
@@ -682,7 +682,7 @@ export const employeeService = {
     while (currentManagerIds.length > 0) {
       const directReports = await prisma.employee.findMany({
         where: {
-          tenantId,
+          ...(tenantId ? { tenantId } : {}),
           reportingManagerId: { in: currentManagerIds },
           isActive: true
         },
