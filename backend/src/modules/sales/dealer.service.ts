@@ -18,6 +18,8 @@ export interface DealerFilters {
   category?: string;
   isActive?: boolean | string;
   scope?: 'all' | 'my' | 'team' | 'unassigned';
+  sortBy?: 'name' | 'createdAt' | 'updatedAt' | 'state' | string;
+  sortOrder?: 'asc' | 'desc' | string;
   page?: number;
   limit?: number;
 }
@@ -235,18 +237,36 @@ class DealerService {
       }
     }
 
+    const sortOrder: 'asc' | 'desc' = (filters.sortOrder?.toLowerCase() === 'desc') ? 'desc' : 'asc';
+    let orderBy: any = [
+      { state: 'asc' },
+      { district: 'asc' },
+      { area: 'asc' },
+      { name: 'asc' }
+    ];
+
+    if (filters.sortBy === 'name') {
+      orderBy = [{ name: sortOrder }, { id: 'asc' }];
+    } else if (filters.sortBy === 'createdAt') {
+      orderBy = [{ createdAt: sortOrder }, { id: 'asc' }];
+    } else if (filters.sortBy === 'updatedAt') {
+      orderBy = [{ updatedAt: sortOrder }, { id: 'asc' }];
+    } else if (filters.sortBy === 'state') {
+      orderBy = [
+        { state: sortOrder },
+        { district: sortOrder },
+        { area: sortOrder },
+        { name: 'asc' }
+      ];
+    }
+
     const [total, dealers] = await Promise.all([
       prisma.dealer.count({ where }),
       prisma.dealer.findMany({
         where,
         skip,
         take: limit,
-        orderBy: [
-          { state: 'asc' },
-          { district: 'asc' },
-          { area: 'asc' },
-          { name: 'asc' }
-        ],
+        orderBy,
         include: {
           assignedTo: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
           gm: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },

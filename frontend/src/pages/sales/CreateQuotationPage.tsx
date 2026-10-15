@@ -122,6 +122,13 @@ export default function CreateQuotationPage() {
   const [selectedDealerId, setSelectedDealerId] = useState<string>(initialDealerId);
   const [lastSelectedCategory, setLastSelectedCategory] = useState<string>('ALL');
 
+  const dealerOptions = useMemo(() => {
+    return dealers.map((d: any) => ({
+      value: d.id,
+      label: `${d.name} (${d.district || d.area || d.state || 'N/A'})${d.phone ? ` • 📞 ${d.phone}` : ''}`,
+    }));
+  }, [dealers]);
+
   const [formData, setFormData] = useState({
     templateId: '',
     companyId: '',
@@ -813,20 +820,19 @@ export default function CreateQuotationPage() {
               <UserCheck className="w-4 h-4 text-emerald-600" />
               2. Dealer / Buyer Particulars
             </span>
-            <div className="flex items-center gap-2 max-w-xs w-full">
+            <div className="flex items-center gap-2 max-w-sm w-full">
               <label className="text-xs text-text-secondary font-medium whitespace-nowrap">Auto-Fill Dealer:</label>
-              <select
-                value={selectedDealerId}
-                onChange={(e) => handleDealerChange(e.target.value)}
-                className="text-xs font-semibold px-2.5 py-1 rounded-lg border border-border bg-surface text-text-primary shadow-2xs w-full truncate"
-              >
-                <option value="">-- Choose from Registered Dealers --</option>
-                {dealers.map((d: any) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name} ({d.district || d.area || d.state})
-                  </option>
-                ))}
-              </select>
+              <div className="flex-1 min-w-0">
+                <SearchableDropdown
+                  options={dealerOptions}
+                  value={selectedDealerId}
+                  onChange={(val) => handleDealerChange(val)}
+                  placeholder="-- Search Dealer by Name / District --"
+                  allowClear
+                  className="w-full text-xs font-semibold"
+                  buttonClassName="w-full px-2.5 py-1.5 bg-surface border border-border rounded-lg text-xs font-semibold flex items-center justify-between cursor-pointer shadow-2xs hover:border-primary-400 transition-colors"
+                />
+              </div>
             </div>
           </div>
 

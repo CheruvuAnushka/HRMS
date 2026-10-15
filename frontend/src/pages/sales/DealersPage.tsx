@@ -24,7 +24,8 @@ import {
   Info,
   CreditCard,
   Camera,
-  Trash2
+  Trash2,
+  ArrowUpDown
 } from 'lucide-react';
 import api from '../../services/api';
 import SearchableEmployeeSelect from '../../components/common/SearchableEmployeeSelect';
@@ -122,6 +123,8 @@ export default function DealersPage() {
   const [assignedToFilter, setAssignedToFilter] = useState(urlAssignedToId);
   const [scopeFilter, setScopeFilter] = useState<'all' | 'my' | 'team' | 'unassigned'>(urlScope);
   const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState<string>('state');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
   const [page, setPage] = useState(1);
 
   // Sync state if URL query params change (e.g. navigation from dashboard facts)
@@ -177,6 +180,8 @@ export default function DealersPage() {
       if (assignedToFilter) params.assignedToId = assignedToFilter;
       if (scopeFilter && scopeFilter !== 'all') params.scope = scopeFilter;
       if (searchQuery) params.search = searchQuery;
+      if (sortBy) params.sortBy = sortBy;
+      if (sortOrder) params.sortOrder = sortOrder;
 
       const res = await api.get('/sales/dealers', { params });
       setDealers(res.data?.dealers || []);
@@ -205,7 +210,7 @@ export default function DealersPage() {
 
   useEffect(() => {
     fetchDealers();
-  }, [selectedState, selectedDistrict, selectedArea, assignedToFilter, scopeFilter, page]);
+  }, [selectedState, selectedDistrict, selectedArea, assignedToFilter, scopeFilter, page, sortBy, sortOrder]);
 
   // Handle Search on Enter or debounced
   const handleSearchSubmit = (e: React.FormEvent) => {
@@ -293,7 +298,7 @@ export default function DealersPage() {
 
       {/* Filter Bar with Cascading Geo Dropdowns and Scoping */}
       <div className="bg-surface-card border border-border rounded-2xl p-4 shadow-2xs space-y-3">
-        <form onSubmit={handleSearchSubmit} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+        <form onSubmit={handleSearchSubmit} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3 items-end">
           
           {/* Scope Filter */}
           <div>
@@ -370,6 +375,30 @@ export default function DealersPage() {
             </select>
           </div>
 
+          {/* Sort By */}
+          <div>
+            <label className="block text-[11px] font-semibold text-text-secondary mb-1 flex items-center gap-1">
+              <ArrowUpDown size={11} className="text-text-muted" />
+              <span>Sort By</span>
+            </label>
+            <select
+              value={`${sortBy}:${sortOrder}`}
+              onChange={(e) => {
+                const [sb, so] = e.target.value.split(':');
+                setSortBy(sb);
+                setSortOrder(so as any);
+                setPage(1);
+              }}
+              className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none font-medium"
+            >
+              <option value="state:asc">📍 Location (State / Dist)</option>
+              <option value="name:asc">🔤 Name: A to Z</option>
+              <option value="name:desc">🔤 Name: Z to A</option>
+              <option value="createdAt:asc">⏱️ Earliest to Last (Oldest)</option>
+              <option value="createdAt:desc">✨ Newest First (Recent)</option>
+            </select>
+          </div>
+
           {/* Search Query */}
           <div className="lg:col-span-2">
             <label className="block text-[11px] font-semibold text-text-secondary mb-1">Search Firm / GSTIN / Pin</label>
@@ -386,11 +415,11 @@ export default function DealersPage() {
               </div>
               <button
                 type="submit"
-                className="px-4 py-2 bg-primary-600 hover:bg-primary-500 text-white rounded-xl text-xs font-semibold transition-colors"
+                className="px-4 py-2 bg-primary-600 hover:bg-primary-500 text-white rounded-xl text-xs font-semibold transition-colors cursor-pointer"
               >
                 Search
               </button>
-              {(selectedState || selectedDistrict || selectedArea || searchQuery || scopeFilter !== 'all') && (
+              {(selectedState || selectedDistrict || selectedArea || searchQuery || scopeFilter !== 'all' || sortBy !== 'state' || sortOrder !== 'asc') && (
                 <button
                   type="button"
                   onClick={() => {
@@ -400,9 +429,11 @@ export default function DealersPage() {
                     setSearchQuery('');
                     setScopeFilter('all');
                     setAssignedToFilter('');
+                    setSortBy('state');
+                    setSortOrder('asc');
                     setPage(1);
                   }}
-                  className="px-3 py-2 border border-border text-text-secondary hover:bg-surface-hover rounded-xl text-xs font-medium transition-colors"
+                  className="px-3 py-2 border border-border text-text-secondary hover:bg-surface-hover rounded-xl text-xs font-medium transition-colors cursor-pointer"
                   title="Reset Filters"
                 >
                   Clear
