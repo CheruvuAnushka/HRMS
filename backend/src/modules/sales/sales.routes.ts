@@ -273,7 +273,7 @@ router.delete('/territories/:id', async (req: any, res) => {
 // -----------------------------------------------------
 router.get('/products', async (req: any, res) => {
   try {
-    const products = await salesService.getProducts(req.user.tenantId);
+    const products = await salesService.getProducts(req.user.tenantId, req.query);
     res.json(products);
   } catch (error: any) {
     res.status(500).json({ message: 'Failed to fetch products', error: error.message });
@@ -868,6 +868,27 @@ router.post('/dealers/assign', async (req: any, res) => {
     res.json(result);
   } catch (error: any) {
     res.status(400).json({ message: error.message || 'Failed to assign dealers' });
+  }
+});
+
+// Batch Unassign Dealers (clear assignee or specific tier)
+router.post('/dealers/unassign', async (req: any, res) => {
+  try {
+    const { dealerIds, mode } = req.body;
+    if (!dealerIds || !Array.isArray(dealerIds) || dealerIds.length === 0) {
+      return res.status(400).json({ message: 'Please provide an array of dealerIds to unassign.' });
+    }
+
+    const result = await dealerService.unassignDealers(
+      req.user.tenantId,
+      dealerIds,
+      req.user.userId,
+      req.isSuperAdmin,
+      mode || 'ALL'
+    );
+    res.json(result);
+  } catch (error: any) {
+    res.status(400).json({ message: error.message || 'Failed to unassign dealers' });
   }
 });
 

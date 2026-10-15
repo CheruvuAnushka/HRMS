@@ -27,11 +27,15 @@ export default function SalesDashboardPage() {
   const navigate = useNavigate();
 
   // Timeframe filter state
-  const [timeframe, setTimeframe] = useState<'today' | 'week' | 'month' | 'select_month' | 'date'>('today');
+  const [timeframe, setTimeframe] = useState<'today' | 'week' | 'month' | 'select_month' | 'date' | 'custom'>('today');
   const [selectedDate, setSelectedDate] = useState<string>(getLocalDateStr());
   const [selectedMonth, setSelectedMonth] = useState<string>(
     `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`
   );
+  const [startDate, setStartDate] = useState<string>(
+    `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-01`
+  );
+  const [endDate, setEndDate] = useState<string>(getLocalDateStr());
 
   // Drilldown Filter state
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>('');
@@ -64,6 +68,10 @@ export default function SalesDashboardPage() {
       const params: any = { timeframe };
       if (timeframe === 'date') params.date = selectedDate;
       if (timeframe === 'select_month') params.month = selectedMonth;
+      if (timeframe === 'custom') {
+        params.startDate = startDate;
+        params.endDate = endDate;
+      }
 
       if (selectedEmployeeId) params.employeeId = selectedEmployeeId;
       if (selectedState) params.state = selectedState;
@@ -82,7 +90,7 @@ export default function SalesDashboardPage() {
 
   useEffect(() => {
     fetchDashboardStats();
-  }, [timeframe, selectedDate, selectedMonth, selectedEmployeeId, selectedState, selectedDistrict, pincode]);
+  }, [timeframe, selectedDate, selectedMonth, startDate, endDate, selectedEmployeeId, selectedState, selectedDistrict, pincode]);
 
   const clearFilters = () => {
     setSelectedEmployeeId('');
@@ -102,6 +110,7 @@ export default function SalesDashboardPage() {
     if (timeframe === 'month') return 'This Month';
     if (timeframe === 'select_month') return selectedMonth;
     if (timeframe === 'date') return selectedDate;
+    if (timeframe === 'custom') return `${startDate} to ${endDate}`;
     return 'Selected Period';
   };
   const timeframeLabel = getTimeframeLabel();
@@ -220,6 +229,16 @@ export default function SalesDashboardPage() {
               >
                 Select Date
               </button>
+              <button
+                onClick={() => setTimeframe('custom')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  timeframe === 'custom'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Custom Range
+              </button>
             </div>
 
             {timeframe === 'select_month' && (
@@ -238,6 +257,25 @@ export default function SalesDashboardPage() {
                 onChange={(e) => setSelectedDate(e.target.value)}
                 className="px-3 py-1.5 border border-slate-300 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-primary-500 bg-white shadow-2xs"
               />
+            )}
+
+            {timeframe === 'custom' && (
+              <div className="flex items-center gap-1.5 bg-slate-50 px-2 py-1 rounded-xl border border-slate-200 shadow-2xs">
+                <span className="text-[11px] font-bold text-slate-500">From:</span>
+                <input
+                  type="date"
+                  value={startDate}
+                  onChange={(e) => setStartDate(e.target.value)}
+                  className="px-2 py-1 border border-slate-200 rounded-lg text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
+                />
+                <span className="text-[11px] font-bold text-slate-500">To:</span>
+                <input
+                  type="date"
+                  value={endDate}
+                  onChange={(e) => setEndDate(e.target.value)}
+                  className="px-2 py-1 border border-slate-200 rounded-lg text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
+                />
+              </div>
             )}
 
             <button
@@ -637,7 +675,8 @@ export default function SalesDashboardPage() {
             <thead className="bg-slate-50 font-bold text-slate-600 border-b border-slate-200 uppercase tracking-wider text-[10px]">
               <tr>
                 <th className="py-3 px-4">State</th>
-                <th className="py-3 px-3 text-center">Total Dealers</th>
+                <th className="py-3 px-3 text-center">Total Network</th>
+                <th className="py-3 px-3 text-center">Added ({timeframeLabel})</th>
                 <th className="py-3 px-3">Assigned GM (Names)</th>
                 <th className="py-3 px-3">Assigned RM (Names)</th>
                 <th className="py-3 px-3">Assigned SM (Names)</th>
@@ -649,7 +688,7 @@ export default function SalesDashboardPage() {
             <tbody className="divide-y divide-slate-100">
               {stateWiseDealerTable.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-slate-400 text-xs">
+                  <td colSpan={9} className="py-8 text-center text-slate-400 text-xs">
                     No dealer territory data matching selected filters.
                   </td>
                 </tr>
@@ -675,6 +714,17 @@ export default function SalesDashboardPage() {
                       >
                         {row.totalDealers}
                       </Link>
+                    </td>
+
+                    {/* Added in Period */}
+                    <td className="py-3 px-3 text-center">
+                      <span className={`font-bold px-2 py-0.5 rounded-lg text-[11px] inline-block ${
+                        row.periodDealersAdded > 0
+                          ? 'text-emerald-700 bg-emerald-50 border border-emerald-200'
+                          : 'text-slate-400'
+                      }`}>
+                        {row.periodDealersAdded > 0 ? `+${row.periodDealersAdded}` : '0'}
+                      </span>
                     </td>
 
                     {/* GM */}
@@ -761,6 +811,9 @@ export default function SalesDashboardPage() {
                     <Link to="/sales/dealers" className="text-blue-800 hover:underline">
                       {stateWiseDealerSummary.totalDealers}
                     </Link>
+                  </td>
+                  <td className="py-3 px-3 text-center text-emerald-800">
+                    +{stateWiseDealerSummary.totalPeriodDealersAdded || 0}
                   </td>
                   <td className="py-3 px-3">
                     <Link to="/sales/team" className="text-indigo-800 hover:underline">

@@ -321,7 +321,8 @@ class MeetingService {
       state?: string;
       district?: string;
       page?: number;
-      limit?: number;
+      limit?: number | string;
+      all?: boolean | string;
     },
     userContext: { isSuperAdmin: boolean; userId: string }
   ) {
@@ -429,8 +430,9 @@ class MeetingService {
     }
 
     const page = Math.max(1, Number(query.page) || 1);
-    const limit = Math.min(200, Math.max(1, Number(query.limit) || 50));
-    const skip = (page - 1) * limit;
+    const isAll = String(query.limit).toLowerCase() === 'all' || query.all === true || query.all === 'true';
+    const limit = isAll ? 10000 : Math.min(5000, Math.max(1, Number(query.limit) || 250));
+    const skip = isAll ? 0 : (page - 1) * limit;
 
     const [total, meetings] = await Promise.all([
       prisma.dealerMeeting.count({ where }),
@@ -475,9 +477,9 @@ class MeetingService {
       meetings,
       pagination: {
         total,
-        page,
-        limit,
-        totalPages: Math.ceil(total / limit)
+        page: isAll ? 1 : page,
+        limit: isAll ? total : limit,
+        totalPages: isAll ? 1 : Math.ceil(total / limit)
       }
     };
   }

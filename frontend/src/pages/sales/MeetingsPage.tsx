@@ -79,7 +79,7 @@ export default function MeetingsPage() {
   const fetchMeetings = async () => {
     setLoading(true);
     try {
-      const params: any = { view };
+      const params: any = { view, all: 'true', limit: 10000 };
       if (dateFilter) params.date = dateFilter;
       if (currentStatus) params.status = currentStatus;
       if (currentUserId) params.assignedToId = currentUserId;

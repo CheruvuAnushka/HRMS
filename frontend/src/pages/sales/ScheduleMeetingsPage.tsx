@@ -161,7 +161,7 @@ export default function ScheduleMeetingsPage() {
       setLoadingDealers(true);
       try {
         const [dealersRes, geoRes, teamRes] = await Promise.all([
-          api.get('/sales/dealers', { params: { limit: 500 } }),
+          api.get('/sales/dealers', { params: { all: 'true', limit: 10000 } }),
           api.get('/sales/dealers/geo-hierarchy').catch(() => ({ data: [] })),
           api.get('/sales/dealers/assignable-users').catch(() => api.get('/sales/team/users').catch(() => ({ data: { users: [] } }))),
         ]);

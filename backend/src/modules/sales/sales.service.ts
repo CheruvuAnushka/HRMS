@@ -1095,10 +1095,22 @@ export class SalesService {
     return config;
   }
 
-  async getProducts(tenantId: string) {
+  async getProducts(tenantId: string, query?: { category?: string; search?: string; limit?: number | string }) {
     const config = await this.getConfig(tenantId);
+    const where: any = { configId: config.id, isActive: true };
+    if (query?.category && query.category.trim() !== '') {
+      where.category = { equals: query.category.trim(), mode: 'insensitive' };
+    }
+    if (query?.search && query.search.trim() !== '') {
+      const q = query.search.trim();
+      where.OR = [
+        { name: { contains: q, mode: 'insensitive' } },
+        { itemCode: { contains: q, mode: 'insensitive' } },
+        { description: { contains: q, mode: 'insensitive' } }
+      ];
+    }
     return prisma.productCatalogItem.findMany({
-      where: { configId: config.id, isActive: true },
+      where,
       orderBy: { name: 'asc' }
     });
   }
@@ -1163,6 +1175,8 @@ export class SalesService {
       timeframe?: string;
       date?: string;
       month?: string;
+      startDate?: string;
+      endDate?: string;
       employeeId?: string;
       state?: string;
       district?: string;
@@ -1220,6 +1234,12 @@ export class SalesService {
       const lastDay = new Date(year, m, 0).getDate();
       const endOfMonth = new Date(`${year}-${String(m).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}T23:59:59.999+05:30`);
       dateFilter = { gte: startOfMonth, lte: endOfMonth };
+    } else if (timeframe === 'custom' || timeframe === 'range' || (query.startDate && query.endDate)) {
+      const s = query.startDate || query.date || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+      const e = query.endDate || query.date || s;
+      const dStart = new Date(`${s}T00:00:00+05:30`);
+      const dEnd = new Date(`${e}T23:59:59.999+05:30`);
+      dateFilter = { gte: dStart, lte: dEnd };
     } else if (timeframe === 'date' && query.date) {
       const dStart = new Date(`${query.date}T00:00:00+05:30`);
       const dEnd = new Date(`${query.date}T23:59:59.999+05:30`);
@@ -1314,6 +1334,26 @@ export class SalesService {
       dealerWherePeriod.createdAt = dateFilter;
     }
 
+    const followUpWhere: any = {
+      tenantId,
+      followUpDate: { not: null },
+      followUpCompleted: false,
+    };
+    if (meetingWhereAllTime.assignedToId) {
+      followUpWhere.assignedToId = meetingWhereAllTime.assignedToId;
+    }
+    if (meetingWhereAllTime.dealer) {
+      followUpWhere.dealer = meetingWhereAllTime.dealer;
+    }
+    if (meetingWhereAllTime.OR) {
+      followUpWhere.OR = meetingWhereAllTime.OR;
+    } else if (!userContext.isSuperAdmin) {
+      followUpWhere.assignedToId = userContext.userId;
+    }
+    if (Object.keys(dateFilter).length > 0) {
+      followUpWhere.followUpDate = dateFilter;
+    }
+
     // Fetch primary counters & records
     const [
       totalDealers,
@@ -1331,6 +1371,7 @@ export class SalesService {
       allTimePaymentsAgg,
       allDealersInScope,
       allMeetingsInScope,
+      dueFollowUps,
       territoryAssignments
     ] = await Promise.all([
       prisma.dealer.count({ where: dealerWhere }),
@@ -1341,14 +1382,7 @@ export class SalesService {
       prisma.dealerMeeting.count({ where: { ...meetingWhereAllTime, status: 'COMPLETED' } }),
       prisma.dealerMeeting.count({ where: { ...meetingWhere, status: 'SCHEDULED' } }),
       prisma.dealerMeeting.count({ where: { ...meetingWhereAllTime, status: 'SCHEDULED' } }),
-      prisma.dealerMeeting.count({
-        where: {
-          tenantId,
-          followUpDate: { not: null },
-          followUpCompleted: false,
-          ...(userContext.isSuperAdmin ? {} : { assignedToId: userContext.userId })
-        }
-      }),
+      prisma.dealerMeeting.count({ where: followUpWhere }),
       prisma.quotation.findMany({
         where: quoteWhere,
         select: { id: true, grandTotal: true, status: true, companyId: true, createdById: true }
@@ -1375,6 +1409,7 @@ export class SalesService {
           state: true,
           district: true,
           pincode: true,
+          createdAt: true,
           assignedToId: true,
           gmId: true,
           rmId: true,
@@ -1426,6 +1461,16 @@ export class SalesService {
       prisma.dealerMeeting.findMany({
         where: meetingWhere,
         orderBy: [{ scheduledDate: 'asc' }, { scheduledTime: 'asc' }],
+        include: {
+          dealer: { select: { id: true, name: true, phone: true, area: true, district: true, state: true } },
+          assignedTo: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } }
+        }
+      }),
+      // Follow-ups due in period or pending
+      prisma.dealerMeeting.findMany({
+        where: followUpWhere,
+        take: 100,
+        orderBy: { followUpDate: 'asc' },
         include: {
           dealer: { select: { id: true, name: true, phone: true, area: true, district: true, state: true } },
           assignedTo: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } }
@@ -1525,9 +1570,16 @@ export class SalesService {
       totalAllExec += execDealers.length;
       totalAllUnassigned += unassignedCount;
 
+      const periodAddedCount = sDealers.filter((d: any) => {
+        if (!dateFilter.gte) return true;
+        const c = new Date(d.createdAt);
+        return c >= dateFilter.gte && (!dateFilter.lte || c <= dateFilter.lte);
+      }).length;
+
       stateWiseDealerTable.push({
         state: stateName,
         totalDealers: totalCount,
+        periodDealersAdded: periodAddedCount,
         gm: { count: gmDealers.length, names: Array.from(gmNamesSet) },
         rm: { count: rmDealers.length, names: Array.from(rmNamesSet) },
         sm: { count: smDealers.length, names: Array.from(smNamesSet) },
@@ -1539,6 +1591,7 @@ export class SalesService {
 
     const stateWiseDealerSummary = {
       totalDealers: totalAllDealers,
+      totalPeriodDealersAdded: periodDealersAdded,
       totalGm: totalAllGm,
       totalRm: totalAllRm,
       totalSm: totalAllSm,
@@ -1651,8 +1704,8 @@ export class SalesService {
       stateWiseDealerSummary,
       stateWiseVisitsTable,
       topStaffLeaderboard,
-      todaysMeetingsList: allMeetingsInScope.slice(0, 15),
-      pendingFollowUpsList: allMeetingsInScope.filter((m) => m.followUpDate && !m.followUpCompleted).slice(0, 15)
+      todaysMeetingsList: allMeetingsInScope.slice(0, 20),
+      pendingFollowUpsList: dueFollowUps.slice(0, 20)
     };
   }
 }

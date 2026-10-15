@@ -21,7 +21,8 @@ export interface DealerFilters {
   sortBy?: 'name' | 'createdAt' | 'updatedAt' | 'state' | string;
   sortOrder?: 'asc' | 'desc' | string;
   page?: number;
-  limit?: number;
+  limit?: number | string;
+  all?: boolean | string;
 }
 
 export interface CreateDealerInput {
@@ -155,8 +156,9 @@ class DealerService {
     userContext: { isSuperAdmin: boolean; userId: string }
   ) {
     const page = Math.max(1, Number(filters.page) || 1);
-    const limit = Math.min(500, Math.max(1, Number(filters.limit) || 100));
-    const skip = (page - 1) * limit;
+    const isAll = String(filters.limit).toLowerCase() === 'all' || filters.all === true || filters.all === 'true';
+    const limit = isAll ? 10000 : Math.min(5000, Math.max(1, Number(filters.limit) || 250));
+    const skip = isAll ? 0 : (page - 1) * limit;
 
     const baseScoping = await this.buildScopingWhere(tenantId, userContext, filters.scope);
     const where: any = {
@@ -288,9 +290,9 @@ class DealerService {
       dealers,
       pagination: {
         total,
-        page,
-        limit,
-        totalPages: Math.ceil(total / limit)
+        page: isAll ? 1 : page,
+        limit: isAll ? total : limit,
+        totalPages: isAll ? 1 : Math.ceil(total / limit)
       }
     };
   }
@@ -370,7 +372,7 @@ class DealerService {
         createdBy: { select: { id: true, firstName: true, lastName: true } },
         meetings: {
           orderBy: { scheduledDate: 'desc' },
-          take: 10,
+          take: 100,
           include: {
             assignedTo: { select: { id: true, firstName: true, lastName: true } },
             scheduledBy: { select: { id: true, firstName: true, lastName: true } }
@@ -378,7 +380,7 @@ class DealerService {
         },
         quotations: {
           orderBy: { createdAt: 'desc' },
-          take: 5,
+          take: 50,
           select: {
             id: true,
             quotationNumber: true,
@@ -596,6 +598,99 @@ class DealerService {
   }
 
   /**
+   * Unassign / clear assignees from dealers.
+   * Mode:
+   * - 'ALL': clears assignedToId, asmId, smId, rmId, gmId (returns dealer to Unassigned Pool)
+   * - 'ASM': clears asmId; if assignedToId was ASM, falls back to SM / RM / GM or null
+   * - 'SM': clears smId & asmId; falls back to RM / GM or null
+   * - 'EXECUTIVE': clears executive assignment; falls back to ASM / SM / RM / GM
+   */
+  async unassignDealers(
+    tenantId: string,
+    dealerIds: string[],
+    currentUserId: string,
+    isSuperAdmin: boolean,
+    mode: 'ALL' | 'ASM' | 'SM' | 'EXECUTIVE' = 'ALL'
+  ) {
+    if (!Array.isArray(dealerIds) || dealerIds.length === 0) {
+      throw new Error('Please select at least one dealer to unassign.');
+    }
+
+    if (!isSuperAdmin) {
+      const assignable = await getAssignableSalesUsers(tenantId, currentUserId, false);
+      if (!assignable.canAssign) {
+        throw new Error('Permission denied: You do not have permission to unassign dealers.');
+      }
+    }
+
+    const existingDealers = await prisma.dealer.findMany({
+      where: { id: { in: dealerIds }, tenantId },
+      select: { id: true, gmId: true, rmId: true, smId: true, asmId: true, assignedToId: true }
+    });
+
+    if (existingDealers.length === 0) {
+      throw new Error('No matching dealers found to unassign.');
+    }
+
+    const updatePromises = existingDealers.map((d) => {
+      let finalGmId: string | null = d.gmId;
+      let finalRmId: string | null = d.rmId;
+      let finalSmId: string | null = d.smId;
+      let finalAsmId: string | null = d.asmId;
+      let finalAssignedToId: string | null = d.assignedToId;
+
+      if (mode === 'ALL') {
+        finalGmId = null;
+        finalRmId = null;
+        finalSmId = null;
+        finalAsmId = null;
+        finalAssignedToId = null;
+      } else if (mode === 'ASM') {
+        finalAsmId = null;
+        if (finalAssignedToId === d.asmId) {
+          finalAssignedToId = finalSmId || finalRmId || finalGmId || null;
+        }
+      } else if (mode === 'SM') {
+        finalSmId = null;
+        finalAsmId = null;
+        if (finalAssignedToId === d.smId || finalAssignedToId === d.asmId) {
+          finalAssignedToId = finalRmId || finalGmId || null;
+        }
+      } else if (mode === 'EXECUTIVE') {
+        if (finalAssignedToId && finalAssignedToId !== finalAsmId && finalAssignedToId !== finalSmId && finalAssignedToId !== finalRmId && finalAssignedToId !== finalGmId) {
+          finalAssignedToId = finalAsmId || finalSmId || finalRmId || finalGmId || null;
+        }
+      }
+
+      return prisma.dealer.update({
+        where: { id: d.id },
+        data: {
+          gmId: finalGmId,
+          rmId: finalRmId,
+          smId: finalSmId,
+          asmId: finalAsmId,
+          assignedToId: finalAssignedToId
+        }
+      });
+    });
+
+    await Promise.all(updatePromises);
+
+    const modeLabels: Record<string, string> = {
+      ALL: 'moved to Unassigned Pool',
+      ASM: 'Area Sales Manager (ASM) unassigned',
+      SM: 'Sales Manager (SM) & ASM unassigned',
+      EXECUTIVE: 'Field Executive unassigned'
+    };
+
+    return {
+      updatedCount: existingDealers.length,
+      mode,
+      message: `Successfully unassigned ${existingDealers.length} dealer(s) (${modeLabels[mode] || mode}).`
+    };
+  }
+
+  /**
    * Assign dealers across the sales hierarchy:
    * When an Admin assigns a dealer to GM, GM is saved.
    * When GM assigns to RM, RM is saved while preserving GM.
@@ -613,6 +708,13 @@ class DealerService {
   ) {
     if (!Array.isArray(dealerIds) || dealerIds.length === 0) {
       throw new Error('Please select at least one dealer to assign.');
+    }
+
+    // Support explicit unassignment through assignDealers endpoint
+    const cleanTarget = String(targetUserId || '').trim().toLowerCase();
+    if (cleanTarget === 'unassign' || cleanTarget === 'none' || cleanTarget === 'clear' || cleanTarget === '') {
+      const mode = (targetRoleOverride?.toUpperCase() as any) || 'ALL';
+      return this.unassignDealers(tenantId, dealerIds, currentUserId, isSuperAdmin, mode);
     }
 
     // Verify target user exists and is active

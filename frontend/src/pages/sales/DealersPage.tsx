@@ -25,7 +25,10 @@ import {
   CreditCard,
   Camera,
   Trash2,
-  ArrowUpDown
+  ArrowUpDown,
+  UserMinus,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
 import api from '../../services/api';
 import SearchableEmployeeSelect from '../../components/common/SearchableEmployeeSelect';
@@ -126,6 +129,7 @@ export default function DealersPage() {
   const [sortBy, setSortBy] = useState<string>('state');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number | 'all'>(250);
 
   // Sync state if URL query params change (e.g. navigation from dashboard facts)
   useEffect(() => {
@@ -144,6 +148,7 @@ export default function DealersPage() {
 
   // Selected Dealers for Batch Actions
   const [selectedDealerIds, setSelectedDealerIds] = useState<Set<string>>(new Set());
+  const [isSelectingAllMatching, setIsSelectingAllMatching] = useState(false);
 
   const { user, isSuperAdmin } = useAuthStore();
   const isAdmin = typeof isSuperAdmin === 'function' ? isSuperAdmin() : false;
@@ -152,6 +157,7 @@ export default function DealersPage() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [showAssignModal, setShowAssignModal] = useState(false);
+  const [assignModalInitialTab, setAssignModalInitialTab] = useState<'assign' | 'unassign'>('assign');
   const [assigningDealerSingle, setAssigningDealerSingle] = useState<Dealer | null>(null);
   const [editingDealer, setEditingDealer] = useState<Dealer | null>(null);
   const [previewImage, setPreviewImage] = useState<{ url: string; title: string } | null>(null);
@@ -173,7 +179,13 @@ export default function DealersPage() {
   const fetchDealers = async () => {
     setLoading(true);
     try {
-      const params: any = { page, limit: 100 };
+      const params: any = { page };
+      if (pageSize === 'all') {
+        params.limit = 'all';
+        params.all = 'true';
+      } else {
+        params.limit = pageSize;
+      }
       if (selectedState) params.state = selectedState;
       if (selectedDistrict) params.district = selectedDistrict;
       if (selectedArea) params.area = selectedArea;
@@ -190,6 +202,27 @@ export default function DealersPage() {
       console.error('Failed to fetch dealers', err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  // Select all matching dealers across all pages
+  const handleSelectAllMatchingDealers = async () => {
+    setIsSelectingAllMatching(true);
+    try {
+      const params: any = { all: 'true', limit: 10000 };
+      if (selectedState) params.state = selectedState;
+      if (selectedDistrict) params.district = selectedDistrict;
+      if (selectedArea) params.area = selectedArea;
+      if (assignedToFilter) params.assignedToId = assignedToFilter;
+      if (scopeFilter && scopeFilter !== 'all') params.scope = scopeFilter;
+      if (searchQuery) params.search = searchQuery;
+      const res = await api.get('/sales/dealers', { params });
+      const allList = res.data?.dealers || [];
+      setSelectedDealerIds(new Set(allList.map((d: any) => d.id)));
+    } catch (err) {
+      console.error('Failed to select all matching dealers', err);
+    } finally {
+      setIsSelectingAllMatching(false);
     }
   };
 
@@ -210,7 +243,7 @@ export default function DealersPage() {
 
   useEffect(() => {
     fetchDealers();
-  }, [selectedState, selectedDistrict, selectedArea, assignedToFilter, scopeFilter, page, sortBy, sortOrder]);
+  }, [selectedState, selectedDistrict, selectedArea, assignedToFilter, scopeFilter, page, pageSize, sortBy, sortOrder]);
 
   // Handle Search on Enter or debounced
   const handleSearchSubmit = (e: React.FormEvent) => {
@@ -471,12 +504,28 @@ export default function DealersPage() {
               <button
                 onClick={() => {
                   setAssigningDealerSingle(null);
+                  setAssignModalInitialTab('assign');
                   setShowAssignModal(true);
                 }}
                 className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl transition-all shadow-md cursor-pointer"
               >
                 <UserCheck size={15} />
                 <span>Assign to Sales Rep</span>
+              </button>
+            )}
+
+            {/* Unassign Dealers Button (Managers only) */}
+            {canAssign && (
+              <button
+                onClick={() => {
+                  setAssigningDealerSingle(null);
+                  setAssignModalInitialTab('unassign');
+                  setShowAssignModal(true);
+                }}
+                className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white rounded-xl transition-all shadow-md cursor-pointer"
+              >
+                <UserMinus size={15} />
+                <span>Unassign</span>
               </button>
             )}
 
@@ -500,8 +549,25 @@ export default function DealersPage() {
       {/* Dealers List */}
       <div className="bg-surface-card border border-border rounded-2xl overflow-hidden shadow-2xs">
         
+        {/* Select All Matching Dealers across all pages banner */}
+        {selectedDealerIds.size > 0 && selectedDealerIds.size === dealers.length && total > dealers.length && (
+          <div className="px-5 py-2.5 bg-indigo-50 dark:bg-indigo-950/40 border-b border-indigo-200 dark:border-indigo-800 text-xs text-indigo-900 dark:text-indigo-200 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              All <span className="font-bold">{dealers.length}</span> dealers on this page are selected.
+            </div>
+            <button
+              onClick={handleSelectAllMatchingDealers}
+              disabled={isSelectingAllMatching}
+              className="font-bold text-indigo-700 dark:text-indigo-300 underline hover:text-indigo-900 cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+            >
+              {isSelectingAllMatching && <Loader2 size={13} className="animate-spin" />}
+              <span>Select all {total} dealers matching this filter</span>
+            </button>
+          </div>
+        )}
+
         {/* Table Controls Header */}
-        <div className="px-5 py-3 border-b border-border bg-slate-50/50 dark:bg-slate-800/30 flex items-center justify-between text-xs text-text-secondary">
+        <div className="px-5 py-3 border-b border-border bg-slate-50/50 dark:bg-slate-800/30 flex flex-wrap items-center justify-between gap-3 text-xs text-text-secondary">
           <div className="flex items-center gap-3">
             <button
               onClick={toggleSelectAll}
@@ -516,8 +582,29 @@ export default function DealersPage() {
             </button>
           </div>
 
-          <div>
-            Showing {dealers.length} of {total} dealers
+          <div className="flex items-center gap-4">
+            <div className="flex items-center gap-1.5 text-xs text-text-secondary">
+              <span className="font-medium">Rows per page:</span>
+              <select
+                value={pageSize}
+                onChange={(e) => {
+                  const val = e.target.value === 'all' ? 'all' : Number(e.target.value);
+                  setPageSize(val);
+                  setPage(1);
+                }}
+                className="px-2 py-1 bg-surface border border-border rounded-lg text-xs font-semibold text-text-primary focus:outline-hidden focus:ring-1 focus:ring-primary-500 cursor-pointer"
+              >
+                <option value={100}>100</option>
+                <option value={250}>250 (Default)</option>
+                <option value={500}>500</option>
+                <option value={1000}>1000</option>
+                <option value="all">All ({total})</option>
+              </select>
+            </div>
+
+            <div>
+              Showing <span className="font-semibold text-text-primary">{dealers.length}</span> of <span className="font-bold text-text-primary">{total}</span> dealers
+            </div>
           </div>
         </div>
 
@@ -756,6 +843,7 @@ export default function DealersPage() {
                         <button
                           onClick={() => {
                             setAssigningDealerSingle(d);
+                            setAssignModalInitialTab('assign');
                             setShowAssignModal(true);
                           }}
                           className="px-2.5 py-1.5 text-xs font-semibold bg-surface border border-border hover:bg-surface-hover text-text-secondary hover:text-indigo-600 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
@@ -763,6 +851,21 @@ export default function DealersPage() {
                         >
                           <UserCheck size={13} className="text-indigo-500" />
                           <span className="hidden sm:inline">Assign</span>
+                        </button>
+                      )}
+
+                      {canAssign && (d.assignedTo || d.asm || d.sm || d.rm || d.gm) && (
+                        <button
+                          onClick={() => {
+                            setAssigningDealerSingle(d);
+                            setAssignModalInitialTab('unassign');
+                            setShowAssignModal(true);
+                          }}
+                          className="px-2.5 py-1.5 text-xs font-semibold bg-surface border border-rose-200 hover:bg-rose-50 text-rose-600 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                          title="Unassign or remove sales representative"
+                        >
+                          <UserMinus size={13} />
+                          <span className="hidden sm:inline">Unassign</span>
                         </button>
                       )}
 
@@ -813,6 +916,38 @@ export default function DealersPage() {
             })}
           </div>
         )}
+
+        {/* Pagination Controls */}
+        <div className="px-5 py-3 border-t border-border bg-slate-50/50 dark:bg-slate-800/30 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-text-secondary">
+          <div>
+            Showing <span className="font-semibold text-text-primary">{dealers.length === 0 ? 0 : (pageSize === 'all' ? 1 : (page - 1) * Number(pageSize) + 1)}</span> to{' '}
+            <span className="font-semibold text-text-primary">{pageSize === 'all' ? total : Math.min(page * Number(pageSize), total)}</span> of{' '}
+            <span className="font-bold text-text-primary">{total}</span> dealers
+          </div>
+          {pageSize !== 'all' && Math.ceil(total / Number(pageSize)) > 1 && (
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setPage(p => Math.max(1, p - 1))}
+                disabled={page <= 1}
+                className="px-3 py-1.5 border border-border rounded-xl text-xs font-semibold disabled:opacity-40 hover:bg-surface-hover transition-colors flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed bg-surface text-text-primary"
+              >
+                <ChevronLeft size={14} />
+                <span>Previous</span>
+              </button>
+              <span className="font-semibold text-text-primary px-2">
+                Page {page} of {Math.ceil(total / Number(pageSize))}
+              </span>
+              <button
+                onClick={() => setPage(p => Math.min(Math.ceil(total / Number(pageSize)), p + 1))}
+                disabled={page >= Math.ceil(total / Number(pageSize))}
+                className="px-3 py-1.5 border border-border rounded-xl text-xs font-semibold disabled:opacity-40 hover:bg-surface-hover transition-colors flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed bg-surface text-text-primary"
+              >
+                <span>Next</span>
+                <ChevronRight size={14} />
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Add Dealer Modal */}
@@ -831,9 +966,11 @@ export default function DealersPage() {
       {showAssignModal && (
         <AssignDealersModal
           isOpen={showAssignModal}
+          initialTab={assignModalInitialTab}
           onClose={() => {
             setShowAssignModal(false);
             setAssigningDealerSingle(null);
+            setAssignModalInitialTab('assign');
           }}
           dealerIds={assigningDealerSingle ? [assigningDealerSingle.id] : Array.from(selectedDealerIds)}
           dealerName={assigningDealerSingle ? assigningDealerSingle.name : `${selectedDealerIds.size} Dealers`}
@@ -913,9 +1050,10 @@ export default function DealersPage() {
   );
 }
 
-// ─── ASSIGN DEALERS MODAL ──────────────────────────────────
+// ─── ASSIGN / UNASSIGN DEALERS MODAL ──────────────────────────────────
 function AssignDealersModal({
   isOpen,
+  initialTab = 'assign',
   onClose,
   dealerIds,
   dealerName,
@@ -923,17 +1061,24 @@ function AssignDealersModal({
   onSuccess
 }: {
   isOpen: boolean;
+  initialTab?: 'assign' | 'unassign';
   onClose: () => void;
   dealerIds: string[];
   dealerName: string;
   singleDealer?: Dealer | null;
   onSuccess: () => void;
 }) {
+  const [activeTab, setActiveTab] = useState<'assign' | 'unassign'>(initialTab);
+  const [unassignMode, setUnassignMode] = useState<'ALL' | 'ASM' | 'SM' | 'EXECUTIVE'>('ALL');
   const [users, setUsers] = useState<AssignableUser[]>([]);
   const [selectedUserId, setSelectedUserId] = useState('');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab, isOpen]);
 
   useEffect(() => {
     const fetchUsers = async () => {
@@ -959,49 +1104,100 @@ function AssignDealersModal({
 
   if (!isOpen) return null;
 
-  const handleAssign = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedUserId) {
-      setError('Please select a sales representative.');
-      return;
-    }
-
-    setSubmitting(true);
     setError('');
-    try {
-      await api.post('/sales/dealers/assign', {
-        dealerIds,
-        assignedToId: selectedUserId
-      });
-      onSuccess();
-      onClose();
-    } catch (err: any) {
-      setError(err.response?.data?.message || err.message || 'Failed to assign dealer(s)');
-    } finally {
-      setSubmitting(false);
+
+    if (activeTab === 'assign') {
+      if (!selectedUserId) {
+        setError('Please select a sales representative.');
+        return;
+      }
+
+      setSubmitting(true);
+      try {
+        await api.post('/sales/dealers/assign', {
+          dealerIds,
+          assignedToId: selectedUserId
+        });
+        onSuccess();
+        onClose();
+      } catch (err: any) {
+        setError(err.response?.data?.message || err.message || 'Failed to assign dealer(s)');
+      } finally {
+        setSubmitting(false);
+      }
+    } else {
+      setSubmitting(true);
+      try {
+        await api.post('/sales/dealers/unassign', {
+          dealerIds,
+          mode: unassignMode
+        });
+        onSuccess();
+        onClose();
+      } catch (err: any) {
+        setError(err.response?.data?.message || err.message || 'Failed to unassign dealer(s)');
+      } finally {
+        setSubmitting(false);
+      }
     }
   };
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-border shadow-2xl max-w-md w-full animate-in zoom-in-95 duration-150">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-border shadow-2xl max-w-md w-full animate-in zoom-in-95 duration-150 overflow-hidden">
         <div className="px-6 py-4 border-b border-border flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <UserCheck className="text-indigo-600" size={18} />
-            <h3 className="font-bold text-base text-text-primary">Assign Sales Hierarchy</h3>
+            {activeTab === 'assign' ? (
+              <UserCheck className="text-indigo-600" size={18} />
+            ) : (
+              <UserMinus className="text-rose-600" size={18} />
+            )}
+            <h3 className="font-bold text-base text-text-primary">
+              {activeTab === 'assign' ? 'Assign Sales Hierarchy' : 'Unassign / Remove Assignees'}
+            </h3>
           </div>
           <button onClick={onClose} className="p-1 rounded-md text-text-muted hover:text-text-primary">
             <X size={18} />
           </button>
         </div>
 
-        <form onSubmit={handleAssign} className="p-6 space-y-4">
+        {/* Tab switcher */}
+        <div className="flex border-b border-border bg-slate-50/50 dark:bg-slate-800/30 px-6 pt-2">
+          <button
+            type="button"
+            onClick={() => { setActiveTab('assign'); setError(''); }}
+            className={`pb-2.5 px-3 text-xs font-semibold border-b-2 transition-all flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'assign'
+                ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400'
+                : 'border-transparent text-text-muted hover:text-text-primary'
+            }`}
+          >
+            <UserCheck size={14} />
+            <span>Assign Representative</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => { setActiveTab('unassign'); setError(''); }}
+            className={`pb-2.5 px-3 text-xs font-semibold border-b-2 transition-all flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'unassign'
+                ? 'border-rose-600 text-rose-600 dark:text-rose-400'
+                : 'border-transparent text-text-muted hover:text-text-primary'
+            }`}
+          >
+            <UserMinus size={14} />
+            <span>Unassign / Clear Assignee</span>
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-6 space-y-4">
           {error && <div className="p-3 bg-red-50 text-red-700 text-xs rounded-lg">{error}</div>}
 
           <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-border text-xs space-y-1">
             <span className="text-text-secondary font-medium">Target:</span>
             <div className="font-bold text-text-primary">{dealerName}</div>
-            <div className="text-text-muted">{dealerIds.length} dealer(s) selected for assignment.</div>
+            <div className="text-text-muted">{dealerIds.length} dealer(s) selected.</div>
           </div>
 
           {/* Current Hierarchy Box (if editing single dealer) */}
@@ -1051,36 +1247,138 @@ function AssignDealersModal({
                 )}
               </div>
               <p className="text-[10px] text-text-muted mt-1 leading-relaxed">
-                Assigning a reportee preserves managers (GM/RM/SM) and automatically sets upline hierarchy.
+                Assigning preserves upline hierarchy. Unassigning allows removing ASM/SM or clearing completely.
               </p>
             </div>
           )}
 
-          <div>
-            <label className="block text-xs font-semibold text-text-secondary mb-1.5">
-              Select Sales Team Member to Assign
-            </label>
-            {loading ? (
-              <div className="py-4 text-center text-xs text-text-muted flex items-center justify-center gap-2">
-                <Loader2 size={16} className="animate-spin text-primary-500" />
-                <span>Loading team members...</span>
+          {activeTab === 'assign' ? (
+            <div>
+              <label className="block text-xs font-semibold text-text-secondary mb-1.5">
+                Select Sales Team Member to Assign
+              </label>
+              {loading ? (
+                <div className="py-4 text-center text-xs text-text-muted flex items-center justify-center gap-2">
+                  <Loader2 size={16} className="animate-spin text-primary-500" />
+                  <span>Loading team members...</span>
+                </div>
+              ) : users.length === 0 ? (
+                <p className="text-xs text-amber-600">No assignable sales representatives found.</p>
+              ) : (
+                <SearchableEmployeeSelect
+                  employees={users.map(u => ({
+                    id: u.id,
+                    firstName: u.firstName,
+                    lastName: u.lastName,
+                    employeeCode: u.crmRole ? `[${u.crmRole}]` : (u.designation || u.email)
+                  }))}
+                  value={selectedUserId}
+                  onChange={setSelectedUserId}
+                  placeholder="Search Team Member by Name or Role..."
+                />
+              )}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <label className="block text-xs font-semibold text-text-secondary">
+                Select Unassignment Option
+              </label>
+              
+              <div className="space-y-2">
+                <label className={`block p-3 rounded-xl border text-xs cursor-pointer transition-all ${
+                  unassignMode === 'ALL'
+                    ? 'border-rose-500 bg-rose-50/50 dark:bg-rose-950/20 shadow-2xs ring-1 ring-rose-500/30'
+                    : 'border-border hover:bg-surface-hover'
+                }`}>
+                  <div className="flex items-start gap-2.5">
+                    <input
+                      type="radio"
+                      name="unassignMode"
+                      value="ALL"
+                      checked={unassignMode === 'ALL'}
+                      onChange={() => setUnassignMode('ALL')}
+                      className="mt-0.5 text-rose-600 focus:ring-rose-500"
+                    />
+                    <div>
+                      <div className="font-bold text-text-primary">Move to Unassigned Pool (Clear All)</div>
+                      <p className="text-[11px] text-text-muted mt-0.5">
+                        Removes all assigned sales representatives, ASM, SM, RM, and GM. Dealers return to the unassigned pool.
+                      </p>
+                    </div>
+                  </div>
+                </label>
+
+                <label className={`block p-3 rounded-xl border text-xs cursor-pointer transition-all ${
+                  unassignMode === 'ASM'
+                    ? 'border-amber-500 bg-amber-50/50 dark:bg-amber-950/20 shadow-2xs ring-1 ring-amber-500/30'
+                    : 'border-border hover:bg-surface-hover'
+                }`}>
+                  <div className="flex items-start gap-2.5">
+                    <input
+                      type="radio"
+                      name="unassignMode"
+                      value="ASM"
+                      checked={unassignMode === 'ASM'}
+                      onChange={() => setUnassignMode('ASM')}
+                      className="mt-0.5 text-amber-600 focus:ring-amber-500"
+                    />
+                    <div>
+                      <div className="font-bold text-text-primary">Remove ASM Only</div>
+                      <p className="text-[11px] text-text-muted mt-0.5">
+                        Removes only the Area Sales Manager. The dealer stays assigned directly to their SM, RM, and GM.
+                      </p>
+                    </div>
+                  </div>
+                </label>
+
+                <label className={`block p-3 rounded-xl border text-xs cursor-pointer transition-all ${
+                  unassignMode === 'SM'
+                    ? 'border-blue-500 bg-blue-50/50 dark:bg-blue-950/20 shadow-2xs ring-1 ring-blue-500/30'
+                    : 'border-border hover:bg-surface-hover'
+                }`}>
+                  <div className="flex items-start gap-2.5">
+                    <input
+                      type="radio"
+                      name="unassignMode"
+                      value="SM"
+                      checked={unassignMode === 'SM'}
+                      onChange={() => setUnassignMode('SM')}
+                      className="mt-0.5 text-blue-600 focus:ring-blue-500"
+                    />
+                    <div>
+                      <div className="font-bold text-text-primary">Remove SM & Below</div>
+                      <p className="text-[11px] text-text-muted mt-0.5">
+                        Removes SM and ASM. The dealer remains assigned to RM and GM.
+                      </p>
+                    </div>
+                  </div>
+                </label>
+
+                <label className={`block p-3 rounded-xl border text-xs cursor-pointer transition-all ${
+                  unassignMode === 'EXECUTIVE'
+                    ? 'border-indigo-500 bg-indigo-50/50 dark:bg-indigo-950/20 shadow-2xs ring-1 ring-indigo-500/30'
+                    : 'border-border hover:bg-surface-hover'
+                }`}>
+                  <div className="flex items-start gap-2.5">
+                    <input
+                      type="radio"
+                      name="unassignMode"
+                      value="EXECUTIVE"
+                      checked={unassignMode === 'EXECUTIVE'}
+                      onChange={() => setUnassignMode('EXECUTIVE')}
+                      className="mt-0.5 text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <div>
+                      <div className="font-bold text-text-primary">Remove Field Executive Only</div>
+                      <p className="text-[11px] text-text-muted mt-0.5">
+                        Removes the field executive, falling back to ASM/SM upline.
+                      </p>
+                    </div>
+                  </div>
+                </label>
               </div>
-            ) : users.length === 0 ? (
-              <p className="text-xs text-amber-600">No assignable sales representatives found.</p>
-            ) : (
-              <SearchableEmployeeSelect
-                employees={users.map(u => ({
-                  id: u.id,
-                  firstName: u.firstName,
-                  lastName: u.lastName,
-                  employeeCode: u.crmRole ? `[${u.crmRole}]` : (u.designation || u.email)
-                }))}
-                value={selectedUserId}
-                onChange={setSelectedUserId}
-                placeholder="Search Team Member by Name or Role..."
-              />
-            )}
-          </div>
+            </div>
+          )}
 
           <div className="pt-2 flex justify-end gap-3 border-t border-border">
             <button
@@ -1092,11 +1390,15 @@ function AssignDealersModal({
             </button>
             <button
               type="submit"
-              disabled={submitting || loading || users.length === 0}
-              className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold transition-all shadow-sm cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+              disabled={submitting || (activeTab === 'assign' && (loading || users.length === 0))}
+              className={`px-5 py-2 text-white rounded-xl text-xs font-semibold transition-all shadow-sm cursor-pointer disabled:opacity-50 flex items-center gap-1.5 ${
+                activeTab === 'assign'
+                  ? 'bg-indigo-600 hover:bg-indigo-500'
+                  : 'bg-rose-600 hover:bg-rose-500'
+              }`}
             >
               {submitting && <Loader2 size={13} className="animate-spin" />}
-              <span>Confirm Assignment</span>
+              <span>{activeTab === 'assign' ? 'Confirm Assignment' : 'Confirm Unassignment'}</span>
             </button>
           </div>
         </form>

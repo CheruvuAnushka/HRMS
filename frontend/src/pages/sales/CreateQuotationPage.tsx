@@ -190,7 +190,7 @@ export default function CreateQuotationPage() {
         const promises: Promise<any>[] = [
           api.get('/sales/config'),
           api.get('/sales/products'),
-          api.get('/sales/dealers', { params: { limit: 200 } }),
+          api.get('/sales/dealers', { params: { all: 'true', limit: 10000 } }),
         ];
 
         if (isEditMode && id) {
