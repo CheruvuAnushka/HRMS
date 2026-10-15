@@ -116,25 +116,25 @@ const StatusCard = ({
   return (
     <div
       onClick={onClick}
-      className={`${className} ${onClick ? "cursor-pointer" : ""} group bg-surface-card p-5 rounded-2xl shadow-sm border border-border hover:shadow-md transition-all duration-200 flex flex-col justify-between`}
+      className={`${className} ${onClick ? "cursor-pointer" : ""} group bg-surface-card p-4 sm:p-5 rounded-2xl shadow-sm border border-border hover:shadow-md transition-all duration-200 flex flex-col justify-between`}
     >
       <div>
-        <div className="flex items-center justify-between gap-3 mb-3">
-          <p className="text-sm font-semibold text-text-secondary truncate">{title}</p>
-          <div className={`w-9 h-9 ${styles.bg} rounded-xl flex items-center justify-center shrink-0`}>
+        <div className="flex items-center justify-between gap-2.5 mb-2.5 sm:mb-3">
+          <p className="text-xs sm:text-sm font-semibold text-text-secondary truncate">{title}</p>
+          <div className={`w-8 h-8 sm:w-9 sm:h-9 ${styles.bg} rounded-xl flex items-center justify-center shrink-0`}>
             <Icon className={`w-4 h-4 ${styles.text}`} />
           </div>
         </div>
 
         {headerRight && (
-          <div className="mb-3">
+          <div className="mb-2.5 sm:mb-3">
             {headerRight}
           </div>
         )}
 
         <div>
-          <p className={`text-3xl font-extrabold tracking-tight ${styles.text}`}>{count}</p>
-          {total !== undefined && <p className="text-xs font-medium text-text-muted mt-1">Out of {total}</p>}
+          <p className={`text-2xl sm:text-3xl font-extrabold tracking-tight ${styles.text}`}>{count}</p>
+          {total !== undefined && <p className="text-[11px] sm:text-xs font-medium text-text-muted mt-0.5 sm:mt-1">Out of {total}</p>}
         </div>
       </div>
 

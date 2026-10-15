@@ -57,37 +57,37 @@ export default function Sidebar({
     <>
       {isOpen && (
         <div
-          className="fixed inset-0 bg-black/70 z-40 xl:hidden"
+          className="fixed inset-0 bg-black/70 z-40 lg:hidden"
           onClick={onClose}
         />
       )}
 
       <aside
-        className={`fixed top-0 left-0 z-50 h-full w-64
+        className={`fixed top-0 left-0 z-50 h-full w-56
           bg-[#0B1120] border-r border-slate-700
           transform transition-transform duration-200 ease-in-out
-          xl:translate-x-0 xl:static xl:z-auto
+          lg:translate-x-0 lg:static lg:z-auto
           ${isOpen ? 'translate-x-0' : '-translate-x-full'}`}
       >
         {/* Logo Section */}
-        <div className="h-16 flex items-center px-6 border-b border-slate-700">
-          <div className="flex items-center gap-3">
-            <div className={`w-9 h-9 rounded-lg flex items-center justify-center shadow-lg ${
+        <div className="h-16 flex items-center px-4 border-b border-slate-700">
+          <div className="flex items-center gap-2.5">
+            <div className={`w-8 h-8 rounded-lg flex items-center justify-center shadow-lg shrink-0 ${
               crmOnly
                 ? 'bg-gradient-to-br from-indigo-500 to-indigo-700'
                 : 'bg-gradient-to-br from-blue-500 to-blue-700'
             }`}>
-              <span className="text-white font-bold text-sm">
+              <span className="text-white font-bold text-xs">
                 {crmOnly ? 'CRM' : 'HR'}
               </span>
             </div>
 
-            <div>
-              <h1 className="text-sm font-bold text-white">
+            <div className="min-w-0">
+              <h1 className="text-xs font-bold text-white truncate">
                 {crmOnly ? 'Cityscene Sales' : 'Cityscene HRMS'}
               </h1>
 
-              <p className="text-[10px] text-blue-400">
+              <p className="text-[9px] text-blue-400 truncate">
                 {crmOnly ? 'Field CRM' : 'Platform'}
               </p>
             </div>
@@ -95,8 +95,8 @@ export default function Sidebar({
         </div>
 
         {/* Navigation */}
-        <nav className="p-3 overflow-y-auto h-[calc(100%-4rem)]">
-          <ul className="space-y-1">
+        <nav className="p-2 overflow-y-auto h-[calc(100%-4rem)]">
+          <ul className="space-y-0.5">
             {navItems.filter(item => {
               // CRM Only users only see Sales CRM
               if (crmOnly) {
@@ -115,7 +115,7 @@ export default function Sidebar({
                   to={item.path}
                   onClick={onClose}
                   className={({ isActive }) =>
-                    `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-all duration-200
+                    `flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs lg:text-[13px] transition-all duration-200
                     ${
                       isActive
                         ? 'bg-blue-600 text-white font-semibold shadow-md'
@@ -123,9 +123,9 @@ export default function Sidebar({
                     }`
                   }
                 >
-                  <item.icon size={18} />
+                  <item.icon size={17} className="shrink-0" />
 
-                  <span>{item.label}</span>
+                  <span className="truncate">{item.label}</span>
                 </NavLink>
               </li>
             ))}

@@ -48,7 +48,7 @@ export default function SalesLayout() {
   ) || visibleNavItems[0] || salesNavItems[0];
 
   return (
-    <div className="-m-4 lg:-m-6 flex flex-col min-h-[calc(100vh-4rem)] bg-slate-50/60">
+    <div className="-m-3.5 sm:-m-4 lg:-m-5 flex flex-col min-h-[calc(100vh-4rem)] bg-slate-50/60">
       {/* Top Sales Navigation Bar */}
       <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-4 py-2 sm:px-6 flex items-center justify-between gap-3 shadow-xs">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">

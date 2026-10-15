@@ -348,9 +348,9 @@ export default function DashboardPage() {
 
   const qString = `?companyId=${companyId}&officeId=${officeId}&timeFilter=${effectiveTimeFilter}&customMonth=${customMonth}${attendanceViewMode === 'daily' ? `&attendanceDate=${attendanceDate}` : ''}`;
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 sm:space-y-6">
       {/* Dynamic Scoped Header with Gradient */}
-      <div className="relative overflow-hidden bg-gradient-to-r from-primary-600 via-primary-700 to-indigo-700 rounded-2xl p-8 text-white shadow-2xl">
+      <div className="relative overflow-hidden bg-gradient-to-r from-primary-600 via-primary-700 to-indigo-700 rounded-2xl p-5 sm:p-6 lg:p-7 text-white shadow-xl">
         {/* Background Pattern */}
         <div className="absolute inset-0 opacity-10">
           <div className="absolute top-0 left-0 w-40 h-40 bg-white rounded-full -translate-x-20 -translate-y-20"></div>
@@ -359,40 +359,40 @@ export default function DashboardPage() {
 
         <div className="relative">
           {/* Top: Full-width Tenant Name & Welcome Greeting */}
-          <div className="flex items-center space-x-4 mb-6">
+          <div className="flex items-center space-x-3 sm:space-x-4 mb-4 sm:mb-5">
             {user?.profileImageUrl || user?.employee?.profileImageUrl ? (
               <img
                 src={user.profileImageUrl || user.employee?.profileImageUrl}
                 alt={`${user?.firstName} ${user?.lastName}`}
-                className="w-12 h-12 flex-shrink-0 rounded-xl object-cover shadow-lg border-2 border-white/20"
+                className="w-10 h-10 sm:w-12 sm:h-12 flex-shrink-0 rounded-xl object-cover shadow-lg border-2 border-white/20"
                 onError={(e) => {
                   (e.target as HTMLElement).style.display = 'none';
                   (e.target as HTMLElement).nextElementSibling?.classList.remove('hidden');
                 }}
               />
             ) : null}
-            <div className={`w-12 h-12 flex-shrink-0 bg-gradient-to-r from-yellow-400 to-orange-500 rounded-xl flex items-center justify-center shadow-lg ${user?.profileImageUrl || user?.employee?.profileImageUrl ? 'hidden' : ''}`}>
-              <TrendingUp className="w-7 h-7 text-white" />
+            <div className={`w-10 h-10 sm:w-12 sm:h-12 flex-shrink-0 bg-gradient-to-r from-yellow-400 to-orange-500 rounded-xl flex items-center justify-center shadow-lg ${user?.profileImageUrl || user?.employee?.profileImageUrl ? 'hidden' : ''}`}>
+              <TrendingUp className="w-5 h-5 sm:w-7 sm:h-7 text-white" />
             </div>
             <div className="min-w-0 flex-1">
-              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white break-words">
+              <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight text-white break-words">
                 {dashboardTitle}
               </h1>
-              <p className="text-primary-100 text-sm sm:text-base">
+              <p className="text-primary-100 text-xs sm:text-sm">
                 Welcome back, {user?.firstName}
               </p>
             </div>
           </div>
 
           {/* Dedicated Filter & Action Toolbar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-6 border-b border-white/15">
-            <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pb-4 sm:pb-5 border-b border-white/15">
+            <div className="flex flex-wrap items-center gap-2">
               {isAdminLevel && (
                 <>
                   <select
                     value={companyId}
                     onChange={(e) => { setCompanyId(e.target.value); setOfficeId(''); }}
-                    className="bg-white/10 backdrop-blur-sm text-white border border-white/20 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-white/30 hover:bg-white/20 transition-all duration-200"
+                    className="bg-white/10 backdrop-blur-sm text-white border border-white/20 rounded-xl px-3 py-1.5 sm:px-3.5 sm:py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-white/30 hover:bg-white/20 transition-all duration-200"
                   >
                     <option value="" className="text-gray-900">All Companies</option>
                     {companies.map(c => <option key={c.id} value={c.id} className="text-gray-900">{c.name}</option>)}
@@ -401,7 +401,7 @@ export default function DashboardPage() {
                   <select
                     value={officeId}
                     onChange={(e) => setOfficeId(e.target.value)}
-                    className="bg-white/10 backdrop-blur-sm text-white border border-white/20 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-white/30 hover:bg-white/20 transition-all duration-200"
+                    className="bg-white/10 backdrop-blur-sm text-white border border-white/20 rounded-xl px-3 py-1.5 sm:px-3.5 sm:py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-white/30 hover:bg-white/20 transition-all duration-200"
                   >
                     <option value="" className="text-gray-900">All Offices</option>
                     {offices.filter(o => !companyId || o.companyId === companyId).map(o => <option key={o.id} value={o.id} className="text-gray-900">{o.name}</option>)}
@@ -412,7 +412,7 @@ export default function DashboardPage() {
               <select
                 value={timeFilter}
                 onChange={(e) => setTimeFilter(e.target.value)}
-                className="bg-white/10 backdrop-blur-sm text-white border border-white/20 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-white/30 hover:bg-white/20 transition-all duration-200"
+                className="bg-white/10 backdrop-blur-sm text-white border border-white/20 rounded-xl px-3 py-1.5 sm:px-3.5 sm:py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-white/30 hover:bg-white/20 transition-all duration-200"
               >
                 <option value="all" className="text-gray-900">All Time</option>
                 <option value="7days" className="text-gray-900">Last 7 Days</option>
@@ -426,7 +426,7 @@ export default function DashboardPage() {
                   type="month"
                   value={customMonth}
                   onChange={(e) => setCustomMonth(e.target.value)}
-                  className="bg-white/10 backdrop-blur-sm text-white border border-white/20 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-white/30 hover:bg-white/20 transition-all duration-200 [color-scheme:dark]"
+                  className="bg-white/10 backdrop-blur-sm text-white border border-white/20 rounded-xl px-3 py-1.5 sm:px-3.5 sm:py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-white/30 hover:bg-white/20 transition-all duration-200 [color-scheme:dark]"
                 />
               )}
 
@@ -467,56 +467,56 @@ export default function DashboardPage() {
             </div>
 
             <button
-              className="bg-white/10 backdrop-blur-sm text-white border border-white/20 rounded-xl px-4 py-2.5 text-sm hover:bg-white/20 transition-all duration-200 flex items-center space-x-2"
+              className="bg-white/10 backdrop-blur-sm text-white border border-white/20 rounded-xl px-3 py-1.5 sm:px-3.5 sm:py-2 text-xs sm:text-sm hover:bg-white/20 transition-all duration-200 flex items-center space-x-1.5"
               onClick={handleExport}
             >
-              <Download className="w-4 h-4" />
+              <Download className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               <span>Export</span>
             </button>
           </div>
 
           {/* Quick Insights - 4 Transparent Cards with Breakdown */}
           {isAdminLevel && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 lg:grid-cols-3 md:grid-cols-2 gap-4 mt-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4 mt-5">
               {/* Card 1: Total Employees */}
-              <div className="bg-white/10 hover:bg-white/[0.14] backdrop-blur-md rounded-2xl p-5 border border-white/20 shadow-lg transition-all duration-200 flex flex-col justify-between">
+              <div className="bg-white/10 hover:bg-white/[0.14] backdrop-blur-md rounded-2xl p-4 sm:p-5 border border-white/20 shadow-lg transition-all duration-200 flex flex-col justify-between">
                 <div>
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-primary-100">Total Employees</span>
-                    <div className="w-8 h-8 rounded-lg bg-white/15 flex items-center justify-center text-white">
-                      <UserCheck className="w-4 h-4" />
+                    <span className="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-primary-100">Total Employees</span>
+                    <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/15 flex items-center justify-center text-white">
+                      <UserCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </div>
                   </div>
-                  <p className="text-3xl font-extrabold text-white tracking-tight">
+                  <p className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
                     {stats?.employees?.total || 0}
                   </p>
                 </div>
-                <div className="mt-3 pt-3 border-t border-white/10 flex items-center justify-between text-xs text-primary-100">
+                <div className="mt-2.5 pt-2.5 border-t border-white/10 flex items-center justify-between text-xs text-primary-100">
                   <span>Active Workforce</span>
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-400/20 text-emerald-200 font-medium">Active</span>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-400/20 text-emerald-200 font-medium text-[11px]">Active</span>
                 </div>
               </div>
 
               {/* Card 2: Total Payouts (Expenses & Travel Requests breakdown) */}
-              <div className="bg-white/10 hover:bg-white/[0.14] backdrop-blur-md rounded-2xl p-5 border border-white/20 shadow-lg transition-all duration-200 flex flex-col justify-between">
+              <div className="bg-white/10 hover:bg-white/[0.14] backdrop-blur-md rounded-2xl p-4 sm:p-5 border border-white/20 shadow-lg transition-all duration-200 flex flex-col justify-between">
                 <div>
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-primary-100">Total Expense</span>
-                    <div className="w-8 h-8 rounded-lg bg-white/15 flex items-center justify-center text-white">
-                      <CreditCard className="w-4 h-4" />
+                    <span className="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-primary-100">Total Expense</span>
+                    <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/15 flex items-center justify-center text-white">
+                      <CreditCard className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </div>
                   </div>
-                  <p className="text-3xl font-extrabold text-white tracking-tight">
+                  <p className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
                     {formatINR((stats?.expenses?.totalPayout || 0) + (stats?.travelRequests?.totalPayout || 0))}
                   </p>
                 </div>
-                <div className="mt-3 pt-3 border-t border-white/10 flex items-center justify-between text-xs text-primary-100">
-                  <div className="flex items-center gap-1.5" title="Regular Expenses">
+                <div className="mt-2.5 pt-2.5 border-t border-white/10 flex items-center justify-between text-[11px] sm:text-xs text-primary-100">
+                  <div className="flex items-center gap-1" title="Regular Expenses">
                     <span className="text-white/70">Exp:</span>
                     <span className="font-semibold text-white">{formatINR(stats?.expenses?.totalPayout)}</span>
                   </div>
                   <div className="h-3 w-px bg-white/20"></div>
-                  <div className="flex items-center gap-1.5" title="Travel Requests/Advances">
+                  <div className="flex items-center gap-1" title="Travel Requests/Advances">
                     <span className="text-white/70">Adv/Req:</span>
                     <span className="font-semibold text-white">{formatINR(stats?.travelRequests?.totalPayout)}</span>
                   </div>
@@ -524,49 +524,49 @@ export default function DashboardPage() {
               </div>
 
               {/* Card 3: Total Travel Log (Approved KM & Amount) */}
-              <div className="bg-white/10 hover:bg-white/[0.14] backdrop-blur-md rounded-2xl p-5 border border-white/20 shadow-lg transition-all duration-200 flex flex-col justify-between">
+              <div className="bg-white/10 hover:bg-white/[0.14] backdrop-blur-md rounded-2xl p-4 sm:p-5 border border-white/20 shadow-lg transition-all duration-200 flex flex-col justify-between">
                 <div>
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-primary-100">Total Travel KM</span>
-                    <div className="w-8 h-8 rounded-lg bg-white/15 flex items-center justify-center text-white">
-                      <MapPin className="w-4 h-4" />
+                    <span className="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-primary-100">Total Travel KM</span>
+                    <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/15 flex items-center justify-center text-white">
+                      <MapPin className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </div>
                   </div>
-                  <p className="text-3xl font-extrabold text-white tracking-tight">
+                  <p className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
                     {formatINR(stats?.travelLogs?.approvedCost || 0)}
                   </p>
                 </div>
-                <div className="mt-3 pt-3 border-t border-white/10 flex items-center justify-between text-xs text-primary-100">
-                  <div className="flex items-center gap-1.5" title="Approved Travel KM">
+                <div className="mt-2.5 pt-2.5 border-t border-white/10 flex items-center justify-between text-[11px] sm:text-xs text-primary-100">
+                  <div className="flex items-center gap-1" title="Approved Travel KM">
                     <span className="text-white/70">Travelled:</span>
                     <span className="font-semibold text-white">{(stats?.travelLogs?.approvedKm || 0).toLocaleString()} km</span>
                   </div>
-                  <span className="px-2 py-0.5 rounded-full bg-blue-400/20 text-blue-200 font-medium">
+                  <span className="px-1.5 py-0.5 rounded-full bg-blue-400/20 text-blue-200 font-medium text-[11px]">
                     {stats?.travelLogs?.approved || 0} approved
                   </span>
                 </div>
               </div>
 
               {/* Card 4: Total Payroll Run (Account Transfer Match) */}
-              <div className="bg-white/10 hover:bg-white/[0.14] backdrop-blur-md rounded-2xl p-5 border border-white/20 shadow-lg transition-all duration-200 flex flex-col justify-between">
+              <div className="bg-white/10 hover:bg-white/[0.14] backdrop-blur-md rounded-2xl p-4 sm:p-5 border border-white/20 shadow-lg transition-all duration-200 flex flex-col justify-between">
                 <div>
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-primary-100">Total Payroll Run</span>
-                    <div className="w-8 h-8 rounded-lg bg-white/15 flex items-center justify-center text-white">
-                      <Wallet className="w-4 h-4" />
+                    <span className="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-primary-100">Total Payroll Run</span>
+                    <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/15 flex items-center justify-center text-white">
+                      <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </div>
                   </div>
-                  <p className="text-3xl font-extrabold text-white tracking-tight">
+                  <p className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
                     {formatINR(stats?.payroll?.totalNet)}
                   </p>
                 </div>
-                <div className="mt-3 pt-3 border-t border-white/10 flex items-center justify-between text-xs text-primary-100">
-                  <div className="flex items-center gap-1.5" title="Gross Salary">
+                <div className="mt-2.5 pt-2.5 border-t border-white/10 flex items-center justify-between text-[11px] sm:text-xs text-primary-100">
+                  <div className="flex items-center gap-1" title="Gross Salary">
                     <span className="text-white/70">Gross:</span>
                     <span className="font-semibold text-white">{formatINR(stats?.payroll?.totalGross)}</span>
                   </div>
                   <div className="h-3 w-px bg-white/20"></div>
-                  <div className="flex items-center gap-1.5" title="Total Deductions">
+                  <div className="flex items-center gap-1" title="Total Deductions">
                     <span className="text-white/70">Ded:</span>
                     <span className="font-semibold text-rose-200">-{formatINR(stats?.payroll?.totalDeductions)}</span>
                   </div>
@@ -578,7 +578,7 @@ export default function DashboardPage() {
       </div>
 
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 lg:grid-cols-3 md:grid-cols-2 gap-4 animate-pulse">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 animate-pulse">
           {[1, 2, 3, 4].map((i) => (
             <div key={i} className="h-40 bg-surface-card rounded-xl"></div>
           ))}
@@ -587,7 +587,7 @@ export default function DashboardPage() {
         <>
           {/* Employee-Specific Widgets */}
           {user?.employee?.id && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 mb-5 sm:mb-6">
               <div>
                 <CheckInWidget />
               </div>
@@ -599,21 +599,21 @@ export default function DashboardPage() {
 
           {/* Main Stats Grid */}
           {stats && (
-            <div className="flex flex-col gap-6">
+            <div className="flex flex-col gap-5 sm:gap-6">
               {stats.attendance?.today?.isHoliday && attendanceDate === getLocalDateStr() && (
-                <div className="bg-gradient-to-r from-emerald-400 to-teal-500 rounded-xl p-6 text-white shadow-lg flex items-center justify-between animate-fade-in">
+                <div className="bg-gradient-to-r from-emerald-400 to-teal-500 rounded-xl p-5 sm:p-6 text-white shadow-lg flex items-center justify-between animate-fade-in">
                   <div>
-                    <h2 className="text-2xl font-bold mb-1 flex items-center gap-2">🎉 Today is a Holiday!</h2>
-                    <p className="opacity-90">{stats.attendance.today.holidayName} is being observed today. Enjoy the break!</p>
+                    <h2 className="text-xl sm:text-2xl font-bold mb-1 flex items-center gap-2">🎉 Today is a Holiday!</h2>
+                    <p className="opacity-90 text-sm sm:text-base">{stats.attendance.today.holidayName} is being observed today. Enjoy the break!</p>
                   </div>
-                  <CalendarDays size={48} className="opacity-80" />
+                  <CalendarDays size={42} className="opacity-80" />
                 </div>
               )}
               {(() => {
                 return null;
               })()}
 
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 lg:grid-cols-3 md:grid-cols-2 gap-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
                 {/* Attendance Card */}
                 {(() => {
                   const isSingleEmployee = stats.employees.total === 1;

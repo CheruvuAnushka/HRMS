@@ -23,7 +23,7 @@ export default function Header({ onMenuClick }: HeaderProps) {
       <div className="flex items-center gap-3">
         <button
           onClick={onMenuClick}
-          className="xl:hidden p-2 rounded-lg hover:bg-surface-hover text-text-secondary"
+          className="lg:hidden p-2 rounded-lg hover:bg-surface-hover text-text-secondary"
         >
           <Menu size={20} />
         </button>
