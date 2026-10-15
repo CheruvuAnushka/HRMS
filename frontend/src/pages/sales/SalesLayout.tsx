@@ -6,7 +6,8 @@ import {
   CalendarCheck, 
   FileText, 
   Settings,
-  Package
+  Package,
+  Users
 } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
 
@@ -14,6 +15,7 @@ const salesNavItems = [
   { path: '/sales/dashboard', label: 'Overview', shortLabel: 'Overview', desc: 'Field stats & executive analytics', icon: LayoutDashboard },
   { path: '/sales/dealers', label: 'Dealers Directory', shortLabel: 'Dealers', desc: 'State, district & area registry', icon: Building2 },
   { path: '/sales/meetings', label: 'Field Visits & Meetings', shortLabel: 'Visits', desc: 'Daily routes, check-ins & follow-ups', icon: CalendarCheck },
+  { path: '/sales/team', label: 'Sales Team', shortLabel: 'Team', desc: '5-tier hierarchy & members', icon: Users },
   { path: '/sales/quotations', label: 'Quotations & Invoicing', shortLabel: 'Quotations', desc: 'Proposals, estimates & payment ledger', icon: FileText },
   { path: '/sales/items', label: 'Items Catalog', shortLabel: 'Items', desc: 'Solar modules, inverters & prices', icon: Package },
   { path: '/sales/catalogs', label: 'Supplier Catalogs', shortLabel: 'Catalogs', desc: 'Supplier PDFs and brochures', icon: FileText },
