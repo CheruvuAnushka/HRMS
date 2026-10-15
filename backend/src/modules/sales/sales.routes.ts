@@ -13,6 +13,7 @@ import { dealerService } from './dealer.service';
 import { meetingService } from './meeting.service';
 import { gstService } from './gst.service';
 import { getAssignableSalesUsers } from './sales-hierarchy.helper';
+import { INDIAN_STATES, NORTHERN_STATES, NORTHERN_DISTRICTS } from '../../utils/india-geo';
 
 const router = Router();
 
@@ -208,6 +209,56 @@ router.put('/team/users/:userId/allowed-offices', requireSuperAdmin, async (req:
     res.json(result);
   } catch (error: any) {
     res.status(500).json({ message: 'Failed to update allowed offices for user', error: error.message });
+  }
+});
+
+router.put('/team/users/:userId/crm-role', requireSuperAdmin, async (req: any, res) => {
+  try {
+    const { crmRole, crmReportsToId } = req.body;
+    const result = await salesService.updateUserCrmRole(
+      req.user.tenantId,
+      req.params.userId,
+      crmRole,
+      crmReportsToId
+    );
+    res.json(result);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to update CRM role for user', error: error.message });
+  }
+});
+
+// -----------------------------------------------------
+// Territory Assignments (State to GM, District to RM, etc.)
+// -----------------------------------------------------
+router.get('/territories', async (req: any, res) => {
+  try {
+    const assignments = await salesService.getTerritoryAssignments(req.user.tenantId);
+    res.json(assignments);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to fetch territories', error: error.message });
+  }
+});
+
+router.post('/territories/assign', async (req: any, res) => {
+  try {
+    const { userId, state, district, pincode, area } = req.body;
+    const result = await salesService.assignTerritory(
+      req.user.tenantId,
+      req.user.userId,
+      { userId, state, district, pincode, area }
+    );
+    res.json(result);
+  } catch (error: any) {
+    res.status(400).json({ message: error.message || 'Failed to assign territory' });
+  }
+});
+
+router.delete('/territories/:id', async (req: any, res) => {
+  try {
+    await salesService.deleteTerritoryAssignment(req.user.tenantId, req.params.id);
+    res.json({ success: true, message: 'Territory assignment removed' });
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to delete territory assignment', error: error.message });
   }
 });
 
@@ -741,6 +792,15 @@ router.get('/dealers/geo-hierarchy', async (req: any, res) => {
   }
 });
 
+// Reference Indian States and Northern Districts
+router.get('/geo/states-and-districts', (_req: any, res) => {
+  res.json({
+    states: INDIAN_STATES,
+    northernStates: NORTHERN_STATES,
+    northernDistricts: NORTHERN_DISTRICTS
+  });
+});
+
 // Check dealer duplicate (phone, gstin) early before form submit
 router.get('/dealers/check-duplicate', async (req: any, res) => {
   try {
@@ -877,9 +937,12 @@ router.put('/dealers/:id', async (req: any, res) => {
 router.delete('/dealers/:id', requireSuperAdmin, async (req: any, res) => {
   try {
     await dealerService.deleteDealer(req.params.id, req.user.tenantId);
-    res.status(204).send();
+    res.status(200).json({ success: true, message: 'Dealer deleted successfully' });
   } catch (error: any) {
-    res.status(500).json({ message: 'Failed to delete dealer', error: error.message });
+    if (error.message?.includes('not found') || error.message?.includes('does not belong')) {
+      return res.status(404).json({ success: false, message: error.message });
+    }
+    res.status(500).json({ success: false, message: 'Failed to delete dealer', error: error.message });
   }
 });
 

@@ -28,6 +28,8 @@ import {
 } from 'lucide-react';
 import api from '../../services/api';
 import SearchableEmployeeSelect from '../../components/common/SearchableEmployeeSelect';
+import StateDistrictSelector from '../../components/common/StateDistrictSelector';
+import { normalizeStateName, normalizeDistrictName } from '../../utils/indiaGeo';
 import { useAuthStore } from '../../stores/authStore';
 import { getImageUrl } from '../../utils/image';
 
@@ -106,6 +108,7 @@ export default function DealersPage() {
   const [selectedDealerIds, setSelectedDealerIds] = useState<Set<string>>(new Set());
 
   const { user, isSuperAdmin } = useAuthStore();
+  const isAdmin = typeof isSuperAdmin === 'function' ? isSuperAdmin() : false;
 
   // Modals & Assignment State
   const [showAddModal, setShowAddModal] = useState(false);
@@ -614,7 +617,7 @@ export default function DealersPage() {
 
                     <div className="flex items-center gap-2">
                       {/* Edit Dealer Button (Only Creator or Super Admin) */}
-                      {((typeof isSuperAdmin === 'function' ? isSuperAdmin() : false) || d.createdById === user?.id || d.createdBy?.id === user?.id) && (
+                      {(isAdmin || d.createdById === user?.id || d.createdBy?.id === user?.id) && (
                         <button
                           onClick={() => setEditingDealer(d)}
                           className="px-2.5 py-1.5 text-xs font-semibold bg-surface border border-border hover:bg-surface-hover text-text-secondary hover:text-amber-600 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
@@ -659,6 +662,26 @@ export default function DealersPage() {
                         <CalendarPlus size={13} className="text-primary-500" />
                         <span>Schedule</span>
                       </button>
+
+                      {isAdmin && (
+                        <button
+                          onClick={async () => {
+                            if (window.confirm(`Are you sure you want to permanently delete dealer "${d.name}"? This action cannot be undone.`)) {
+                              try {
+                                await api.delete(`/sales/dealers/${d.id}`);
+                                fetchDealers();
+                              } catch (err: any) {
+                                alert(err.response?.data?.message || 'Failed to delete dealer');
+                              }
+                            }
+                          }}
+                          className="px-2.5 py-1.5 text-xs font-semibold bg-surface border border-red-200 hover:bg-red-50 text-red-600 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                          title="Delete dealer (Admin only)"
+                        >
+                          <Trash2 size={13} />
+                          <span className="hidden sm:inline">Delete</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -720,6 +743,11 @@ export default function DealersPage() {
           onSuccess={(updated) => {
             setDealers(prev => prev.map(d => d.id === updated.id ? { ...d, ...updated } : d));
             setEditingDealer(null);
+            fetchGeoHierarchy();
+          }}
+          onDeleted={() => {
+            setEditingDealer(null);
+            fetchDealers();
             fetchGeoHierarchy();
           }}
         />
@@ -914,6 +942,10 @@ function AddDealerModal({
   onClose: () => void;
   onSuccess: () => void;
 }) {
+  const { user, isSuperAdmin } = useAuthStore();
+  const isAdmin = typeof isSuperAdmin === 'function' ? isSuperAdmin() : false;
+  const isAdminOrGm = isAdmin || (user as any)?.crmRole === 'GM' || (user as any)?.userRoles?.some((ur: any) => ur.role?.name?.toLowerCase().includes('admin'));
+
   const [name, setName] = useState('');
   const [contactPerson, setContactPerson] = useState('');
   const [phone, setPhone] = useState('');
@@ -1107,11 +1139,15 @@ function AddDealerModal({
       }
 
       if (data.isValidFormat) {
-        if (data.state) {
-          setState(data.state);
+        let finalState = state;
+        if (data.state || data.stateCode) {
+          const normState = normalizeStateName(data.state) || normalizeStateName(data.stateCode);
+          finalState = normState ? normState.name : (data.state || state);
+          setState(finalState);
         }
         if (data.district) {
-          setDistrict(data.district);
+          const normDistrict = normalizeDistrictName(data.district, finalState);
+          setDistrict(normDistrict);
         }
         if (data.area) {
           setArea(data.area);
@@ -1206,7 +1242,7 @@ function AddDealerModal({
 
     const latNum = parseFloat(latitude);
     const lngNum = parseFloat(longitude);
-    if (isNaN(latNum) || isNaN(lngNum)) {
+    if (!isAdminOrGm && (isNaN(latNum) || isNaN(lngNum))) {
       setError('Exact GPS Location (Latitude & Longitude) is mandatory. Click "Detect GPS Location" or enter coordinates.');
       setLoading(false);
       return;
@@ -1247,8 +1283,8 @@ function AddDealerModal({
         pincode: pincode.trim(),
         address: address.trim() || undefined,
         category,
-        latitude: latNum,
-        longitude: lngNum,
+        latitude: isNaN(latNum) ? undefined : latNum,
+        longitude: isNaN(lngNum) ? undefined : lngNum,
         locationAccuracy: locationAccuracy || undefined,
         locationTag,
         visitingCardUrl,
@@ -1384,26 +1420,13 @@ function AddDealerModal({
 
           {/* Row 2: Location & Mandatory PIN Code */}
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">State *</label>
-              <input
-                required
-                value={state}
-                onChange={(e) => setState(e.target.value)}
-                placeholder="Rajasthan"
-                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">District *</label>
-              <input
-                required
-                value={district}
-                onChange={(e) => setDistrict(e.target.value)}
-                placeholder="Jaipur"
-                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
-              />
-            </div>
+            <StateDistrictSelector
+              state={state}
+              district={district}
+              onStateChange={(s) => setState(s)}
+              onDistrictChange={(d) => setDistrict(d)}
+              layout="grid4_sub"
+            />
             <div>
               <label className="block text-xs font-semibold text-text-secondary mb-1">Area / Tehsil</label>
               <input
@@ -1429,12 +1452,14 @@ function AddDealerModal({
           {/* Row 3: Contact & Category */}
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">Primary Phone *</label>
+              <label className="block text-xs font-semibold text-text-secondary mb-1">Primary Phone (10 Digits) *</label>
               <input
                 required
+                type="tel"
                 value={phone}
                 onChange={(e) => {
-                  setPhone(e.target.value);
+                  const clean = e.target.value.replace(/\D/g, '').slice(0, 10);
+                  setPhone(clean);
                   setPhoneError('');
                 }}
                 onBlur={handlePhoneBlur}
@@ -1449,10 +1474,15 @@ function AddDealerModal({
               )}
             </div>
             <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">Alt Phone</label>
+              <label className="block text-xs font-semibold text-text-secondary mb-1">Alt Phone (10 Digits)</label>
               <input
+                type="tel"
+                maxLength={10}
                 value={altPhone}
-                onChange={(e) => setAltPhone(e.target.value)}
+                onChange={(e) => {
+                  const clean = e.target.value.replace(/\D/g, '').slice(0, 10);
+                  setAltPhone(clean);
+                }}
                 placeholder="Optional"
                 className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
               />
@@ -1531,9 +1561,11 @@ function AddDealerModal({
             {/* Coordinates Fields */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block text-[11px] font-semibold text-text-secondary mb-1">Latitude *</label>
+                <label className="block text-[11px] font-semibold text-text-secondary mb-1">
+                  Latitude {isAdminOrGm ? '(Optional for Admin/GM)' : '*'}
+                </label>
                 <input
-                  required
+                  required={!isAdminOrGm}
                   type="number"
                   step="any"
                   value={latitude}
@@ -1543,9 +1575,11 @@ function AddDealerModal({
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold text-text-secondary mb-1">Longitude *</label>
+                <label className="block text-[11px] font-semibold text-text-secondary mb-1">
+                  Longitude {isAdminOrGm ? '(Optional for Admin/GM)' : '*'}
+                </label>
                 <input
-                  required
+                  required={!isAdminOrGm}
                   type="number"
                   step="any"
                   value={longitude}
@@ -1925,13 +1959,18 @@ function EditDealerModal({
   isOpen,
   dealer,
   onClose,
-  onSuccess
+  onSuccess,
+  onDeleted
 }: {
   isOpen: boolean;
   dealer: Dealer;
   onClose: () => void;
   onSuccess: (updated: Dealer) => void;
+  onDeleted?: () => void;
 }) {
+  const { isSuperAdmin } = useAuthStore();
+  const isAdmin = typeof isSuperAdmin === 'function' ? isSuperAdmin() : false;
+  const [isDeleting, setIsDeleting] = useState(false);
   const [name, setName] = useState(dealer.name || '');
   const [contactPerson, setContactPerson] = useState(dealer.contactPerson || '');
   const [phone, setPhone] = useState(dealer.phone || '');
@@ -2090,11 +2129,15 @@ function EditDealerModal({
           setContactPerson(data.legalName);
         }
 
-        if (data.state) {
-          setState(data.state);
+        let finalState = state;
+        if (data.state || data.stateCode) {
+          const normState = normalizeStateName(data.state) || normalizeStateName(data.stateCode);
+          finalState = normState ? normState.name : (data.state || state);
+          setState(finalState);
         }
         if (data.district) {
-          setDistrict(data.district);
+          const normDistrict = normalizeDistrictName(data.district, finalState);
+          setDistrict(normDistrict);
         }
         if (data.area) {
           setArea(data.area);
@@ -2347,26 +2390,13 @@ function EditDealerModal({
 
           {/* Row 2: Location & Address */}
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">State *</label>
-              <input
-                required
-                value={state}
-                onChange={(e) => setState(e.target.value)}
-                placeholder="e.g. Madhya Pradesh"
-                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">District *</label>
-              <input
-                required
-                value={district}
-                onChange={(e) => setDistrict(e.target.value)}
-                placeholder="e.g. Bhopal"
-                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
-              />
-            </div>
+            <StateDistrictSelector
+              state={state}
+              district={district}
+              onStateChange={(s) => setState(s)}
+              onDistrictChange={(d) => setDistrict(d)}
+              layout="grid4_sub"
+            />
             <div>
               <label className="block text-xs font-semibold text-text-secondary mb-1">Tehsil / Area</label>
               <input
@@ -2391,12 +2421,14 @@ function EditDealerModal({
           {/* Row 3: Contact & Category */}
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">Primary Phone *</label>
+              <label className="block text-xs font-semibold text-text-secondary mb-1">Primary Phone (10 Digits) *</label>
               <input
                 required
+                type="tel"
                 value={phone}
                 onChange={(e) => {
-                  setPhone(e.target.value);
+                  const clean = e.target.value.replace(/\D/g, '').slice(0, 10);
+                  setPhone(clean);
                   setPhoneError('');
                 }}
                 onBlur={handlePhoneBlur}
@@ -2411,10 +2443,15 @@ function EditDealerModal({
               )}
             </div>
             <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">Alt Phone</label>
+              <label className="block text-xs font-semibold text-text-secondary mb-1">Alt Phone (10 Digits)</label>
               <input
+                type="tel"
+                maxLength={10}
                 value={altPhone}
-                onChange={(e) => setAltPhone(e.target.value)}
+                onChange={(e) => {
+                  const clean = e.target.value.replace(/\D/g, '').slice(0, 10);
+                  setAltPhone(clean);
+                }}
                 placeholder="Optional"
                 className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
               />
@@ -2591,22 +2628,51 @@ function EditDealerModal({
             />
           </div>
 
-          <div className="pt-2 flex justify-end gap-3 border-t border-border">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 border border-border text-text-secondary rounded-xl text-xs font-semibold hover:bg-surface-hover transition-colors"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={loading}
-              className="px-5 py-2 bg-primary-600 hover:bg-primary-500 text-white rounded-xl text-xs font-semibold transition-all cursor-pointer disabled:opacity-50 flex items-center gap-1.5 shadow-sm shadow-primary-500/20"
-            >
-              {loading && <Loader2 size={13} className="animate-spin" />}
-              <span>Save Changes</span>
-            </button>
+          <div className="pt-2 flex justify-between items-center border-t border-border">
+            {isAdmin ? (
+              <button
+                type="button"
+                disabled={loading || isDeleting}
+                onClick={async () => {
+                  if (window.confirm(`Are you sure you want to permanently delete dealer "${dealer.name}"? This action cannot be undone.`)) {
+                    setIsDeleting(true);
+                    try {
+                      await api.delete(`/sales/dealers/${dealer.id}`);
+                      if (onDeleted) {
+                        onDeleted();
+                      } else {
+                        onClose();
+                      }
+                    } catch (err: any) {
+                      alert(err.response?.data?.message || 'Failed to delete dealer');
+                      setIsDeleting(false);
+                    }
+                  }
+                }}
+                className="px-3 py-2 border border-red-200 hover:bg-red-50 text-red-600 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {isDeleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
+                <span>Delete Dealer</span>
+              </button>
+            ) : <div />}
+
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 border border-border text-text-secondary rounded-xl text-xs font-semibold hover:bg-surface-hover transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={loading || isDeleting}
+                className="px-5 py-2 bg-primary-600 hover:bg-primary-500 text-white rounded-xl text-xs font-semibold transition-all cursor-pointer disabled:opacity-50 flex items-center gap-1.5 shadow-sm shadow-primary-500/20"
+              >
+                {loading && <Loader2 size={13} className="animate-spin" />}
+                <span>Save Changes</span>
+              </button>
+            </div>
           </div>
         </form>
       </div>

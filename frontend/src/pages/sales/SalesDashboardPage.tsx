@@ -8,30 +8,52 @@ import {
   FileText, 
   CreditCard, 
   ArrowUpRight, 
-  Building2, 
   MapPin, 
   RefreshCw, 
   ChevronRight,
   UserCheck,
-  CalendarDays
+  CalendarDays,
+  Filter,
+  X,
+  Trophy
 } from 'lucide-react';
 import { useNavigate, Link } from 'react-router-dom';
 import api from '../../services/api';
 import { getLocalDateStr } from '../../utils/date';
+import { INDIAN_STATES, getDistrictsForState } from '../../utils/indiaGeo';
 
 export default function SalesDashboardPage() {
   const navigate = useNavigate();
 
-  // Timeframe filters
-  const [timeframe, setTimeframe] = useState<'today' | 'date' | 'month'>('today');
+  // Timeframe filter state
+  const [timeframe, setTimeframe] = useState<'today' | 'week' | 'month' | 'select_month' | 'date'>('today');
   const [selectedDate, setSelectedDate] = useState<string>(getLocalDateStr());
   const [selectedMonth, setSelectedMonth] = useState<string>(
     `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`
   );
 
+  // Drilldown Filter state
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>('');
+  const [selectedState, setSelectedState] = useState<string>('');
+  const [selectedDistrict, setSelectedDistrict] = useState<string>('');
+  const [pincode, setPincode] = useState<string>('');
+
+  // Team users for dropdown
+  const [teamUsers, setTeamUsers] = useState<any[]>([]);
+
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [data, setData] = useState<any>(null);
+
+  // Fetch sales team users for drilldown dropdown
+  useEffect(() => {
+    api.get('/sales/team/users')
+      .then(res => {
+        const list = Array.isArray(res.data) ? res.data : (res.data?.teamUsers || []);
+        setTeamUsers(list);
+      })
+      .catch(err => console.error('Failed to load team users:', err));
+  }, []);
 
   const fetchDashboardStats = async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -40,7 +62,12 @@ export default function SalesDashboardPage() {
     try {
       const params: any = { timeframe };
       if (timeframe === 'date') params.date = selectedDate;
-      if (timeframe === 'month') params.month = selectedMonth;
+      if (timeframe === 'select_month') params.month = selectedMonth;
+
+      if (selectedEmployeeId) params.employeeId = selectedEmployeeId;
+      if (selectedState) params.state = selectedState;
+      if (selectedDistrict) params.district = selectedDistrict;
+      if (pincode) params.pincode = pincode.trim();
 
       const res = await api.get('/sales/dashboard/dealer-stats', { params });
       setData(res.data);
@@ -54,7 +81,19 @@ export default function SalesDashboardPage() {
 
   useEffect(() => {
     fetchDashboardStats();
-  }, [timeframe, selectedDate, selectedMonth]);
+  }, [timeframe, selectedDate, selectedMonth, selectedEmployeeId, selectedState, selectedDistrict, pincode]);
+
+  const clearFilters = () => {
+    setSelectedEmployeeId('');
+    setSelectedState('');
+    setSelectedDistrict('');
+    setPincode('');
+    setTimeframe('today');
+  };
+
+  const hasActiveFilters = selectedEmployeeId || selectedState || selectedDistrict || pincode;
+
+  const availableDistricts = selectedState ? getDistrictsForState(selectedState) : [];
 
   const overview = data?.overview || {
     totalDealers: 0,
@@ -67,93 +106,217 @@ export default function SalesDashboardPage() {
     paymentsCollected: 0
   };
 
-  const userWiseStats: any[] = data?.userWiseStats || [];
-  const companyWiseStats: any[] = data?.companyWiseStats || [];
+  const stateWiseDealerTable: any[] = data?.stateWiseDealerTable || [];
+  const stateWiseDealerSummary = data?.stateWiseDealerSummary || {
+    totalDealers: 0,
+    totalGm: 0,
+    totalRm: 0,
+    totalSm: 0,
+    totalAsm: 0,
+    totalExecutive: 0,
+    totalUnassigned: 0
+  };
+
+  const stateWiseVisitsTable: any[] = data?.stateWiseVisitsTable || [];
+  const topStaffLeaderboard: any[] = data?.topStaffLeaderboard || [];
   const todaysMeetingsList: any[] = data?.todaysMeetingsList || [];
   const pendingFollowUpsList: any[] = data?.pendingFollowUpsList || [];
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto py-2">
       {/* ─── Top Header & Timeframe Bar ─── */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">Sales & Field CRM Dashboard</h1>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-primary-50 text-primary-700 border border-primary-100">
-              Field Operations
-            </span>
+      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">Sales & Field CRM Dashboard</h1>
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-primary-50 text-primary-700 border border-primary-100">
+                5-Tier Territory & Field Ops
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mt-1">
+              State GM, Region RM, SM, ASM & Executive dealer coverage, GPS visits, quotations & field leaderboard
+            </p>
           </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Real-time dealer network coverage, scheduled visits, GPS check-ins, quotations & collections
-          </p>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            {/* Timeframe selector controls matching Note 1 */}
+            <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200 flex-wrap">
+              <button
+                onClick={() => setTimeframe('today')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  timeframe === 'today'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Today
+              </button>
+              <button
+                onClick={() => setTimeframe('week')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  timeframe === 'week'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                This Week (Mon–Sun)
+              </button>
+              <button
+                onClick={() => setTimeframe('month')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  timeframe === 'month'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                This Month
+              </button>
+              <button
+                onClick={() => setTimeframe('select_month')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  timeframe === 'select_month'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Select Month
+              </button>
+              <button
+                onClick={() => setTimeframe('date')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  timeframe === 'date'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Select Date
+              </button>
+            </div>
+
+            {timeframe === 'select_month' && (
+              <input
+                type="month"
+                value={selectedMonth}
+                onChange={(e) => setSelectedMonth(e.target.value)}
+                className="px-3 py-1.5 border border-slate-300 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-primary-500 bg-white shadow-2xs"
+              />
+            )}
+
+            {timeframe === 'date' && (
+              <input
+                type="date"
+                value={selectedDate}
+                onChange={(e) => setSelectedDate(e.target.value)}
+                className="px-3 py-1.5 border border-slate-300 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-primary-500 bg-white shadow-2xs"
+              />
+            )}
+
+            <button
+              onClick={() => fetchDashboardStats(true)}
+              disabled={refreshing}
+              className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors shadow-2xs"
+              title="Refresh dashboard stats"
+            >
+              <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin text-primary-600' : ''}`} />
+            </button>
+          </div>
         </div>
 
-        {/* Timeframe selector controls */}
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
-            <button
-              onClick={() => setTimeframe('today')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                timeframe === 'today'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Today
-            </button>
-            <button
-              onClick={() => setTimeframe('date')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                timeframe === 'date'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Specific Date
-            </button>
-            <button
-              onClick={() => setTimeframe('month')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                timeframe === 'month'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              This Month
-            </button>
+        {/* ─── Drilldown Filter Bar (Employee, State, District, Pincode) ─── */}
+        <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-600 mr-1">
+            <Filter className="w-3.5 h-3.5 text-indigo-600" />
+            <span>Drilldown:</span>
           </div>
 
-          {timeframe === 'date' && (
-            <input
-              type="date"
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              className="px-3 py-1.5 border border-slate-300 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-primary-500 bg-white shadow-2xs"
-            />
-          )}
+          {/* Particular Employee */}
+          <div className="min-w-[180px]">
+            <select
+              value={selectedEmployeeId}
+              onChange={(e) => setSelectedEmployeeId(e.target.value)}
+              className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs text-slate-800 bg-slate-50 hover:bg-white focus:bg-white focus:ring-2 focus:ring-indigo-500 font-medium"
+            >
+              <option value="">All Employees / Roles</option>
+              {teamUsers.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.firstName} {u.lastName} {u.crmRole ? `[${u.crmRole}]` : ''}
+                </option>
+              ))}
+            </select>
+          </div>
 
-          {timeframe === 'month' && (
-            <input
-              type="month"
-              value={selectedMonth}
-              onChange={(e) => setSelectedMonth(e.target.value)}
-              className="px-3 py-1.5 border border-slate-300 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-primary-500 bg-white shadow-2xs"
-            />
-          )}
+          {/* Particular State */}
+          <div className="min-w-[170px]">
+            <select
+              value={selectedState}
+              onChange={(e) => {
+                setSelectedState(e.target.value);
+                setSelectedDistrict('');
+              }}
+              className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs text-slate-800 bg-slate-50 hover:bg-white focus:bg-white focus:ring-2 focus:ring-indigo-500 font-medium"
+            >
+              <option value="">All States</option>
+              {INDIAN_STATES.map((s) => (
+                <option key={s.code} value={s.name}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </div>
 
-          <button
-            onClick={() => fetchDashboardStats(true)}
-            disabled={refreshing}
-            className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors shadow-2xs"
-            title="Refresh dashboard stats"
-          >
-            <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin text-primary-600' : ''}`} />
-          </button>
+          {/* Particular District */}
+          <div className="min-w-[160px]">
+            {availableDistricts.length > 0 ? (
+              <select
+                value={selectedDistrict}
+                onChange={(e) => setSelectedDistrict(e.target.value)}
+                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs text-slate-800 bg-slate-50 hover:bg-white focus:bg-white focus:ring-2 focus:ring-indigo-500 font-medium"
+              >
+                <option value="">All Districts</option>
+                {availableDistricts.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                type="text"
+                placeholder={selectedState ? 'Enter District' : 'District (Pick state)'}
+                value={selectedDistrict}
+                onChange={(e) => setSelectedDistrict(e.target.value)}
+                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs text-slate-800 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 font-medium"
+              />
+            )}
+          </div>
+
+          {/* Pincode */}
+          <div className="w-28">
+            <input
+              type="text"
+              placeholder="Pincode"
+              maxLength={6}
+              value={pincode}
+              onChange={(e) => setPincode(e.target.value.replace(/\D/g, ''))}
+              className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs text-slate-800 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 font-medium"
+            />
+          </div>
+
+          {hasActiveFilters && (
+            <button
+              onClick={clearFilters}
+              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 flex items-center gap-1 transition-colors"
+            >
+              <X className="w-3.5 h-3.5" />
+              Clear Filters
+            </button>
+          )}
         </div>
       </div>
 
-      {/* ─── 7 Primary Interactive KPI Cards (Drill-Down Links) ─── */}
-      <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 lg:grid-cols-3 md:grid-cols-2 gap-4">
+      {/* ─── 7 Primary Interactive KPI Cards ─── */}
+      <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
         {/* Total Network Dealers */}
         <Link
           to="/sales/dealers"
@@ -175,7 +338,7 @@ export default function SalesDashboardPage() {
               Directory <ArrowUpRight className="w-3 h-3 ml-0.5" />
             </span>
           </div>
-          <span className="text-[11px] text-slate-400 mt-1 block">Active across India</span>
+          <span className="text-[11px] text-slate-400 mt-1 block">Active in filtered territory</span>
         </Link>
 
         {/* Scheduled Visits */}
@@ -307,7 +470,7 @@ export default function SalesDashboardPage() {
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate-500 group-hover:text-emerald-700 transition-colors">
-              Payment Realizations / Collections
+              Payment Collections
             </span>
             <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
               <CreditCard className="w-4 h-4" />
@@ -321,8 +484,347 @@ export default function SalesDashboardPage() {
               Ledger <ArrowUpRight className="w-3 h-3 ml-0.5" />
             </span>
           </div>
-          <span className="text-[11px] text-emerald-600/80 mt-1 block">Installments received in period</span>
+          <span className="text-[11px] text-emerald-600/80 mt-1 block">Received payments in period</span>
         </Link>
+      </div>
+
+      {/* ─── TABLE 1: State-wise Dealer & Hierarchy Distribution (From Note 1) ─── */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-extrabold text-slate-900">Table 1: State-wise Dealer & Sales Hierarchy Breakdown</h2>
+              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                Live Network
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">
+              State-wise dealer volume, designated State GM, Regional Managers (RM), Sales Managers (SM), ASM, and Executives
+            </p>
+          </div>
+          <span className="text-xs font-bold text-slate-600 bg-slate-100 px-3 py-1 rounded-lg">
+            {stateWiseDealerTable.length} States with Dealers
+          </span>
+        </div>
+
+        <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200">
+          <table className="w-full text-left text-xs text-slate-700">
+            <thead className="bg-slate-50 font-bold text-slate-600 border-b border-slate-200 uppercase tracking-wider text-[10px]">
+              <tr>
+                <th className="py-3 px-4">State</th>
+                <th className="py-3 px-3 text-center">Total Dealers</th>
+                <th className="py-3 px-3">Assigned GM (Names)</th>
+                <th className="py-3 px-3">Assigned RM (Names)</th>
+                <th className="py-3 px-3">Assigned SM (Names)</th>
+                <th className="py-3 px-3 text-center">ASM</th>
+                <th className="py-3 px-3 text-center">Executive</th>
+                <th className="py-3 px-3 text-center">Unassigned</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {stateWiseDealerTable.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-8 text-center text-slate-400 text-xs">
+                    No dealer territory data matching selected filters.
+                  </td>
+                </tr>
+              ) : (
+                stateWiseDealerTable.map((row) => (
+                  <tr key={row.state} className="hover:bg-slate-50/70 transition-colors">
+                    {/* State */}
+                    <td className="py-3 px-4 font-bold text-slate-900">
+                      <button
+                        onClick={() => setSelectedState(row.state)}
+                        className="text-left hover:text-indigo-600 hover:underline flex items-center gap-1.5"
+                      >
+                        <MapPin className="w-3.5 h-3.5 text-indigo-500 flex-shrink-0" />
+                        <span>{row.state}</span>
+                      </button>
+                    </td>
+
+                    {/* Total Dealers */}
+                    <td className="py-3 px-3 text-center">
+                      <Link
+                        to={`/sales/dealers?state=${encodeURIComponent(row.state)}`}
+                        className="font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-lg border border-blue-200 hover:bg-blue-100 transition-colors inline-block"
+                      >
+                        {row.totalDealers}
+                      </Link>
+                    </td>
+
+                    {/* GM */}
+                    <td className="py-3 px-3">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200 text-[11px]">
+                          {row.gm.count}
+                        </span>
+                        {row.gm.names.length > 0 && (
+                          <span className="text-[11px] text-slate-600 truncate max-w-[140px]" title={row.gm.names.join(', ')}>
+                            {row.gm.names.join(', ')}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+
+                    {/* RM */}
+                    <td className="py-3 px-3">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded border border-purple-200 text-[11px]">
+                          {row.rm.count}
+                        </span>
+                        {row.rm.names.length > 0 && (
+                          <span className="text-[11px] text-slate-600 truncate max-w-[140px]" title={row.rm.names.join(', ')}>
+                            {row.rm.names.join(', ')}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+
+                    {/* SM */}
+                    <td className="py-3 px-3">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded border border-teal-200 text-[11px]">
+                          {row.sm.count}
+                        </span>
+                        {row.sm.names.length > 0 && (
+                          <span className="text-[11px] text-slate-600 truncate max-w-[140px]" title={row.sm.names.join(', ')}>
+                            {row.sm.names.join(', ')}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+
+                    {/* ASM */}
+                    <td className="py-3 px-3 text-center">
+                      <span className="font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded text-[11px]">
+                        {row.asm.count}
+                      </span>
+                    </td>
+
+                    {/* Executive */}
+                    <td className="py-3 px-3 text-center">
+                      <span className="font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded text-[11px]">
+                        {row.executive.count}
+                      </span>
+                    </td>
+
+                    {/* Unassigned */}
+                    <td className="py-3 px-3 text-center">
+                      {row.unassigned > 0 ? (
+                        <span className="font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200 text-[11px]">
+                          {row.unassigned}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400 text-[11px]">0</span>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+
+            {/* Bottom Summary Row Matching Note 1: Total 200 | GM 190 | RM 180 | SM 140 ... */}
+            {stateWiseDealerTable.length > 0 && (
+              <tfoot className="bg-slate-100 border-t-2 border-slate-300 font-black text-slate-900 text-xs">
+                <tr>
+                  <td className="py-3 px-4">TOTAL SUMMARY</td>
+                  <td className="py-3 px-3 text-center text-blue-800">{stateWiseDealerSummary.totalDealers}</td>
+                  <td className="py-3 px-3 text-indigo-800">{stateWiseDealerSummary.totalGm} GM Total</td>
+                  <td className="py-3 px-3 text-purple-800">{stateWiseDealerSummary.totalRm} RM Total</td>
+                  <td className="py-3 px-3 text-teal-800">{stateWiseDealerSummary.totalSm} SM Total</td>
+                  <td className="py-3 px-3 text-center">{stateWiseDealerSummary.totalAsm}</td>
+                  <td className="py-3 px-3 text-center">{stateWiseDealerSummary.totalExecutive}</td>
+                  <td className="py-3 px-3 text-center text-rose-700">{stateWiseDealerSummary.totalUnassigned}</td>
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </div>
+      </div>
+
+      {/* ─── TABLE 2: State-wise Visits Breakdown (From Note 1) ─── */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-extrabold text-slate-900">Table 2: State-wise Field Visits & Meeting Progress</h2>
+              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                {timeframe === 'today' ? 'Today' : timeframe === 'week' ? 'This Week (Mon–Sun)' : timeframe === 'month' ? 'This Month' : 'Filtered Period'}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Scheduled client visits, verified completions, outstanding visits, and follow-up reminders by State
+            </p>
+          </div>
+          <span className="text-xs font-bold text-slate-600 bg-slate-100 px-3 py-1 rounded-lg">
+            {stateWiseVisitsTable.length} States with Visits
+          </span>
+        </div>
+
+        <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200">
+          <table className="w-full text-left text-xs text-slate-700">
+            <thead className="bg-slate-50 font-bold text-slate-600 border-b border-slate-200 uppercase tracking-wider text-[10px]">
+              <tr>
+                <th className="py-3 px-4">State</th>
+                <th className="py-3 px-3 text-center">Total Scheduled</th>
+                <th className="py-3 px-3 text-center">Visits Completed</th>
+                <th className="py-3 px-3 text-center">Remaining</th>
+                <th className="py-3 px-3 text-center">Follow-ups Due</th>
+                <th className="py-3 px-4 text-center">Completion Rate (%)</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {stateWiseVisitsTable.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-8 text-center text-slate-400 text-xs">
+                    No field visit activity recorded for this period & filters.
+                  </td>
+                </tr>
+              ) : (
+                stateWiseVisitsTable.map((st) => {
+                  const rate = st.total > 0 ? Math.round((st.completed / st.total) * 100) : 0;
+                  return (
+                    <tr key={st.state} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="py-3 px-4 font-bold text-slate-900 flex items-center gap-1.5">
+                        <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                        <span>{st.state}</span>
+                      </td>
+                      <td className="py-3 px-3 text-center font-bold text-indigo-700">{st.total}</td>
+                      <td className="py-3 px-3 text-center font-bold text-emerald-700">{st.completed}</td>
+                      <td className="py-3 px-3 text-center font-bold text-amber-700">{st.scheduled}</td>
+                      <td className="py-3 px-3 text-center font-bold text-purple-700">{st.followUps}</td>
+                      <td className="py-3 px-4 text-center">
+                        <div className="flex items-center justify-center gap-2">
+                          <div className="w-20 bg-slate-200 rounded-full h-2 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${
+                                rate >= 80 ? 'bg-emerald-500' : rate >= 50 ? 'bg-amber-500' : 'bg-rose-500'
+                              }`}
+                              style={{ width: `${rate}%` }}
+                            />
+                          </div>
+                          <span className="font-bold text-[11px] text-slate-700">{rate}%</span>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* ─── TABLE 3: TOP Visits / Staff Leaderboard (From Note 1 & 2) ─── */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+          <div>
+            <div className="flex items-center gap-2">
+              <Trophy className="w-5 h-5 text-amber-500" />
+              <h2 className="text-base font-extrabold text-slate-900">Table 3: Top Visits & Sales Staff Leaderboard</h2>
+              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                Top Performers
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Ranked by verified client visits completed, quotations generated, and closed orders
+            </p>
+          </div>
+          <span className="text-xs font-bold text-slate-600 bg-slate-100 px-3 py-1 rounded-lg">
+            {topStaffLeaderboard.length} Ranked Members
+          </span>
+        </div>
+
+        <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200">
+          <table className="w-full text-left text-xs text-slate-700">
+            <thead className="bg-slate-50 font-bold text-slate-600 border-b border-slate-200 uppercase tracking-wider text-[10px]">
+              <tr>
+                <th className="py-3 px-3 text-center">Rank</th>
+                <th className="py-3 px-4">Sales Representative</th>
+                <th className="py-3 px-3 text-center">CRM Role</th>
+                <th className="py-3 px-3 text-center">Visits (Done / All)</th>
+                <th className="py-3 px-3 text-center">Quotations Issued</th>
+                <th className="py-3 px-3 text-center">Quotation Value (₹)</th>
+                <th className="py-3 px-4 text-center">Orders / Deals Closed</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {topStaffLeaderboard.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-8 text-center text-slate-400 text-xs">
+                    No staff performance records for the selected period.
+                  </td>
+                </tr>
+              ) : (
+                topStaffLeaderboard.map((member, idx) => {
+                  const rankIcon = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
+                  return (
+                    <tr key={member.userId} className="hover:bg-slate-50/70 transition-colors">
+                      {/* Rank */}
+                      <td className="py-3 px-3 text-center font-black text-sm">
+                        {rankIcon}
+                      </td>
+
+                      {/* Name & Email */}
+                      <td className="py-3 px-4">
+                        <button
+                          onClick={() => setSelectedEmployeeId(member.userId)}
+                          className="text-left font-bold text-slate-900 hover:text-indigo-600 hover:underline block"
+                        >
+                          {member.name}
+                        </button>
+                        <span className="text-[10px] text-slate-400">{member.email}</span>
+                      </td>
+
+                      {/* Role Badge */}
+                      <td className="py-3 px-3 text-center">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                            member.crmRole === 'GM'
+                              ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                              : member.crmRole === 'RM'
+                              ? 'bg-purple-50 text-purple-700 border-purple-200'
+                              : member.crmRole === 'SM'
+                              ? 'bg-teal-50 text-teal-700 border-teal-200'
+                              : member.crmRole === 'ASM'
+                              ? 'bg-blue-50 text-blue-700 border-blue-200'
+                              : 'bg-slate-100 text-slate-700 border-slate-200'
+                          }`}
+                        >
+                          {member.crmRole || 'EXECUTIVE'}
+                        </span>
+                      </td>
+
+                      {/* Visits */}
+                      <td className="py-3 px-3 text-center">
+                        <span className="font-bold text-emerald-700">{member.visitsDone}</span>
+                        <span className="text-slate-400 mx-1">/</span>
+                        <span className="text-slate-600">{member.visitsScheduled}</span>
+                      </td>
+
+                      {/* Quotations Count */}
+                      <td className="py-3 px-3 text-center font-bold text-teal-700">
+                        {member.quotationsCount}
+                      </td>
+
+                      {/* Quotations Value */}
+                      <td className="py-3 px-3 text-center font-bold text-slate-900">
+                        ₹{(member.quotationsValue / 100000).toFixed(2)}L
+                      </td>
+
+                      {/* Orders Closed */}
+                      <td className="py-3 px-4 text-center">
+                        <span className="font-black text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 text-xs">
+                          {member.ordersClosedCount}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {/* ─── Two-Column Section: Today's Visits & Due Follow-ups ─── */}
@@ -466,184 +968,6 @@ export default function SalesDashboardPage() {
               ))
             )}
           </div>
-        </div>
-      </div>
-
-      {/* ─── Section 2: User-wise Performance Table (Admin View) ─── */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
-          <div>
-            <h2 className="text-base font-extrabold text-slate-900">Sales Representative & User-wise Performance</h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Click any count to directly drill-down into that representative's filtered meetings and dealers
-            </p>
-          </div>
-          <span className="text-xs font-bold text-slate-500 bg-slate-100 px-3 py-1 rounded-lg">
-            {userWiseStats.length} Sales Executives
-          </span>
-        </div>
-
-        <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200">
-          <table className="w-full text-left text-xs text-slate-700">
-            <thead className="bg-slate-50 font-bold text-slate-600 border-b border-slate-200 uppercase tracking-wider text-[10px]">
-              <tr>
-                <th className="py-3 px-4">Sales Executive</th>
-                <th className="py-3 px-3 text-center">Assigned Network</th>
-                <th className="py-3 px-3 text-center">Scheduled Visits</th>
-                <th className="py-3 px-3 text-center">Visits Completed</th>
-                <th className="py-3 px-3 text-center">Remaining</th>
-                <th className="py-3 px-3 text-center">Completion Rate</th>
-                <th className="py-3 px-3 text-center">Quotations</th>
-                <th className="py-3 px-4 text-right">Payments Realized (₹)</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {userWiseStats.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="py-8 text-center text-slate-400 text-xs">
-                    No sales representative performance data recorded for this timeframe.
-                  </td>
-                </tr>
-              ) : (
-                userWiseStats.map((u) => {
-                  const compRate = u.meetingsScheduled > 0 
-                    ? Math.round((u.meetingsDone / u.meetingsScheduled) * 100) 
-                    : 0;
-
-                  return (
-                    <tr key={u.userId} className="hover:bg-slate-50/60 transition-colors">
-                      {/* Name & details */}
-                      <td className="py-3 px-4">
-                        <div className="font-bold text-slate-900">{u.name}</div>
-                        <div className="text-[11px] text-slate-400">{u.designation} • {u.companyName}</div>
-                      </td>
-
-                      {/* Assigned Dealers (Clickable Link) */}
-                      <td className="py-3 px-3 text-center">
-                        <Link
-                          to={`/sales/dealers?assignedToId=${u.userId}`}
-                          className="font-bold text-blue-600 hover:text-blue-800 hover:underline px-2 py-0.5 rounded-lg bg-blue-50/60 inline-block"
-                        >
-                          {u.assignedDealers}
-                        </Link>
-                      </td>
-
-                      {/* Scheduled Meetings (Clickable Link) */}
-                      <td className="py-3 px-3 text-center">
-                        <Link
-                          to={`/sales/meetings?userId=${u.userId}&view=all`}
-                          className="font-bold text-indigo-600 hover:text-indigo-800 hover:underline px-2 py-0.5 rounded-lg bg-indigo-50/60 inline-block"
-                        >
-                          {u.meetingsScheduled}
-                        </Link>
-                      </td>
-
-                      {/* Completed Meetings (Clickable Link) */}
-                      <td className="py-3 px-3 text-center">
-                        <Link
-                          to={`/sales/meetings?userId=${u.userId}&view=done`}
-                          className="font-bold text-emerald-700 hover:text-emerald-900 hover:underline px-2 py-0.5 rounded-lg bg-emerald-50/60 inline-block"
-                        >
-                          {u.meetingsDone}
-                        </Link>
-                      </td>
-
-                      {/* Remaining Meetings (Clickable Link) */}
-                      <td className="py-3 px-3 text-center">
-                        <Link
-                          to={`/sales/meetings?userId=${u.userId}&view=remaining`}
-                          className="font-bold text-amber-700 hover:text-amber-900 hover:underline px-2 py-0.5 rounded-lg bg-amber-50/60 inline-block"
-                        >
-                          {u.meetingsRemaining}
-                        </Link>
-                      </td>
-
-                      {/* Completion Rate Progress */}
-                      <td className="py-3 px-3 text-center">
-                        <div className="flex items-center justify-center gap-2">
-                          <div className="w-16 bg-slate-200 rounded-full h-2 overflow-hidden">
-                            <div
-                              className={`h-full rounded-full ${
-                                compRate >= 80 ? 'bg-emerald-500' : compRate >= 50 ? 'bg-amber-500' : 'bg-rose-500'
-                              }`}
-                              style={{ width: `${compRate}%` }}
-                            />
-                          </div>
-                          <span className="font-bold text-[11px] text-slate-700">{compRate}%</span>
-                        </div>
-                      </td>
-
-                      {/* Quotations (Clickable Link) */}
-                      <td className="py-3 px-3 text-center">
-                        <Link
-                          to="/sales/quotations"
-                          className="font-bold text-teal-700 hover:text-teal-900 hover:underline px-2 py-0.5 rounded-lg bg-teal-50/60 inline-block"
-                        >
-                          {u.quotationsCount}
-                          <span className="text-[10px] text-slate-500 font-normal block">
-                            ₹{(u.quotationsValue / 100000).toFixed(1)}L
-                          </span>
-                        </Link>
-                      </td>
-
-                      {/* Payments Realized */}
-                      <td className="py-3 px-4 text-right font-black text-emerald-700">
-                        ₹{Number(u.paymentsCollected).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* ─── Section 3: Company-wise Breakdown ─── */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-          <div>
-            <h2 className="text-base font-extrabold text-slate-900">Assigned Companies & Invoicing Breakdown</h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Proforma quotations and invoicing volume across organization entities
-            </p>
-          </div>
-          <Building2 className="w-5 h-5 text-slate-400" />
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 mt-4">
-          {companyWiseStats.length === 0 ? (
-            <div className="col-span-3 py-6 text-center text-slate-400 text-xs">
-              No company-specific statistics found.
-            </div>
-          ) : (
-            companyWiseStats.map((c) => (
-              <div
-                key={c.companyId}
-                className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 hover:bg-slate-50 transition-colors"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-900 truncate">{c.name}</span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-200/70 text-slate-700">
-                    {c.code || 'CO'}
-                  </span>
-                </div>
-
-                <div className="mt-3 flex items-baseline justify-between">
-                  <div>
-                    <span className="text-xs text-slate-500">Quotations Issued</span>
-                    <span className="text-lg font-bold text-slate-900 block">{c.quotationsCount}</span>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-xs text-slate-500">Total Value</span>
-                    <span className="text-lg font-black text-emerald-700 block">
-                      ₹{Number(c.quotationsValue).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            ))
-          )}
         </div>
       </div>
     </div>

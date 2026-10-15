@@ -1,5 +1,6 @@
 import prisma from '../../config/database';
 import { getReporteeUserIds } from './sales-hierarchy.helper';
+import { normalizeStateName } from '../../utils/india-geo';
 
 // Convert number to Indian Currency Words (Lakhs / Crores)
 function convertNumberToWords(amount: number): string {
@@ -35,46 +36,14 @@ function getGstStateCode(stateName: string, gstin?: string | null): string {
     }
   }
 
-  // 2. Fallback to intelligent state name matching
+  // 2. Centralized intelligent state name matching
   if (!stateName) return '08'; // Default to Rajasthan
-  const s = stateName.trim().toLowerCase().replace(/[\.\s-]/g, '');
-
-  const stateToCodeMap: Record<string, string> = {
-    'rajasthan': '08', 'raj': '08', 'rj': '08',
-    'uttarpradesh': '09', 'up': '09',
-    'madhyapradesh': '23', 'mp': '23',
-    'maharashtra': '27', 'mh': '27', 'maha': '27',
-    'delhi': '07', 'newdelhi': '07', 'dl': '07',
-    'gujarat': '24', 'guj': '24', 'gj': '24',
-    'tamilnadu': '33', 'tn': '33',
-    'andhrapradesh': '37', 'ap': '37',
-    'westbengal': '19', 'wb': '19',
-    'chhattisgarh': '22', 'chattisgarh': '22', 'cg': '22',
-    'haryana': '06', 'hr': '06',
-    'punjab': '03', 'pb': '03',
-    'karnataka': '29', 'karnatak': '29', 'ka': '29',
-    'kerala': '32', 'kl': '32',
-    'telangana': '36', 'ts': '36',
-    'uttarakhand': '05', 'uttrakhand': '05', 'uk': '05',
-    'himachalpradesh': '02', 'hp': '02',
-    'jharkhand': '20', 'jh': '20',
-    'odisha': '21', 'orissa': '21', 'od': '21',
-    'bihar': '10', 'br': '10',
-    'assam': '18', 'as': '18',
-    'jammuandkashmir': '01', 'jammukashmir': '01', 'jk': '01'
-  };
-
-  if (stateToCodeMap[s]) {
-    return stateToCodeMap[s];
+  const normalized = normalizeStateName(stateName);
+  if (normalized) {
+    return normalized.code;
   }
 
-  for (const [key, code] of Object.entries(stateToCodeMap)) {
-    if (s.includes(key) || key.includes(s)) {
-      return code;
-    }
-  }
-
-  return '08'; // Default to Rajasthan
+  return '08';
 }
 
 export class QuotationService {

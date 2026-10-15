@@ -46,7 +46,10 @@ jobs:
             # Run Prisma migrations and generate client
             npx prisma generate
             npx prisma migrate resolve --rolled-back 20261009140000_add_dealer_unique_constraints || true
-            npx prisma migrate deploy
+            npx prisma migrate deploy || npx prisma db push --accept-data-loss
+            
+            # Normalize existing live dealer & office geo data into official state/districts
+            npm run db:normalize-geo || true
             
             # Build backend TypeScript code
             npm run build

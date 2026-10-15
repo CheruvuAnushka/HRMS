@@ -18,11 +18,13 @@ import {
   FileText,
   Info,
   ExternalLink,
-  Building2
+  Building2,
+  MapPin
 } from 'lucide-react';
 import api from '../../services/api';
 import Modal from '../../components/ui/Modal';
 import { useAuthStore } from '../../stores/authStore';
+import { INDIAN_STATES, getDistrictsForState } from '../../utils/indiaGeo';
 
 const INPUT_CLS = 'block w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 transition-colors';
 const LABEL_CLS = 'block text-xs font-medium text-slate-700 mb-1';
@@ -35,7 +37,7 @@ const DEFAULT_ITEM_CATEGORIES = [
   { id: 'cat-5', name: 'Services & Installation', subCategories: ['Installation & Commissioning', 'Site Survey & Design', 'Net Metering Liaisoning', 'O&M Maintenance'] }
 ];
 
-type SettingsTab = 'access' | 'categories' | 'general' | 'catalogCategories';
+type SettingsTab = 'access' | 'territory' | 'categories' | 'general' | 'catalogCategories';
 
 export default function SalesSettingsPage() {
   const { isSuperAdmin } = useAuthStore();
@@ -113,10 +115,30 @@ export default function SalesSettingsPage() {
     name: '',
   });
 
+  // Territory & Hierarchy State
+  const [territories, setTerritories] = useState<any[]>([]);
+  const [loadingTerritories, setLoadingTerritories] = useState(false);
+  const [showTerritoryModal, setShowTerritoryModal] = useState(false);
+  const [territoryForm, setTerritoryForm] = useState({
+    userId: '',
+    state: '',
+    district: '',
+    pincode: '',
+    area: '',
+  });
+  const [savingTerritory, setSavingTerritory] = useState(false);
+
+  // CRM Role Modal State
+  const [crmRoleModalUser, setCrmRoleModalUser] = useState<any | null>(null);
+  const [selectedCrmRole, setSelectedCrmRole] = useState<string>('');
+  const [selectedReportsToId, setSelectedReportsToId] = useState<string>('');
+  const [savingCrmRole, setSavingCrmRole] = useState(false);
+
   useEffect(() => { 
     fetchConfig(); 
     fetchTeamUsers();
     fetchCatalogCategories();
+    fetchTerritories();
   }, []);
 
   const fetchConfig = async () => {
@@ -173,9 +195,80 @@ export default function SalesSettingsPage() {
   const fetchTeamUsers = async () => {
     try {
       const res = await api.get('/sales/team/users');
-      setAllUsers(res.data.allUsers || []);
+      setAllUsers(res.data.allUsers || (Array.isArray(res.data) ? res.data : []));
     } catch (err) {
       console.error('Error fetching team users:', err);
+    }
+  };
+
+  const fetchTerritories = async () => {
+    try {
+      setLoadingTerritories(true);
+      const res = await api.get('/sales/territories');
+      setTerritories(Array.isArray(res.data) ? res.data : []);
+    } catch (err) {
+      console.error('Failed to fetch territories:', err);
+    } finally {
+      setLoadingTerritories(false);
+    }
+  };
+
+  const handleAssignTerritory = async () => {
+    if (!territoryForm.userId || !territoryForm.state) {
+      showToast('error', 'Sales Leader and State are mandatory');
+      return;
+    }
+    setSavingTerritory(true);
+    try {
+      await api.post('/sales/territories/assign', territoryForm);
+      showToast('success', 'Territory assigned successfully');
+      setShowTerritoryModal(false);
+      setTerritoryForm({ userId: '', state: '', district: '', pincode: '', area: '' });
+      fetchTerritories();
+    } catch (err: any) {
+      showToast('error', err.response?.data?.message || 'Failed to assign territory');
+    } finally {
+      setSavingTerritory(false);
+    }
+  };
+
+  const handleDeleteTerritory = async (id: string) => {
+    if (!confirm('Are you sure you want to revoke this territory assignment?')) return;
+    try {
+      await api.delete(`/sales/territories/${id}`);
+      showToast('success', 'Territory assignment revoked');
+      fetchTerritories();
+    } catch (err: any) {
+      showToast('error', 'Failed to revoke territory assignment');
+    }
+  };
+
+  const handleOpenCrmRoleModal = (user: any) => {
+    setCrmRoleModalUser(user);
+    setSelectedCrmRole(user.crmRole || '');
+    setSelectedReportsToId(user.crmReportsToId || '');
+  };
+
+  const handleSaveCrmRole = async () => {
+    if (!crmRoleModalUser) return;
+    setSavingCrmRole(true);
+    try {
+      const res = await api.put(`/sales/team/users/${crmRoleModalUser.id}/crm-role`, {
+        crmRole: selectedCrmRole || null,
+        crmReportsToId: selectedReportsToId || null
+      });
+      showToast('success', `CRM Role updated for ${crmRoleModalUser.firstName}`);
+      setAllUsers(prev => prev.map(u => u.id === crmRoleModalUser.id ? {
+        ...u,
+        crmRole: res.data?.crmRole ?? (selectedCrmRole || null),
+        crmReportsToId: res.data?.crmReportsToId ?? (selectedReportsToId || null),
+        crmReportsTo: res.data?.crmReportsTo ?? u.crmReportsTo
+      } : u));
+      setCrmRoleModalUser(null);
+    } catch (err: any) {
+      showToast('error', err.response?.data?.message || 'Failed to update CRM role');
+    } finally {
+      setSavingCrmRole(false);
     }
   };
 
@@ -474,6 +567,21 @@ export default function SalesSettingsPage() {
         </button>
 
         <button
+          onClick={() => { setActiveTab('territory'); fetchTerritories(); }}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all whitespace-nowrap ${
+            activeTab === 'territory'
+              ? 'bg-white text-slate-900 shadow-xs border border-slate-200/60'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+          }`}
+        >
+          <MapPin className="w-3.5 h-3.5 text-blue-600" />
+          Territory & Hierarchy
+          <span className="px-1.5 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-md text-[10px] font-bold ml-1">
+            {territories.length}
+          </span>
+        </button>
+
+        <button
           onClick={() => setActiveTab('categories')}
           className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all whitespace-nowrap ${
             activeTab === 'categories'
@@ -591,6 +699,23 @@ export default function SalesSettingsPage() {
                             <span className="px-1.5 py-0.2 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded text-[10px] font-bold">
                               Active
                             </span>
+                            <span
+                              className={`px-1.5 py-0.2 rounded text-[10px] font-bold border ${
+                                user.crmRole === 'GM'
+                                  ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                                  : user.crmRole === 'RM'
+                                  ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                  : user.crmRole === 'SM'
+                                  ? 'bg-teal-50 text-teal-700 border-teal-200'
+                                  : user.crmRole === 'ASM'
+                                  ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                  : user.crmRole === 'EXECUTIVE'
+                                  ? 'bg-slate-100 text-slate-700 border-slate-200'
+                                  : 'bg-amber-50 text-amber-700 border-amber-200'
+                              }`}
+                            >
+                              CRM: {user.crmRole || 'No Role'}
+                            </span>
                             {assignedOffice && (
                               <span className="px-1.5 py-0.2 bg-slate-100 text-slate-700 border border-slate-200 rounded text-[10px] font-medium">
                                 Base: {assignedOffice.name}
@@ -599,11 +724,28 @@ export default function SalesSettingsPage() {
                           </div>
                           <div className="text-[11px] text-slate-500 font-medium truncate">
                             {user.email} &bull; {typeof user.employee?.designation === 'object' ? user.employee?.designation?.name : (user.employee?.designation || 'Sales Member')}
+                            {user.crmReportsTo && (
+                              <span className="text-indigo-600 font-semibold ml-1">
+                                &bull; Reports to: {user.crmReportsTo.firstName} {user.crmReportsTo.lastName} ({user.crmReportsTo.crmRole || 'Lead'})
+                              </span>
+                            )}
                           </div>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 self-end sm:self-center flex-shrink-0">
+                      <div className="flex items-center gap-2 self-end sm:self-center flex-shrink-0 flex-wrap">
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenCrmRoleModal(user)}
+                            className="px-2.5 py-1 rounded-md text-xs font-semibold border transition-all flex items-center gap-1.5 bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100 cursor-pointer shadow-2xs"
+                            title="Set 5-tier CRM role (GM, RM, SM, ASM, Executive) and reporting leader"
+                          >
+                            <Shield size={12} className="text-indigo-600" />
+                            <span>Role: {user.crmRole || 'Set'}</span>
+                          </button>
+                        )}
+
                         {isAdmin && (
                           <button
                             type="button"
@@ -639,6 +781,125 @@ export default function SalesSettingsPage() {
                     </div>
                   );
                 })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ─── TAB 2: Territory & Hierarchy Handover ─── */}
+      {activeTab === 'territory' && (
+        <div className="bg-white rounded-lg border border-slate-200 shadow-xs overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                <MapPin className="w-4 h-4 text-blue-600" />
+                Territory Assignments & Hierarchy Handover
+              </h2>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Admin assigns States to General Managers (GM). GMs handover Districts to Regional Managers (RM) and Sales Managers (SM).
+              </p>
+            </div>
+
+            <button
+              onClick={() => {
+                setTerritoryForm({ userId: '', state: '', district: '', pincode: '', area: '' });
+                setShowTerritoryModal(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 text-white rounded-md text-xs font-semibold hover:bg-slate-800 transition-colors shadow-xs whitespace-nowrap self-start sm:self-auto"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Assign Territory
+            </button>
+          </div>
+
+          <div className="p-4">
+            {loadingTerritories ? (
+              <div className="py-12 text-center text-xs text-slate-400">Loading territory assignments...</div>
+            ) : territories.length === 0 ? (
+              <div className="py-12 px-4 text-center">
+                <div className="w-12 h-12 rounded-full bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center mx-auto mb-3">
+                  <MapPin className="w-6 h-6" />
+                </div>
+                <h3 className="text-sm font-bold text-slate-900 mb-1">No Territory Handover Recorded</h3>
+                <p className="text-xs text-slate-500 max-w-sm mx-auto mb-4">
+                  Assign entire states to General Managers (GM) or specific districts and pincodes to Regional Managers (RM) and Sales Managers (SM).
+                </p>
+                <button
+                  onClick={() => {
+                    setTerritoryForm({ userId: '', state: '', district: '', pincode: '', area: '' });
+                    setShowTerritoryModal(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-900 text-white rounded-md text-xs font-semibold hover:bg-slate-800 shadow-xs"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Assign First Territory
+                </button>
+              </div>
+            ) : (
+              <div className="overflow-x-auto rounded-lg border border-slate-200">
+                <table className="w-full text-left text-xs text-slate-700">
+                  <thead className="bg-slate-50 font-bold text-slate-600 border-b border-slate-200 uppercase tracking-wider text-[10px]">
+                    <tr>
+                      <th className="py-2.5 px-3">Sales Leader / Rep</th>
+                      <th className="py-2.5 px-3 text-center">CRM Role</th>
+                      <th className="py-2.5 px-3">State</th>
+                      <th className="py-2.5 px-3">District / Coverage</th>
+                      <th className="py-2.5 px-3">Area / Pincode</th>
+                      <th className="py-2.5 px-3">Assigned By</th>
+                      <th className="py-2.5 px-3 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {territories.map((t) => (
+                      <tr key={t.id} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="py-2.5 px-3 font-bold text-slate-900">
+                          {t.user ? `${t.user.firstName} ${t.user.lastName}` : 'Unknown'}
+                        </td>
+                        <td className="py-2.5 px-3 text-center">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                            t.user?.crmRole === 'GM'
+                              ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                              : t.user?.crmRole === 'RM'
+                              ? 'bg-purple-50 text-purple-700 border-purple-200'
+                              : t.user?.crmRole === 'SM'
+                              ? 'bg-teal-50 text-teal-700 border-teal-200'
+                              : 'bg-slate-100 text-slate-700 border-slate-200'
+                          }`}>
+                            {t.user?.crmRole || 'REP'}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 font-semibold text-slate-800">
+                          {t.state}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          {t.district ? (
+                            <span className="font-medium text-slate-700">{t.district}</span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              Entire State Handover (All Districts)
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-600">
+                          {t.area || t.pincode ? `${t.area || ''} ${t.pincode ? `(${t.pincode})` : ''}` : '—'}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-500 text-[11px]">
+                          {t.assignedBy ? `${t.assignedBy.firstName} ${t.assignedBy.lastName}` : 'Admin'}
+                        </td>
+                        <td className="py-2.5 px-3 text-right">
+                          <button
+                            onClick={() => handleDeleteTerritory(t.id)}
+                            className="p-1 rounded text-rose-600 hover:bg-rose-50 transition-colors"
+                            title="Revoke Territory Assignment"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
           </div>
@@ -1548,6 +1809,208 @@ export default function SalesSettingsPage() {
           </form>
         </div>
       </Modal>
+
+      {/* CRM Role & Reporting Hierarchy Modal */}
+      {crmRoleModalUser && (
+        <Modal
+          isOpen={Boolean(crmRoleModalUser)}
+          onClose={() => setCrmRoleModalUser(null)}
+          title={`CRM Role & Hierarchy: ${crmRoleModalUser.firstName} ${crmRoleModalUser.lastName}`}
+        >
+          <div className="p-5 space-y-4">
+            <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl text-xs text-indigo-900">
+              <span className="font-bold block mb-1">CRM 5-Tier Sales Hierarchy:</span>
+              <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-indigo-800">
+                <li><strong>GM (General Manager)</strong>: Head of State. Auto-assigned dealers for complete states.</li>
+                <li><strong>RM (Regional Manager)</strong>: Head of Region / Districts under GM.</li>
+                <li><strong>SM (Sales Manager)</strong>: Under RM. District & area sales management.</li>
+                <li><strong>ASM (Area Sales Manager)</strong>: Under SM. District coordinator.</li>
+                <li><strong>EXECUTIVE</strong>: Field Sales Executive under ASM.</li>
+              </ul>
+            </div>
+
+            <div>
+              <label className={LABEL_CLS}>
+                Select CRM Role <span className="text-rose-500">*</span>
+              </label>
+              <select
+                value={selectedCrmRole}
+                onChange={(e) => setSelectedCrmRole(e.target.value)}
+                className={INPUT_CLS}
+              >
+                <option value="">No Role (Standard Rep)</option>
+                <option value="GM">GM - General Manager (Head of State)</option>
+                <option value="RM">RM - Regional Manager (Head of Region/Districts)</option>
+                <option value="SM">SM - Sales Manager (Under RM)</option>
+                <option value="ASM">ASM - Area Sales Manager (Under SM)</option>
+                <option value="EXECUTIVE">EXECUTIVE - Field Sales Executive (Under ASM)</option>
+              </select>
+            </div>
+
+            <div>
+              <label className={LABEL_CLS}>Reports To (CRM Reporting Manager)</label>
+              <select
+                value={selectedReportsToId}
+                onChange={(e) => setSelectedReportsToId(e.target.value)}
+                className={INPUT_CLS}
+              >
+                <option value="">No Direct Manager (Top Level / Direct to Admin)</option>
+                {allUsers
+                  .filter((u) => u.id !== crmRoleModalUser.id && (u.isSalesUser || u.crmRole))
+                  .map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.firstName} {u.lastName} {u.crmRole ? `[${u.crmRole}]` : ''} - {u.email}
+                    </option>
+                  ))}
+              </select>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setCrmRoleModalUser(null)}
+                className="px-3.5 py-1.5 border border-slate-300 text-slate-700 rounded-lg text-xs font-semibold hover:bg-slate-50 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveCrmRole}
+                disabled={savingCrmRole}
+                className="px-4 py-1.5 bg-indigo-600 text-white rounded-lg text-xs font-semibold hover:bg-indigo-700 transition-colors shadow-xs flex items-center gap-1.5 disabled:opacity-60"
+              >
+                {savingCrmRole ? 'Saving...' : 'Save CRM Role'}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* Assign Territory Modal */}
+      {showTerritoryModal && (
+        <Modal
+          isOpen={showTerritoryModal}
+          onClose={() => setShowTerritoryModal(false)}
+          title="Assign Territory / State Handover"
+        >
+          <div className="p-5 space-y-4">
+            <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-900">
+              <span className="font-bold block mb-1">State & District Handover Rules:</span>
+              <p className="text-[11px] text-blue-800">
+                To hand over an <strong>entire State to a GM</strong>, select the State and leave the District empty. All new dealers registered in this State will automatically assign to this GM.
+              </p>
+            </div>
+
+            <div>
+              <label className={LABEL_CLS}>
+                Select Sales Leader / Representative <span className="text-rose-500">*</span>
+              </label>
+              <select
+                value={territoryForm.userId}
+                onChange={(e) => setTerritoryForm({ ...territoryForm, userId: e.target.value })}
+                className={INPUT_CLS}
+              >
+                <option value="">-- Choose Sales Leader / Rep --</option>
+                {allUsers
+                  .filter((u) => u.isSalesUser || u.crmRole)
+                  .map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.firstName} {u.lastName} {u.crmRole ? `[${u.crmRole}]` : ''} - {u.email}
+                    </option>
+                  ))}
+              </select>
+            </div>
+
+            <div>
+              <label className={LABEL_CLS}>
+                State <span className="text-rose-500">*</span>
+              </label>
+              <select
+                value={territoryForm.state}
+                onChange={(e) => setTerritoryForm({ ...territoryForm, state: e.target.value, district: '' })}
+                className={INPUT_CLS}
+              >
+                <option value="">-- Select State --</option>
+                {INDIAN_STATES.map((s) => (
+                  <option key={s.code} value={s.name}>
+                    {s.name} ({s.code})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className={LABEL_CLS}>
+                District (Leave empty for complete state handover)
+              </label>
+              {territoryForm.state && getDistrictsForState(territoryForm.state).length > 0 ? (
+                <select
+                  value={territoryForm.district}
+                  onChange={(e) => setTerritoryForm({ ...territoryForm, district: e.target.value })}
+                  className={INPUT_CLS}
+                >
+                  <option value="">-- Complete State (All Districts) --</option>
+                  {getDistrictsForState(territoryForm.state).map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  placeholder="e.g. Jaipur, Ludhiana (optional)"
+                  value={territoryForm.district}
+                  onChange={(e) => setTerritoryForm({ ...territoryForm, district: e.target.value })}
+                  className={INPUT_CLS}
+                />
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className={LABEL_CLS}>Area / Tehsil (Optional)</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Mansarovar, Industrial Area"
+                  value={territoryForm.area}
+                  onChange={(e) => setTerritoryForm({ ...territoryForm, area: e.target.value })}
+                  className={INPUT_CLS}
+                />
+              </div>
+              <div>
+                <label className={LABEL_CLS}>Pincode (Optional)</label>
+                <input
+                  type="text"
+                  placeholder="6 digits"
+                  maxLength={6}
+                  value={territoryForm.pincode}
+                  onChange={(e) => setTerritoryForm({ ...territoryForm, pincode: e.target.value.replace(/\D/g, '') })}
+                  className={INPUT_CLS}
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setShowTerritoryModal(false)}
+                className="px-3.5 py-1.5 border border-slate-300 text-slate-700 rounded-lg text-xs font-semibold hover:bg-slate-50 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleAssignTerritory}
+                disabled={savingTerritory}
+                className="px-4 py-1.5 bg-blue-600 text-white rounded-lg text-xs font-semibold hover:bg-blue-700 transition-colors shadow-xs flex items-center gap-1.5 disabled:opacity-60"
+              >
+                {savingTerritory ? 'Assigning...' : 'Assign Territory'}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
 
     </div>
   );

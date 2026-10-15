@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   FileText, 
   ArrowLeft, 
@@ -20,6 +20,8 @@ import api from '../../services/api';
 import { getLocalDateStr } from '../../utils/date';
 import { useAuthStore } from '../../stores/authStore';
 import ProductSearchableDropdown from '../../components/sales/ProductSearchableDropdown';
+import SearchableDropdown from '../../components/common/SearchableDropdown';
+import { INDIAN_STATES, getDistrictsForState, normalizeStateName } from '../../utils/indiaGeo';
 
 const INPUT_CLS = 'block w-full bg-surface border border-border rounded-xl px-3.5 py-2.5 text-sm text-text-primary placeholder-text-muted focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors shadow-2xs';
 const LABEL_CLS = 'block text-xs font-semibold text-text-secondary mb-1.5';
@@ -160,6 +162,17 @@ export default function CreateQuotationPage() {
       },
     ] as LineItem[],
   });
+
+  const stateOptions = useMemo(() => {
+    return INDIAN_STATES.map((s) => ({
+      value: s.name,
+      label: `${s.name} (${s.code})`
+    }));
+  }, []);
+
+  const destinationDistricts = useMemo(() => {
+    return getDistrictsForState(formData.consigneeState || formData.buyerState);
+  }, [formData.consigneeState, formData.buyerState]);
 
   // Load initial settings, product catalog, dealers, and quotation if in edit mode
   useEffect(() => {
@@ -857,20 +870,28 @@ export default function CreateQuotationPage() {
                   />
                 </div>
                 <div>
-                  <label className={LABEL_CLS}>State & Code</label>
-                  <div className="flex gap-1.5">
+                  <label className={LABEL_CLS}>Buyer State & Code</label>
+                  <div className="flex gap-1.5 items-center">
+                    <div className="flex-1">
+                      <SearchableDropdown
+                        options={stateOptions}
+                        value={formData.buyerState}
+                        onChange={(val) => {
+                          const norm = normalizeStateName(val);
+                          setFormData(prev => ({
+                            ...prev,
+                            buyerState: norm ? norm.name : val,
+                            buyerStateCode: norm ? norm.code : prev.buyerStateCode
+                          }));
+                        }}
+                        placeholder="Select State..."
+                      />
+                    </div>
                     <input
                       type="text"
-                      value={formData.buyerState}
-                      onChange={(e) => setFormData(prev => ({ ...prev, buyerState: e.target.value }))}
-                      className={INPUT_CLS}
-                      placeholder="Rajasthan"
-                    />
-                    <input
-                      type="text"
+                      readOnly
                       value={formData.buyerStateCode}
-                      onChange={(e) => setFormData(prev => ({ ...prev, buyerStateCode: e.target.value }))}
-                      className="w-14 text-center bg-surface border border-border rounded-xl px-2 py-2 text-xs font-mono"
+                      className="w-14 text-center bg-slate-100 dark:bg-slate-800 border border-border rounded-xl px-2 py-2 text-xs font-mono font-bold text-text-secondary"
                       placeholder="08"
                     />
                   </div>
@@ -919,7 +940,7 @@ export default function CreateQuotationPage() {
                   className={INPUT_CLS}
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className={LABEL_CLS}>Consignee GSTIN</label>
                   <input
@@ -931,14 +952,57 @@ export default function CreateQuotationPage() {
                   />
                 </div>
                 <div>
-                  <label className={LABEL_CLS}>Destination City / Site</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Jaipur"
-                    value={formData.destination}
-                    onChange={(e) => setFormData(prev => ({ ...prev, destination: e.target.value }))}
-                    className={INPUT_CLS}
-                  />
+                  <label className={LABEL_CLS}>Consignee State & Code</label>
+                  <div className="flex gap-1.5 items-center">
+                    <div className="flex-1">
+                      <SearchableDropdown
+                        options={stateOptions}
+                        value={formData.consigneeState}
+                        onChange={(val) => {
+                          const norm = normalizeStateName(val);
+                          setFormData(prev => ({
+                            ...prev,
+                            consigneeState: norm ? norm.name : val,
+                            consigneeStateCode: norm ? norm.code : prev.consigneeStateCode
+                          }));
+                        }}
+                        placeholder="Select State..."
+                      />
+                    </div>
+                    <input
+                      type="text"
+                      readOnly
+                      value={formData.consigneeStateCode}
+                      className="w-14 text-center bg-slate-100 dark:bg-slate-800 border border-border rounded-xl px-2 py-2 text-xs font-mono font-bold text-text-secondary"
+                      placeholder="08"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className={LABEL_CLS}>Destination (District/City)</label>
+                    {destinationDistricts.length > 0 && (
+                      <span className="text-[10px] font-semibold text-primary-600 bg-primary-50 dark:bg-primary-950/40 px-1 py-0.5 rounded border border-primary-200">
+                        {destinationDistricts.length} Districts
+                      </span>
+                    )}
+                  </div>
+                  {destinationDistricts.length > 0 ? (
+                    <SearchableDropdown
+                      options={destinationDistricts.map(d => ({ value: d, label: d }))}
+                      value={formData.destination}
+                      onChange={(val) => setFormData(prev => ({ ...prev, destination: val }))}
+                      placeholder="Select District..."
+                    />
+                  ) : (
+                    <input
+                      type="text"
+                      placeholder="e.g. Jaipur"
+                      value={formData.destination}
+                      onChange={(e) => setFormData(prev => ({ ...prev, destination: e.target.value }))}
+                      className={INPUT_CLS}
+                    />
+                  )}
                 </div>
               </div>
             </div>

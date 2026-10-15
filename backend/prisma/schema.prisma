@@ -133,6 +133,14 @@ enum AppraisalStatus {
   FINALIZED
 }
 
+enum CrmRole {
+  GM
+  RM
+  SM
+  ASM
+  EXECUTIVE
+}
+
 // ─── TENANT & ORGANIZATION ──────────────────────────────
 
 model Tenant {
@@ -163,6 +171,7 @@ model Tenant {
   quotationPayments       QuotationPayment[]
   SupplierCatalogCategory SupplierCatalogCategory[]
   SupplierCatalog         SupplierCatalog[]
+  crmTerritoryAssignments CrmTerritoryAssignment[]
 
   @@map("tenants")
 }
@@ -325,11 +334,17 @@ model User {
 
   dealersAssigned   Dealer[]           @relation("DealerAssignee")
   dealersCreated    Dealer[]           @relation("DealerCreator")
-  meetingsAssigned  DealerMeeting[]    @relation("MeetingAssignee")
-  meetingsScheduled DealerMeeting[]    @relation("MeetingScheduler")
-  paymentsReceived  QuotationPayment[] @relation("PaymentReceiver")
-  notifications     Notification[]
-  SupplierCatalog   SupplierCatalog[]
+  meetingsAssigned    DealerMeeting[]          @relation("MeetingAssignee")
+  meetingsScheduled   DealerMeeting[]          @relation("MeetingScheduler")
+  paymentsReceived    QuotationPayment[]       @relation("PaymentReceiver")
+  notifications       Notification[]
+  SupplierCatalog     SupplierCatalog[]
+  crmRole             CrmRole?
+  crmReportsToId      String?
+  crmReportsTo        User?                    @relation("CrmHierarchy", fields: [crmReportsToId], references: [id])
+  crmSubordinates     User[]                   @relation("CrmHierarchy")
+  crmTerritories      CrmTerritoryAssignment[] @relation("UserTerritories")
+  assignedTerritories CrmTerritoryAssignment[] @relation("TerritoryAssigner")
 
   @@unique([tenantId, email])
   @@index([tenantId])
@@ -1983,4 +1998,25 @@ model SupplierCatalog {
   @@index([tenantId])
   @@index([categoryId])
   @@map("sales_supplier_catalogs")
+}
+
+model CrmTerritoryAssignment {
+  id           String   @id @default(uuid())
+  tenantId     String
+  userId       String
+  state        String // e.g. "Rajasthan"
+  district     String? // null = entire state assigned! (for GM)
+  area         String? // null = entire district
+  pincode      String? // null = entire area/district
+  assignedById String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tenant     Tenant @relation(fields: [tenantId], references: [id])
+  user       User   @relation("UserTerritories", fields: [userId], references: [id], onDelete: Cascade)
+  assignedBy User?  @relation("TerritoryAssigner", fields: [assignedById], references: [id])
+
+  @@index([tenantId, state])
+  @@index([userId])
+  @@map("crm_territory_assignments")
 }

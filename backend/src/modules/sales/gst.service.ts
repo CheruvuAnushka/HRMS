@@ -1,5 +1,10 @@
 import axios from 'axios';
 import prisma from '../../config/database';
+import { 
+  normalizeStateName, 
+  normalizeDistrictName, 
+  getStateByGstCode 
+} from '../../utils/india-geo';
 
 // Indian GST State Code mapping (01 to 38)
 export const GST_STATE_CODES: Record<string, string> = {
@@ -53,6 +58,7 @@ export interface GstLookupResult {
   stateCode?: string;
   state?: string;
   district?: string;
+  rawDistrict?: string;
   area?: string;
   pincode?: string;
   address?: string;
@@ -84,7 +90,8 @@ class GstService {
     const clean = gstin.trim().toUpperCase();
     const stateCode = clean.substring(0, 2);
     const pan = clean.substring(2, 12);
-    const state = GST_STATE_CODES[stateCode] || 'Unknown';
+    const matched = getStateByGstCode(stateCode);
+    const state = matched ? matched.name : (GST_STATE_CODES[stateCode] || 'Unknown');
     return { stateCode, state, pan };
   }
 
@@ -145,13 +152,27 @@ class GstService {
         let district = '';
         let area = '';
         let state = decoded.state;
+        let rawDistrict: string | undefined = undefined;
         
         if (d.principalAddress && d.principalAddress.address) {
           const pa = d.principalAddress.address;
           resolvedPincode = pa.pincode || '';
-          district = pa.district || '';
           area = pa.locality || pa.location || '';
-          state = pa.stateCode || decoded.state;
+          
+          // Resolve canonical State using 2-digit code first, then returned state name
+          const normState = normalizeStateName(pa.stateCode) || getStateByGstCode(decoded.stateCode) || normalizeStateName(decoded.state);
+          state = normState ? normState.name : decoded.state;
+
+          // Clean and normalize District using noise-stripping, aliases, and fuzzy matching
+          const rawDist = (pa.district || '').trim();
+          if (rawDist) {
+            const normDist = normalizeDistrictName(rawDist, state);
+            district = normDist;
+            if (normDist.toLowerCase() !== rawDist.toLowerCase()) {
+              rawDistrict = rawDist;
+            }
+          }
+
           fullAddress = [
             pa.buildingNumber && pa.buildingNumber !== '0' ? pa.buildingNumber : '',
             pa.buildingName,
@@ -159,8 +180,8 @@ class GstService {
             pa.street,
             pa.locality,
             pa.location,
-            pa.district,
-            pa.stateCode,
+            district || pa.district,
+            state || pa.stateCode,
             pa.pincode
           ].filter(Boolean).join(', ');
         }
@@ -174,6 +195,7 @@ class GstService {
           stateCode: decoded.stateCode,
           state: state,
           district: district,
+          rawDistrict: rawDistrict,
           area: area,
           pincode: resolvedPincode,
           address: fullAddress,

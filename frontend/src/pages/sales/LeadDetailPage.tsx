@@ -11,6 +11,13 @@ import api from '../../services/api';
 import Modal from '../../components/ui/Modal';
 import { useAuthStore } from '../../stores/authStore';
 import SearchableEmployeeSelect from '../../components/common/SearchableEmployeeSelect';
+import SearchableDropdown from '../../components/common/SearchableDropdown';
+import { 
+  INDIAN_STATES, 
+  isNorthernState, 
+  getDistrictsForState, 
+  normalizeStateName 
+} from '../../utils/indiaGeo';
 
 const INPUT_CLS = 'block w-full bg-surface border border-border rounded-lg px-3 py-2.5 text-sm text-text-primary placeholder-text-muted focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors';
 const LABEL_CLS = 'block text-sm font-medium text-text-secondary mb-1';
@@ -1663,9 +1670,41 @@ export default function LeadDetailPage() {
                   onChange={e => setQuotationData({ ...quotationData, dispatchedThrough: e.target.value })} className={INPUT_CLS} />
               </div>
               <div>
-                <label className={LABEL_CLS}>Destination</label>
-                <input type="text" placeholder="e.g. Nawalgarh / Jaipur" value={quotationData.destination}
-                  onChange={e => setQuotationData({ ...quotationData, destination: e.target.value })} className={INPUT_CLS} />
+                {(() => {
+                  const targetState = quotationData.consigneeState || quotationData.buyerState;
+                  const isNorthern = isNorthernState(targetState);
+                  const distList = getDistrictsForState(targetState);
+                  const distOptions = distList.map(d => ({ value: d, label: d }));
+
+                  return (
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className={LABEL_CLS}>Destination</label>
+                        {isNorthern && (
+                          <span className="text-[10px] font-semibold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                            {distList.length} Districts
+                          </span>
+                        )}
+                      </div>
+                      {isNorthern ? (
+                        <SearchableDropdown
+                          options={distOptions}
+                          value={quotationData.destination}
+                          onChange={val => setQuotationData({ ...quotationData, destination: val })}
+                          placeholder="Select Destination District..."
+                        />
+                      ) : (
+                        <input
+                          type="text"
+                          placeholder="e.g. Nawalgarh / Jaipur"
+                          value={quotationData.destination}
+                          onChange={e => setQuotationData({ ...quotationData, destination: e.target.value })}
+                          className={INPUT_CLS}
+                        />
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           </div>
@@ -1698,8 +1737,30 @@ export default function LeadDetailPage() {
                 </div>
                 <div>
                   <label className={LABEL_CLS}>State & Code</label>
-                  <input type="text" placeholder="Rajasthan (08)" value={`${quotationData.consigneeState} (${quotationData.consigneeStateCode})`}
-                    onChange={e => setQuotationData({ ...quotationData, consigneeState: e.target.value })} className={INPUT_CLS} />
+                  <div className="flex gap-1.5 items-center">
+                    <div className="flex-1">
+                      <SearchableDropdown
+                        options={INDIAN_STATES.map(s => ({ value: s.name, label: `${s.name} (${s.code})` }))}
+                        value={quotationData.consigneeState}
+                        onChange={val => {
+                          const norm = normalizeStateName(val);
+                          setQuotationData(prev => ({
+                            ...prev,
+                            consigneeState: norm ? norm.name : val,
+                            consigneeStateCode: norm ? norm.code : prev.consigneeStateCode
+                          }));
+                        }}
+                        placeholder="Select State..."
+                      />
+                    </div>
+                    <input
+                      type="text"
+                      readOnly
+                      value={quotationData.consigneeStateCode}
+                      className="w-12 text-center bg-slate-100 border border-slate-300 rounded-lg px-1.5 py-2 text-xs font-mono font-bold text-slate-700"
+                      placeholder="08"
+                    />
+                  </div>
                 </div>
               </div>
             </div>
@@ -1744,8 +1805,30 @@ export default function LeadDetailPage() {
                 </div>
                 <div>
                   <label className={LABEL_CLS}>State & Code</label>
-                  <input type="text" placeholder="Rajasthan (08)" value={`${quotationData.buyerState} (${quotationData.buyerStateCode})`}
-                    onChange={e => setQuotationData({ ...quotationData, buyerState: e.target.value })} className={INPUT_CLS} />
+                  <div className="flex gap-1.5 items-center">
+                    <div className="flex-1">
+                      <SearchableDropdown
+                        options={INDIAN_STATES.map(s => ({ value: s.name, label: `${s.name} (${s.code})` }))}
+                        value={quotationData.buyerState}
+                        onChange={val => {
+                          const norm = normalizeStateName(val);
+                          setQuotationData(prev => ({
+                            ...prev,
+                            buyerState: norm ? norm.name : val,
+                            buyerStateCode: norm ? norm.code : prev.buyerStateCode
+                          }));
+                        }}
+                        placeholder="Select State..."
+                      />
+                    </div>
+                    <input
+                      type="text"
+                      readOnly
+                      value={quotationData.buyerStateCode}
+                      className="w-12 text-center bg-slate-100 border border-slate-300 rounded-lg px-1.5 py-2 text-xs font-mono font-bold text-slate-700"
+                      placeholder="08"
+                    />
+                  </div>
                 </div>
               </div>
             </div>
