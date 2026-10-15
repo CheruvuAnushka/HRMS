@@ -190,8 +190,13 @@ router.get('/team/users', async (req: any, res) => {
 
 router.put('/team/users/:userId', requireSuperAdmin, async (req: any, res) => {
   try {
-    const { grant } = req.body;
-    const result = await salesService.toggleSalesUserAccess(req.params.userId, req.user.tenantId, Boolean(grant));
+    const { grant, isSalesOnly } = req.body;
+    const result = await salesService.toggleSalesUserAccess(
+      req.params.userId,
+      req.user.tenantId,
+      Boolean(grant),
+      isSalesOnly !== undefined ? Boolean(isSalesOnly) : undefined
+    );
     res.json(result);
   } catch (error: any) {
     res.status(500).json({ message: 'Failed to toggle sales access', error: error.message });
@@ -214,12 +219,13 @@ router.put('/team/users/:userId/allowed-offices', requireSuperAdmin, async (req:
 
 router.put('/team/users/:userId/crm-role', requireSuperAdmin, async (req: any, res) => {
   try {
-    const { crmRole, crmReportsToId } = req.body;
+    const { crmRole, crmReportsToId, isSalesOnly } = req.body;
     const result = await salesService.updateUserCrmRole(
       req.user.tenantId,
       req.params.userId,
       crmRole,
-      crmReportsToId
+      crmReportsToId,
+      isSalesOnly !== undefined ? Boolean(isSalesOnly) : undefined
     );
     res.json(result);
   } catch (error: any) {
@@ -843,7 +849,7 @@ router.get('/dealers/assignable-users', async (req: any, res) => {
 // Batch Assign Dealers to a Sales Representative
 router.post('/dealers/assign', async (req: any, res) => {
   try {
-    const { dealerIds, assignedToId } = req.body;
+    const { dealerIds, assignedToId, role } = req.body;
     if (!dealerIds || !Array.isArray(dealerIds) || dealerIds.length === 0) {
       return res.status(400).json({ message: 'Please provide an array of dealerIds to assign.' });
     }
@@ -856,7 +862,8 @@ router.post('/dealers/assign', async (req: any, res) => {
       dealerIds,
       assignedToId,
       req.user.userId,
-      req.isSuperAdmin
+      req.isSuperAdmin,
+      role
     );
     res.json(result);
   } catch (error: any) {
@@ -949,6 +956,15 @@ router.delete('/dealers/:id', requireSuperAdmin, async (req: any, res) => {
 // -----------------------------------------------------
 // Dealer Field Meetings & Scheduling
 // -----------------------------------------------------
+
+router.post('/meetings/check-conflicts', async (req: any, res) => {
+  try {
+    const result = await meetingService.checkMeetingConflicts(req.user.tenantId, req.body);
+    res.json(result);
+  } catch (error: any) {
+    res.status(400).json({ message: error.message || 'Failed to check meeting conflicts' });
+  }
+});
 
 router.post('/meetings/batch-schedule', async (req: any, res) => {
   try {

@@ -19,6 +19,9 @@ const createUserSchema = z.object({
   password: z.string().min(6),
   firstName: z.string().min(1),
   lastName: z.string().min(1),
+  isSalesOnly: z.boolean().optional(),
+  isSalesUser: z.boolean().optional(),
+  crmRole: z.enum(['GM', 'RM', 'SM', 'ASM', 'EXECUTIVE']).optional().nullable(),
 });
 
 const updateUserSchema = z.object({
@@ -26,6 +29,9 @@ const updateUserSchema = z.object({
   lastName: z.string().min(1).optional(),
   email: z.string().trim().toLowerCase().email().optional(),
   isActive: z.boolean().optional(),
+  isSalesOnly: z.boolean().optional(),
+  isSalesUser: z.boolean().optional(),
+  crmRole: z.enum(['GM', 'RM', 'SM', 'ASM', 'EXECUTIVE']).optional().nullable(),
 });
 
 const assignRoleSchema = z.object({
@@ -57,6 +63,7 @@ router.get('/', requirePermission('employee:view'), async (req, res) => {
       select: {
         id: true, email: true, firstName: true, lastName: true,
         isActive: true, lastLoginAt: true, createdAt: true,
+        isSalesUser: true, isSalesOnly: true, crmRole: true,
         employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
         userRoles: {
           include: {
@@ -78,6 +85,7 @@ router.get('/:id', requirePermission('tenant:manage'), async (req, res) => {
     select: {
       id: true, email: true, firstName: true, lastName: true,
       isActive: true, lastLoginAt: true, createdAt: true,
+      isSalesUser: true, isSalesOnly: true, crmRole: true,
       employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
       userRoles: {
         include: {
@@ -104,6 +112,10 @@ router.post('/', requirePermission('tenant:manage'), validate(createUserSchema),
   }
 
   const passwordHash = await bcrypt.hash(password, 12);
+  const isSalesOnly = Boolean(req.body.isSalesOnly);
+  const isSalesUser = isSalesOnly || Boolean(req.body.isSalesUser) || Boolean(req.body.crmRole);
+  const crmRole = req.body.crmRole || null;
+
   const user = await prisma.user.create({
     data: {
       tenantId: req.user!.tenantId,
@@ -111,8 +123,11 @@ router.post('/', requirePermission('tenant:manage'), validate(createUserSchema),
       passwordHash,
       firstName,
       lastName,
+      isSalesOnly,
+      isSalesUser,
+      crmRole,
     },
-    select: { id: true, email: true, firstName: true, lastName: true, createdAt: true },
+    select: { id: true, email: true, firstName: true, lastName: true, isSalesOnly: true, isSalesUser: true, crmRole: true, createdAt: true },
   });
 
   sendCreated(res, user);
@@ -172,7 +187,7 @@ router.put('/:id', requirePermission('tenant:manage'), validate(updateUserSchema
   const updated = await prisma.user.update({
     where: { id: req.params.id },
     data,
-    select: { id: true, email: true, firstName: true, lastName: true, isActive: true },
+    select: { id: true, email: true, firstName: true, lastName: true, isActive: true, isSalesUser: true, isSalesOnly: true, crmRole: true },
   });
   sendSuccess(res, updated, 200, 'User updated');
 });

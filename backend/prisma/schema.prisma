@@ -312,6 +312,7 @@ model User {
   lastName         String
   isActive         Boolean   @default(true)
   isSalesUser      Boolean   @default(false)
+  isSalesOnly      Boolean   @default(false)
   allowedOfficeIds String[]  @default([])
   refreshToken     String?
   profileImageUrl  String?
@@ -334,6 +335,10 @@ model User {
 
   dealersAssigned   Dealer[]           @relation("DealerAssignee")
   dealersCreated    Dealer[]           @relation("DealerCreator")
+  dealersAsGm       Dealer[]           @relation("DealerGm")
+  dealersAsRm       Dealer[]           @relation("DealerRm")
+  dealersAsSm       Dealer[]           @relation("DealerSm")
+  dealersAsAsm      Dealer[]           @relation("DealerAsm")
   meetingsAssigned    DealerMeeting[]          @relation("MeetingAssignee")
   meetingsScheduled   DealerMeeting[]          @relation("MeetingScheduler")
   paymentsReceived    QuotationPayment[]       @relation("PaymentReceiver")
@@ -1860,7 +1865,11 @@ model Dealer {
   notes         String?
 
   createdById  String?
-  assignedToId String? // Assigned Sales Executive User ID
+  assignedToId String? // Primary / Field Representative Assignee
+  gmId         String? // State General Manager User ID
+  rmId         String? // Regional Manager User ID
+  smId         String? // Sales Manager User ID
+  asmId        String? // Area Sales Manager User ID
 
   // Exact Geographic Location & Tagging
   latitude         Float?
@@ -1879,6 +1888,10 @@ model Dealer {
   tenant     Tenant          @relation(fields: [tenantId], references: [id])
   createdBy  User?           @relation("DealerCreator", fields: [createdById], references: [id])
   assignedTo User?           @relation("DealerAssignee", fields: [assignedToId], references: [id])
+  gm         User?           @relation("DealerGm", fields: [gmId], references: [id])
+  rm         User?           @relation("DealerRm", fields: [rmId], references: [id])
+  sm         User?           @relation("DealerSm", fields: [smId], references: [id])
+  asm        User?           @relation("DealerAsm", fields: [asmId], references: [id])
   meetings   DealerMeeting[]
   quotations Quotation[]
 
@@ -1889,6 +1902,10 @@ model Dealer {
   @@index([area])
   @@index([pincode])
   @@index([assignedToId])
+  @@index([gmId])
+  @@index([rmId])
+  @@index([smId])
+  @@index([asmId])
   @@map("dealers")
 }
 

@@ -33,6 +33,14 @@ import { normalizeStateName, normalizeDistrictName } from '../../utils/indiaGeo'
 import { useAuthStore } from '../../stores/authStore';
 import { getImageUrl } from '../../utils/image';
 
+interface DealerUserSummary {
+  id: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  crmRole?: string;
+}
+
 interface Dealer {
   id: string;
   name: string;
@@ -57,7 +65,16 @@ interface Dealer {
   visitingCardUrl?: string;
   shopPhotoUrl?: string;
   createdById?: string;
-  assignedTo?: { id: string; firstName: string; lastName: string; email: string };
+  assignedToId?: string;
+  assignedTo?: DealerUserSummary;
+  gmId?: string;
+  gm?: DealerUserSummary;
+  rmId?: string;
+  rm?: DealerUserSummary;
+  smId?: string;
+  sm?: DealerUserSummary;
+  asmId?: string;
+  asm?: DealerUserSummary;
   createdBy?: { id: string; firstName: string; lastName: string };
   _count?: { meetings: number; quotations: number };
 }
@@ -77,6 +94,8 @@ interface AssignableUser {
   firstName: string;
   lastName: string;
   email: string;
+  crmRole?: string;
+  employeeCode?: string;
   designation?: string;
   isReportee: boolean;
   isSelf: boolean;
@@ -85,10 +104,11 @@ interface AssignableUser {
 export default function DealersPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const urlAssignedToId = searchParams.get('assignedToId') || '';
+  const urlAssignedToId = searchParams.get('assignedToId') || searchParams.get('employeeId') || '';
   const urlState = searchParams.get('state') || '';
   const urlDistrict = searchParams.get('district') || '';
   const urlArea = searchParams.get('area') || '';
+  const urlScope = (searchParams.get('scope') as any) || 'all';
 
   const [dealers, setDealers] = useState<Dealer[]>([]);
   const [total, setTotal] = useState(0);
@@ -100,9 +120,24 @@ export default function DealersPage() {
   const [selectedDistrict, setSelectedDistrict] = useState(urlDistrict);
   const [selectedArea, setSelectedArea] = useState(urlArea);
   const [assignedToFilter, setAssignedToFilter] = useState(urlAssignedToId);
-  const [scopeFilter, setScopeFilter] = useState<'all' | 'my' | 'team' | 'unassigned'>('all');
+  const [scopeFilter, setScopeFilter] = useState<'all' | 'my' | 'team' | 'unassigned'>(urlScope);
   const [searchQuery, setSearchQuery] = useState('');
   const [page, setPage] = useState(1);
+
+  // Sync state if URL query params change (e.g. navigation from dashboard facts)
+  useEffect(() => {
+    const sState = searchParams.get('state');
+    const sDistrict = searchParams.get('district');
+    const sAssigned = searchParams.get('assignedToId') || searchParams.get('employeeId');
+    const sScope = searchParams.get('scope');
+    const sArea = searchParams.get('area');
+
+    if (sState !== null) setSelectedState(sState);
+    if (sDistrict !== null) setSelectedDistrict(sDistrict);
+    if (sAssigned !== null) setAssignedToFilter(sAssigned);
+    if (sScope !== null) setScopeFilter(sScope as any);
+    if (sArea !== null) setSelectedArea(sArea);
+  }, [searchParams]);
 
   // Selected Dealers for Batch Actions
   const [selectedDealerIds, setSelectedDealerIds] = useState<Set<string>>(new Set());
@@ -598,6 +633,59 @@ export default function DealersPage() {
                         </span>
                         {d.address && <span className="truncate max-w-xs text-slate-500"> · {d.address}</span>}
                       </div>
+
+                      {/* 5-Tier Sales Hierarchy Chain */}
+                      <div className="mt-1 flex items-center gap-1.5 flex-wrap text-xs">
+                        <span className="text-[11px] text-text-muted font-medium flex items-center gap-1">
+                          <UserCheck size={12} className="text-indigo-500" />
+                          <span>Hierarchy:</span>
+                        </span>
+                        {d.gm && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800 text-[11px] font-medium" title={`General Manager: ${d.gm.firstName} ${d.gm.lastName}`}>
+                            <span className="font-bold text-[9px] uppercase tracking-wider text-purple-600 dark:text-purple-400">GM</span>
+                            <span>{d.gm.firstName} {d.gm.lastName}</span>
+                          </span>
+                        )}
+                        {d.rm && (
+                          <>
+                            <span className="text-slate-400 text-[10px]">→</span>
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[11px] font-medium" title={`Regional Manager: ${d.rm.firstName} ${d.rm.lastName}`}>
+                              <span className="font-bold text-[9px] uppercase tracking-wider text-blue-600 dark:text-blue-400">RM</span>
+                              <span>{d.rm.firstName} {d.rm.lastName}</span>
+                            </span>
+                          </>
+                        )}
+                        {d.sm && (
+                          <>
+                            <span className="text-slate-400 text-[10px]">→</span>
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 text-[11px] font-medium" title={`Sales Manager: ${d.sm.firstName} ${d.sm.lastName}`}>
+                              <span className="font-bold text-[9px] uppercase tracking-wider text-teal-600 dark:text-teal-400">SM</span>
+                              <span>{d.sm.firstName} {d.sm.lastName}</span>
+                            </span>
+                          </>
+                        )}
+                        {d.asm && (
+                          <>
+                            <span className="text-slate-400 text-[10px]">→</span>
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-[11px] font-medium" title={`Area Sales Manager: ${d.asm.firstName} ${d.asm.lastName}`}>
+                              <span className="font-bold text-[9px] uppercase tracking-wider text-amber-600 dark:text-amber-400">ASM</span>
+                              <span>{d.asm.firstName} {d.asm.lastName}</span>
+                            </span>
+                          </>
+                        )}
+                        {d.assignedTo && (!d.gm || d.assignedTo.id !== d.gm.id) && (!d.rm || d.assignedTo.id !== d.rm.id) && (!d.sm || d.assignedTo.id !== d.sm.id) && (!d.asm || d.assignedTo.id !== d.asm.id) && (
+                          <>
+                            {(d.gm || d.rm || d.sm || d.asm) && <span className="text-slate-400 text-[10px]">→</span>}
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[11px] font-semibold" title={`Field Representative: ${d.assignedTo.firstName} ${d.assignedTo.lastName}`}>
+                              <span className="font-bold text-[9px] uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Rep</span>
+                              <span>{d.assignedTo.firstName} {d.assignedTo.lastName}</span>
+                            </span>
+                          </>
+                        )}
+                        {!d.gm && !d.rm && !d.sm && !d.asm && !d.assignedTo && (
+                          <span className="text-amber-600 dark:text-amber-400 text-[11px] font-medium italic">Unassigned</span>
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -609,6 +697,11 @@ export default function DealersPage() {
                         <div className="text-indigo-600 dark:text-indigo-400 font-semibold flex items-center justify-end gap-1">
                           <UserCheck size={11} />
                           <span>{d.assignedTo.firstName || ''} {d.assignedTo.lastName || ''}</span>
+                          {d.assignedTo.crmRole && (
+                            <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 ml-0.5">
+                              {d.assignedTo.crmRole}
+                            </span>
+                          )}
                         </div>
                       ) : (
                         <div className="text-amber-600 dark:text-amber-400 font-medium">Unassigned</div>
@@ -713,6 +806,7 @@ export default function DealersPage() {
           }}
           dealerIds={assigningDealerSingle ? [assigningDealerSingle.id] : Array.from(selectedDealerIds)}
           dealerName={assigningDealerSingle ? assigningDealerSingle.name : `${selectedDealerIds.size} Dealers`}
+          singleDealer={assigningDealerSingle}
           onSuccess={() => {
             setSelectedDealerIds(new Set());
             setAssigningDealerSingle(null);
@@ -794,12 +888,14 @@ function AssignDealersModal({
   onClose,
   dealerIds,
   dealerName,
+  singleDealer,
   onSuccess
 }: {
   isOpen: boolean;
   onClose: () => void;
   dealerIds: string[];
   dealerName: string;
+  singleDealer?: Dealer | null;
   onSuccess: () => void;
 }) {
   const [users, setUsers] = useState<AssignableUser[]>([]);
@@ -861,7 +957,7 @@ function AssignDealersModal({
         <div className="px-6 py-4 border-b border-border flex items-center justify-between">
           <div className="flex items-center gap-2">
             <UserCheck className="text-indigo-600" size={18} />
-            <h3 className="font-bold text-base text-text-primary">Assign Sales Representative</h3>
+            <h3 className="font-bold text-base text-text-primary">Assign Sales Hierarchy</h3>
           </div>
           <button onClick={onClose} className="p-1 rounded-md text-text-muted hover:text-text-primary">
             <X size={18} />
@@ -872,14 +968,66 @@ function AssignDealersModal({
           {error && <div className="p-3 bg-red-50 text-red-700 text-xs rounded-lg">{error}</div>}
 
           <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-border text-xs space-y-1">
-            <span className="text-text-secondary font-medium">Assigning:</span>
+            <span className="text-text-secondary font-medium">Target:</span>
             <div className="font-bold text-text-primary">{dealerName}</div>
-            <div className="text-text-muted">{dealerIds.length} dealer(s) will be assigned to this executive.</div>
+            <div className="text-text-muted">{dealerIds.length} dealer(s) selected for assignment.</div>
           </div>
+
+          {/* Current Hierarchy Box (if editing single dealer) */}
+          {singleDealer && (singleDealer.gm || singleDealer.rm || singleDealer.sm || singleDealer.asm || singleDealer.assignedTo) && (
+            <div className="p-3 bg-indigo-50/60 dark:bg-indigo-950/30 rounded-xl border border-indigo-100 dark:border-indigo-900/50 text-xs space-y-1.5">
+              <span className="text-indigo-900 dark:text-indigo-300 font-semibold flex items-center gap-1.5">
+                <ShieldCheck size={13} className="text-indigo-600" />
+                <span>Current Hierarchy Chain:</span>
+              </span>
+              <div className="flex flex-wrap items-center gap-1 text-[11px] pt-0.5">
+                {singleDealer.gm && (
+                  <span className="px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-900/40 text-purple-800 dark:text-purple-300 font-medium">
+                    GM: {singleDealer.gm.firstName} {singleDealer.gm.lastName}
+                  </span>
+                )}
+                {singleDealer.rm && (
+                  <>
+                    <span className="text-slate-400">→</span>
+                    <span className="px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-300 font-medium">
+                      RM: {singleDealer.rm.firstName} {singleDealer.rm.lastName}
+                    </span>
+                  </>
+                )}
+                {singleDealer.sm && (
+                  <>
+                    <span className="text-slate-400">→</span>
+                    <span className="px-1.5 py-0.5 rounded bg-teal-100 dark:bg-teal-900/40 text-teal-800 dark:text-teal-300 font-medium">
+                      SM: {singleDealer.sm.firstName} {singleDealer.sm.lastName}
+                    </span>
+                  </>
+                )}
+                {singleDealer.asm && (
+                  <>
+                    <span className="text-slate-400">→</span>
+                    <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 font-medium">
+                      ASM: {singleDealer.asm.firstName} {singleDealer.asm.lastName}
+                    </span>
+                  </>
+                )}
+                {singleDealer.assignedTo && (!singleDealer.gm || singleDealer.assignedTo.id !== singleDealer.gm.id) && (!singleDealer.rm || singleDealer.assignedTo.id !== singleDealer.rm.id) && (!singleDealer.sm || singleDealer.assignedTo.id !== singleDealer.sm.id) && (!singleDealer.asm || singleDealer.assignedTo.id !== singleDealer.asm.id) && (
+                  <>
+                    <span className="text-slate-400">→</span>
+                    <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-900/40 text-indigo-800 dark:text-indigo-300 font-bold">
+                      Rep: {singleDealer.assignedTo.firstName} {singleDealer.assignedTo.lastName}
+                    </span>
+                  </>
+                )}
+              </div>
+              <p className="text-[10px] text-text-muted mt-1 leading-relaxed">
+                Assigning a reportee preserves managers (GM/RM/SM) and automatically sets upline hierarchy.
+              </p>
+            </div>
+          )}
 
           <div>
             <label className="block text-xs font-semibold text-text-secondary mb-1.5">
-              Select Sales Executive / Representative
+              Select Sales Team Member to Assign
             </label>
             {loading ? (
               <div className="py-4 text-center text-xs text-text-muted flex items-center justify-center gap-2">
@@ -892,13 +1040,13 @@ function AssignDealersModal({
               <SearchableEmployeeSelect
                 employees={users.map(u => ({
                   id: u.id,
-                  firstName: u.name.split(' ')[0] || '',
-                  lastName: u.name.split(' ').slice(1).join(' ') || '',
-                  email: u.email
+                  firstName: u.firstName,
+                  lastName: u.lastName,
+                  employeeCode: u.crmRole ? `[${u.crmRole}]` : (u.designation || u.email)
                 }))}
                 value={selectedUserId}
                 onChange={setSelectedUserId}
-                placeholder="Search Executive..."
+                placeholder="Search Team Member by Name or Role..."
               />
             )}
           </div>

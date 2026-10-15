@@ -27,10 +27,13 @@ export default function QuotationsPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState(searchParams.get('status') || '');
+  const [userIdFilter, setUserIdFilter] = useState(searchParams.get('userId') || '');
 
   useEffect(() => {
     const s = searchParams.get('status');
     if (s !== null) setStatusFilter(s);
+    const u = searchParams.get('userId');
+    if (u !== null) setUserIdFilter(u);
   }, [searchParams]);
 
   // Handle URL param newForDealerId -> redirect to /sales/quotations/new?dealerId=...
@@ -77,7 +80,8 @@ export default function QuotationsPage() {
       dealerName.toLowerCase().includes(search.toLowerCase()) ||
       buyerFirm.toLowerCase().includes(search.toLowerCase());
     const matchStatus = !statusFilter || q.status === statusFilter;
-    return matchSearch && matchStatus;
+    const matchUser = !userIdFilter || q.createdById === userIdFilter || q.assignedToId === userIdFilter;
+    return matchSearch && matchStatus && matchUser;
   });
 
   const totalValue = quotations.reduce((sum, q) => sum + (q.grandTotal || 0), 0);

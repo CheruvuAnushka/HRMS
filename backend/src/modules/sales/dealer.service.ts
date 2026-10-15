@@ -89,18 +89,42 @@ class DealerService {
     };
 
     if (scope === 'my') {
-      return { assignedToId: userContext.userId };
+      return {
+        OR: [
+          { assignedToId: userContext.userId },
+          { gmId: userContext.userId },
+          { rmId: userContext.userId },
+          { smId: userContext.userId },
+          { asmId: userContext.userId }
+        ]
+      };
     }
     if (scope === 'team') {
-      return { assignedToId: { in: reporteeUserIds } };
+      return {
+        OR: [
+          { assignedToId: { in: reporteeUserIds } },
+          { gmId: { in: reporteeUserIds } },
+          { rmId: { in: reporteeUserIds } },
+          { smId: { in: reporteeUserIds } },
+          { asmId: { in: reporteeUserIds } }
+        ]
+      };
     }
 
     const orConditions: any[] = [
-      { assignedToId: userContext.userId }
+      { assignedToId: userContext.userId },
+      { gmId: userContext.userId },
+      { rmId: userContext.userId },
+      { smId: userContext.userId },
+      { asmId: userContext.userId }
     ];
 
     if (reporteeUserIds.length > 0) {
       orConditions.push({ assignedToId: { in: reporteeUserIds } });
+      orConditions.push({ gmId: { in: reporteeUserIds } });
+      orConditions.push({ rmId: { in: reporteeUserIds } });
+      orConditions.push({ smId: { in: reporteeUserIds } });
+      orConditions.push({ asmId: { in: reporteeUserIds } });
     }
 
     if (territoryScope.wholeStates.length > 0) {
@@ -162,15 +186,25 @@ class DealerService {
       where.category = { equals: filters.category.trim(), mode: 'insensitive' };
     }
 
-    // Specific assignedToId filter check
+    // Specific assignedToId / manager filter check across all hierarchy tiers
     if (filters.assignedToId && filters.assignedToId.trim() !== '') {
       const targetUserId = filters.assignedToId.trim();
+      const targetHierarchyCondition = {
+        OR: [
+          { assignedToId: targetUserId },
+          { gmId: targetUserId },
+          { rmId: targetUserId },
+          { smId: targetUserId },
+          { asmId: targetUserId }
+        ]
+      };
+
       if (userContext.isSuperAdmin) {
-        where.assignedToId = targetUserId;
+        where.AND = [...(where.AND || []), targetHierarchyCondition];
       } else {
         const reporteeUserIds = await getReporteeUserIds(tenantId, userContext.userId);
         if (targetUserId === userContext.userId || reporteeUserIds.includes(targetUserId)) {
-          where.assignedToId = targetUserId;
+          where.AND = [...(where.AND || []), targetHierarchyCondition];
         } else {
           // If trying to access non-reportee dealers, scope down to none
           where.assignedToId = 'unauthorized';
@@ -214,7 +248,11 @@ class DealerService {
           { name: 'asc' }
         ],
         include: {
-          assignedTo: { select: { id: true, firstName: true, lastName: true, email: true } },
+          assignedTo: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
+          gm: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
+          rm: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
+          sm: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
+          asm: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
           createdBy: { select: { id: true, firstName: true, lastName: true } },
           _count: {
             select: {
@@ -304,7 +342,11 @@ class DealerService {
     return prisma.dealer.findFirst({
       where: { id, tenantId },
       include: {
-        assignedTo: { select: { id: true, firstName: true, lastName: true, email: true } },
+        assignedTo: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
+        gm: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
+        rm: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
+        sm: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
+        asm: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
         createdBy: { select: { id: true, firstName: true, lastName: true } },
         meetings: {
           orderBy: { scheduledDate: 'desc' },
@@ -424,6 +466,61 @@ class DealerService {
       finalAssignedToId = await autoFindAssigneeForDealer(tenantId, finalState, finalDistrict, cleanPin);
     }
 
+    let finalGmId: string | null = null;
+    let finalRmId: string | null = null;
+    let finalSmId: string | null = null;
+    let finalAsmId: string | null = null;
+
+    if (finalAssignedToId) {
+      const assignedUser = await prisma.user.findUnique({
+        where: { id: finalAssignedToId },
+        select: { id: true, crmRole: true, crmReportsToId: true }
+      });
+      if (assignedUser) {
+        if (assignedUser.crmRole === 'GM') finalGmId = assignedUser.id;
+        else if (assignedUser.crmRole === 'RM') finalRmId = assignedUser.id;
+        else if (assignedUser.crmRole === 'SM') finalSmId = assignedUser.id;
+        else if (assignedUser.crmRole === 'ASM') finalAsmId = assignedUser.id;
+
+        // Trace manager chain upwards
+        let wid = assignedUser.crmReportsToId;
+        let d = 0;
+        while (wid && d < 6) {
+          const mgr = await prisma.user.findUnique({
+            where: { id: wid },
+            select: { id: true, crmRole: true, crmReportsToId: true }
+          });
+          if (!mgr) break;
+          if (mgr.crmRole === 'SM' && !finalSmId) finalSmId = mgr.id;
+          if (mgr.crmRole === 'RM' && !finalRmId) finalRmId = mgr.id;
+          if (mgr.crmRole === 'GM' && !finalGmId) finalGmId = mgr.id;
+          wid = mgr.crmReportsToId;
+          d++;
+        }
+      }
+    }
+
+    // Fallback to territory assignments for state/district if GM or RM still null
+    if (!finalGmId || !finalRmId) {
+      const stateTerritories = await prisma.crmTerritoryAssignment.findMany({
+        where: {
+          tenantId,
+          state: { equals: finalState, mode: 'insensitive' }
+        },
+        include: {
+          user: { select: { id: true, crmRole: true } }
+        }
+      });
+      if (!finalGmId) {
+        const tGm = stateTerritories.find(t => t.user?.crmRole === 'GM');
+        if (tGm) finalGmId = tGm.user.id;
+      }
+      if (!finalRmId) {
+        const tRm = stateTerritories.find(t => t.user?.crmRole === 'RM');
+        if (tRm) finalRmId = tRm.user.id;
+      }
+    }
+
     try {
       return await prisma.dealer.create({
         data: {
@@ -442,6 +539,10 @@ class DealerService {
           category: data.category?.trim() || 'Dealer',
           notes: data.notes?.trim() || null,
           assignedToId: finalAssignedToId,
+          gmId: finalGmId,
+          rmId: finalRmId,
+          smId: finalSmId,
+          asmId: finalAsmId,
           createdById,
           latitude: lat,
           longitude: lng,
@@ -452,7 +553,11 @@ class DealerService {
           shopPhotoUrl: data.shopPhotoUrl?.trim() || null
         },
         include: {
-          assignedTo: { select: { id: true, firstName: true, lastName: true } }
+          assignedTo: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
+          gm: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
+          rm: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
+          sm: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
+          asm: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } }
         }
       });
     } catch (err: any) {
@@ -471,17 +576,20 @@ class DealerService {
   }
 
   /**
-   * Assign dealers to a sales representative
-   * Workflow:
-   * - Super Admin can assign ANY dealer to ANY sales user in tenant
-   * - Manager can assign dealers from their pool to ANY of their reportees or to themselves
+   * Assign dealers across the sales hierarchy:
+   * When an Admin assigns a dealer to GM, GM is saved.
+   * When GM assigns to RM, RM is saved while preserving GM.
+   * When RM assigns to SM, SM is saved while preserving GM and RM.
+   * When SM assigns to an Executive (lowest person), Executive is saved as active field rep,
+   * while GM, RM, SM, and ASM remain intact and fully visible!
    */
   async assignDealers(
     tenantId: string,
     dealerIds: string[],
     targetUserId: string,
     currentUserId: string,
-    isSuperAdmin: boolean
+    isSuperAdmin: boolean,
+    targetRoleOverride?: string
   ) {
     if (!Array.isArray(dealerIds) || dealerIds.length === 0) {
       throw new Error('Please select at least one dealer to assign.');
@@ -490,12 +598,25 @@ class DealerService {
     // Verify target user exists and is active
     const targetUser = await prisma.user.findFirst({
       where: { id: targetUserId, tenantId, isActive: true },
-      select: { id: true, firstName: true, lastName: true, email: true, isSalesUser: true }
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        email: true,
+        isSalesUser: true,
+        crmRole: true,
+        crmReportsToId: true
+      }
     });
 
     if (!targetUser) {
       throw new Error('The selected sales representative could not be found or is inactive.');
     }
+
+    const currentUser = await prisma.user.findFirst({
+      where: { id: currentUserId, tenantId },
+      select: { id: true, crmRole: true }
+    });
 
     if (!isSuperAdmin) {
       const assignable = await getAssignableSalesUsers(tenantId, currentUserId, false);
@@ -505,26 +626,113 @@ class DealerService {
       }
     }
 
+    const effectiveRole = targetRoleOverride || targetUser.crmRole || 'EXECUTIVE';
 
-    // Perform batch update
-    const result = await prisma.dealer.updateMany({
+    // Retrieve target user's upline management chain (who is their SM, RM, GM)
+    let uplineSmId: string | null = null;
+    let uplineRmId: string | null = null;
+    let uplineGmId: string | null = null;
+
+    if (effectiveRole === 'GM') uplineGmId = targetUser.id;
+    if (effectiveRole === 'RM') uplineRmId = targetUser.id;
+    if (effectiveRole === 'SM') uplineSmId = targetUser.id;
+
+    if (currentUser?.crmRole === 'GM' && !uplineGmId) uplineGmId = currentUser.id;
+    if (currentUser?.crmRole === 'RM' && !uplineRmId) uplineRmId = currentUser.id;
+    if (currentUser?.crmRole === 'SM' && !uplineSmId) uplineSmId = currentUser.id;
+
+    let walkerId = targetUser.crmReportsToId;
+    let depth = 0;
+    while (walkerId && depth < 6) {
+      const manager = await prisma.user.findUnique({
+        where: { id: walkerId },
+        select: { id: true, crmRole: true, crmReportsToId: true }
+      });
+      if (!manager) break;
+      if (manager.crmRole === 'SM' && !uplineSmId) uplineSmId = manager.id;
+      if (manager.crmRole === 'RM' && !uplineRmId) uplineRmId = manager.id;
+      if (manager.crmRole === 'GM' && !uplineGmId) uplineGmId = manager.id;
+      walkerId = manager.crmReportsToId;
+      depth++;
+    }
+
+    // Fetch existing dealers to preserve any existing upline roles
+    const existingDealers = await prisma.dealer.findMany({
+      where: { id: { in: dealerIds }, tenantId },
+      select: { id: true, state: true, gmId: true, rmId: true, smId: true, asmId: true, assignedToId: true }
+    });
+
+    const stateTerritories = await prisma.crmTerritoryAssignment.findMany({
       where: {
-        id: { in: dealerIds },
-        tenantId
+        tenantId,
+        state: { in: existingDealers.map((d) => d.state).filter(Boolean) }
       },
-      data: {
-        assignedToId: targetUserId
+      include: {
+        user: { select: { id: true, crmRole: true } }
       }
     });
 
+    // Update each dealer while preserving upper-level hierarchy assignments
+    const updatePromises = existingDealers.map((d) => {
+      let finalGmId = d.gmId || uplineGmId;
+      let finalRmId = d.rmId || uplineRmId;
+      let finalSmId = d.smId || uplineSmId;
+      let finalAsmId = d.asmId;
+      let finalAssignedToId = d.assignedToId;
+
+      if (!finalGmId) {
+        const stateGm = stateTerritories.find(
+          (t) => t.state.toLowerCase() === d.state.toLowerCase() && t.user?.crmRole === 'GM'
+        );
+        if (stateGm) finalGmId = stateGm.user.id;
+      }
+      if (!finalRmId) {
+        const stateRm = stateTerritories.find(
+          (t) => t.state.toLowerCase() === d.state.toLowerCase() && t.user?.crmRole === 'RM'
+        );
+        if (stateRm) finalRmId = stateRm.user.id;
+      }
+
+      if (effectiveRole === 'GM') {
+        finalGmId = targetUserId;
+        finalAssignedToId = targetUserId;
+      } else if (effectiveRole === 'RM') {
+        finalRmId = targetUserId;
+        finalAssignedToId = targetUserId;
+      } else if (effectiveRole === 'SM') {
+        finalSmId = targetUserId;
+        finalAssignedToId = targetUserId;
+      } else if (effectiveRole === 'ASM') {
+        finalAsmId = targetUserId;
+        finalAssignedToId = targetUserId;
+      } else {
+        // EXECUTIVE or active field rep
+        finalAssignedToId = targetUserId;
+      }
+
+      return prisma.dealer.update({
+        where: { id: d.id },
+        data: {
+          gmId: finalGmId,
+          rmId: finalRmId,
+          smId: finalSmId,
+          asmId: finalAsmId,
+          assignedToId: finalAssignedToId
+        }
+      });
+    });
+
+    await Promise.all(updatePromises);
+
     return {
-      updatedCount: result.count,
+      updatedCount: existingDealers.length,
       targetUser: {
         id: targetUser.id,
         name: `${targetUser.firstName} ${targetUser.lastName}`.trim(),
-        email: targetUser.email
+        email: targetUser.email,
+        crmRole: effectiveRole
       },
-      message: `Successfully assigned ${result.count} dealer(s) to ${targetUser.firstName} ${targetUser.lastName}.`
+      message: `Successfully assigned ${existingDealers.length} dealer(s) to ${targetUser.firstName} ${targetUser.lastName} (${effectiveRole}).`
     };
   }
 

@@ -365,7 +365,19 @@ function UsersTab() {
                     {user.firstName[0]}{user.lastName[0]}
                   </div>
                   <div>
-                    <h4 className="font-medium text-text-primary">{user.firstName} {user.lastName}</h4>
+                    <div className="flex items-center gap-2">
+                      <h4 className="font-medium text-text-primary">{user.firstName} {user.lastName}</h4>
+                      {user.isSalesOnly && (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-indigo-50 text-indigo-700 border border-indigo-200">
+                          CRM ONLY
+                        </span>
+                      )}
+                      {user.crmRole && (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                          {user.crmRole}
+                        </span>
+                      )}
+                    </div>
                     <p className="text-xs text-text-muted">
                       {user.email?.includes('#archived#') ? (
                         <span className="text-amber-500 italic" title="Email archived to allow credential re-use">
@@ -483,7 +495,9 @@ function UserFormModal({ initialData, onClose, onSuccess }: { initialData?: any;
     email: initialData?.email || '', 
     password: '', 
     firstName: initialData?.firstName || '', 
-    lastName: initialData?.lastName || '' 
+    lastName: initialData?.lastName || '',
+    isSalesOnly: Boolean(initialData?.isSalesOnly),
+    crmRole: initialData?.crmRole || ''
   });
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -497,10 +511,16 @@ function UserFormModal({ initialData, onClose, onSuccess }: { initialData?: any;
         await api.put(`/users/${initialData.id}`, {
           firstName: form.firstName,
           lastName: form.lastName,
-          email: form.email
+          email: form.email,
+          isSalesOnly: form.isSalesOnly,
+          crmRole: form.crmRole || undefined,
+          isSalesUser: form.isSalesOnly ? true : undefined
         });
       } else {
-        await api.post('/users', form); 
+        await api.post('/users', {
+          ...form,
+          isSalesUser: form.isSalesOnly ? true : undefined
+        }); 
       }
       onSuccess(); 
     }
@@ -510,7 +530,7 @@ function UserFormModal({ initialData, onClose, onSuccess }: { initialData?: any;
 
   return (
     <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-lg p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-lg p-6 shadow-2xl max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
         <h2 className="text-lg font-bold text-text-primary mb-4">{initialData ? 'Edit User Details' : 'Create User'}</h2>
         {error && <div className="mb-4 text-sm text-danger-500 bg-danger-50/10 border border-danger-500/30 rounded-lg p-3">{error}</div>}
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -548,6 +568,46 @@ function UserFormModal({ initialData, onClose, onSuccess }: { initialData?: any;
               </div>
             </div>
           )}
+
+          {/* CRM-Only User Configuration */}
+          <div className="p-3.5 bg-indigo-50/60 dark:bg-indigo-950/20 border border-indigo-200 dark:border-indigo-800/40 rounded-xl space-y-3">
+            <label className="flex items-start gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={form.isSalesOnly}
+                onChange={(e) => setForm({ ...form, isSalesOnly: e.target.checked })}
+                className="mt-0.5 rounded text-indigo-600 focus:ring-indigo-500"
+              />
+              <div>
+                <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                  Sales CRM Only User
+                </span>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                  Designates this user strictly for Sales CRM. When logged in, all HRMS tabs (Employees, Attendance, Payroll, Leave, Settings) will be hidden and blocked.
+                </p>
+              </div>
+            </label>
+
+            {form.isSalesOnly && (
+              <div className="pt-2 border-t border-indigo-100 dark:border-indigo-900/40">
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  CRM Hierarchy Role
+                </label>
+                <select
+                  value={form.crmRole}
+                  onChange={(e) => setForm({ ...form, crmRole: e.target.value })}
+                  className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-xs text-text-primary focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                >
+                  <option value="">Select Role (Default: EXECUTIVE)</option>
+                  <option value="GM">General Manager (State GM)</option>
+                  <option value="RM">Regional Manager (RM)</option>
+                  <option value="SM">Sales Manager (SM)</option>
+                  <option value="ASM">Area Sales Manager (ASM)</option>
+                  <option value="EXECUTIVE">Sales Representative / Executive</option>
+                </select>
+              </div>
+            )}
+          </div>
           
           <div className="flex justify-end gap-3 pt-2">
             <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-text-secondary border border-border rounded-lg hover:bg-surface-hover">Cancel</button>

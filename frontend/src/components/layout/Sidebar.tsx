@@ -51,7 +51,8 @@ export default function Sidebar({
   isOpen,
   onClose,
 }: SidebarProps) {
-  const { hasPermission, canAccessSalesCrm } = useAuthStore();
+  const { hasPermission, canAccessSalesCrm, isCrmOnly } = useAuthStore();
+  const crmOnly = typeof isCrmOnly === 'function' ? isCrmOnly() : false;
   return (
     <>
       {isOpen && (
@@ -71,19 +72,23 @@ export default function Sidebar({
         {/* Logo Section */}
         <div className="h-16 flex items-center px-6 border-b border-slate-700">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-blue-500 to-blue-700 flex items-center justify-center shadow-lg">
+            <div className={`w-9 h-9 rounded-lg flex items-center justify-center shadow-lg ${
+              crmOnly
+                ? 'bg-gradient-to-br from-indigo-500 to-indigo-700'
+                : 'bg-gradient-to-br from-blue-500 to-blue-700'
+            }`}>
               <span className="text-white font-bold text-sm">
-                HR
+                {crmOnly ? 'CRM' : 'HR'}
               </span>
             </div>
 
             <div>
               <h1 className="text-sm font-bold text-white">
-                Cityscene HRMS
+                {crmOnly ? 'Cityscene Sales' : 'Cityscene HRMS'}
               </h1>
 
               <p className="text-[10px] text-blue-400">
-                Platform
+                {crmOnly ? 'Field CRM' : 'Platform'}
               </p>
             </div>
           </div>
@@ -93,6 +98,10 @@ export default function Sidebar({
         <nav className="p-3 overflow-y-auto h-[calc(100%-4rem)]">
           <ul className="space-y-1">
             {navItems.filter(item => {
+              // CRM Only users only see Sales CRM
+              if (crmOnly) {
+                return item.label === 'Sales CRM';
+              }
               if (item.label === 'Sales CRM') return canAccessSalesCrm();
               if (item.label === 'Organization') return hasPermission('company:edit');
               if (item.label === 'Settings') return hasPermission('tenant:manage') || hasPermission('company:edit');

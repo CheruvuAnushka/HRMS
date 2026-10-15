@@ -61,13 +61,16 @@ export default function MeetingsPage() {
   const rawView = searchParams.get('view') || 'today';
   const initialView = rawView === 'follow_ups' ? 'followup' : rawView;
   const initialDate = searchParams.get('date') || '';
-  const initialStatus = searchParams.get('status') || '';
-  const initialUserId = searchParams.get('userId') || '';
 
   const [view, setView] = useState<string>(initialView);
   const [dateFilter, setDateFilter] = useState<string>(initialDate);
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [loading, setLoading] = useState(true);
+
+  const currentStatus = searchParams.get('status') || '';
+  const currentUserId = searchParams.get('userId') || searchParams.get('assignedToId') || '';
+  const currentState = searchParams.get('state') || '';
+  const currentDistrict = searchParams.get('district') || '';
 
   // Active meeting for check-in completion modal
   const [activeMeetingForDone, setActiveMeetingForDone] = useState<Meeting | null>(null);
@@ -78,8 +81,10 @@ export default function MeetingsPage() {
     try {
       const params: any = { view };
       if (dateFilter) params.date = dateFilter;
-      if (initialStatus) params.status = initialStatus;
-      if (initialUserId) params.assignedToId = initialUserId;
+      if (currentStatus) params.status = currentStatus;
+      if (currentUserId) params.assignedToId = currentUserId;
+      if (currentState) params.state = currentState;
+      if (currentDistrict) params.district = currentDistrict;
 
       const res = await api.get('/sales/meetings', { params });
       setMeetings(res.data?.meetings || []);
@@ -100,8 +105,14 @@ export default function MeetingsPage() {
   };
 
   useEffect(() => {
+    const nextRawView = searchParams.get('view') || 'today';
+    setView(nextRawView === 'follow_ups' ? 'followup' : nextRawView);
+    setDateFilter(searchParams.get('date') || '');
+  }, [searchParams]);
+
+  useEffect(() => {
     fetchMeetings();
-  }, [view, dateFilter]);
+  }, [view, dateFilter, currentStatus, currentUserId, currentState, currentDistrict]);
 
   // Derived date info & counts using local timezone
   const todayStr = getLocalDateStr();
@@ -135,6 +146,39 @@ export default function MeetingsPage() {
           <span>Schedule New Visits</span>
         </button>
       </div>
+
+      {/* Active Drilldown Filters Banner */}
+      {(currentState || currentDistrict || currentStatus || currentUserId) && (
+        <div className="flex flex-wrap items-center gap-2 p-3 bg-indigo-50 border border-indigo-200 rounded-xl text-xs text-indigo-900 shadow-2xs">
+          <span className="font-bold">Active Filters:</span>
+          {currentState && (
+            <span className="inline-flex items-center gap-1 bg-white px-2 py-0.5 rounded-md border border-indigo-200 text-indigo-700 font-medium">
+              State: {currentState}
+            </span>
+          )}
+          {currentDistrict && (
+            <span className="inline-flex items-center gap-1 bg-white px-2 py-0.5 rounded-md border border-indigo-200 text-indigo-700 font-medium">
+              District: {currentDistrict}
+            </span>
+          )}
+          {currentStatus && (
+            <span className="inline-flex items-center gap-1 bg-white px-2 py-0.5 rounded-md border border-indigo-200 text-indigo-700 font-medium">
+              Status: {currentStatus}
+            </span>
+          )}
+          {currentUserId && (
+            <span className="inline-flex items-center gap-1 bg-white px-2 py-0.5 rounded-md border border-indigo-200 text-indigo-700 font-medium">
+              Staff Filtered
+            </span>
+          )}
+          <button
+            onClick={() => setSearchParams({ view: 'all' })}
+            className="ml-auto inline-flex items-center gap-1 text-xs font-bold text-indigo-600 hover:text-indigo-800 hover:underline cursor-pointer"
+          >
+            <X size={14} /> Clear Drilldown Filters
+          </button>
+        </div>
+      )}
 
       {/* Navigation Tabs & Date Filter */}
       <div className="bg-surface-card border border-border rounded-2xl p-4 shadow-2xs space-y-3">

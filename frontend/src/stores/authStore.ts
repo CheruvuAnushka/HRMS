@@ -20,6 +20,8 @@ interface UserProfile {
   employeeId?: string;
   profileImageUrl?: string;
   isSalesUser?: boolean;
+  isSalesOnly?: boolean;
+  crmRole?: string;
   roles: UserRole[];
   permissions?: string[];
   employee?: {
@@ -57,6 +59,7 @@ interface AuthState {
   isSuperHR: () => boolean;
   isSuperAdmin: () => boolean;
   canAccessSalesCrm: () => boolean;
+  isCrmOnly: () => boolean;
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({
@@ -120,5 +123,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (!user) return false;
     const isSuper = user.roles?.some((r) => r.name === 'Super Admin' || r.name === 'SuperAdmin');
     return isSuper || Boolean(user.isSalesUser);
+  },
+
+  isCrmOnly: () => {
+    const user = get().user;
+    if (!user) return false;
+    return Boolean(user.isSalesOnly);
   },
 }));

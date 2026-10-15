@@ -14,12 +14,20 @@ import {
   Users, 
   CheckSquare, 
   Square,
-  Building2
+  Building2,
+  AlertTriangle
 } from 'lucide-react';
 import { Link, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import api from '../../services/api';
 import { getLocalDateStr } from '../../utils/date';
 import SearchableEmployeeSelect from '../../components/common/SearchableEmployeeSelect';
+
+interface DealerUserSummary {
+  id: string;
+  firstName: string;
+  lastName: string;
+  crmRole?: string;
+}
 
 interface Dealer {
   id: string;
@@ -30,6 +38,32 @@ interface Dealer {
   district: string;
   state: string;
   category?: string;
+  gmId?: string;
+  gm?: DealerUserSummary;
+  rmId?: string;
+  rm?: DealerUserSummary;
+  smId?: string;
+  sm?: DealerUserSummary;
+  asmId?: string;
+  asm?: DealerUserSummary;
+  assignedToId?: string;
+  assignedTo?: DealerUserSummary;
+}
+
+interface MeetingConflictItem {
+  dealerId: string;
+  dealerName: string;
+  existingMeetingId: string;
+  scheduledDate: string;
+  scheduledTime: string;
+  assignedToId?: string;
+  assignedToName: string;
+  assignedToRole?: string;
+  scheduledByName: string;
+  dealerGm?: string;
+  dealerExecutive?: string;
+  hasBothGmAndExecutive?: boolean;
+  warningMessage: string;
 }
 
 interface GeoHierarchy {
@@ -76,8 +110,50 @@ export default function ScheduleMeetingsPage() {
   const [dealerDates, setDealerDates] = useState<Record<string, string>>({});
   const [dealerRemarks, setDealerRemarks] = useState<Record<string, string>>({});
 
+  // Conflict warning states
+  const [conflicts, setConflicts] = useState<MeetingConflictItem[]>([]);
+  const [warningsModal, setWarningsModal] = useState<string[] | null>(null);
+
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  // Check for existing meeting conflicts whenever selected dealers or dates change
+  useEffect(() => {
+    if (selectedDealers.length === 0) {
+      setConflicts([]);
+      return;
+    }
+
+    let isMounted = true;
+    const checkConflicts = async () => {
+      try {
+        const res = await api.post('/sales/meetings/check-conflicts', {
+          dealerIds: selectedDealers.map((d) => d.id),
+          scheduledDate,
+          dates: dealerDates
+        });
+        if (isMounted) {
+          setConflicts(res.data?.conflicts || []);
+        }
+      } catch (err) {
+        console.error('Failed to check meeting conflicts:', err);
+      }
+    };
+
+    const timer = setTimeout(checkConflicts, 300);
+    return () => {
+      isMounted = false;
+      clearTimeout(timer);
+    };
+  }, [selectedDealers, scheduledDate, dealerDates]);
+
+  const conflictsByDealer = useMemo(() => {
+    const map: Record<string, MeetingConflictItem> = {};
+    for (const c of conflicts) {
+      map[c.dealerId] = c;
+    }
+    return map;
+  }, [conflicts]);
 
   // Initial load
   useEffect(() => {
@@ -273,7 +349,7 @@ export default function ScheduleMeetingsPage() {
         }
       });
 
-      await api.post('/sales/meetings/batch-schedule', {
+      const res = await api.post('/sales/meetings/batch-schedule', {
         dealerIds: selectedDealers.map((d) => d.id),
         scheduledDate,
         startTime,
@@ -285,6 +361,11 @@ export default function ScheduleMeetingsPage() {
         remarks,
         assignedToId: assignedToId || undefined,
       });
+
+      if (res.data?.warnings && res.data.warnings.length > 0) {
+        setWarningsModal(res.data.warnings);
+        return;
+      }
 
       navigate(`/sales/meetings?date=${scheduledDate}&view=today`);
     } catch (err: any) {
@@ -636,6 +717,33 @@ export default function ScheduleMeetingsPage() {
                           <Phone size={11} className="text-emerald-500" />
                           <span>{d.phone}</span>
                         </div>
+
+                        {/* Hierarchy tags if present */}
+                        {(d.gm || d.rm || d.sm || d.asm || d.assignedTo) && (
+                          <div className="flex items-center gap-1 flex-wrap mt-1 text-[10px]">
+                            {d.gm && (
+                              <span className="px-1.5 py-0.2 rounded bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800 font-medium">
+                                GM: {d.gm.firstName} {d.gm.lastName}
+                              </span>
+                            )}
+                            {d.assignedTo && (!d.gm || d.assignedTo.id !== d.gm.id) && (
+                              <span className="px-1.5 py-0.2 rounded bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-semibold">
+                                Rep: {d.assignedTo.firstName} {d.assignedTo.lastName}
+                              </span>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Prior Meeting Conflict Warning */}
+                        {conflictsByDealer[d.id] && (
+                          <div className="mt-2 p-2 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-1.5 shadow-2xs animate-in fade-in">
+                            <AlertTriangle size={14} className="text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" />
+                            <div className="space-y-0.5">
+                              <span className="font-bold text-amber-800 dark:text-amber-300">Prior Visit Scheduled:</span>
+                              <p className="leading-snug">{conflictsByDealer[d.id].warningMessage.replace(/^Warning:\s*/i, '')}</p>
+                            </div>
+                          </div>
+                        )}
                       </td>
 
                       <td className="py-3 px-4">
@@ -708,6 +816,21 @@ export default function ScheduleMeetingsPage() {
         )}
       </div>
 
+      {/* Existing Meeting Conflicts Summary Banner */}
+      {conflicts.length > 0 && (
+        <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-xs flex items-start gap-3 shadow-xs">
+          <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <h4 className="font-bold text-sm text-amber-900 dark:text-amber-200">
+              Scheduling Warning: {conflicts.length} Prior Visit(s) Scheduled on Target Date
+            </h4>
+            <p className="text-[11px] leading-relaxed">
+              One or more dealers on this route already have a meeting scheduled on this exact date (e.g. between General Manager and Field Executive). Please verify the details highlighted in the table above before confirming.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Floating Bottom Bar */}
       <div className="sticky bottom-4 z-20 p-4 rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-border shadow-xl flex items-center justify-between gap-4">
         <div className="flex items-center gap-4 text-xs">
@@ -739,6 +862,41 @@ export default function ScheduleMeetingsPage() {
           </button>
         </div>
       </div>
+
+      {/* Warnings Acknowledgment Modal */}
+      {warningsModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-amber-200 dark:border-amber-900/60 shadow-2xl max-w-lg w-full p-6 space-y-4 animate-in zoom-in-95">
+            <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400">
+              <AlertTriangle size={20} />
+              <h3 className="font-bold text-base text-text-primary">Scheduled with Prior Visit Warnings</h3>
+            </div>
+            <p className="text-xs text-text-muted">
+              The visits have been recorded, but the following dealers already have meetings booked on this exact date:
+            </p>
+            <div className="max-h-60 overflow-y-auto space-y-2 p-3 bg-amber-50/60 dark:bg-amber-950/30 rounded-xl border border-amber-200 dark:border-amber-900/50 text-xs text-amber-900 dark:text-amber-200">
+              {warningsModal.map((w, idx) => (
+                <div key={idx} className="flex items-start gap-1.5">
+                  <span className="font-bold text-amber-700 dark:text-amber-400">•</span>
+                  <span>{w.replace(/^Warning:\s*/i, '')}</span>
+                </div>
+              ))}
+            </div>
+            <div className="pt-2 flex justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  setWarningsModal(null);
+                  navigate(`/sales/meetings?date=${scheduledDate}&view=today`);
+                }}
+                className="px-5 py-2 bg-primary-600 hover:bg-primary-500 text-white rounded-xl text-xs font-semibold cursor-pointer"
+              >
+                Acknowledge & View Meetings
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
     </div>
   );

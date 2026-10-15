@@ -21,6 +21,7 @@ import { useNavigate, Link } from 'react-router-dom';
 import api from '../../services/api';
 import { getLocalDateStr } from '../../utils/date';
 import { INDIAN_STATES, getDistrictsForState } from '../../utils/indiaGeo';
+import SearchableDropdown from '../../components/common/SearchableDropdown';
 
 export default function SalesDashboardPage() {
   const navigate = useNavigate();
@@ -95,15 +96,32 @@ export default function SalesDashboardPage() {
 
   const availableDistricts = selectedState ? getDistrictsForState(selectedState) : [];
 
+  const getTimeframeLabel = () => {
+    if (timeframe === 'today') return 'Today';
+    if (timeframe === 'week') return 'This Week';
+    if (timeframe === 'month') return 'This Month';
+    if (timeframe === 'select_month') return selectedMonth;
+    if (timeframe === 'date') return selectedDate;
+    return 'Selected Period';
+  };
+  const timeframeLabel = getTimeframeLabel();
+
   const overview = data?.overview || {
+    periodDealersAdded: 0,
     totalDealers: 0,
     meetingsScheduled: 0,
+    totalMeetingsAllTime: 0,
     meetingsDone: 0,
+    totalCompletedAllTime: 0,
     meetingsRemaining: 0,
+    totalPendingAllTime: 0,
     pendingFollowUps: 0,
     quotationsCount: 0,
     quotationsValue: 0,
-    paymentsCollected: 0
+    totalQuotationsCount: 0,
+    totalQuotationsValue: 0,
+    paymentsCollected: 0,
+    totalPaymentsCollected: 0
   };
 
   const stateWiseDealerTable: any[] = data?.stateWiseDealerTable || [];
@@ -118,6 +136,16 @@ export default function SalesDashboardPage() {
   };
 
   const stateWiseVisitsTable: any[] = data?.stateWiseVisitsTable || [];
+  const stateWiseVisitsSummary = stateWiseVisitsTable.reduce(
+    (acc, st) => {
+      acc.total += st.total || 0;
+      acc.completed += st.completed || 0;
+      acc.scheduled += st.scheduled || 0;
+      acc.followUps += st.followUps || 0;
+      return acc;
+    },
+    { total: 0, completed: 0, scheduled: 0, followUps: 0 }
+  );
   const topStaffLeaderboard: any[] = data?.topStaffLeaderboard || [];
   const todaysMeetingsList: any[] = data?.todaysMeetingsList || [];
   const pendingFollowUpsList: any[] = data?.pendingFollowUpsList || [];
@@ -231,64 +259,55 @@ export default function SalesDashboardPage() {
           </div>
 
           {/* Particular Employee */}
-          <div className="min-w-[180px]">
-            <select
+          <div className="w-56">
+            <SearchableDropdown
+              options={[
+                { value: '', label: 'All Employees / Roles' },
+                ...teamUsers.map((u) => ({
+                  value: u.id,
+                  label: `${u.firstName} ${u.lastName}${u.crmRole ? ` [${u.crmRole}]` : ''}`.trim()
+                }))
+              ]}
               value={selectedEmployeeId}
-              onChange={(e) => setSelectedEmployeeId(e.target.value)}
-              className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs text-slate-800 bg-slate-50 hover:bg-white focus:bg-white focus:ring-2 focus:ring-indigo-500 font-medium"
-            >
-              <option value="">All Employees / Roles</option>
-              {teamUsers.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.firstName} {u.lastName} {u.crmRole ? `[${u.crmRole}]` : ''}
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedEmployeeId}
+              placeholder="All Employees / Roles"
+              allowClear={true}
+              buttonClassName="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs text-slate-800 bg-slate-50 hover:bg-white focus:bg-white focus:ring-2 focus:ring-indigo-500 font-medium flex items-center justify-between"
+            />
           </div>
 
           {/* Particular State */}
-          <div className="min-w-[170px]">
-            <select
+          <div className="w-48">
+            <SearchableDropdown
+              options={[
+                { value: '', label: 'All States' },
+                ...INDIAN_STATES.map((s) => ({ value: s.name, label: s.name }))
+              ]}
               value={selectedState}
-              onChange={(e) => {
-                setSelectedState(e.target.value);
+              onChange={(val) => {
+                setSelectedState(val);
                 setSelectedDistrict('');
               }}
-              className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs text-slate-800 bg-slate-50 hover:bg-white focus:bg-white focus:ring-2 focus:ring-indigo-500 font-medium"
-            >
-              <option value="">All States</option>
-              {INDIAN_STATES.map((s) => (
-                <option key={s.code} value={s.name}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
+              placeholder="All States"
+              allowClear={true}
+              buttonClassName="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs text-slate-800 bg-slate-50 hover:bg-white focus:bg-white focus:ring-2 focus:ring-indigo-500 font-medium flex items-center justify-between"
+            />
           </div>
 
           {/* Particular District */}
-          <div className="min-w-[160px]">
-            {availableDistricts.length > 0 ? (
-              <select
-                value={selectedDistrict}
-                onChange={(e) => setSelectedDistrict(e.target.value)}
-                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs text-slate-800 bg-slate-50 hover:bg-white focus:bg-white focus:ring-2 focus:ring-indigo-500 font-medium"
-              >
-                <option value="">All Districts</option>
-                {availableDistricts.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <input
-                type="text"
-                placeholder={selectedState ? 'Enter District' : 'District (Pick state)'}
-                value={selectedDistrict}
-                onChange={(e) => setSelectedDistrict(e.target.value)}
-                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs text-slate-800 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 font-medium"
-              />
-            )}
+          <div className="w-48">
+            <SearchableDropdown
+              options={[
+                { value: '', label: selectedState ? 'All Districts' : 'Pick a State first' },
+                ...availableDistricts.map((d) => ({ value: d, label: d }))
+              ]}
+              value={selectedDistrict}
+              onChange={setSelectedDistrict}
+              placeholder={selectedState ? 'All Districts' : 'District (Pick state)'}
+              disabled={!selectedState}
+              allowClear={true}
+              buttonClassName="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs text-slate-800 bg-slate-50 hover:bg-white focus:bg-white focus:ring-2 focus:ring-indigo-500 font-medium flex items-center justify-between"
+            />
           </div>
 
           {/* Pincode */}
@@ -315,176 +334,282 @@ export default function SalesDashboardPage() {
         </div>
       </div>
 
-      {/* ─── 7 Primary Interactive KPI Cards ─── */}
+      {/* ─── 7 Primary Interactive KPI Cards with Period + Total Network stats ─── */}
       <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
         {/* Total Network Dealers */}
         <Link
-          to="/sales/dealers"
-          className="group p-4 bg-white rounded-2xl border border-slate-200 hover:border-blue-400 hover:shadow-md transition-all relative overflow-hidden"
+          to={`/sales/dealers?${new URLSearchParams({
+            ...(selectedState ? { state: selectedState } : {}),
+            ...(selectedDistrict ? { district: selectedDistrict } : {}),
+            ...(selectedEmployeeId ? { assignedToId: selectedEmployeeId } : {}),
+            ...(pincode ? { pincode } : {}),
+          }).toString()}`}
+          className="group p-4 bg-white rounded-2xl border border-slate-200 hover:border-blue-400 hover:shadow-md transition-all relative overflow-hidden flex flex-col justify-between"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 group-hover:text-blue-600 transition-colors">
-              Dealer Network
-            </span>
-            <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-              <Users className="w-4 h-4" />
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-500 group-hover:text-blue-600 transition-colors">
+                Dealer Network
+              </span>
+              <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+                <Users className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="mt-2.5 flex items-baseline justify-between">
+              <div>
+                <span className="text-2xl font-black text-slate-900">
+                  {loading ? '—' : `+${(overview.periodDealersAdded || 0).toLocaleString('en-IN')}`}
+                </span>
+                <span className="text-[11px] font-bold text-blue-600 ml-1.5">
+                  Added {timeframeLabel}
+                </span>
+              </div>
+              <span className="text-[11px] font-semibold text-blue-600 flex items-center group-hover:translate-x-0.5 transition-transform">
+                Directory <ArrowUpRight className="w-3 h-3 ml-0.5" />
+              </span>
             </div>
           </div>
-          <div className="mt-3 flex items-baseline justify-between">
-            <span className="text-2xl font-black text-slate-900">
-              {loading ? '—' : overview.totalDealers.toLocaleString('en-IN')}
-            </span>
-            <span className="text-[11px] font-semibold text-blue-600 flex items-center group-hover:translate-x-0.5 transition-transform">
-              Directory <ArrowUpRight className="w-3 h-3 ml-0.5" />
+          <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
+            <span className="text-slate-500 font-medium">Total Network:</span>
+            <span className="font-extrabold text-slate-800">
+              {loading ? '—' : overview.totalDealers.toLocaleString('en-IN')} dealers
             </span>
           </div>
-          <span className="text-[11px] text-slate-400 mt-1 block">Active in filtered territory</span>
         </Link>
 
         {/* Scheduled Visits */}
         <Link
-          to={`/sales/meetings?view=${timeframe === 'today' ? 'today' : 'all'}${timeframe === 'date' ? `&date=${selectedDate}` : ''}`}
-          className="group p-4 bg-white rounded-2xl border border-slate-200 hover:border-indigo-400 hover:shadow-md transition-all relative overflow-hidden"
+          to={`/sales/meetings?${new URLSearchParams({
+            view: timeframe === 'today' ? 'today' : 'all',
+            status: 'SCHEDULED',
+            ...(selectedState ? { state: selectedState } : {}),
+            ...(selectedDistrict ? { district: selectedDistrict } : {}),
+            ...(timeframe === 'date' && selectedDate ? { date: selectedDate } : {}),
+            ...(selectedEmployeeId ? { userId: selectedEmployeeId } : {}),
+          }).toString()}`}
+          className="group p-4 bg-white rounded-2xl border border-slate-200 hover:border-indigo-400 hover:shadow-md transition-all relative overflow-hidden flex flex-col justify-between"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 group-hover:text-indigo-600 transition-colors">
-              Scheduled Visits
-            </span>
-            <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
-              <Calendar className="w-4 h-4" />
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-500 group-hover:text-indigo-600 transition-colors">
+                Scheduled Visits
+              </span>
+              <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                <Calendar className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="mt-2.5 flex items-baseline justify-between">
+              <div>
+                <span className="text-2xl font-black text-slate-900">
+                  {loading ? '—' : overview.meetingsScheduled.toLocaleString('en-IN')}
+                </span>
+                <span className="text-[11px] font-bold text-indigo-600 ml-1.5">
+                  In {timeframeLabel}
+                </span>
+              </div>
+              <span className="text-[11px] font-semibold text-indigo-600 flex items-center group-hover:translate-x-0.5 transition-transform">
+                View All <ArrowUpRight className="w-3 h-3 ml-0.5" />
+              </span>
             </div>
           </div>
-          <div className="mt-3 flex items-baseline justify-between">
-            <span className="text-2xl font-black text-slate-900">
-              {loading ? '—' : overview.meetingsScheduled.toLocaleString('en-IN')}
-            </span>
-            <span className="text-[11px] font-semibold text-indigo-600 flex items-center group-hover:translate-x-0.5 transition-transform">
-              View All <ArrowUpRight className="w-3 h-3 ml-0.5" />
+          <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
+            <span className="text-slate-500 font-medium">Total All-Time:</span>
+            <span className="font-extrabold text-slate-800">
+              {loading ? '—' : (overview.totalMeetingsAllTime || overview.meetingsScheduled).toLocaleString('en-IN')} visits
             </span>
           </div>
-          <span className="text-[11px] text-slate-400 mt-1 block">In selected timeframe</span>
         </Link>
 
         {/* Visits Done */}
         <Link
-          to={`/sales/meetings?view=done${timeframe === 'date' ? `&date=${selectedDate}` : ''}`}
-          className="group p-4 bg-white rounded-2xl border border-slate-200 hover:border-emerald-400 hover:shadow-md transition-all relative overflow-hidden"
+          to={`/sales/meetings?${new URLSearchParams({
+            view: 'all',
+            status: 'COMPLETED',
+            ...(selectedState ? { state: selectedState } : {}),
+            ...(selectedDistrict ? { district: selectedDistrict } : {}),
+            ...(timeframe === 'date' && selectedDate ? { date: selectedDate } : {}),
+            ...(selectedEmployeeId ? { userId: selectedEmployeeId } : {}),
+          }).toString()}`}
+          className="group p-4 bg-white rounded-2xl border border-slate-200 hover:border-emerald-400 hover:shadow-md transition-all relative overflow-hidden flex flex-col justify-between"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 group-hover:text-emerald-600 transition-colors">
-              Visits Completed
-            </span>
-            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-              <CheckCircle2 className="w-4 h-4" />
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-500 group-hover:text-emerald-600 transition-colors">
+                Visits Completed
+              </span>
+              <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                <CheckCircle2 className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="mt-2.5 flex items-baseline justify-between">
+              <div>
+                <span className="text-2xl font-black text-emerald-700">
+                  {loading ? '—' : overview.meetingsDone.toLocaleString('en-IN')}
+                </span>
+                <span className="text-[11px] font-bold text-emerald-600 ml-1.5">
+                  In {timeframeLabel}
+                </span>
+              </div>
+              <span className="text-[11px] font-semibold text-emerald-600 flex items-center group-hover:translate-x-0.5 transition-transform">
+                Verified <ArrowUpRight className="w-3 h-3 ml-0.5" />
+              </span>
             </div>
           </div>
-          <div className="mt-3 flex items-baseline justify-between">
-            <span className="text-2xl font-black text-emerald-700">
-              {loading ? '—' : overview.meetingsDone.toLocaleString('en-IN')}
-            </span>
-            <span className="text-[11px] font-semibold text-emerald-600 flex items-center group-hover:translate-x-0.5 transition-transform">
-              Verified <ArrowUpRight className="w-3 h-3 ml-0.5" />
+          <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
+            <span className="text-slate-500 font-medium">Total Completed:</span>
+            <span className="font-extrabold text-emerald-700">
+              {loading ? '—' : (overview.totalCompletedAllTime || overview.meetingsDone).toLocaleString('en-IN')} verified
             </span>
           </div>
-          <span className="text-[11px] text-emerald-600/80 mt-1 block">GPS / notes checked-in</span>
         </Link>
 
         {/* Visits Remaining */}
         <Link
-          to={`/sales/meetings?view=remaining${timeframe === 'date' ? `&date=${selectedDate}` : ''}`}
-          className="group p-4 bg-white rounded-2xl border border-slate-200 hover:border-amber-400 hover:shadow-md transition-all relative overflow-hidden"
+          to={`/sales/meetings?${new URLSearchParams({
+            view: 'all',
+            status: 'SCHEDULED',
+            ...(selectedState ? { state: selectedState } : {}),
+            ...(selectedDistrict ? { district: selectedDistrict } : {}),
+            ...(timeframe === 'date' && selectedDate ? { date: selectedDate } : {}),
+            ...(selectedEmployeeId ? { userId: selectedEmployeeId } : {}),
+          }).toString()}`}
+          className="group p-4 bg-white rounded-2xl border border-slate-200 hover:border-amber-400 hover:shadow-md transition-all relative overflow-hidden flex flex-col justify-between"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 group-hover:text-amber-600 transition-colors">
-              Visits Remaining
-            </span>
-            <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
-              <Clock className="w-4 h-4" />
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-500 group-hover:text-amber-600 transition-colors">
+                Visits Remaining
+              </span>
+              <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+                <Clock className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="mt-2.5 flex items-baseline justify-between">
+              <div>
+                <span className="text-2xl font-black text-amber-700">
+                  {loading ? '—' : overview.meetingsRemaining.toLocaleString('en-IN')}
+                </span>
+                <span className="text-[11px] font-bold text-amber-600 ml-1.5">
+                  In {timeframeLabel}
+                </span>
+              </div>
+              <span className="text-[11px] font-semibold text-amber-600 flex items-center group-hover:translate-x-0.5 transition-transform">
+                Pending <ArrowUpRight className="w-3 h-3 ml-0.5" />
+              </span>
             </div>
           </div>
-          <div className="mt-3 flex items-baseline justify-between">
-            <span className="text-2xl font-black text-amber-700">
-              {loading ? '—' : overview.meetingsRemaining.toLocaleString('en-IN')}
-            </span>
-            <span className="text-[11px] font-semibold text-amber-600 flex items-center group-hover:translate-x-0.5 transition-transform">
-              Pending <ArrowUpRight className="w-3 h-3 ml-0.5" />
+          <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
+            <span className="text-slate-500 font-medium">Total Pending:</span>
+            <span className="font-extrabold text-amber-700">
+              {loading ? '—' : (overview.totalPendingAllTime || overview.meetingsRemaining).toLocaleString('en-IN')} remaining
             </span>
           </div>
-          <span className="text-[11px] text-amber-600/80 mt-1 block">Yet to be checked-in</span>
         </Link>
 
         {/* Pending Follow-ups */}
         <Link
-          to="/sales/meetings?view=follow_ups"
-          className="group p-4 bg-white rounded-2xl border border-slate-200 hover:border-purple-400 hover:shadow-md transition-all relative overflow-hidden"
+          to={`/sales/meetings?${new URLSearchParams({
+            view: 'follow_ups',
+            ...(selectedState ? { state: selectedState } : {}),
+            ...(selectedDistrict ? { district: selectedDistrict } : {}),
+            ...(selectedEmployeeId ? { userId: selectedEmployeeId } : {}),
+          }).toString()}`}
+          className="group p-4 bg-white rounded-2xl border border-slate-200 hover:border-purple-400 hover:shadow-md transition-all relative overflow-hidden flex flex-col justify-between"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 group-hover:text-purple-600 transition-colors">
-              Pending Follow-ups
-            </span>
-            <div className="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
-              <PhoneCall className="w-4 h-4" />
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-500 group-hover:text-purple-600 transition-colors">
+                Pending Follow-ups
+              </span>
+              <div className="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
+                <PhoneCall className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="mt-2.5 flex items-baseline justify-between">
+              <span className="text-2xl font-black text-purple-700">
+                {loading ? '—' : overview.pendingFollowUps.toLocaleString('en-IN')}
+              </span>
+              <span className="text-[11px] font-semibold text-purple-600 flex items-center group-hover:translate-x-0.5 transition-transform">
+                Action <ArrowUpRight className="w-3 h-3 ml-0.5" />
+              </span>
             </div>
           </div>
-          <div className="mt-3 flex items-baseline justify-between">
-            <span className="text-2xl font-black text-purple-700">
-              {loading ? '—' : overview.pendingFollowUps.toLocaleString('en-IN')}
-            </span>
-            <span className="text-[11px] font-semibold text-purple-600 flex items-center group-hover:translate-x-0.5 transition-transform">
-              Action <ArrowUpRight className="w-3 h-3 ml-0.5" />
-            </span>
+          <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
+            <span className="text-purple-600/80 font-medium">Due callback reminders</span>
+            <span className="font-extrabold text-purple-700">Click to view</span>
           </div>
-          <span className="text-[11px] text-purple-600/80 mt-1 block">Due callback reminders</span>
         </Link>
 
         {/* Quotations Count & Value */}
         <Link
           to="/sales/quotations"
-          className="group p-4 bg-white rounded-2xl border border-slate-200 hover:border-teal-400 hover:shadow-md transition-all relative overflow-hidden"
+          className="group p-4 bg-white rounded-2xl border border-slate-200 hover:border-teal-400 hover:shadow-md transition-all relative overflow-hidden flex flex-col justify-between"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 group-hover:text-teal-600 transition-colors">
-              Period Quotations
-            </span>
-            <div className="w-8 h-8 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center">
-              <FileText className="w-4 h-4" />
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-500 group-hover:text-teal-600 transition-colors">
+                Period Quotations
+              </span>
+              <div className="w-8 h-8 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center">
+                <FileText className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="mt-2.5 flex items-baseline justify-between">
+              <div>
+                <span className="text-2xl font-black text-slate-900">
+                  {loading ? '—' : overview.quotationsCount.toLocaleString('en-IN')}
+                </span>
+                <span className="text-[11px] font-bold text-teal-600 ml-1.5">
+                  ₹{loading ? '—' : Number(overview.quotationsValue).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+                </span>
+              </div>
+              <span className="text-[11px] font-semibold text-teal-600 flex items-center group-hover:translate-x-0.5 transition-transform">
+                Quotations <ArrowUpRight className="w-3 h-3 ml-0.5" />
+              </span>
             </div>
           </div>
-          <div className="mt-3 flex items-baseline justify-between">
-            <span className="text-2xl font-black text-slate-900">
-              {loading ? '—' : overview.quotationsCount.toLocaleString('en-IN')}
-            </span>
-            <span className="text-[11px] font-semibold text-teal-600 flex items-center group-hover:translate-x-0.5 transition-transform">
-              Quotations <ArrowUpRight className="w-3 h-3 ml-0.5" />
+          <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
+            <span className="text-slate-500 font-medium">Total All-Time:</span>
+            <span className="font-extrabold text-slate-800">
+              {loading ? '—' : (overview.totalQuotationsCount || 0).toLocaleString('en-IN')} quotes (₹{loading ? '—' : Number(overview.totalQuotationsValue || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })})
             </span>
           </div>
-          <span className="text-[11px] text-slate-500 mt-1 block font-semibold">
-            ₹{loading ? '—' : Number(overview.quotationsValue).toLocaleString('en-IN', { maximumFractionDigits: 0 })} value
-          </span>
         </Link>
 
         {/* Payments Collected */}
         <Link
           to="/sales/quotations"
-          className="group p-4 bg-white rounded-2xl border border-slate-200 hover:border-emerald-500 hover:shadow-md transition-all relative overflow-hidden col-span-2 sm:col-span-2 md:col-span-1 lg:col-span-2"
+          className="group p-4 bg-white rounded-2xl border border-slate-200 hover:border-emerald-500 hover:shadow-md transition-all relative overflow-hidden col-span-2 sm:col-span-2 md:col-span-1 lg:col-span-2 flex flex-col justify-between"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 group-hover:text-emerald-700 transition-colors">
-              Payment Collections
-            </span>
-            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-              <CreditCard className="w-4 h-4" />
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-500 group-hover:text-emerald-700 transition-colors">
+                Payment Collections
+              </span>
+              <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                <CreditCard className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="mt-2.5 flex items-baseline justify-between">
+              <div>
+                <span className="text-2xl font-black text-emerald-700">
+                  ₹{loading ? '—' : Number(overview.paymentsCollected).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+                </span>
+                <span className="text-[11px] font-bold text-emerald-600 ml-1.5">
+                  Received in {timeframeLabel}
+                </span>
+              </div>
+              <span className="text-[11px] font-semibold text-emerald-600 flex items-center group-hover:translate-x-0.5 transition-transform">
+                Ledger <ArrowUpRight className="w-3 h-3 ml-0.5" />
+              </span>
             </div>
           </div>
-          <div className="mt-3 flex items-baseline justify-between">
-            <span className="text-2xl font-black text-emerald-700">
-              ₹{loading ? '—' : Number(overview.paymentsCollected).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
-            </span>
-            <span className="text-[11px] font-semibold text-emerald-600 flex items-center group-hover:translate-x-0.5 transition-transform">
-              Ledger <ArrowUpRight className="w-3 h-3 ml-0.5" />
+          <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
+            <span className="text-slate-500 font-medium">Total All-Time Collected:</span>
+            <span className="font-extrabold text-emerald-700">
+              ₹{loading ? '—' : Number(overview.totalPaymentsCollected || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
             </span>
           </div>
-          <span className="text-[11px] text-emerald-600/80 mt-1 block">Received payments in period</span>
         </Link>
       </div>
 
@@ -611,9 +736,13 @@ export default function SalesDashboardPage() {
                     {/* Unassigned */}
                     <td className="py-3 px-3 text-center">
                       {row.unassigned > 0 ? (
-                        <span className="font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200 text-[11px]">
+                        <Link
+                          to={`/sales/dealers?state=${encodeURIComponent(row.state)}&scope=unassigned`}
+                          className="font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200 text-[11px] hover:bg-rose-100 transition-colors inline-block"
+                          title={`View ${row.unassigned} unassigned dealers in ${row.state}`}
+                        >
                           {row.unassigned}
-                        </span>
+                        </Link>
                       ) : (
                         <span className="text-slate-400 text-[11px]">0</span>
                       )}
@@ -628,13 +757,45 @@ export default function SalesDashboardPage() {
               <tfoot className="bg-slate-100 border-t-2 border-slate-300 font-black text-slate-900 text-xs">
                 <tr>
                   <td className="py-3 px-4">TOTAL SUMMARY</td>
-                  <td className="py-3 px-3 text-center text-blue-800">{stateWiseDealerSummary.totalDealers}</td>
-                  <td className="py-3 px-3 text-indigo-800">{stateWiseDealerSummary.totalGm} GM Total</td>
-                  <td className="py-3 px-3 text-purple-800">{stateWiseDealerSummary.totalRm} RM Total</td>
-                  <td className="py-3 px-3 text-teal-800">{stateWiseDealerSummary.totalSm} SM Total</td>
-                  <td className="py-3 px-3 text-center">{stateWiseDealerSummary.totalAsm}</td>
-                  <td className="py-3 px-3 text-center">{stateWiseDealerSummary.totalExecutive}</td>
-                  <td className="py-3 px-3 text-center text-rose-700">{stateWiseDealerSummary.totalUnassigned}</td>
+                  <td className="py-3 px-3 text-center">
+                    <Link to="/sales/dealers" className="text-blue-800 hover:underline">
+                      {stateWiseDealerSummary.totalDealers}
+                    </Link>
+                  </td>
+                  <td className="py-3 px-3">
+                    <Link to="/sales/team" className="text-indigo-800 hover:underline">
+                      {stateWiseDealerSummary.totalGm} GM Total
+                    </Link>
+                  </td>
+                  <td className="py-3 px-3">
+                    <Link to="/sales/team" className="text-purple-800 hover:underline">
+                      {stateWiseDealerSummary.totalRm} RM Total
+                    </Link>
+                  </td>
+                  <td className="py-3 px-3">
+                    <Link to="/sales/team" className="text-teal-800 hover:underline">
+                      {stateWiseDealerSummary.totalSm} SM Total
+                    </Link>
+                  </td>
+                  <td className="py-3 px-3 text-center">
+                    <Link to="/sales/team" className="text-slate-800 hover:underline">
+                      {stateWiseDealerSummary.totalAsm}
+                    </Link>
+                  </td>
+                  <td className="py-3 px-3 text-center">
+                    <Link to="/sales/team" className="text-slate-800 hover:underline">
+                      {stateWiseDealerSummary.totalExecutive}
+                    </Link>
+                  </td>
+                  <td className="py-3 px-3 text-center">
+                    <Link
+                      to="/sales/dealers?scope=unassigned"
+                      className="text-rose-700 hover:underline"
+                      title="View all unassigned dealers across all states"
+                    >
+                      {stateWiseDealerSummary.totalUnassigned}
+                    </Link>
+                  </td>
                 </tr>
               </tfoot>
             )}
@@ -685,14 +846,51 @@ export default function SalesDashboardPage() {
                   const rate = st.total > 0 ? Math.round((st.completed / st.total) * 100) : 0;
                   return (
                     <tr key={st.state} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-3 px-4 font-bold text-slate-900 flex items-center gap-1.5">
-                        <MapPin className="w-3.5 h-3.5 text-slate-400" />
-                        <span>{st.state}</span>
+                      <td className="py-3 px-4 font-bold text-slate-900">
+                        <Link
+                          to={`/sales/meetings?state=${encodeURIComponent(st.state)}&view=all`}
+                          className="hover:text-indigo-600 hover:underline flex items-center gap-1.5"
+                        >
+                          <MapPin className="w-3.5 h-3.5 text-indigo-500 flex-shrink-0" />
+                          <span>{st.state}</span>
+                        </Link>
                       </td>
-                      <td className="py-3 px-3 text-center font-bold text-indigo-700">{st.total}</td>
-                      <td className="py-3 px-3 text-center font-bold text-emerald-700">{st.completed}</td>
-                      <td className="py-3 px-3 text-center font-bold text-amber-700">{st.scheduled}</td>
-                      <td className="py-3 px-3 text-center font-bold text-purple-700">{st.followUps}</td>
+                      <td className="py-3 px-3 text-center">
+                        <Link
+                          to={`/sales/meetings?state=${encodeURIComponent(st.state)}&view=all`}
+                          className="font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200 hover:bg-indigo-100 transition-colors inline-block"
+                          title={`View all scheduled visits in ${st.state}`}
+                        >
+                          {st.total}
+                        </Link>
+                      </td>
+                      <td className="py-3 px-3 text-center">
+                        <Link
+                          to={`/sales/meetings?state=${encodeURIComponent(st.state)}&view=all&status=COMPLETED`}
+                          className="font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 hover:bg-emerald-100 transition-colors inline-block"
+                          title={`View verified completed visits in ${st.state}`}
+                        >
+                          {st.completed}
+                        </Link>
+                      </td>
+                      <td className="py-3 px-3 text-center">
+                        <Link
+                          to={`/sales/meetings?state=${encodeURIComponent(st.state)}&view=all&status=SCHEDULED`}
+                          className="font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 hover:bg-amber-100 transition-colors inline-block"
+                          title={`View pending visits in ${st.state}`}
+                        >
+                          {st.scheduled}
+                        </Link>
+                      </td>
+                      <td className="py-3 px-3 text-center">
+                        <Link
+                          to={`/sales/meetings?state=${encodeURIComponent(st.state)}&view=follow_ups`}
+                          className="font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded border border-purple-200 hover:bg-purple-100 transition-colors inline-block"
+                          title={`View follow-ups due in ${st.state}`}
+                        >
+                          {st.followUps}
+                        </Link>
+                      </td>
                       <td className="py-3 px-4 text-center">
                         <div className="flex items-center justify-center gap-2">
                           <div className="w-20 bg-slate-200 rounded-full h-2 overflow-hidden">
@@ -711,6 +909,40 @@ export default function SalesDashboardPage() {
                 })
               )}
             </tbody>
+
+            {/* Table 2 Summary Row */}
+            {stateWiseVisitsTable.length > 0 && (
+              <tfoot className="bg-slate-100 border-t-2 border-slate-300 font-black text-slate-900 text-xs">
+                <tr>
+                  <td className="py-3 px-4">TOTAL ALL STATES</td>
+                  <td className="py-3 px-3 text-center">
+                    <Link to="/sales/meetings?view=all" className="text-indigo-800 hover:underline">
+                      {stateWiseVisitsSummary.total}
+                    </Link>
+                  </td>
+                  <td className="py-3 px-3 text-center">
+                    <Link to="/sales/meetings?view=all&status=COMPLETED" className="text-emerald-800 hover:underline">
+                      {stateWiseVisitsSummary.completed}
+                    </Link>
+                  </td>
+                  <td className="py-3 px-3 text-center">
+                    <Link to="/sales/meetings?view=all&status=SCHEDULED" className="text-amber-800 hover:underline">
+                      {stateWiseVisitsSummary.scheduled}
+                    </Link>
+                  </td>
+                  <td className="py-3 px-3 text-center">
+                    <Link to="/sales/meetings?view=follow_ups" className="text-purple-800 hover:underline">
+                      {stateWiseVisitsSummary.followUps}
+                    </Link>
+                  </td>
+                  <td className="py-3 px-4 text-center text-slate-700">
+                    {stateWiseVisitsSummary.total > 0
+                      ? Math.round((stateWiseVisitsSummary.completed / stateWiseVisitsSummary.total) * 100)
+                      : 0}%
+                  </td>
+                </tr>
+              </tfoot>
+            )}
           </table>
         </div>
       </div>
@@ -767,19 +999,21 @@ export default function SalesDashboardPage() {
 
                       {/* Name & Email */}
                       <td className="py-3 px-4">
-                        <button
-                          onClick={() => setSelectedEmployeeId(member.userId)}
+                        <Link
+                          to={`/sales/meetings?userId=${member.userId}&view=all`}
                           className="text-left font-bold text-slate-900 hover:text-indigo-600 hover:underline block"
+                          title="View all visits by this rep"
                         >
                           {member.name}
-                        </button>
+                        </Link>
                         <span className="text-[10px] text-slate-400">{member.email}</span>
                       </td>
 
                       {/* Role Badge */}
                       <td className="py-3 px-3 text-center">
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                        <Link
+                          to="/sales/team"
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold border inline-block ${
                             member.crmRole === 'GM'
                               ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
                               : member.crmRole === 'RM'
@@ -792,31 +1026,58 @@ export default function SalesDashboardPage() {
                           }`}
                         >
                           {member.crmRole || 'EXECUTIVE'}
-                        </span>
+                        </Link>
                       </td>
 
                       {/* Visits */}
                       <td className="py-3 px-3 text-center">
-                        <span className="font-bold text-emerald-700">{member.visitsDone}</span>
+                        <Link
+                          to={`/sales/meetings?userId=${member.userId}&view=all&status=COMPLETED`}
+                          className="font-bold text-emerald-700 hover:underline"
+                          title="View completed visits"
+                        >
+                          {member.visitsDone}
+                        </Link>
                         <span className="text-slate-400 mx-1">/</span>
-                        <span className="text-slate-600">{member.visitsScheduled}</span>
+                        <Link
+                          to={`/sales/meetings?userId=${member.userId}&view=all`}
+                          className="text-slate-600 hover:underline"
+                          title="View all visits"
+                        >
+                          {member.visitsScheduled}
+                        </Link>
                       </td>
 
                       {/* Quotations Count */}
-                      <td className="py-3 px-3 text-center font-bold text-teal-700">
-                        {member.quotationsCount}
+                      <td className="py-3 px-3 text-center">
+                        <Link
+                          to={`/sales/quotations?userId=${member.userId}`}
+                          className="font-bold text-teal-700 hover:underline"
+                          title="View quotations created by this rep"
+                        >
+                          {member.quotationsCount}
+                        </Link>
                       </td>
 
                       {/* Quotations Value */}
-                      <td className="py-3 px-3 text-center font-bold text-slate-900">
-                        ₹{(member.quotationsValue / 100000).toFixed(2)}L
+                      <td className="py-3 px-3 text-center">
+                        <Link
+                          to={`/sales/quotations?userId=${member.userId}`}
+                          className="font-bold text-slate-900 hover:underline"
+                        >
+                          ₹{(member.quotationsValue / 100000).toFixed(2)}L
+                        </Link>
                       </td>
 
                       {/* Orders Closed */}
                       <td className="py-3 px-4 text-center">
-                        <span className="font-black text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 text-xs">
+                        <Link
+                          to={`/sales/quotations?userId=${member.userId}&status=ACCEPTED`}
+                          className="font-black text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 text-xs hover:bg-emerald-100 transition-colors inline-block"
+                          title="View accepted quotes by this rep"
+                        >
                           {member.ordersClosedCount}
-                        </span>
+                        </Link>
                       </td>
                     </tr>
                   );

@@ -73,6 +73,153 @@ class MeetingService {
   }
 
   /**
+   * Helper: Build day date range in local IST timezone (+05:30)
+   */
+  private getDayRange(dateStr: string) {
+    const cleanDate = dateStr.includes('T') ? dateStr.split('T')[0] : dateStr;
+    const start = new Date(`${cleanDate}T00:00:00.000+05:30`);
+    const end = new Date(`${cleanDate}T23:59:59.999+05:30`);
+    return { start, end, cleanDate };
+  }
+
+  /**
+   * Check for existing scheduled meetings on the same date for the requested dealers
+   * Detects if another team member (e.g. GM vs Executive) has already booked a visit
+   */
+  async checkMeetingConflicts(
+    tenantId: string,
+    data: {
+      dealerIds: string[];
+      scheduledDate: string;
+      dates?: Record<string, string>;
+      excludeMeetingId?: string;
+    }
+  ) {
+    if (!Array.isArray(data.dealerIds) || data.dealerIds.length === 0) {
+      return { hasConflicts: false, conflicts: [], warnings: [] };
+    }
+
+    const datesToCheck = new Set<string>();
+    if (data.scheduledDate) datesToCheck.add(data.scheduledDate.split('T')[0]);
+    if (data.dates) {
+      Object.values(data.dates).forEach((d) => {
+        if (d) datesToCheck.add(d.split('T')[0]);
+      });
+    }
+
+    if (datesToCheck.size === 0) {
+      return { hasConflicts: false, conflicts: [], warnings: [] };
+    }
+
+    const sortedDates = Array.from(datesToCheck).sort();
+    const { start: minStart } = this.getDayRange(sortedDates[0]);
+    const { end: maxEnd } = this.getDayRange(sortedDates[sortedDates.length - 1]);
+
+    const existingMeetings = await prisma.dealerMeeting.findMany({
+      where: {
+        tenantId,
+        dealerId: { in: data.dealerIds },
+        scheduledDate: { gte: minStart, lte: maxEnd },
+        status: { in: [DealerMeetingStatus.SCHEDULED, DealerMeetingStatus.RESCHEDULED] },
+        ...(data.excludeMeetingId ? { id: { not: data.excludeMeetingId } } : {})
+      },
+      include: {
+        dealer: {
+          select: {
+            id: true,
+            name: true,
+            contactPerson: true,
+            phone: true,
+            state: true,
+            district: true,
+            gmId: true,
+            gm: { select: { id: true, firstName: true, lastName: true, crmRole: true } },
+            rmId: true,
+            rm: { select: { id: true, firstName: true, lastName: true, crmRole: true } },
+            smId: true,
+            sm: { select: { id: true, firstName: true, lastName: true, crmRole: true } },
+            asmId: true,
+            asm: { select: { id: true, firstName: true, lastName: true, crmRole: true } },
+            assignedToId: true,
+            assignedTo: { select: { id: true, firstName: true, lastName: true, crmRole: true } }
+          }
+        },
+        assignedTo: {
+          select: { id: true, firstName: true, lastName: true, crmRole: true, email: true }
+        },
+        scheduledBy: {
+          select: { id: true, firstName: true, lastName: true, crmRole: true }
+        }
+      }
+    });
+
+    const conflicts: any[] = [];
+    const warnings: string[] = [];
+
+    for (const dealerId of data.dealerIds) {
+      const targetDate = (data.dates?.[dealerId] || data.scheduledDate || '').split('T')[0];
+      if (!targetDate) continue;
+
+      const { start: dayStart, end: dayEnd } = this.getDayRange(targetDate);
+
+      const matchingMeetings = existingMeetings.filter(
+        (m) =>
+          m.dealerId === dealerId &&
+          new Date(m.scheduledDate) >= dayStart &&
+          new Date(m.scheduledDate) <= dayEnd
+      );
+
+      for (const m of matchingMeetings) {
+        const dealer = m.dealer;
+        const repName = m.assignedTo
+          ? `${m.assignedTo.firstName} ${m.assignedTo.lastName}`.trim()
+          : 'Team member';
+        const repRole = m.assignedTo?.crmRole || 'Representative';
+        const schedulerName = m.scheduledBy
+          ? `${m.scheduledBy.firstName} ${m.scheduledBy.lastName}`.trim()
+          : repName;
+
+        const isGm = repRole === 'GM' || m.assignedToId === dealer.gmId;
+        const isExecutive = repRole === 'EXECUTIVE' || m.assignedToId === dealer.assignedToId;
+
+        let roleContext = '';
+        if (isGm && dealer.assignedToId && dealer.assignedToId !== dealer.gmId) {
+          const execName = dealer.assignedTo ? `${dealer.assignedTo.firstName} ${dealer.assignedTo.lastName}`.trim() : 'Executive';
+          roleContext = ` (Dealer also has Executive ${execName} assigned)`;
+        } else if (isExecutive && dealer.gmId && dealer.gmId !== dealer.assignedToId) {
+          const gmName = dealer.gm ? `${dealer.gm.firstName} ${dealer.gm.lastName}`.trim() : 'GM';
+          roleContext = ` (Dealer also has GM ${gmName} assigned)`;
+        }
+
+        const warningMsg = `Warning: A visit with '${dealer.name}' is already scheduled on ${targetDate} at ${m.scheduledTime || 'TBD'} with ${repRole} ${repName} (scheduled by ${schedulerName})${roleContext}.`;
+
+        warnings.push(warningMsg);
+        conflicts.push({
+          dealerId,
+          dealerName: dealer.name,
+          existingMeetingId: m.id,
+          scheduledDate: targetDate,
+          scheduledTime: m.scheduledTime,
+          assignedToId: m.assignedToId,
+          assignedToName: repName,
+          assignedToRole: repRole,
+          scheduledByName: schedulerName,
+          dealerGm: dealer.gm ? `${dealer.gm.firstName} ${dealer.gm.lastName}`.trim() : undefined,
+          dealerExecutive: dealer.assignedTo ? `${dealer.assignedTo.firstName} ${dealer.assignedTo.lastName}`.trim() : undefined,
+          hasBothGmAndExecutive: Boolean(dealer.gmId && dealer.assignedToId && dealer.gmId !== dealer.assignedToId),
+          warningMessage: warningMsg
+        });
+      }
+    }
+
+    return {
+      hasConflicts: conflicts.length > 0,
+      conflicts,
+      warnings
+    };
+  }
+
+  /**
    * Batch schedule meetings for single or multiple dealers in one area/district
    */
   async batchScheduleMeetings(
@@ -139,13 +286,23 @@ class MeetingService {
       };
     });
 
+    // Pre-calculate conflict warnings across all target dealers and dates
+    const conflictResult = await this.checkMeetingConflicts(tenantId, {
+      dealerIds: data.dealerIds,
+      scheduledDate: data.scheduledDate,
+      dates: data.dates
+    });
+
     const result = await prisma.$transaction(
       meetingsToCreate.map((m) => prisma.dealerMeeting.create({ data: m }))
     );
 
     return {
       scheduledCount: result.length,
-      meetings: result
+      meetings: result,
+      hasConflicts: conflictResult.hasConflicts,
+      conflicts: conflictResult.conflicts,
+      warnings: conflictResult.warnings
     };
   }
 
@@ -161,12 +318,28 @@ class MeetingService {
       assignedToId?: string;
       dealerId?: string;
       status?: string;
+      state?: string;
+      district?: string;
       page?: number;
       limit?: number;
     },
     userContext: { isSuperAdmin: boolean; userId: string }
   ) {
     const where: any = { tenantId };
+
+    if (query.state && query.state.trim() !== '') {
+      where.dealer = {
+        ...(where.dealer || {}),
+        state: { equals: query.state.trim(), mode: 'insensitive' }
+      };
+    }
+
+    if (query.district && query.district.trim() !== '') {
+      where.dealer = {
+        ...(where.dealer || {}),
+        district: { equals: query.district.trim(), mode: 'insensitive' }
+      };
+    }
 
     // RBAC: If Super Admin, can see all or filter by assignedToId
     if (userContext.isSuperAdmin) {
@@ -426,7 +599,22 @@ class MeetingService {
     tenantId: string,
     data: { scheduledDate: string; scheduledTime?: string; remarks?: string }
   ) {
-    return prisma.dealerMeeting.update({
+    const currentMeeting = await prisma.dealerMeeting.findUnique({
+      where: { id },
+      select: { dealerId: true }
+    });
+
+    let warnings: string[] = [];
+    if (currentMeeting && data.scheduledDate) {
+      const conflictResult = await this.checkMeetingConflicts(tenantId, {
+        dealerIds: [currentMeeting.dealerId],
+        scheduledDate: data.scheduledDate,
+        excludeMeetingId: id
+      });
+      warnings = conflictResult.warnings;
+    }
+
+    const updated = await prisma.dealerMeeting.update({
       where: { id },
       data: {
         scheduledDate: new Date(data.scheduledDate),
@@ -435,6 +623,11 @@ class MeetingService {
         status: DealerMeetingStatus.RESCHEDULED
       }
     });
+
+    return {
+      ...updated,
+      warnings
+    };
   }
 
   /**

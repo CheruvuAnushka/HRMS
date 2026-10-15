@@ -920,6 +920,7 @@ export class SalesService {
         lastName: true,
         email: true,
         isSalesUser: true,
+        isSalesOnly: true,
         crmRole: true,
         crmReportsToId: true,
         crmReportsTo: {
@@ -949,6 +950,7 @@ export class SalesService {
         lastName: true,
         email: true,
         isSalesUser: true,
+        isSalesOnly: true,
         crmRole: true,
         crmReportsToId: true,
         crmReportsTo: {
@@ -969,19 +971,22 @@ export class SalesService {
     });
   }
 
-  async toggleSalesUserAccess(userId: string, tenantId: string, grant: boolean) {
+  async toggleSalesUserAccess(userId: string, tenantId: string, grant: boolean, isSalesOnly?: boolean) {
     // Verify user belongs to tenant
     const user = await prisma.user.findFirst({ where: { id: userId, tenantId } });
     if (!user) throw new Error('User not found in this tenant');
 
     return prisma.user.update({
       where: { id: userId },
-      data: { isSalesUser: grant },
-      select: { id: true, firstName: true, lastName: true, email: true, isSalesUser: true, crmRole: true }
+      data: {
+        isSalesUser: grant,
+        ...(isSalesOnly !== undefined ? { isSalesOnly: Boolean(isSalesOnly) } : grant === false ? { isSalesOnly: false } : {})
+      },
+      select: { id: true, firstName: true, lastName: true, email: true, isSalesUser: true, isSalesOnly: true, crmRole: true }
     });
   }
 
-  async updateUserCrmRole(tenantId: string, userId: string, crmRole: any, crmReportsToId?: string | null) {
+  async updateUserCrmRole(tenantId: string, userId: string, crmRole: any, crmReportsToId?: string | null, isSalesOnly?: boolean) {
     const user = await prisma.user.findFirst({ where: { id: userId, tenantId } });
     if (!user) throw new Error('User not found in this tenant');
 
@@ -990,7 +995,8 @@ export class SalesService {
       data: {
         crmRole: crmRole || null,
         crmReportsToId: crmReportsToId || null,
-        ...(crmRole ? { isSalesUser: true } : {})
+        ...(crmRole ? { isSalesUser: true } : {}),
+        ...(isSalesOnly !== undefined ? { isSalesOnly: Boolean(isSalesOnly) } : {})
       },
       select: {
         id: true,
@@ -999,7 +1005,8 @@ export class SalesService {
         email: true,
         crmRole: true,
         crmReportsToId: true,
-        isSalesUser: true
+        isSalesUser: true,
+        isSalesOnly: true
       }
     });
   }
@@ -1219,38 +1226,32 @@ export class SalesService {
       dateFilter = { gte: dStart, lte: dEnd };
     }
 
-    // Base filters
-    const meetingWhere: any = { tenantId };
-    const quoteWhere: any = { lead: { tenantId } };
-    const paymentWhere: any = { tenantId };
+    // Base filters without date (All-Time in territory/scope)
+    const meetingWhereAllTime: any = { tenantId };
+    const quoteWhereAllTime: any = { lead: { tenantId } };
+    const paymentWhereAllTime: any = { tenantId };
     const dealerWhere: any = { tenantId, isActive: true };
-
-    if (Object.keys(dateFilter).length > 0) {
-      meetingWhere.scheduledDate = dateFilter;
-      quoteWhere.createdAt = dateFilter;
-      paymentWhere.paymentDate = dateFilter;
-    }
 
     // Particular Filters (State, District, Pincode, Employee)
     if (query.employeeId && query.employeeId.trim() !== '') {
-      meetingWhere.assignedToId = query.employeeId.trim();
-      quoteWhere.createdById = query.employeeId.trim();
+      meetingWhereAllTime.assignedToId = query.employeeId.trim();
+      quoteWhereAllTime.createdById = query.employeeId.trim();
       dealerWhere.assignedToId = query.employeeId.trim();
     }
     if (query.state && query.state.trim() !== '') {
       const s = query.state.trim();
       dealerWhere.state = { equals: s, mode: 'insensitive' };
-      meetingWhere.dealer = { ...(meetingWhere.dealer || {}), state: { equals: s, mode: 'insensitive' } };
+      meetingWhereAllTime.dealer = { ...(meetingWhereAllTime.dealer || {}), state: { equals: s, mode: 'insensitive' } };
     }
     if (query.district && query.district.trim() !== '') {
       const d = query.district.trim();
       dealerWhere.district = { equals: d, mode: 'insensitive' };
-      meetingWhere.dealer = { ...(meetingWhere.dealer || {}), district: { equals: d, mode: 'insensitive' } };
+      meetingWhereAllTime.dealer = { ...(meetingWhereAllTime.dealer || {}), district: { equals: d, mode: 'insensitive' } };
     }
     if (query.pincode && query.pincode.trim() !== '') {
       const pin = query.pincode.trim();
       dealerWhere.pincode = { contains: pin };
-      meetingWhere.dealer = { ...(meetingWhere.dealer || {}), pincode: { contains: pin } };
+      meetingWhereAllTime.dealer = { ...(meetingWhereAllTime.dealer || {}), pincode: { contains: pin } };
     }
 
     // If not super admin, scope to user's territory and downline
@@ -1259,12 +1260,12 @@ export class SalesService {
       const territoryScope = await getUserTerritoryScope(tenantId, userContext.userId);
       const teamUserIds = [userContext.userId, ...reporteeUserIds];
 
-      meetingWhere.OR = [
+      meetingWhereAllTime.OR = [
         { assignedToId: { in: teamUserIds } },
         { scheduledById: { in: teamUserIds } }
       ];
 
-      quoteWhere.createdById = { in: teamUserIds };
+      quoteWhereAllTime.createdById = { in: teamUserIds };
 
       const istFormatter = new Intl.DateTimeFormat('en-CA', {
         timeZone: 'Asia/Kolkata',
@@ -1300,23 +1301,46 @@ export class SalesService {
       dealerWhere.OR = dealerOrConditions;
     }
 
+    // Date-filtered variants for the selected timeframe
+    const meetingWhere: any = { ...meetingWhereAllTime };
+    const quoteWhere: any = { ...quoteWhereAllTime };
+    const paymentWhere: any = { ...paymentWhereAllTime };
+    const dealerWherePeriod: any = { ...dealerWhere };
+
+    if (Object.keys(dateFilter).length > 0) {
+      meetingWhere.scheduledDate = dateFilter;
+      quoteWhere.createdAt = dateFilter;
+      paymentWhere.paymentDate = dateFilter;
+      dealerWherePeriod.createdAt = dateFilter;
+    }
+
     // Fetch primary counters & records
     const [
       totalDealers,
+      periodDealersAdded,
       meetingsScheduled,
+      totalMeetingsAllTime,
       meetingsDone,
+      totalCompletedAllTime,
       meetingsRemaining,
+      totalPendingAllTime,
       pendingFollowUps,
       periodQuotes,
       periodPayments,
+      allTimeQuotesAgg,
+      allTimePaymentsAgg,
       allDealersInScope,
       allMeetingsInScope,
       territoryAssignments
     ] = await Promise.all([
       prisma.dealer.count({ where: dealerWhere }),
+      Object.keys(dateFilter).length > 0 ? prisma.dealer.count({ where: dealerWherePeriod }) : prisma.dealer.count({ where: dealerWhere }),
       prisma.dealerMeeting.count({ where: meetingWhere }),
+      prisma.dealerMeeting.count({ where: meetingWhereAllTime }),
       prisma.dealerMeeting.count({ where: { ...meetingWhere, status: 'COMPLETED' } }),
+      prisma.dealerMeeting.count({ where: { ...meetingWhereAllTime, status: 'COMPLETED' } }),
       prisma.dealerMeeting.count({ where: { ...meetingWhere, status: 'SCHEDULED' } }),
+      prisma.dealerMeeting.count({ where: { ...meetingWhereAllTime, status: 'SCHEDULED' } }),
       prisma.dealerMeeting.count({
         where: {
           tenantId,
@@ -1333,6 +1357,15 @@ export class SalesService {
         where: paymentWhere,
         select: { id: true, amount: true, quotationId: true, receivedById: true }
       }),
+      prisma.quotation.aggregate({
+        where: quoteWhereAllTime,
+        _count: { id: true },
+        _sum: { grandTotal: true }
+      }),
+      prisma.quotationPayment.aggregate({
+        where: paymentWhereAllTime,
+        _sum: { amount: true }
+      }),
       // Fetch dealers with leader info for Table 1
       prisma.dealer.findMany({
         where: dealerWhere,
@@ -1343,7 +1376,43 @@ export class SalesService {
           district: true,
           pincode: true,
           assignedToId: true,
+          gmId: true,
+          rmId: true,
+          smId: true,
+          asmId: true,
           assignedTo: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              crmRole: true
+            }
+          },
+          gm: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              crmRole: true
+            }
+          },
+          rm: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              crmRole: true
+            }
+          },
+          sm: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              crmRole: true
+            }
+          },
+          asm: {
             select: {
               id: true,
               firstName: true,
@@ -1398,11 +1467,12 @@ export class SalesService {
       const totalCount = sDealers.length;
       totalAllDealers += totalCount;
 
-      // GM Assigned
-      const gmDealers = sDealers.filter((d) => d.assignedTo?.crmRole === 'GM');
+      // GM Assigned: either explicitly assigned as State GM or designated as primary
+      const gmDealers = sDealers.filter((d) => d.gm || d.assignedTo?.crmRole === 'GM');
       const gmNamesSet = new Set<string>();
       gmDealers.forEach((d) => {
-        if (d.assignedTo) gmNamesSet.add(`${d.assignedTo.firstName} ${d.assignedTo.lastName}`.trim());
+        const u = d.gm || (d.assignedTo?.crmRole === 'GM' ? d.assignedTo : null);
+        if (u) gmNamesSet.add(`${u.firstName} ${u.lastName}`.trim());
       });
       // Also include designated state GM from territory
       territoryAssignments
@@ -1410,40 +1480,43 @@ export class SalesService {
         .forEach((t) => gmNamesSet.add(`${t.user.firstName} ${t.user.lastName}`.trim()));
 
       // RM Assigned
-      const rmDealers = sDealers.filter((d) => d.assignedTo?.crmRole === 'RM');
+      const rmDealers = sDealers.filter((d) => d.rm || d.assignedTo?.crmRole === 'RM');
       const rmNamesSet = new Set<string>();
       rmDealers.forEach((d) => {
-        if (d.assignedTo) rmNamesSet.add(`${d.assignedTo.firstName} ${d.assignedTo.lastName}`.trim());
+        const u = d.rm || (d.assignedTo?.crmRole === 'RM' ? d.assignedTo : null);
+        if (u) rmNamesSet.add(`${u.firstName} ${u.lastName}`.trim());
       });
       territoryAssignments
         .filter((t) => t.state.toLowerCase() === stateName.toLowerCase() && t.user?.crmRole === 'RM')
         .forEach((t) => rmNamesSet.add(`${t.user.firstName} ${t.user.lastName}`.trim()));
 
       // SM Assigned
-      const smDealers = sDealers.filter((d) => d.assignedTo?.crmRole === 'SM');
+      const smDealers = sDealers.filter((d) => d.sm || d.assignedTo?.crmRole === 'SM');
       const smNamesSet = new Set<string>();
       smDealers.forEach((d) => {
-        if (d.assignedTo) smNamesSet.add(`${d.assignedTo.firstName} ${d.assignedTo.lastName}`.trim());
+        const u = d.sm || (d.assignedTo?.crmRole === 'SM' ? d.assignedTo : null);
+        if (u) smNamesSet.add(`${u.firstName} ${u.lastName}`.trim());
       });
       territoryAssignments
         .filter((t) => t.state.toLowerCase() === stateName.toLowerCase() && t.user?.crmRole === 'SM')
         .forEach((t) => smNamesSet.add(`${t.user.firstName} ${t.user.lastName}`.trim()));
 
       // ASM Assigned
-      const asmDealers = sDealers.filter((d) => d.assignedTo?.crmRole === 'ASM');
+      const asmDealers = sDealers.filter((d) => d.asm || d.assignedTo?.crmRole === 'ASM');
       const asmNamesSet = new Set<string>();
       asmDealers.forEach((d) => {
-        if (d.assignedTo) asmNamesSet.add(`${d.assignedTo.firstName} ${d.assignedTo.lastName}`.trim());
+        const u = d.asm || (d.assignedTo?.crmRole === 'ASM' ? d.assignedTo : null);
+        if (u) asmNamesSet.add(`${u.firstName} ${u.lastName}`.trim());
       });
 
-      // Executive Assigned
+      // Executive Assigned (active field rep)
       const execDealers = sDealers.filter((d) => d.assignedTo && (!d.assignedTo.crmRole || d.assignedTo.crmRole === 'EXECUTIVE'));
       const execNamesSet = new Set<string>();
       execDealers.forEach((d) => {
         if (d.assignedTo) execNamesSet.add(`${d.assignedTo.firstName} ${d.assignedTo.lastName}`.trim());
       });
 
-      const unassignedCount = sDealers.filter((d) => !d.assignedToId).length;
+      const unassignedCount = sDealers.filter((d) => !d.assignedToId && !d.gmId && !d.rmId && !d.smId).length;
 
       totalAllGm += gmDealers.length;
       totalAllRm += rmDealers.length;
@@ -1555,14 +1628,24 @@ export class SalesService {
     return {
       timeframe,
       overview: {
-        totalDealers,
+        // Period specific metrics
+        periodDealersAdded,
         meetingsScheduled,
         meetingsDone,
         meetingsRemaining,
         pendingFollowUps,
         quotationsCount: periodQuotes.length,
         quotationsValue,
-        paymentsCollected
+        paymentsCollected,
+
+        // Total all-time network metrics
+        totalDealers,
+        totalMeetingsAllTime,
+        totalCompletedAllTime,
+        totalPendingAllTime,
+        totalQuotationsCount: allTimeQuotesAgg._count.id || 0,
+        totalQuotationsValue: allTimeQuotesAgg._sum.grandTotal || 0,
+        totalPaymentsCollected: allTimePaymentsAgg._sum.amount || 0,
       },
       stateWiseDealerTable,
       stateWiseDealerSummary,

@@ -74,6 +74,8 @@ export const authService = {
         })),
         permissions: [...new Set(user.userRoles.flatMap((ur) => Array.isArray(ur.role.permissions) ? (ur.role.permissions as string[]) : []))],
         isSalesUser: Boolean(user.isSalesUser),
+        isSalesOnly: Boolean(user.isSalesOnly),
+        crmRole: user.crmRole,
       },
     };
   },
@@ -172,6 +174,8 @@ export const authService = {
       })),
       permissions: [...new Set(user.userRoles.flatMap((ur) => Array.isArray(ur.role.permissions) ? (ur.role.permissions as string[]) : []))],
       isSalesUser: Boolean(user.isSalesUser),
+      isSalesOnly: Boolean(user.isSalesOnly),
+      crmRole: user.crmRole,
     };
   },
 };

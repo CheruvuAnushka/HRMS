@@ -6,11 +6,16 @@ interface ProtectedRouteProps {
 }
 
 export default function ProtectedRoute({ requireSuperHR = false }: ProtectedRouteProps) {
-  const { isAuthenticated, isSuperHR } = useAuthStore();
+  const { isAuthenticated, isSuperHR, isCrmOnly } = useAuthStore();
   const location = useLocation();
 
   if (!isAuthenticated) {
     return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  // If user is CRM only and attempts to access non-sales HRMS routes, redirect to sales dashboard
+  if (typeof isCrmOnly === 'function' && isCrmOnly() && !location.pathname.startsWith('/sales')) {
+    return <Navigate to="/sales/dashboard" replace />;
   }
 
   if (requireSuperHR && !isSuperHR()) {

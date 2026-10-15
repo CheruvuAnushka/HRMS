@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Search, ChevronDown, Check } from 'lucide-react';
+import { Search, ChevronDown, Check, X } from 'lucide-react';
 
 interface Option {
   value: string;
@@ -13,9 +13,23 @@ interface SearchableDropdownProps {
   onChange: (value: string) => void;
   placeholder?: string;
   error?: string;
+  className?: string;
+  buttonClassName?: string;
+  allowClear?: boolean;
+  disabled?: boolean;
 }
 
-export default function SearchableDropdown({ options, value, onChange, placeholder = 'Select...', error }: SearchableDropdownProps) {
+export default function SearchableDropdown({
+  options,
+  value,
+  onChange,
+  placeholder = 'Select...',
+  error,
+  className,
+  buttonClassName,
+  allowClear = false,
+  disabled = false,
+}: SearchableDropdownProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -63,22 +77,43 @@ export default function SearchableDropdown({ options, value, onChange, placehold
   );
 
   return (
-    <div className="relative" ref={wrapperRef}>
+    <div className={`relative ${className || ''}`} ref={wrapperRef}>
       <div
-        className={`w-full px-3 py-2 bg-surface border rounded-lg text-sm flex items-center justify-between cursor-pointer focus-within:ring-2 focus-within:ring-primary-500 ${
-          error ? 'border-danger-500' : 'border-border'
-        }`}
+        className={
+          buttonClassName ||
+          `w-full px-3 py-2 bg-surface border rounded-lg text-sm flex items-center justify-between cursor-pointer focus-within:ring-2 focus-within:ring-primary-500 ${
+            error ? 'border-danger-500' : 'border-border'
+          } ${disabled ? 'opacity-60 cursor-not-allowed pointer-events-none' : ''}`
+        }
         onClick={() => {
+          if (disabled) return;
           setIsOpen(!isOpen);
           if (!isOpen && wrapperRef.current) {
             setRect(wrapperRef.current.getBoundingClientRect());
           }
         }}
       >
-        <span className={selectedOption ? 'text-text-primary' : 'text-text-secondary truncate'}>
+        <span className={selectedOption ? 'text-text-primary truncate' : 'text-text-secondary truncate'}>
           {selectedOption ? selectedOption.label : placeholder}
         </span>
-        <ChevronDown size={16} className="text-text-muted shrink-0 ml-2" />
+        <div className="flex items-center gap-1 shrink-0 ml-1.5">
+          {allowClear && Boolean(value) && (
+            <span
+              role="button"
+              tabIndex={0}
+              className="p-0.5 rounded-full hover:bg-slate-200 text-slate-400 hover:text-slate-600 cursor-pointer"
+              onClick={(e) => {
+                e.stopPropagation();
+                onChange('');
+                setSearch('');
+              }}
+              title="Clear selection"
+            >
+              <X size={12} />
+            </span>
+          )}
+          <ChevronDown size={14} className="text-text-muted shrink-0" />
+        </div>
       </div>
 
       {isOpen && rect && createPortal(
