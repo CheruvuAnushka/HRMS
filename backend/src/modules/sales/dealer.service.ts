@@ -17,6 +17,7 @@ export interface DealerFilters {
   pincode?: string;
   search?: string;
   assignedToId?: string;
+  createdById?: string;
   category?: string;
   isActive?: boolean | string;
   scope?: 'all' | 'my' | 'team' | 'unassigned';
@@ -184,6 +185,11 @@ class DealerService {
       where.category = { equals: filters.category.trim(), mode: 'insensitive' };
     }
 
+    // Filter by who created/added the dealer
+    if (filters.createdById && filters.createdById.trim() !== '') {
+      where.createdById = filters.createdById.trim();
+    }
+
     // Specific assignedToId / manager filter check across all hierarchy tiers
     if (filters.assignedToId && filters.assignedToId.trim() !== '') {
       const targetUserId = filters.assignedToId.trim();
@@ -248,7 +254,7 @@ class DealerService {
 
     if (filters.search && filters.search.trim() !== '') {
       const q = filters.search.trim();
-      const searchConditions = [
+      const searchConditions: any[] = [
         { name: { contains: q, mode: 'insensitive' } },
         { contactPerson: { contains: q, mode: 'insensitive' } },
         { phone: { contains: q } },
@@ -256,6 +262,8 @@ class DealerService {
         { gstin: { contains: q, mode: 'insensitive' } },
         { area: { contains: q, mode: 'insensitive' } },
         { pincode: { contains: q } },
+        { createdBy: { firstName: { contains: q, mode: 'insensitive' } } },
+        { createdBy: { lastName: { contains: q, mode: 'insensitive' } } },
       ];
 
       if (where.OR) {
@@ -292,6 +300,25 @@ class DealerService {
       ];
     }
 
+    // Self-heal: clean up any dealer whose asmId points to an inactive or non-sales user
+    const invalidAsmDealers = await prisma.dealer.findMany({
+      where: {
+        tenantId,
+        asmId: { not: null },
+        asm: {
+          isSalesUser: false,
+          crmRole: null
+        }
+      },
+      select: { id: true }
+    });
+    if (invalidAsmDealers.length > 0) {
+      await prisma.dealer.updateMany({
+        where: { id: { in: invalidAsmDealers.map((d) => d.id) } },
+        data: { asmId: null }
+      });
+    }
+
     const [total, dealers] = await Promise.all([
       prisma.dealer.count({ where }),
       prisma.dealer.findMany({
@@ -305,7 +332,20 @@ class DealerService {
           rm: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
           sm: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
           asm: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
-          createdBy: { select: { id: true, firstName: true, lastName: true } },
+          createdBy: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              crmRole: true,
+              employee: {
+                select: {
+                  designation: { select: { name: true } }
+                }
+              }
+            }
+          },
           _count: {
             select: {
               meetings: true,
@@ -399,7 +439,20 @@ class DealerService {
         rm: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
         sm: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
         asm: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
-        createdBy: { select: { id: true, firstName: true, lastName: true } },
+        createdBy: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            crmRole: true,
+            employee: {
+              select: {
+                designation: { select: { name: true } }
+              }
+            }
+          }
+        },
         meetings: {
           orderBy: { scheduledDate: 'desc' },
           take: 100,
@@ -591,17 +644,22 @@ class DealerService {
   /**
    * Unassign / clear assignees from dealers.
    * Mode:
-   * - 'ALL': clears assignedToId, asmId, smId, rmId, gmId (returns dealer to Unassigned Pool)
-   * - 'ASM': clears asmId; if assignedToId was ASM, falls back to SM / RM / GM or null
-   * - 'SM': clears smId & asmId; falls back to RM / GM or null
-   * - 'EXECUTIVE': clears executive assignment; falls back to ASM / SM / RM / GM
+   * - 'ALL' / 'CLEAR_ALL': clears assignedToId, asmId, smId, rmId, gmId (returns dealer to Unassigned Pool)
+   * - 'EXECUTIVE_ONLY' / 'EXECUTIVE': clears dedicated field executive assignment; falls back to ASM/SM/RM/GM
+   * - 'ASM_ONLY': clears only asmId; leaves SM, RM, GM and executive intact
+   * - 'SM_ONLY': clears only smId; leaves ASM, RM, GM and executive intact
+   * - 'RM_ONLY': clears only rmId; leaves GM, SM, ASM, and executive intact
+   * - 'GM_ONLY': clears only gmId; leaves RM, SM, ASM, and executive intact
+   * - 'ASM' / 'ASM_AND_BELOW': clears ASM & field executive; leaves SM, RM, GM
+   * - 'SM' / 'SM_AND_BELOW': clears SM, ASM & field executive; leaves RM, GM
+   * - 'RM' / 'RM_AND_BELOW': clears RM, SM, ASM & field executive; leaves GM
    */
   async unassignDealers(
     tenantId: string,
     dealerIds: string[],
     currentUserId: string,
     isSuperAdmin: boolean,
-    mode: 'ALL' | 'ASM' | 'SM' | 'EXECUTIVE' = 'ALL'
+    mode: string = 'ALL'
   ) {
     if (!Array.isArray(dealerIds) || dealerIds.length === 0) {
       throw new Error('Please select at least one dealer to unassign.');
@@ -623,6 +681,8 @@ class DealerService {
       throw new Error('No matching dealers found to unassign.');
     }
 
+    const m = (mode || 'ALL').toUpperCase();
+
     const updatePromises = existingDealers.map((d) => {
       let finalGmId: string | null = d.gmId;
       let finalRmId: string | null = d.rmId;
@@ -630,27 +690,62 @@ class DealerService {
       let finalAsmId: string | null = d.asmId;
       let finalAssignedToId: string | null = d.assignedToId;
 
-      if (mode === 'ALL') {
+      if (m === 'ALL' || m === 'CLEAR_ALL') {
         finalGmId = null;
         finalRmId = null;
         finalSmId = null;
         finalAsmId = null;
         finalAssignedToId = null;
-      } else if (mode === 'ASM') {
+      } else if (m === 'EXECUTIVE_ONLY' || m === 'EXECUTIVE') {
+        // Remove dedicated field executive; fallback to lowest active manager
+        if (
+          finalAssignedToId &&
+          finalAssignedToId !== finalAsmId &&
+          finalAssignedToId !== finalSmId &&
+          finalAssignedToId !== finalRmId &&
+          finalAssignedToId !== finalGmId
+        ) {
+          finalAssignedToId = finalAsmId || finalSmId || finalRmId || finalGmId || null;
+        }
+      } else if (m === 'ASM_ONLY') {
         finalAsmId = null;
         if (finalAssignedToId === d.asmId) {
           finalAssignedToId = finalSmId || finalRmId || finalGmId || null;
         }
-      } else if (mode === 'SM') {
+      } else if (m === 'SM_ONLY') {
         finalSmId = null;
-        finalAsmId = null;
-        if (finalAssignedToId === d.smId || finalAssignedToId === d.asmId) {
+        if (finalAssignedToId === d.smId) {
           finalAssignedToId = finalRmId || finalGmId || null;
         }
-      } else if (mode === 'EXECUTIVE') {
-        if (finalAssignedToId && finalAssignedToId !== finalAsmId && finalAssignedToId !== finalSmId && finalAssignedToId !== finalRmId && finalAssignedToId !== finalGmId) {
-          finalAssignedToId = finalAsmId || finalSmId || finalRmId || finalGmId || null;
+      } else if (m === 'RM_ONLY') {
+        finalRmId = null;
+        if (finalAssignedToId === d.rmId) {
+          finalAssignedToId = finalGmId || null;
         }
+      } else if (m === 'GM_ONLY') {
+        finalGmId = null;
+        if (finalAssignedToId === d.gmId) {
+          finalAssignedToId = finalRmId || finalSmId || finalAsmId || null;
+        }
+      } else if (m === 'ASM' || m === 'ASM_AND_BELOW') {
+        finalAsmId = null;
+        finalAssignedToId = finalSmId || finalRmId || finalGmId || null;
+      } else if (m === 'SM' || m === 'SM_AND_BELOW') {
+        finalSmId = null;
+        finalAsmId = null;
+        finalAssignedToId = finalRmId || finalGmId || null;
+      } else if (m === 'RM' || m === 'RM_AND_BELOW') {
+        finalRmId = null;
+        finalSmId = null;
+        finalAsmId = null;
+        finalAssignedToId = finalGmId || null;
+      } else {
+        // Default fallback to Clear All
+        finalGmId = null;
+        finalRmId = null;
+        finalSmId = null;
+        finalAsmId = null;
+        finalAssignedToId = null;
       }
 
       return prisma.dealer.update({
@@ -668,16 +763,26 @@ class DealerService {
     await Promise.all(updatePromises);
 
     const modeLabels: Record<string, string> = {
-      ALL: 'moved to Unassigned Pool',
-      ASM: 'Area Sales Manager (ASM) unassigned',
-      SM: 'Sales Manager (SM) & ASM unassigned',
-      EXECUTIVE: 'Field Executive unassigned'
+      ALL: 'moved to Unassigned Pool (all hierarchy cleared)',
+      CLEAR_ALL: 'moved to Unassigned Pool (all hierarchy cleared)',
+      EXECUTIVE_ONLY: 'Field Executive removed',
+      EXECUTIVE: 'Field Executive removed',
+      ASM_ONLY: 'ASM removed (SM/RM/GM and executive preserved)',
+      SM_ONLY: 'SM removed (RM/GM and downline preserved)',
+      RM_ONLY: 'RM removed (GM and downline preserved)',
+      GM_ONLY: 'GM removed (downline preserved)',
+      ASM_AND_BELOW: 'ASM & Executive removed',
+      ASM: 'ASM & Executive removed',
+      SM_AND_BELOW: 'SM & below removed',
+      SM: 'SM & below removed',
+      RM_AND_BELOW: 'RM & below removed',
+      RM: 'RM & below removed'
     };
 
     return {
       updatedCount: existingDealers.length,
-      mode,
-      message: `Successfully unassigned ${existingDealers.length} dealer(s) (${modeLabels[mode] || mode}).`
+      mode: m,
+      message: `Successfully unassigned ${existingDealers.length} dealer(s) (${modeLabels[m] || m}).`
     };
   }
 

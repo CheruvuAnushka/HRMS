@@ -474,6 +474,7 @@ export async function resolveUserUplineChain(
         lastName: true,
         email: true,
         crmRole: true,
+        isSalesUser: true,
         crmReportsToId: true,
         employee: {
           select: {
@@ -486,41 +487,50 @@ export async function resolveUserUplineChain(
 
     if (!mgr) break;
 
+    // A user must have CRM access (crmRole or isSalesUser) to be in the Sales CRM hierarchy.
+    // Non-sales employees (e.g. HR, IT, Finance) must never be assigned as ASM/SM/RM/GM.
+    if (!mgr.crmRole && !mgr.isSalesUser) {
+      walkerUserId = mgr.crmReportsToId || mgr.employee?.reportingManager?.userId || null;
+      continue;
+    }
+
     const mgrRole = mgr.crmRole || '';
     const desigName = (mgr.employee?.designation?.name || '').toUpperCase();
 
-    // Map role or designation
-    if ((mgrRole === 'ASM' || desigName.includes('ASM') || desigName.includes('AREA SALES')) && !asmId) {
-      asmId = mgr.id;
-    } else if (
-      (mgrRole === 'SM' || desigName.includes('SALES MANAGER') || desigName.includes('STATE MANAGER')) &&
-      !smId
-    ) {
-      smId = mgr.id;
-    } else if ((mgrRole === 'RM' || desigName.includes('REGIONAL MANAGER')) && !rmId) {
-      rmId = mgr.id;
-    } else if ((mgrRole === 'GM' || desigName.includes('GENERAL MANAGER')) && !gmId) {
-      gmId = mgr.id;
-    } else {
-      // If role/designation isn't explicitly tagged, fill the next missing upline tier based on position
-      if (!asmId && effectiveRole === 'EXECUTIVE') {
-        asmId = mgr.id;
-      } else if (!smId && (asmId || effectiveRole === 'ASM')) {
-        smId = mgr.id;
-      } else if (!rmId && (smId || effectiveRole === 'SM')) {
-        rmId = mgr.id;
-      } else if (!gmId && (rmId || effectiveRole === 'RM')) {
-        gmId = mgr.id;
-      }
+    let mappedRole: 'ASM' | 'SM' | 'RM' | 'GM' | null = null;
+
+    if (mgrRole === 'GM' || desigName.includes('GENERAL MANAGER')) {
+      mappedRole = 'GM';
+    } else if (mgrRole === 'RM' || desigName.includes('REGIONAL MANAGER')) {
+      mappedRole = 'RM';
+    } else if (mgrRole === 'SM' || desigName.includes('SALES MANAGER') || desigName.includes('STATE MANAGER')) {
+      mappedRole = 'SM';
+    } else if (mgrRole === 'ASM' || desigName.includes('ASM') || desigName.includes('AREA SALES')) {
+      mappedRole = 'ASM';
     }
 
-    chainUsers.push({
-      id: mgr.id,
-      name: `${mgr.firstName} ${mgr.lastName}`.trim(),
-      email: mgr.email,
-      crmRole: mgrRole || 'MANAGER',
-      designation: mgr.employee?.designation?.name
-    });
+    // Strictly enforce 5-tier sales hierarchy order:
+    // GM > RM > SM > ASM > EXECUTIVE.
+    // Never assign a lower tier (like ASM or SM) if an upper tier (like RM or GM) has already been reached.
+    if (mappedRole === 'ASM' && !asmId && !smId && !rmId && !gmId) {
+      asmId = mgr.id;
+    } else if (mappedRole === 'SM' && !smId && !rmId && !gmId) {
+      smId = mgr.id;
+    } else if (mappedRole === 'RM' && !rmId && !gmId) {
+      rmId = mgr.id;
+    } else if (mappedRole === 'GM' && !gmId) {
+      gmId = mgr.id;
+    }
+
+    if (mappedRole) {
+      chainUsers.push({
+        id: mgr.id,
+        name: `${mgr.firstName} ${mgr.lastName}`.trim(),
+        email: mgr.email,
+        crmRole: mappedRole,
+        designation: mgr.employee?.designation?.name
+      });
+    }
 
     walkerUserId = mgr.crmReportsToId || mgr.employee?.reportingManager?.userId || null;
   }

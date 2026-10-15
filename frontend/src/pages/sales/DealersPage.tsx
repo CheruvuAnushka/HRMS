@@ -28,7 +28,10 @@ import {
   ArrowUpDown,
   UserMinus,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  UserPlus,
+  Layers,
+  User
 } from 'lucide-react';
 import api from '../../services/api';
 import SearchableEmployeeSelect from '../../components/common/SearchableEmployeeSelect';
@@ -79,7 +82,19 @@ interface Dealer {
   sm?: DealerUserSummary;
   asmId?: string;
   asm?: DealerUserSummary;
-  createdBy?: { id: string; firstName: string; lastName: string };
+  createdAt?: string;
+  createdBy?: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    email?: string;
+    crmRole?: string;
+    employee?: {
+      designation?: {
+        name?: string;
+      };
+    };
+  };
   _count?: { meetings: number; quotations: number };
 }
 
@@ -809,6 +824,32 @@ export default function DealersPage() {
                         {d.address && <span className="truncate max-w-xs text-slate-500"> · {d.address}</span>}
                       </div>
 
+                      {/* Added By & Created Date Badge */}
+                      <div className="text-[11px] text-text-muted flex items-center gap-2 flex-wrap pt-0.5">
+                        {d.createdBy && (
+                          <span
+                            className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/40 text-teal-800 dark:text-teal-200 border border-teal-200 dark:border-teal-800 text-[11px] font-medium"
+                            title={`Added by ${d.createdBy.firstName} ${d.createdBy.lastName}${d.createdBy.email ? ` (${d.createdBy.email})` : ''}`}
+                          >
+                            <UserPlus size={11} className="text-teal-600 dark:text-teal-400" />
+                            <span className="text-text-muted">Added by:</span>
+                            <span className="font-semibold text-text-primary">
+                              {d.createdBy.firstName} {d.createdBy.lastName}
+                            </span>
+                            {(d.createdBy.crmRole || d.createdBy.employee?.designation?.name) && (
+                              <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-teal-200/60 dark:bg-teal-900/60 text-teal-900 dark:text-teal-200 ml-0.5">
+                                {d.createdBy.crmRole || d.createdBy.employee?.designation?.name}
+                              </span>
+                            )}
+                          </span>
+                        )}
+                        {d.createdAt && (
+                          <span className="text-[10px] text-text-muted font-normal">
+                            on {new Date(d.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                          </span>
+                        )}
+                      </div>
+
                       {/* 5-Tier Sales Hierarchy Chain */}
                       <div className="mt-1 flex items-center gap-1.5 flex-wrap text-xs">
                         <span className="text-[11px] text-text-muted font-medium flex items-center gap-1">
@@ -1126,7 +1167,9 @@ function AssignDealersModal({
   onSuccess: () => void;
 }) {
   const [activeTab, setActiveTab] = useState<'assign' | 'unassign'>(initialTab);
-  const [unassignMode, setUnassignMode] = useState<'ALL' | 'ASM' | 'SM' | 'EXECUTIVE'>('ALL');
+  const [unassignMode, setUnassignMode] = useState<
+    'ALL' | 'EXECUTIVE_ONLY' | 'ASM_ONLY' | 'SM_ONLY' | 'RM_ONLY' | 'GM_ONLY' | 'ASM_AND_BELOW' | 'SM_AND_BELOW' | 'RM_AND_BELOW'
+  >('ALL');
   const [users, setUsers] = useState<AssignableUser[]>([]);
   const [selectedUserId, setSelectedUserId] = useState('');
   const [loading, setLoading] = useState(true);
@@ -1235,9 +1278,9 @@ function AssignDealersModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-border shadow-2xl max-w-md w-full animate-in zoom-in-95 duration-150 overflow-hidden">
-        <div className="px-6 py-4 border-b border-border flex items-center justify-between">
+    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-border shadow-2xl max-w-lg w-full max-h-[92vh] flex flex-col animate-in zoom-in-95 duration-150 overflow-hidden">
+        <div className="px-6 py-4 border-b border-border flex items-center justify-between flex-shrink-0 bg-white dark:bg-slate-900">
           <div className="flex items-center gap-2">
             {activeTab === 'assign' ? (
               <UserCheck className="text-indigo-600" size={18} />
@@ -1254,7 +1297,7 @@ function AssignDealersModal({
         </div>
 
         {/* Tab switcher */}
-        <div className="flex border-b border-border bg-slate-50/50 dark:bg-slate-800/30 px-6 pt-2">
+        <div className="flex border-b border-border bg-slate-50/50 dark:bg-slate-800/30 px-6 pt-2 flex-shrink-0">
           <button
             type="button"
             onClick={() => { setActiveTab('assign'); setError(''); }}
@@ -1281,249 +1324,378 @@ function AssignDealersModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
-          {error && <div className="p-3 bg-red-50 text-red-700 text-xs rounded-lg">{error}</div>}
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="p-6 space-y-4 flex-1 overflow-y-auto">
+            {error && <div className="p-3 bg-red-50 text-red-700 text-xs rounded-lg">{error}</div>}
 
-          <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-border text-xs space-y-1">
-            <span className="text-text-secondary font-medium">Target:</span>
-            <div className="font-bold text-text-primary">{dealerName}</div>
-            <div className="text-text-muted">{dealerIds.length} dealer(s) selected.</div>
+            <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-border text-xs space-y-1">
+              <span className="text-text-secondary font-medium">Target:</span>
+              <div className="font-bold text-text-primary">{dealerName}</div>
+              <div className="text-text-muted">{dealerIds.length} dealer(s) selected.</div>
+            </div>
+
+            {/* Current Hierarchy Box (if editing single dealer) */}
+            {singleDealer && (singleDealer.gm || singleDealer.rm || singleDealer.sm || singleDealer.asm || singleDealer.assignedTo) && (
+              <div className="p-3 bg-indigo-50/60 dark:bg-indigo-950/30 rounded-xl border border-indigo-100 dark:border-indigo-900/50 text-xs space-y-1.5">
+                <span className="text-indigo-900 dark:text-indigo-300 font-semibold flex items-center gap-1.5">
+                  <ShieldCheck size={13} className="text-indigo-600" />
+                  <span>Current Hierarchy Chain:</span>
+                </span>
+                <div className="flex flex-wrap items-center gap-1 text-[11px] pt-0.5">
+                  {singleDealer.gm && (
+                    <span className="px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-900/40 text-purple-800 dark:text-purple-300 font-medium">
+                      GM: {singleDealer.gm.firstName} {singleDealer.gm.lastName}
+                    </span>
+                  )}
+                  {singleDealer.rm && (
+                    <>
+                      <span className="text-slate-400">→</span>
+                      <span className="px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-300 font-medium">
+                        RM: {singleDealer.rm.firstName} {singleDealer.rm.lastName}
+                      </span>
+                    </>
+                  )}
+                  {singleDealer.sm && (
+                    <>
+                      <span className="text-slate-400">→</span>
+                      <span className="px-1.5 py-0.5 rounded bg-teal-100 dark:bg-teal-900/40 text-teal-800 dark:text-teal-300 font-medium">
+                        SM: {singleDealer.sm.firstName} {singleDealer.sm.lastName}
+                      </span>
+                    </>
+                  )}
+                  {singleDealer.asm && (
+                    <>
+                      <span className="text-slate-400">→</span>
+                      <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 font-medium">
+                        ASM: {singleDealer.asm.firstName} {singleDealer.asm.lastName}
+                      </span>
+                    </>
+                  )}
+                  {singleDealer.assignedTo && (!singleDealer.gm || singleDealer.assignedTo.id !== singleDealer.gm.id) && (!singleDealer.rm || singleDealer.assignedTo.id !== singleDealer.rm.id) && (!singleDealer.sm || singleDealer.assignedTo.id !== singleDealer.sm.id) && (!singleDealer.asm || singleDealer.assignedTo.id !== singleDealer.asm.id) && (
+                    <>
+                      <span className="text-slate-400">→</span>
+                      <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-900/40 text-indigo-800 dark:text-indigo-300 font-bold">
+                        Rep: {singleDealer.assignedTo.firstName} {singleDealer.assignedTo.lastName}
+                      </span>
+                    </>
+                  )}
+                </div>
+                <p className="text-[10px] text-text-muted mt-1 leading-relaxed">
+                  Choose a single role to remove or select cascade options to remove a manager and all subordinates.
+                </p>
+              </div>
+            )}
+
+            {activeTab === 'assign' ? (
+              <div>
+                <label className="block text-xs font-semibold text-text-secondary mb-1.5">
+                  Select Sales Team Member to Assign
+                </label>
+                {loading ? (
+                  <div className="py-4 text-center text-xs text-text-muted flex items-center justify-center gap-2">
+                    <Loader2 size={16} className="animate-spin text-primary-500" />
+                    <span>Loading team members...</span>
+                  </div>
+                ) : users.length === 0 ? (
+                  <p className="text-xs text-amber-600">No assignable sales representatives found.</p>
+                ) : (
+                  <SearchableEmployeeSelect
+                    employees={users.map(u => ({
+                      id: u.id,
+                      firstName: u.firstName,
+                      lastName: u.lastName,
+                      employeeCode: u.crmRole ? `[${u.crmRole}]` : (u.designation || u.email)
+                    }))}
+                    value={selectedUserId}
+                    onChange={setSelectedUserId}
+                    placeholder="Search Team Member by Name or Role..."
+                  />
+                )}
+
+                {chainLoading ? (
+                  <div className="mt-2.5 py-2 px-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 text-[11px] text-text-muted flex items-center gap-2">
+                    <Loader2 size={13} className="animate-spin text-indigo-500" />
+                    <span>Tracing upline management chain...</span>
+                  </div>
+                ) : hierarchyChain && (
+                  <div className="mt-2.5 p-3 bg-emerald-50/70 dark:bg-emerald-950/20 rounded-xl border border-emerald-200 dark:border-emerald-800/60 text-xs space-y-1.5 animate-in fade-in">
+                    <div className="flex items-center gap-1.5 text-emerald-900 dark:text-emerald-300 font-bold text-[11px]">
+                      <CheckCircle2 size={13} className="text-emerald-600 dark:text-emerald-400" />
+                      <span>Auto-Assigns Management Chain (from reporting hierarchy):</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1 pt-1 text-[11px]">
+                      {hierarchyChain.gm && (
+                        <span className="px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-900/40 text-purple-800 dark:text-purple-300 font-medium">
+                          GM: {hierarchyChain.gm.name}
+                        </span>
+                      )}
+                      {hierarchyChain.rm && (
+                        <>
+                          <span className="text-slate-400">→</span>
+                          <span className="px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-300 font-medium">
+                            RM: {hierarchyChain.rm.name}
+                          </span>
+                        </>
+                      )}
+                      {hierarchyChain.sm && (
+                        <>
+                          <span className="text-slate-400">→</span>
+                          <span className="px-1.5 py-0.5 rounded bg-teal-100 dark:bg-teal-900/40 text-teal-800 dark:text-teal-300 font-medium">
+                            SM: {hierarchyChain.sm.name}
+                          </span>
+                        </>
+                      )}
+                      {hierarchyChain.asm && (
+                        <>
+                          <span className="text-slate-400">→</span>
+                          <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 font-medium">
+                            ASM: {hierarchyChain.asm.name}
+                          </span>
+                        </>
+                      )}
+                      {hierarchyChain.assignedTo && (
+                        <>
+                          <span className="text-slate-400">→</span>
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-300 font-bold">
+                            Rep: {hierarchyChain.assignedTo.name} ({hierarchyChain.assignedTo.role || 'Executive'})
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {/* 1. Single Role Removal */}
+                <div>
+                  <div className="text-xs font-bold text-text-primary flex items-center gap-1.5 mb-2">
+                    <User size={13} className="text-indigo-600" />
+                    <span>Single Role Removal (Leaves other roles untouched)</span>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className={`block p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
+                      unassignMode === 'EXECUTIVE_ONLY'
+                        ? 'border-indigo-500 bg-indigo-50/50 dark:bg-indigo-950/20 shadow-2xs ring-1 ring-indigo-500/30'
+                        : 'border-border hover:bg-surface-hover'
+                    }`}>
+                      <div className="flex items-start gap-2.5">
+                        <input
+                          type="radio"
+                          name="unassignMode"
+                          value="EXECUTIVE_ONLY"
+                          checked={unassignMode === 'EXECUTIVE_ONLY'}
+                          onChange={() => setUnassignMode('EXECUTIVE_ONLY')}
+                          className="mt-0.5 text-indigo-600 focus:ring-indigo-500"
+                        />
+                        <div>
+                          <div className="font-bold text-text-primary">Remove Field Representative Only</div>
+                          <p className="text-[11px] text-text-muted mt-0.5">
+                            Clears only the assigned field executive. All managers (ASM, SM, RM, GM) remain intact.
+                          </p>
+                        </div>
+                      </div>
+                    </label>
+
+                    <label className={`block p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
+                      unassignMode === 'ASM_ONLY'
+                        ? 'border-amber-500 bg-amber-50/50 dark:bg-amber-950/20 shadow-2xs ring-1 ring-amber-500/30'
+                        : 'border-border hover:bg-surface-hover'
+                    }`}>
+                      <div className="flex items-start gap-2.5">
+                        <input
+                          type="radio"
+                          name="unassignMode"
+                          value="ASM_ONLY"
+                          checked={unassignMode === 'ASM_ONLY'}
+                          onChange={() => setUnassignMode('ASM_ONLY')}
+                          className="mt-0.5 text-amber-600 focus:ring-amber-500"
+                        />
+                        <div>
+                          <div className="font-bold text-text-primary">Remove Area Sales Manager (ASM) Only</div>
+                          <p className="text-[11px] text-text-muted mt-0.5">
+                            Clears only the ASM. SM, RM, GM, and field representative remain intact.
+                          </p>
+                        </div>
+                      </div>
+                    </label>
+
+                    <label className={`block p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
+                      unassignMode === 'SM_ONLY'
+                        ? 'border-teal-500 bg-teal-50/50 dark:bg-teal-950/20 shadow-2xs ring-1 ring-teal-500/30'
+                        : 'border-border hover:bg-surface-hover'
+                    }`}>
+                      <div className="flex items-start gap-2.5">
+                        <input
+                          type="radio"
+                          name="unassignMode"
+                          value="SM_ONLY"
+                          checked={unassignMode === 'SM_ONLY'}
+                          onChange={() => setUnassignMode('SM_ONLY')}
+                          className="mt-0.5 text-teal-600 focus:ring-teal-500"
+                        />
+                        <div>
+                          <div className="font-bold text-text-primary">Remove Sales Manager (SM) Only</div>
+                          <p className="text-[11px] text-text-muted mt-0.5">
+                            Clears only the SM. ASM, RM, GM, and field representative remain intact.
+                          </p>
+                        </div>
+                      </div>
+                    </label>
+
+                    <label className={`block p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
+                      unassignMode === 'RM_ONLY'
+                        ? 'border-blue-500 bg-blue-50/50 dark:bg-blue-950/20 shadow-2xs ring-1 ring-blue-500/30'
+                        : 'border-border hover:bg-surface-hover'
+                    }`}>
+                      <div className="flex items-start gap-2.5">
+                        <input
+                          type="radio"
+                          name="unassignMode"
+                          value="RM_ONLY"
+                          checked={unassignMode === 'RM_ONLY'}
+                          onChange={() => setUnassignMode('RM_ONLY')}
+                          className="mt-0.5 text-blue-600 focus:ring-blue-500"
+                        />
+                        <div>
+                          <div className="font-bold text-text-primary">Remove Regional Manager (RM) Only</div>
+                          <p className="text-[11px] text-text-muted mt-0.5">
+                            Clears only the RM. GM, SM, ASM, and field representative remain intact.
+                          </p>
+                        </div>
+                      </div>
+                    </label>
+
+                    <label className={`block p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
+                      unassignMode === 'GM_ONLY'
+                        ? 'border-purple-500 bg-purple-50/50 dark:bg-purple-950/20 shadow-2xs ring-1 ring-purple-500/30'
+                        : 'border-border hover:bg-surface-hover'
+                    }`}>
+                      <div className="flex items-start gap-2.5">
+                        <input
+                          type="radio"
+                          name="unassignMode"
+                          value="GM_ONLY"
+                          checked={unassignMode === 'GM_ONLY'}
+                          onChange={() => setUnassignMode('GM_ONLY')}
+                          className="mt-0.5 text-purple-600 focus:ring-purple-500"
+                        />
+                        <div>
+                          <div className="font-bold text-text-primary">Remove General Manager (GM) Only</div>
+                          <p className="text-[11px] text-text-muted mt-0.5">
+                            Clears only the GM. RM, SM, ASM, and field representative remain intact.
+                          </p>
+                        </div>
+                      </div>
+                    </label>
+                  </div>
+                </div>
+
+                {/* 2. Cascade Removal */}
+                <div>
+                  <div className="text-xs font-bold text-text-primary flex items-center gap-1.5 mb-2">
+                    <Layers size={13} className="text-rose-600" />
+                    <span>Cascade Removal (Remove role and subordinate team)</span>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className={`block p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
+                      unassignMode === 'ASM_AND_BELOW'
+                        ? 'border-amber-500 bg-amber-50/50 dark:bg-amber-950/20 shadow-2xs ring-1 ring-amber-500/30'
+                        : 'border-border hover:bg-surface-hover'
+                    }`}>
+                      <div className="flex items-start gap-2.5">
+                        <input
+                          type="radio"
+                          name="unassignMode"
+                          value="ASM_AND_BELOW"
+                          checked={unassignMode === 'ASM_AND_BELOW'}
+                          onChange={() => setUnassignMode('ASM_AND_BELOW')}
+                          className="mt-0.5 text-amber-600 focus:ring-amber-500"
+                        />
+                        <div>
+                          <div className="font-bold text-text-primary">Remove ASM & Field Executive</div>
+                          <p className="text-[11px] text-text-muted mt-0.5">
+                            Removes ASM and field executive. SM, RM, and GM upline remain intact.
+                          </p>
+                        </div>
+                      </div>
+                    </label>
+
+                    <label className={`block p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
+                      unassignMode === 'SM_AND_BELOW'
+                        ? 'border-blue-500 bg-blue-50/50 dark:bg-blue-950/20 shadow-2xs ring-1 ring-blue-500/30'
+                        : 'border-border hover:bg-surface-hover'
+                    }`}>
+                      <div className="flex items-start gap-2.5">
+                        <input
+                          type="radio"
+                          name="unassignMode"
+                          value="SM_AND_BELOW"
+                          checked={unassignMode === 'SM_AND_BELOW'}
+                          onChange={() => setUnassignMode('SM_AND_BELOW')}
+                          className="mt-0.5 text-blue-600 focus:ring-blue-500"
+                        />
+                        <div>
+                          <div className="font-bold text-text-primary">Remove SM, ASM & Field Executive</div>
+                          <p className="text-[11px] text-text-muted mt-0.5">
+                            Removes SM, ASM, and field executive. RM and GM upline remain intact.
+                          </p>
+                        </div>
+                      </div>
+                    </label>
+
+                    <label className={`block p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
+                      unassignMode === 'RM_AND_BELOW'
+                        ? 'border-indigo-500 bg-indigo-50/50 dark:bg-indigo-950/20 shadow-2xs ring-1 ring-indigo-500/30'
+                        : 'border-border hover:bg-surface-hover'
+                    }`}>
+                      <div className="flex items-start gap-2.5">
+                        <input
+                          type="radio"
+                          name="unassignMode"
+                          value="RM_AND_BELOW"
+                          checked={unassignMode === 'RM_AND_BELOW'}
+                          onChange={() => setUnassignMode('RM_AND_BELOW')}
+                          className="mt-0.5 text-indigo-600 focus:ring-indigo-500"
+                        />
+                        <div>
+                          <div className="font-bold text-text-primary">Remove RM, SM, ASM & Field Executive</div>
+                          <p className="text-[11px] text-text-muted mt-0.5">
+                            Removes RM, SM, ASM, and field executive. GM remains assigned.
+                          </p>
+                        </div>
+                      </div>
+                    </label>
+
+                    <label className={`block p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
+                      unassignMode === 'ALL'
+                        ? 'border-rose-500 bg-rose-50/50 dark:bg-rose-950/20 shadow-2xs ring-1 ring-rose-500/30'
+                        : 'border-border hover:bg-surface-hover'
+                    }`}>
+                      <div className="flex items-start gap-2.5">
+                        <input
+                          type="radio"
+                          name="unassignMode"
+                          value="ALL"
+                          checked={unassignMode === 'ALL'}
+                          onChange={() => setUnassignMode('ALL')}
+                          className="mt-0.5 text-rose-600 focus:ring-rose-500"
+                        />
+                        <div>
+                          <div className="font-bold text-rose-700 dark:text-rose-400">Clear Entire Hierarchy (Move to Unassigned Pool)</div>
+                          <p className="text-[11px] text-text-muted mt-0.5">
+                            Removes all assigned sales representatives, ASM, SM, RM, and GM. Dealers return to the unassigned pool.
+                          </p>
+                        </div>
+                      </div>
+                    </label>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
-          {/* Current Hierarchy Box (if editing single dealer) */}
-          {singleDealer && (singleDealer.gm || singleDealer.rm || singleDealer.sm || singleDealer.asm || singleDealer.assignedTo) && (
-            <div className="p-3 bg-indigo-50/60 dark:bg-indigo-950/30 rounded-xl border border-indigo-100 dark:border-indigo-900/50 text-xs space-y-1.5">
-              <span className="text-indigo-900 dark:text-indigo-300 font-semibold flex items-center gap-1.5">
-                <ShieldCheck size={13} className="text-indigo-600" />
-                <span>Current Hierarchy Chain:</span>
-              </span>
-              <div className="flex flex-wrap items-center gap-1 text-[11px] pt-0.5">
-                {singleDealer.gm && (
-                  <span className="px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-900/40 text-purple-800 dark:text-purple-300 font-medium">
-                    GM: {singleDealer.gm.firstName} {singleDealer.gm.lastName}
-                  </span>
-                )}
-                {singleDealer.rm && (
-                  <>
-                    <span className="text-slate-400">→</span>
-                    <span className="px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-300 font-medium">
-                      RM: {singleDealer.rm.firstName} {singleDealer.rm.lastName}
-                    </span>
-                  </>
-                )}
-                {singleDealer.sm && (
-                  <>
-                    <span className="text-slate-400">→</span>
-                    <span className="px-1.5 py-0.5 rounded bg-teal-100 dark:bg-teal-900/40 text-teal-800 dark:text-teal-300 font-medium">
-                      SM: {singleDealer.sm.firstName} {singleDealer.sm.lastName}
-                    </span>
-                  </>
-                )}
-                {singleDealer.asm && (
-                  <>
-                    <span className="text-slate-400">→</span>
-                    <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 font-medium">
-                      ASM: {singleDealer.asm.firstName} {singleDealer.asm.lastName}
-                    </span>
-                  </>
-                )}
-                {singleDealer.assignedTo && (!singleDealer.gm || singleDealer.assignedTo.id !== singleDealer.gm.id) && (!singleDealer.rm || singleDealer.assignedTo.id !== singleDealer.rm.id) && (!singleDealer.sm || singleDealer.assignedTo.id !== singleDealer.sm.id) && (!singleDealer.asm || singleDealer.assignedTo.id !== singleDealer.asm.id) && (
-                  <>
-                    <span className="text-slate-400">→</span>
-                    <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-900/40 text-indigo-800 dark:text-indigo-300 font-bold">
-                      Rep: {singleDealer.assignedTo.firstName} {singleDealer.assignedTo.lastName}
-                    </span>
-                  </>
-                )}
-              </div>
-              <p className="text-[10px] text-text-muted mt-1 leading-relaxed">
-                Assigning preserves upline hierarchy. Unassigning allows removing ASM/SM or clearing completely.
-              </p>
-            </div>
-          )}
-
-          {activeTab === 'assign' ? (
-            <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1.5">
-                Select Sales Team Member to Assign
-              </label>
-              {loading ? (
-                <div className="py-4 text-center text-xs text-text-muted flex items-center justify-center gap-2">
-                  <Loader2 size={16} className="animate-spin text-primary-500" />
-                  <span>Loading team members...</span>
-                </div>
-              ) : users.length === 0 ? (
-                <p className="text-xs text-amber-600">No assignable sales representatives found.</p>
-              ) : (
-                <SearchableEmployeeSelect
-                  employees={users.map(u => ({
-                    id: u.id,
-                    firstName: u.firstName,
-                    lastName: u.lastName,
-                    employeeCode: u.crmRole ? `[${u.crmRole}]` : (u.designation || u.email)
-                  }))}
-                  value={selectedUserId}
-                  onChange={setSelectedUserId}
-                  placeholder="Search Team Member by Name or Role..."
-                />
-              )}
-
-              {chainLoading ? (
-                <div className="mt-2.5 py-2 px-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 text-[11px] text-text-muted flex items-center gap-2">
-                  <Loader2 size={13} className="animate-spin text-indigo-500" />
-                  <span>Tracing upline management chain...</span>
-                </div>
-              ) : hierarchyChain && (
-                <div className="mt-2.5 p-3 bg-emerald-50/70 dark:bg-emerald-950/20 rounded-xl border border-emerald-200 dark:border-emerald-800/60 text-xs space-y-1.5 animate-in fade-in">
-                  <div className="flex items-center gap-1.5 text-emerald-900 dark:text-emerald-300 font-bold text-[11px]">
-                    <CheckCircle2 size={13} className="text-emerald-600 dark:text-emerald-400" />
-                    <span>Auto-Assigns Management Chain (from reporting hierarchy):</span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1 pt-1 text-[11px]">
-                    {hierarchyChain.gm && (
-                      <span className="px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-900/40 text-purple-800 dark:text-purple-300 font-medium">
-                        GM: {hierarchyChain.gm.name}
-                      </span>
-                    )}
-                    {hierarchyChain.rm && (
-                      <>
-                        <span className="text-slate-400">→</span>
-                        <span className="px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-300 font-medium">
-                          RM: {hierarchyChain.rm.name}
-                        </span>
-                      </>
-                    )}
-                    {hierarchyChain.sm && (
-                      <>
-                        <span className="text-slate-400">→</span>
-                        <span className="px-1.5 py-0.5 rounded bg-teal-100 dark:bg-teal-900/40 text-teal-800 dark:text-teal-300 font-medium">
-                          SM: {hierarchyChain.sm.name}
-                        </span>
-                      </>
-                    )}
-                    {hierarchyChain.asm && (
-                      <>
-                        <span className="text-slate-400">→</span>
-                        <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 font-medium">
-                          ASM: {hierarchyChain.asm.name}
-                        </span>
-                      </>
-                    )}
-                    {hierarchyChain.assignedTo && (
-                      <>
-                        <span className="text-slate-400">→</span>
-                        <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-300 font-bold">
-                          Rep: {hierarchyChain.assignedTo.name} ({hierarchyChain.assignedTo.role || 'Executive'})
-                        </span>
-                      </>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="space-y-3">
-              <label className="block text-xs font-semibold text-text-secondary">
-                Select Unassignment Option
-              </label>
-              
-              <div className="space-y-2">
-                <label className={`block p-3 rounded-xl border text-xs cursor-pointer transition-all ${
-                  unassignMode === 'ALL'
-                    ? 'border-rose-500 bg-rose-50/50 dark:bg-rose-950/20 shadow-2xs ring-1 ring-rose-500/30'
-                    : 'border-border hover:bg-surface-hover'
-                }`}>
-                  <div className="flex items-start gap-2.5">
-                    <input
-                      type="radio"
-                      name="unassignMode"
-                      value="ALL"
-                      checked={unassignMode === 'ALL'}
-                      onChange={() => setUnassignMode('ALL')}
-                      className="mt-0.5 text-rose-600 focus:ring-rose-500"
-                    />
-                    <div>
-                      <div className="font-bold text-text-primary">Move to Unassigned Pool (Clear All)</div>
-                      <p className="text-[11px] text-text-muted mt-0.5">
-                        Removes all assigned sales representatives, ASM, SM, RM, and GM. Dealers return to the unassigned pool.
-                      </p>
-                    </div>
-                  </div>
-                </label>
-
-                <label className={`block p-3 rounded-xl border text-xs cursor-pointer transition-all ${
-                  unassignMode === 'ASM'
-                    ? 'border-amber-500 bg-amber-50/50 dark:bg-amber-950/20 shadow-2xs ring-1 ring-amber-500/30'
-                    : 'border-border hover:bg-surface-hover'
-                }`}>
-                  <div className="flex items-start gap-2.5">
-                    <input
-                      type="radio"
-                      name="unassignMode"
-                      value="ASM"
-                      checked={unassignMode === 'ASM'}
-                      onChange={() => setUnassignMode('ASM')}
-                      className="mt-0.5 text-amber-600 focus:ring-amber-500"
-                    />
-                    <div>
-                      <div className="font-bold text-text-primary">Remove ASM Only</div>
-                      <p className="text-[11px] text-text-muted mt-0.5">
-                        Removes only the Area Sales Manager. The dealer stays assigned directly to their SM, RM, and GM.
-                      </p>
-                    </div>
-                  </div>
-                </label>
-
-                <label className={`block p-3 rounded-xl border text-xs cursor-pointer transition-all ${
-                  unassignMode === 'SM'
-                    ? 'border-blue-500 bg-blue-50/50 dark:bg-blue-950/20 shadow-2xs ring-1 ring-blue-500/30'
-                    : 'border-border hover:bg-surface-hover'
-                }`}>
-                  <div className="flex items-start gap-2.5">
-                    <input
-                      type="radio"
-                      name="unassignMode"
-                      value="SM"
-                      checked={unassignMode === 'SM'}
-                      onChange={() => setUnassignMode('SM')}
-                      className="mt-0.5 text-blue-600 focus:ring-blue-500"
-                    />
-                    <div>
-                      <div className="font-bold text-text-primary">Remove SM & Below</div>
-                      <p className="text-[11px] text-text-muted mt-0.5">
-                        Removes SM and ASM. The dealer remains assigned to RM and GM.
-                      </p>
-                    </div>
-                  </div>
-                </label>
-
-                <label className={`block p-3 rounded-xl border text-xs cursor-pointer transition-all ${
-                  unassignMode === 'EXECUTIVE'
-                    ? 'border-indigo-500 bg-indigo-50/50 dark:bg-indigo-950/20 shadow-2xs ring-1 ring-indigo-500/30'
-                    : 'border-border hover:bg-surface-hover'
-                }`}>
-                  <div className="flex items-start gap-2.5">
-                    <input
-                      type="radio"
-                      name="unassignMode"
-                      value="EXECUTIVE"
-                      checked={unassignMode === 'EXECUTIVE'}
-                      onChange={() => setUnassignMode('EXECUTIVE')}
-                      className="mt-0.5 text-indigo-600 focus:ring-indigo-500"
-                    />
-                    <div>
-                      <div className="font-bold text-text-primary">Remove Field Executive Only</div>
-                      <p className="text-[11px] text-text-muted mt-0.5">
-                        Removes the field executive, falling back to ASM/SM upline.
-                      </p>
-                    </div>
-                  </div>
-                </label>
-              </div>
-            </div>
-          )}
-
-          <div className="pt-2 flex justify-end gap-3 border-t border-border">
+          <div className="p-4 flex justify-end gap-3 border-t border-border bg-slate-50/70 dark:bg-slate-800/40 flex-shrink-0">
             <button
               type="button"
               onClick={onClose}
@@ -2910,6 +3082,32 @@ function EditDealerModal({
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[85vh] overflow-y-auto">
           {error && <div className="p-3 bg-red-50 text-red-700 text-xs rounded-xl border border-red-200">{error}</div>}
+
+          {/* Creator Information Banner */}
+          {dealer.createdBy && (
+            <div className="p-3 bg-teal-50/70 dark:bg-teal-950/30 rounded-xl border border-teal-200 dark:border-teal-800/60 text-xs flex items-center justify-between flex-wrap gap-2">
+              <div className="flex items-center gap-2">
+                <UserPlus size={14} className="text-teal-600 dark:text-teal-400" />
+                <span className="text-text-muted">Added by:</span>
+                <span className="font-bold text-text-primary">
+                  {dealer.createdBy.firstName} {dealer.createdBy.lastName}
+                </span>
+                {(dealer.createdBy.crmRole || dealer.createdBy.employee?.designation?.name) && (
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-teal-200/60 dark:bg-teal-900/60 text-teal-900 dark:text-teal-200">
+                    {dealer.createdBy.crmRole || dealer.createdBy.employee?.designation?.name}
+                  </span>
+                )}
+                {dealer.createdBy.email && (
+                  <span className="text-text-muted text-[11px]">({dealer.createdBy.email})</span>
+                )}
+              </div>
+              {dealer.createdAt && (
+                <span className="text-text-muted text-[11px]">
+                  Created on {new Date(dealer.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                </span>
+              )}
+            </div>
+          )}
 
           {/* 1. GSTIN Auto-Verification */}
           <div className="p-4 bg-slate-50/70 dark:bg-slate-800/40 rounded-xl border border-border space-y-2">
