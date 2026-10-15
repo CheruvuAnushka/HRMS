@@ -1538,6 +1538,16 @@ export class SalesService {
           pincode: true,
           createdAt: true,
           assignedToId: true,
+          createdById: true,
+          createdBy: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              crmRole: true
+            }
+          },
           gmId: true,
           rmId: true,
           smId: true,
@@ -1547,6 +1557,7 @@ export class SalesService {
               id: true,
               firstName: true,
               lastName: true,
+              email: true,
               crmRole: true
             }
           },
@@ -1775,12 +1786,72 @@ export class SalesService {
       crmRole: string;
       visitsScheduled: number;
       visitsDone: number;
+      dealersAddedCount: number;
+      dealersAssignedCount: number;
       quotationsCount: number;
       quotationsValue: number;
+      quotationsAcceptedCount: number;
+      quotationsAcceptedValue: number;
       paymentsCollected: number;
       ordersClosedCount: number;
     }>();
 
+    // 1. Process Dealers (Assigned count & Created in period count)
+    allDealersInScope.forEach((d) => {
+      // Assigned to rep
+      if (d.assignedToId && d.assignedTo) {
+        const uid = d.assignedToId;
+        if (!topStaffMap.has(uid)) {
+          topStaffMap.set(uid, {
+            userId: uid,
+            name: `${d.assignedTo.firstName} ${d.assignedTo.lastName}`.trim(),
+            email: d.assignedTo.email || '',
+            crmRole: d.assignedTo.crmRole || 'EXECUTIVE',
+            visitsScheduled: 0,
+            visitsDone: 0,
+            dealersAddedCount: 0,
+            dealersAssignedCount: 0,
+            quotationsCount: 0,
+            quotationsValue: 0,
+            quotationsAcceptedCount: 0,
+            quotationsAcceptedValue: 0,
+            paymentsCollected: 0,
+            ordersClosedCount: 0,
+          });
+        }
+        topStaffMap.get(uid)!.dealersAssignedCount += 1;
+      }
+
+      // Created in period by rep
+      const isPeriodDealer = dateFilter.gte
+        ? d.createdAt >= dateFilter.gte && (!dateFilter.lte || d.createdAt <= dateFilter.lte)
+        : true;
+
+      if (isPeriodDealer && d.createdById && d.createdBy) {
+        const uid = d.createdById;
+        if (!topStaffMap.has(uid)) {
+          topStaffMap.set(uid, {
+            userId: uid,
+            name: `${d.createdBy.firstName} ${d.createdBy.lastName}`.trim(),
+            email: d.createdBy.email || '',
+            crmRole: d.createdBy.crmRole || 'EXECUTIVE',
+            visitsScheduled: 0,
+            visitsDone: 0,
+            dealersAddedCount: 0,
+            dealersAssignedCount: 0,
+            quotationsCount: 0,
+            quotationsValue: 0,
+            quotationsAcceptedCount: 0,
+            quotationsAcceptedValue: 0,
+            paymentsCollected: 0,
+            ordersClosedCount: 0,
+          });
+        }
+        topStaffMap.get(uid)!.dealersAddedCount += 1;
+      }
+    });
+
+    // 2. Process Field Meetings
     allMeetingsInScope.forEach((m) => {
       if (!m.assignedTo) return;
       const uid = m.assignedTo.id;
@@ -1788,12 +1859,16 @@ export class SalesService {
         topStaffMap.set(uid, {
           userId: uid,
           name: `${m.assignedTo.firstName} ${m.assignedTo.lastName}`.trim(),
-          email: m.assignedTo.email,
+          email: m.assignedTo.email || '',
           crmRole: m.assignedTo.crmRole || 'EXECUTIVE',
           visitsScheduled: 0,
           visitsDone: 0,
+          dealersAddedCount: 0,
+          dealersAssignedCount: 0,
           quotationsCount: 0,
           quotationsValue: 0,
+          quotationsAcceptedCount: 0,
+          quotationsAcceptedValue: 0,
           paymentsCollected: 0,
           ordersClosedCount: 0,
         });
@@ -1804,18 +1879,23 @@ export class SalesService {
       if (m.outcome === 'ORDER_CLOSED') entry.ordersClosedCount += 1;
     });
 
+    // 3. Process Quotations & Accepted Commercial Deals
     periodQuotes.forEach((q: any) => {
       const uid = q.createdById;
       if (!topStaffMap.has(uid) && q.createdBy) {
         topStaffMap.set(uid, {
           userId: uid,
           name: `${q.createdBy.firstName} ${q.createdBy.lastName}`.trim(),
-          email: q.createdBy.email,
+          email: q.createdBy.email || '',
           crmRole: q.createdBy.crmRole || 'EXECUTIVE',
           visitsScheduled: 0,
           visitsDone: 0,
+          dealersAddedCount: 0,
+          dealersAssignedCount: 0,
           quotationsCount: 0,
           quotationsValue: 0,
+          quotationsAcceptedCount: 0,
+          quotationsAcceptedValue: 0,
           paymentsCollected: 0,
           ordersClosedCount: 0,
         });
@@ -1823,13 +1903,16 @@ export class SalesService {
       if (topStaffMap.has(uid)) {
         const entry = topStaffMap.get(uid)!;
         entry.quotationsCount += 1;
-        entry.quotationsValue += q.grandTotal;
+        entry.quotationsValue += (q.grandTotal || 0);
         if (q.status === 'ACCEPTED' || q.status === 'DELIVERED') {
           entry.ordersClosedCount += 1;
+          entry.quotationsAcceptedCount += 1;
+          entry.quotationsAcceptedValue += (q.grandTotal || 0);
         }
       }
     });
 
+    // 4. Process Payments Collected
     periodPayments.forEach((p: any) => {
       const uid = p.receivedById;
       if (uid) {
@@ -1837,25 +1920,35 @@ export class SalesService {
           topStaffMap.set(uid, {
             userId: uid,
             name: `${p.receivedBy.firstName} ${p.receivedBy.lastName}`.trim(),
-            email: p.receivedBy.email,
+            email: p.receivedBy.email || '',
             crmRole: p.receivedBy.crmRole || 'EXECUTIVE',
             visitsScheduled: 0,
             visitsDone: 0,
+            dealersAddedCount: 0,
+            dealersAssignedCount: 0,
             quotationsCount: 0,
             quotationsValue: 0,
+            quotationsAcceptedCount: 0,
+            quotationsAcceptedValue: 0,
             paymentsCollected: 0,
             ordersClosedCount: 0,
           });
         }
         if (topStaffMap.has(uid)) {
-          topStaffMap.get(uid)!.paymentsCollected += p.amount;
+          topStaffMap.get(uid)!.paymentsCollected += (p.amount || 0);
         }
       }
     });
 
     const topStaffLeaderboard = Array.from(topStaffMap.values())
-      .sort((a, b) => b.visitsDone - a.visitsDone || b.quotationsValue - a.quotationsValue)
-      .slice(0, 25);
+      .map((staff) => ({
+        ...staff,
+        visitsRemaining: Math.max(0, staff.visitsScheduled - staff.visitsDone),
+        visitsCompletionRate: staff.visitsScheduled > 0 ? Math.round((staff.visitsDone / staff.visitsScheduled) * 100) : 0,
+        quotationsConversionRate: staff.quotationsCount > 0 ? Math.round((staff.quotationsAcceptedCount / staff.quotationsCount) * 100) : 0,
+      }))
+      .sort((a, b) => b.visitsDone - a.visitsDone || b.quotationsAcceptedValue - a.quotationsAcceptedValue || b.quotationsValue - a.quotationsValue)
+      .slice(0, 100);
 
     return {
       timeframe,
@@ -1891,6 +1984,843 @@ export class SalesService {
       topStaffLeaderboard,
       todaysMeetingsList: allMeetingsInScope.slice(0, 20),
       pendingFollowUpsList: dueFollowUps.slice(0, 20)
+    };
+  }
+
+  // -----------------------------------------------------
+  // Sales CRM Reports & Analytics (Person, State, District, Pincode)
+  // -----------------------------------------------------
+  async getSalesCrmReports(
+    tenantId: string,
+    query: {
+      timeframe?: string;
+      startDate?: string;
+      endDate?: string;
+      date?: string;
+      month?: string;
+      state?: string;
+      district?: string;
+      pincode?: string;
+      role?: string;
+      search?: string;
+    },
+    userContext: { isSuperAdmin: boolean; userId: string }
+  ) {
+    const timeframe = query.timeframe || 'this_month';
+    const now = new Date();
+    let dateFilter: any = {};
+
+    // Standard Indian Timezone (+05:30) date handling
+    if (timeframe === 'today') {
+      const istFormatter = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      });
+      const istDateStr = istFormatter.format(now);
+      const startOfDay = new Date(`${istDateStr}T00:00:00+05:30`);
+      const endOfDay = new Date(`${istDateStr}T23:59:59.999+05:30`);
+      dateFilter = { gte: startOfDay, lte: endOfDay };
+    } else if (timeframe === 'yesterday') {
+      const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+      const istFormatter = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      });
+      const istDateStr = istFormatter.format(yesterday);
+      const startOfDay = new Date(`${istDateStr}T00:00:00+05:30`);
+      const endOfDay = new Date(`${istDateStr}T23:59:59.999+05:30`);
+      dateFilter = { gte: startOfDay, lte: endOfDay };
+    } else if (timeframe === 'this_week') {
+      const day = now.getDay();
+      const diffToMonday = (day === 0 ? -6 : 1) - day;
+      const monday = new Date(now);
+      monday.setDate(now.getDate() + diffToMonday);
+      monday.setHours(0, 0, 0, 0);
+      const sunday = new Date(monday);
+      sunday.setDate(monday.getDate() + 6);
+      sunday.setHours(23, 59, 59, 999);
+      dateFilter = { gte: monday, lte: sunday };
+    } else if (timeframe === 'this_month') {
+      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+      const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+      dateFilter = { gte: startOfMonth, lte: endOfMonth };
+    } else if (timeframe === 'this_quarter') {
+      const qMonth = Math.floor(now.getMonth() / 3) * 3;
+      const startOfQuarter = new Date(now.getFullYear(), qMonth, 1, 0, 0, 0, 0);
+      const endOfQuarter = new Date(now.getFullYear(), qMonth + 3, 0, 23, 59, 59, 999);
+      dateFilter = { gte: startOfQuarter, lte: endOfQuarter };
+    } else if (timeframe === 'this_year') {
+      const startOfYear = new Date(now.getFullYear(), 0, 1, 0, 0, 0, 0);
+      const endOfYear = new Date(now.getFullYear(), 11, 31, 23, 59, 59, 999);
+      dateFilter = { gte: startOfYear, lte: endOfYear };
+    } else if (timeframe === 'select_month' && query.month) {
+      const [year, m] = query.month.split('-').map(Number);
+      const startOfMonth = new Date(`${year}-${String(m).padStart(2, '0')}-01T00:00:00+05:30`);
+      const lastDay = new Date(year, m, 0).getDate();
+      const endOfMonth = new Date(`${year}-${String(m).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}T23:59:59.999+05:30`);
+      dateFilter = { gte: startOfMonth, lte: endOfMonth };
+    } else if (timeframe === 'custom' || timeframe === 'range' || (query.startDate && query.endDate)) {
+      const s = query.startDate || query.date || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+      const e = query.endDate || query.date || s;
+      const dStart = new Date(`${s}T00:00:00+05:30`);
+      const dEnd = new Date(`${e}T23:59:59.999+05:30`);
+      dateFilter = { gte: dStart, lte: dEnd };
+    } else if (timeframe === 'date' && query.date) {
+      const dStart = new Date(`${query.date}T00:00:00+05:30`);
+      const dEnd = new Date(`${query.date}T23:59:59.999+05:30`);
+      dateFilter = { gte: dStart, lte: dEnd };
+    }
+
+    // Base query conditions
+    const dealerWhere: any = { tenantId, isActive: true };
+    const meetingWhere: any = { tenantId };
+    const quoteTenantCondition = {
+      OR: [
+        { lead: { tenantId } },
+        { dealer: { tenantId } },
+        { company: { tenantId } },
+        { createdBy: { tenantId } },
+        { template: { config: { tenantId } } }
+      ]
+    };
+    const quoteWhere: any = { AND: [quoteTenantCondition] };
+    const paymentWhere: any = { tenantId };
+
+    if (query.state && query.state.trim() !== '') {
+      const s = query.state.trim();
+      dealerWhere.state = { equals: s, mode: 'insensitive' };
+      meetingWhere.dealer = { ...(meetingWhere.dealer || {}), state: { equals: s, mode: 'insensitive' } };
+      quoteWhere.AND.push({
+        OR: [
+          { dealer: { state: { equals: s, mode: 'insensitive' } } },
+          { lead: { state: { equals: s, mode: 'insensitive' } } },
+          { consigneeState: { equals: s, mode: 'insensitive' } },
+          { buyerState: { equals: s, mode: 'insensitive' } }
+        ]
+      });
+    }
+
+    if (query.district && query.district.trim() !== '') {
+      const d = query.district.trim();
+      dealerWhere.district = { equals: d, mode: 'insensitive' };
+      meetingWhere.dealer = { ...(meetingWhere.dealer || {}), district: { equals: d, mode: 'insensitive' } };
+      quoteWhere.AND.push({
+        OR: [
+          { dealer: { district: { equals: d, mode: 'insensitive' } } },
+          { lead: { district: { equals: d, mode: 'insensitive' } } }
+        ]
+      });
+    }
+
+    if (query.pincode && query.pincode.trim() !== '') {
+      const pin = query.pincode.trim();
+      dealerWhere.pincode = { contains: pin };
+      meetingWhere.dealer = { ...(meetingWhere.dealer || {}), pincode: { contains: pin } };
+      quoteWhere.AND.push({
+        OR: [
+          { dealer: { pincode: { contains: pin } } },
+          { lead: { pincode: { contains: pin } } }
+        ]
+      });
+    }
+
+    // Role and hierarchy territorial scoping for non-superadmins
+    if (!userContext.isSuperAdmin) {
+      const reporteeUserIds = await getReporteeUserIds(tenantId, userContext.userId);
+      const territoryScope = await getUserTerritoryScope(tenantId, userContext.userId);
+      const teamUserIds = [userContext.userId, ...reporteeUserIds];
+
+      meetingWhere.OR = [
+        { assignedToId: { in: teamUserIds } },
+        { scheduledById: { in: teamUserIds } }
+      ];
+
+      quoteWhere.AND.push({
+        OR: [
+          { createdById: { in: teamUserIds } },
+          { dealer: { assignedToId: { in: teamUserIds } } },
+          { dealer: { gmId: { in: teamUserIds } } },
+          { dealer: { rmId: { in: teamUserIds } } },
+          { dealer: { smId: { in: teamUserIds } } },
+          { dealer: { asmId: { in: teamUserIds } } },
+          { lead: { assignedToId: { in: teamUserIds } } }
+        ]
+      });
+
+      const dealerOrConditions: any[] = [
+        { assignedToId: { in: teamUserIds } },
+        { gmId: { in: teamUserIds } },
+        { rmId: { in: teamUserIds } },
+        { smId: { in: teamUserIds } },
+        { asmId: { in: teamUserIds } },
+        { createdById: { in: teamUserIds } }
+      ];
+      if (territoryScope.states.length > 0) {
+        dealerOrConditions.push({ state: { in: territoryScope.states, mode: 'insensitive' } });
+      }
+      if (territoryScope.districts.length > 0) {
+        dealerOrConditions.push({ district: { in: territoryScope.districts, mode: 'insensitive' } });
+      }
+      if (territoryScope.pincodes.length > 0) {
+        dealerOrConditions.push({ pincode: { in: territoryScope.pincodes } });
+      }
+      dealerWhere.OR = dealerOrConditions;
+    }
+
+    // Apply period date filters to meetings, quotes, payments
+    if (Object.keys(dateFilter).length > 0) {
+      meetingWhere.scheduledDate = dateFilter;
+      quoteWhere.AND.push({
+        OR: [
+          { date: dateFilter },
+          { createdAt: dateFilter }
+        ]
+      });
+      paymentWhere.paymentDate = dateFilter;
+    }
+
+    // Execute queries in parallel
+    const [
+      allDealers,
+      allMeetings,
+      allQuotes,
+      allPayments,
+      salesUsers,
+      territoryAssignments
+    ] = await Promise.all([
+      prisma.dealer.findMany({
+        where: dealerWhere,
+        select: {
+          id: true,
+          name: true,
+          phone: true,
+          state: true,
+          district: true,
+          pincode: true,
+          area: true,
+          createdAt: true,
+          assignedToId: true,
+          createdById: true,
+          gmId: true,
+          rmId: true,
+          smId: true,
+          asmId: true,
+          assignedTo: { select: { id: true, firstName: true, lastName: true, crmRole: true, email: true } },
+          createdBy: { select: { id: true, firstName: true, lastName: true, crmRole: true, email: true } },
+          gm: { select: { id: true, firstName: true, lastName: true, crmRole: true } },
+          rm: { select: { id: true, firstName: true, lastName: true, crmRole: true } },
+          sm: { select: { id: true, firstName: true, lastName: true, crmRole: true } },
+          asm: { select: { id: true, firstName: true, lastName: true, crmRole: true } }
+        }
+      }),
+      prisma.dealerMeeting.findMany({
+        where: meetingWhere,
+        select: {
+          id: true,
+          status: true,
+          scheduledDate: true,
+          scheduledTime: true,
+          outcome: true,
+          dealerId: true,
+          assignedToId: true,
+          dealer: { select: { id: true, name: true, state: true, district: true, pincode: true, area: true } },
+          assignedTo: { select: { id: true, firstName: true, lastName: true, crmRole: true, email: true } }
+        }
+      }),
+      prisma.quotation.findMany({
+        where: quoteWhere,
+        select: {
+          id: true,
+          grandTotal: true,
+          status: true,
+          date: true,
+          createdAt: true,
+          createdById: true,
+          dealerId: true,
+          dealer: { select: { id: true, name: true, state: true, district: true, pincode: true, area: true } },
+          createdBy: { select: { id: true, firstName: true, lastName: true, crmRole: true, email: true } },
+          payments: { select: { id: true, amount: true, paymentDate: true } }
+        }
+      }),
+      prisma.quotationPayment.findMany({
+        where: paymentWhere,
+        select: {
+          id: true,
+          amount: true,
+          paymentDate: true,
+          receivedById: true,
+          quotationId: true,
+          quotation: { select: { id: true, dealer: { select: { state: true, district: true, pincode: true } } } },
+          receivedBy: { select: { id: true, firstName: true, lastName: true, crmRole: true, email: true } }
+        }
+      }),
+      prisma.user.findMany({
+        where: {
+          tenantId,
+          isActive: true,
+          OR: [
+            { isSalesUser: true },
+            { crmRole: { not: null } }
+          ]
+        },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          crmRole: true,
+          crmReportsToId: true,
+          crmReportsTo: { select: { id: true, firstName: true, lastName: true, crmRole: true } },
+          crmTerritories: true
+        },
+        orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }]
+      }),
+      prisma.crmTerritoryAssignment.findMany({
+        where: { tenantId },
+        include: { user: { select: { id: true, firstName: true, lastName: true, crmRole: true } } }
+      })
+    ]);
+
+    // Check helper for period creation
+    const isPeriodDealer = (createdDate: Date) => {
+      if (!dateFilter.gte) return true;
+      return createdDate >= dateFilter.gte && (!dateFilter.lte || createdDate <= dateFilter.lte);
+    };
+
+    // ─── 1. OVERALL SUMMARY ───
+    const totalDealers = allDealers.length;
+    const dealersAddedInPeriod = allDealers.filter((d) => isPeriodDealer(d.createdAt)).length;
+    const visitsScheduled = allMeetings.length;
+    const visitsCompleted = allMeetings.filter((m) => m.status === 'COMPLETED').length;
+    const visitsCompletionRate = visitsScheduled > 0 ? Math.round((visitsCompleted / visitsScheduled) * 100) : 0;
+    const quotationsCount = allQuotes.length;
+    const quotationsValue = allQuotes.reduce((sum, q) => sum + (q.grandTotal || 0), 0);
+    const acceptedQuotes = allQuotes.filter((q) => q.status === 'ACCEPTED' || q.status === 'DELIVERED');
+    const quotationsAcceptedCount = acceptedQuotes.length;
+    const quotationsAcceptedValue = acceptedQuotes.reduce((sum, q) => sum + (q.grandTotal || 0), 0);
+    const quotationsConversionRate = quotationsCount > 0 ? Math.round((quotationsAcceptedCount / quotationsCount) * 100) : 0;
+    const paymentsCollected = allPayments.reduce((sum, p) => sum + (p.amount || 0), 0);
+    const pendingAmount = Math.max(0, quotationsAcceptedValue - paymentsCollected);
+
+    const summary = {
+      totalDealers,
+      dealersAddedInPeriod,
+      visitsScheduled,
+      visitsCompleted,
+      visitsCompletionRate,
+      quotationsCount,
+      quotationsValue,
+      quotationsAcceptedCount,
+      quotationsAcceptedValue,
+      quotationsConversionRate,
+      paymentsCollected,
+      pendingAmount
+    };
+
+    // ─── 2. PERSON-WISE REPORT (GM, RM, SM, ASM, Executive Wise) ───
+    const personMap = new Map<string, {
+      userId: string;
+      name: string;
+      email: string;
+      crmRole: string;
+      reportingToName: string | null;
+      reportingToRole: string | null;
+      teamMembersCount: number;
+      dealersAssigned: number;
+      dealersAdded: number;
+      visitsScheduled: number;
+      visitsCompleted: number;
+      visitsCompletionRate: number;
+      quotationsIssued: number;
+      quotationsIssuedValue: number;
+      quotationsAccepted: number;
+      quotationsAcceptedValue: number;
+      quotationsConversionRate: number;
+      paymentsCollected: number;
+      states: Set<string>;
+    }>();
+
+    // Initialize all sales users
+    salesUsers.forEach((u) => {
+      personMap.set(u.id, {
+        userId: u.id,
+        name: `${u.firstName} ${u.lastName}`.trim(),
+        email: u.email,
+        crmRole: u.crmRole || 'EXECUTIVE',
+        reportingToName: u.crmReportsTo ? `${u.crmReportsTo.firstName} ${u.crmReportsTo.lastName}`.trim() : null,
+        reportingToRole: u.crmReportsTo?.crmRole || null,
+        teamMembersCount: salesUsers.filter((sub) => sub.crmReportsToId === u.id).length,
+        dealersAssigned: 0,
+        dealersAdded: 0,
+        visitsScheduled: 0,
+        visitsCompleted: 0,
+        visitsCompletionRate: 0,
+        quotationsIssued: 0,
+        quotationsIssuedValue: 0,
+        quotationsAccepted: 0,
+        quotationsAcceptedValue: 0,
+        quotationsConversionRate: 0,
+        paymentsCollected: 0,
+        states: new Set<string>()
+      });
+    });
+
+    // Attribute dealers
+    allDealers.forEach((d) => {
+      if (d.state) {
+        if (d.assignedToId && personMap.has(d.assignedToId)) personMap.get(d.assignedToId)!.states.add(d.state);
+        if (d.gmId && personMap.has(d.gmId)) personMap.get(d.gmId)!.states.add(d.state);
+        if (d.rmId && personMap.has(d.rmId)) personMap.get(d.rmId)!.states.add(d.state);
+        if (d.asmId && personMap.has(d.asmId)) personMap.get(d.asmId)!.states.add(d.state);
+      }
+
+      // Check assigned rep
+      if (d.assignedToId && personMap.has(d.assignedToId)) {
+        personMap.get(d.assignedToId)!.dealersAssigned += 1;
+      }
+
+      // Check created in period
+      if (isPeriodDealer(d.createdAt) && d.createdById) {
+        if (!personMap.has(d.createdById) && d.createdBy) {
+          personMap.set(d.createdById, {
+            userId: d.createdById,
+            name: `${d.createdBy.firstName} ${d.createdBy.lastName}`.trim(),
+            email: d.createdBy.email,
+            crmRole: d.createdBy.crmRole || 'EXECUTIVE',
+            reportingToName: null,
+            reportingToRole: null,
+            teamMembersCount: 0,
+            dealersAssigned: 0,
+            dealersAdded: 0,
+            visitsScheduled: 0,
+            visitsCompleted: 0,
+            visitsCompletionRate: 0,
+            quotationsIssued: 0,
+            quotationsIssuedValue: 0,
+            quotationsAccepted: 0,
+            quotationsAcceptedValue: 0,
+            quotationsConversionRate: 0,
+            paymentsCollected: 0,
+            states: new Set<string>(d.state ? [d.state] : [])
+          });
+        }
+        if (personMap.has(d.createdById)) {
+          personMap.get(d.createdById)!.dealersAdded += 1;
+        }
+      }
+    });
+
+    // Attribute meetings
+    allMeetings.forEach((m) => {
+      if (!m.assignedTo) return;
+      const uid = m.assignedTo.id;
+      if (!personMap.has(uid)) {
+        personMap.set(uid, {
+          userId: uid,
+          name: `${m.assignedTo.firstName} ${m.assignedTo.lastName}`.trim(),
+          email: m.assignedTo.email,
+          crmRole: m.assignedTo.crmRole || 'EXECUTIVE',
+          reportingToName: null,
+          reportingToRole: null,
+          teamMembersCount: 0,
+          dealersAssigned: 0,
+          dealersAdded: 0,
+          visitsScheduled: 0,
+          visitsCompleted: 0,
+          visitsCompletionRate: 0,
+          quotationsIssued: 0,
+          quotationsIssuedValue: 0,
+          quotationsAccepted: 0,
+          quotationsAcceptedValue: 0,
+          quotationsConversionRate: 0,
+          paymentsCollected: 0,
+          states: new Set<string>(m.dealer?.state ? [m.dealer.state] : [])
+        });
+      }
+      const entry = personMap.get(uid)!;
+      entry.visitsScheduled += 1;
+      if (m.status === 'COMPLETED') entry.visitsCompleted += 1;
+      if (m.dealer?.state) entry.states.add(m.dealer.state);
+    });
+
+    // Attribute quotations
+    allQuotes.forEach((q) => {
+      const uid = q.createdById;
+      if (uid) {
+        if (!personMap.has(uid) && q.createdBy) {
+          personMap.set(uid, {
+            userId: uid,
+            name: `${q.createdBy.firstName} ${q.createdBy.lastName}`.trim(),
+            email: q.createdBy.email,
+            crmRole: q.createdBy.crmRole || 'EXECUTIVE',
+            reportingToName: null,
+            reportingToRole: null,
+            teamMembersCount: 0,
+            dealersAssigned: 0,
+            dealersAdded: 0,
+            visitsScheduled: 0,
+            visitsCompleted: 0,
+            visitsCompletionRate: 0,
+            quotationsIssued: 0,
+            quotationsIssuedValue: 0,
+            quotationsAccepted: 0,
+            quotationsAcceptedValue: 0,
+            quotationsConversionRate: 0,
+            paymentsCollected: 0,
+            states: new Set<string>(q.dealer?.state ? [q.dealer.state] : [])
+          });
+        }
+        if (personMap.has(uid)) {
+          const entry = personMap.get(uid)!;
+          entry.quotationsIssued += 1;
+          entry.quotationsIssuedValue += (q.grandTotal || 0);
+          if (q.status === 'ACCEPTED' || q.status === 'DELIVERED') {
+            entry.quotationsAccepted += 1;
+            entry.quotationsAcceptedValue += (q.grandTotal || 0);
+          }
+          if (q.dealer?.state) entry.states.add(q.dealer.state);
+        }
+      }
+    });
+
+    // Attribute payments
+    allPayments.forEach((p) => {
+      const uid = p.receivedById;
+      if (uid && personMap.has(uid)) {
+        personMap.get(uid)!.paymentsCollected += (p.amount || 0);
+      }
+    });
+
+    let personWiseReport = Array.from(personMap.values()).map((p) => {
+      const completionRate = p.visitsScheduled > 0 ? Math.round((p.visitsCompleted / p.visitsScheduled) * 100) : 0;
+      const conversionRate = p.quotationsIssued > 0 ? Math.round((p.quotationsAccepted / p.quotationsIssued) * 100) : 0;
+      return {
+        ...p,
+        visitsCompletionRate: completionRate,
+        quotationsConversionRate: conversionRate,
+        states: Array.from(p.states)
+      };
+    });
+
+    // Role filter for person-wise
+    if (query.role && query.role.trim() !== '' && query.role !== 'ALL') {
+      const targetRole = query.role.trim().toUpperCase();
+      personWiseReport = personWiseReport.filter((p) => p.crmRole.toUpperCase() === targetRole);
+    }
+
+    // Search filter for person-wise
+    if (query.search && query.search.trim() !== '') {
+      const term = query.search.trim().toLowerCase();
+      personWiseReport = personWiseReport.filter(
+        (p) => p.name.toLowerCase().includes(term) || p.email.toLowerCase().includes(term)
+      );
+    }
+
+    // Default sort: highest completed visits or quotations accepted
+    personWiseReport.sort((a, b) => b.visitsCompleted - a.visitsCompleted || b.quotationsAcceptedValue - a.quotationsAcceptedValue);
+
+    // ─── 3. STATE-WISE REPORT ───
+    const stateMap = new Map<string, {
+      state: string;
+      totalDealers: number;
+      dealersAdded: number;
+      visitsScheduled: number;
+      visitsCompleted: number;
+      visitsCompletionRate: number;
+      quotationsCount: number;
+      quotationsValue: number;
+      quotationsAcceptedCount: number;
+      quotationsAcceptedValue: number;
+      quotationsConversionRate: number;
+      paymentsCollected: number;
+      pendingBalance: number;
+      assignedGms: Set<string>;
+      assignedRms: Set<string>;
+      assignedAsms: Set<string>;
+      assignedExecutives: Set<string>;
+    }>();
+
+    const getStateEntry = (stateName: string) => {
+      const s = stateName.trim() || 'Other';
+      if (!stateMap.has(s)) {
+        stateMap.set(s, {
+          state: s,
+          totalDealers: 0,
+          dealersAdded: 0,
+          visitsScheduled: 0,
+          visitsCompleted: 0,
+          visitsCompletionRate: 0,
+          quotationsCount: 0,
+          quotationsValue: 0,
+          quotationsAcceptedCount: 0,
+          quotationsAcceptedValue: 0,
+          quotationsConversionRate: 0,
+          paymentsCollected: 0,
+          pendingBalance: 0,
+          assignedGms: new Set<string>(),
+          assignedRms: new Set<string>(),
+          assignedAsms: new Set<string>(),
+          assignedExecutives: new Set<string>()
+        });
+      }
+      return stateMap.get(s)!;
+    };
+
+    allDealers.forEach((d) => {
+      const entry = getStateEntry(d.state || 'Other');
+      entry.totalDealers += 1;
+      if (isPeriodDealer(d.createdAt)) entry.dealersAdded += 1;
+      if (d.gm) entry.assignedGms.add(`${d.gm.firstName} ${d.gm.lastName}`.trim());
+      if (d.rm) entry.assignedRms.add(`${d.rm.firstName} ${d.rm.lastName}`.trim());
+      if (d.asm) entry.assignedAsms.add(`${d.asm.firstName} ${d.asm.lastName}`.trim());
+      if (d.assignedTo && d.assignedTo.crmRole === 'EXECUTIVE') {
+        entry.assignedExecutives.add(`${d.assignedTo.firstName} ${d.assignedTo.lastName}`.trim());
+      }
+    });
+
+    // Check territory assignments for managers
+    territoryAssignments.forEach((t) => {
+      if (t.state && t.user) {
+        const entry = getStateEntry(t.state);
+        const uName = `${t.user.firstName} ${t.user.lastName}`.trim();
+        if (t.user.crmRole === 'GM') entry.assignedGms.add(uName);
+        if (t.user.crmRole === 'RM') entry.assignedRms.add(uName);
+        if (t.user.crmRole === 'ASM') entry.assignedAsms.add(uName);
+      }
+    });
+
+    allMeetings.forEach((m) => {
+      const entry = getStateEntry(m.dealer?.state || 'Other');
+      entry.visitsScheduled += 1;
+      if (m.status === 'COMPLETED') entry.visitsCompleted += 1;
+    });
+
+    allQuotes.forEach((q) => {
+      const entry = getStateEntry(q.dealer?.state || 'Other');
+      entry.quotationsCount += 1;
+      entry.quotationsValue += (q.grandTotal || 0);
+      if (q.status === 'ACCEPTED' || q.status === 'DELIVERED') {
+        entry.quotationsAcceptedCount += 1;
+        entry.quotationsAcceptedValue += (q.grandTotal || 0);
+      }
+    });
+
+    allPayments.forEach((p) => {
+      const entry = getStateEntry(p.quotation?.dealer?.state || 'Other');
+      entry.paymentsCollected += (p.amount || 0);
+    });
+
+    let stateWiseReport = Array.from(stateMap.values()).map((s) => ({
+      ...s,
+      visitsCompletionRate: s.visitsScheduled > 0 ? Math.round((s.visitsCompleted / s.visitsScheduled) * 100) : 0,
+      quotationsConversionRate: s.quotationsCount > 0 ? Math.round((s.quotationsAcceptedCount / s.quotationsCount) * 100) : 0,
+      pendingBalance: Math.max(0, s.quotationsAcceptedValue - s.paymentsCollected),
+      assignedGms: Array.from(s.assignedGms),
+      assignedRms: Array.from(s.assignedRms),
+      assignedAsms: Array.from(s.assignedAsms),
+      assignedExecutives: Array.from(s.assignedExecutives)
+    }));
+
+    if (query.search && query.search.trim() !== '') {
+      const term = query.search.trim().toLowerCase();
+      stateWiseReport = stateWiseReport.filter((s) => s.state.toLowerCase().includes(term));
+    }
+    stateWiseReport.sort((a, b) => b.totalDealers - a.totalDealers || b.visitsCompleted - a.visitsCompleted);
+
+    // ─── 4. DISTRICT-WISE REPORT ───
+    const districtMap = new Map<string, {
+      district: string;
+      state: string;
+      totalDealers: number;
+      dealersAdded: number;
+      visitsScheduled: number;
+      visitsCompleted: number;
+      visitsCompletionRate: number;
+      quotationsCount: number;
+      quotationsValue: number;
+      quotationsAcceptedCount: number;
+      quotationsAcceptedValue: number;
+      quotationsConversionRate: number;
+      paymentsCollected: number;
+      assignedAsms: Set<string>;
+      assignedExecutives: Set<string>;
+    }>();
+
+    const getDistrictEntry = (districtName: string, stateName: string) => {
+      const d = districtName.trim() || 'Other';
+      const s = stateName.trim() || 'Other';
+      const key = `${s}|||${d}`;
+      if (!districtMap.has(key)) {
+        districtMap.set(key, {
+          district: d,
+          state: s,
+          totalDealers: 0,
+          dealersAdded: 0,
+          visitsScheduled: 0,
+          visitsCompleted: 0,
+          visitsCompletionRate: 0,
+          quotationsCount: 0,
+          quotationsValue: 0,
+          quotationsAcceptedCount: 0,
+          quotationsAcceptedValue: 0,
+          quotationsConversionRate: 0,
+          paymentsCollected: 0,
+          assignedAsms: new Set<string>(),
+          assignedExecutives: new Set<string>()
+        });
+      }
+      return districtMap.get(key)!;
+    };
+
+    allDealers.forEach((d) => {
+      const entry = getDistrictEntry(d.district || 'Other', d.state || 'Other');
+      entry.totalDealers += 1;
+      if (isPeriodDealer(d.createdAt)) entry.dealersAdded += 1;
+      if (d.asm) entry.assignedAsms.add(`${d.asm.firstName} ${d.asm.lastName}`.trim());
+      if (d.assignedTo) entry.assignedExecutives.add(`${d.assignedTo.firstName} ${d.assignedTo.lastName}`.trim());
+    });
+
+    allMeetings.forEach((m) => {
+      const entry = getDistrictEntry(m.dealer?.district || 'Other', m.dealer?.state || 'Other');
+      entry.visitsScheduled += 1;
+      if (m.status === 'COMPLETED') entry.visitsCompleted += 1;
+    });
+
+    allQuotes.forEach((q) => {
+      const entry = getDistrictEntry(q.dealer?.district || 'Other', q.dealer?.state || 'Other');
+      entry.quotationsCount += 1;
+      entry.quotationsValue += (q.grandTotal || 0);
+      if (q.status === 'ACCEPTED' || q.status === 'DELIVERED') {
+        entry.quotationsAcceptedCount += 1;
+        entry.quotationsAcceptedValue += (q.grandTotal || 0);
+      }
+    });
+
+    allPayments.forEach((p) => {
+      const entry = getDistrictEntry(p.quotation?.dealer?.district || 'Other', p.quotation?.dealer?.state || 'Other');
+      entry.paymentsCollected += (p.amount || 0);
+    });
+
+    let districtWiseReport = Array.from(districtMap.values()).map((dist) => ({
+      ...dist,
+      visitsCompletionRate: dist.visitsScheduled > 0 ? Math.round((dist.visitsCompleted / dist.visitsScheduled) * 100) : 0,
+      quotationsConversionRate: dist.quotationsCount > 0 ? Math.round((dist.quotationsAcceptedCount / dist.quotationsCount) * 100) : 0,
+      assignedAsms: Array.from(dist.assignedAsms),
+      assignedExecutives: Array.from(dist.assignedExecutives)
+    }));
+
+    if (query.search && query.search.trim() !== '') {
+      const term = query.search.trim().toLowerCase();
+      districtWiseReport = districtWiseReport.filter(
+        (d) => d.district.toLowerCase().includes(term) || d.state.toLowerCase().includes(term)
+      );
+    }
+    districtWiseReport.sort((a, b) => b.totalDealers - a.totalDealers || b.visitsCompleted - a.visitsCompleted);
+
+    // ─── 5. PINCODE-WISE REPORT ───
+    const pincodeMap = new Map<string, {
+      pincode: string;
+      district: string;
+      state: string;
+      areas: Set<string>;
+      totalDealers: number;
+      dealersAdded: number;
+      visitsScheduled: number;
+      visitsCompleted: number;
+      quotationsAcceptedCount: number;
+      quotationsAcceptedValue: number;
+      paymentsCollected: number;
+      dealersList: Array<{ id: string; name: string }>;
+    }>();
+
+    allDealers.forEach((d) => {
+      const pin = d.pincode?.trim() || 'N/A';
+      if (!pincodeMap.has(pin)) {
+        pincodeMap.set(pin, {
+          pincode: pin,
+          district: d.district || 'Other',
+          state: d.state || 'Other',
+          areas: new Set<string>(),
+          totalDealers: 0,
+          dealersAdded: 0,
+          visitsScheduled: 0,
+          visitsCompleted: 0,
+          quotationsAcceptedCount: 0,
+          quotationsAcceptedValue: 0,
+          paymentsCollected: 0,
+          dealersList: []
+        });
+      }
+      const entry = pincodeMap.get(pin)!;
+      entry.totalDealers += 1;
+      if (isPeriodDealer(d.createdAt)) entry.dealersAdded += 1;
+      if (d.area) entry.areas.add(d.area.trim());
+      if (entry.dealersList.length < 8) {
+        entry.dealersList.push({ id: d.id, name: d.name });
+      }
+    });
+
+    allMeetings.forEach((m) => {
+      const pin = m.dealer?.pincode?.trim() || 'N/A';
+      if (pincodeMap.has(pin)) {
+        const entry = pincodeMap.get(pin)!;
+        entry.visitsScheduled += 1;
+        if (m.status === 'COMPLETED') entry.visitsCompleted += 1;
+      }
+    });
+
+    allQuotes.forEach((q) => {
+      const pin = q.dealer?.pincode?.trim() || 'N/A';
+      if (pincodeMap.has(pin) && (q.status === 'ACCEPTED' || q.status === 'DELIVERED')) {
+        const entry = pincodeMap.get(pin)!;
+        entry.quotationsAcceptedCount += 1;
+        entry.quotationsAcceptedValue += (q.grandTotal || 0);
+      }
+    });
+
+    allPayments.forEach((p) => {
+      const pin = p.quotation?.dealer?.pincode?.trim() || 'N/A';
+      if (pincodeMap.has(pin)) {
+        pincodeMap.get(pin)!.paymentsCollected += (p.amount || 0);
+      }
+    });
+
+    let pincodeWiseReport = Array.from(pincodeMap.values()).map((p) => ({
+      ...p,
+      areas: Array.from(p.areas)
+    }));
+
+    if (query.search && query.search.trim() !== '') {
+      const term = query.search.trim().toLowerCase();
+      pincodeWiseReport = pincodeWiseReport.filter(
+        (p) =>
+          p.pincode.toLowerCase().includes(term) ||
+          p.district.toLowerCase().includes(term) ||
+          p.state.toLowerCase().includes(term) ||
+          p.areas.some((a) => a.toLowerCase().includes(term))
+      );
+    }
+    pincodeWiseReport.sort((a, b) => b.totalDealers - a.totalDealers || b.quotationsAcceptedValue - a.quotationsAcceptedValue);
+
+    return {
+      timeframe,
+      appliedFilters: {
+        timeframe,
+        state: query.state || null,
+        district: query.district || null,
+        pincode: query.pincode || null,
+        role: query.role || null,
+        search: query.search || null
+      },
+      summary,
+      personWiseReport,
+      stateWiseReport,
+      districtWiseReport,
+      pincodeWiseReport
     };
   }
 }

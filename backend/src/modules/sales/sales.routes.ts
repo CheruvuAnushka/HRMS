@@ -173,6 +173,19 @@ router.get('/dashboard/dealer-stats', async (req: any, res) => {
   }
 });
 
+router.get('/reports', async (req: any, res) => {
+  try {
+    const reports = await salesService.getSalesCrmReports(
+      req.user.tenantId,
+      req.query,
+      { isSuperAdmin: req.isSuperAdmin, userId: req.user.userId }
+    );
+    res.json(reports);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to fetch Sales CRM reports', error: error.message });
+  }
+});
+
 // -----------------------------------------------------
 // Sales Team Access & Users (Settings & Reassign)
 // -----------------------------------------------------

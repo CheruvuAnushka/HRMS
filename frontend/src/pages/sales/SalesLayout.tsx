@@ -7,7 +7,8 @@ import {
   FileText, 
   Settings,
   Package,
-  Users
+  Users,
+  BarChart3
 } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
 
@@ -16,6 +17,7 @@ const salesNavItems = [
   { path: '/sales/dealers', label: 'Dealers Directory', shortLabel: 'Dealers', desc: 'State, district & area registry', icon: Building2 },
   { path: '/sales/meetings', label: 'Field Visits & Meetings', shortLabel: 'Visits', desc: 'Daily routes, check-ins & follow-ups', icon: CalendarCheck },
   { path: '/sales/team', label: 'Sales Team', shortLabel: 'Team', desc: '5-tier hierarchy & members', icon: Users },
+  { path: '/sales/reports', label: 'Reports & Analytics', shortLabel: 'Reports', desc: 'Person, State, District & Pincode analytics', icon: BarChart3 },
   { path: '/sales/quotations', label: 'Quotations & Invoicing', shortLabel: 'Quotations', desc: 'Proposals, estimates & payment ledger', icon: FileText },
   { path: '/sales/items', label: 'Items Catalog', shortLabel: 'Items', desc: 'Solar modules, inverters & prices', icon: Package },
   { path: '/sales/catalogs', label: 'Supplier Catalogs', shortLabel: 'Catalogs', desc: 'Supplier PDFs and brochures', icon: FileText },

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { 
   Users, 
   Calendar, 
@@ -15,7 +15,10 @@ import {
   CalendarDays,
   Filter,
   X,
-  Trophy
+  Trophy,
+  Search,
+  CheckCircle,
+  Building2
 } from 'lucide-react';
 import { useNavigate, Link } from 'react-router-dom';
 import api from '../../services/api';
@@ -42,6 +45,11 @@ export default function SalesDashboardPage() {
   const [selectedState, setSelectedState] = useState<string>('');
   const [selectedDistrict, setSelectedDistrict] = useState<string>('');
   const [pincode, setPincode] = useState<string>('');
+
+  // Table 3 Scoreboard filter & tab state
+  const [scoreboardTab, setScoreboardTab] = useState<'overall' | 'visits' | 'quotations' | 'dealers'>('overall');
+  const [scoreboardRoleFilter, setScoreboardRoleFilter] = useState<string>('ALL');
+  const [scoreboardSearch, setScoreboardSearch] = useState<string>('');
 
   // Team users for dropdown
   const [teamUsers, setTeamUsers] = useState<any[]>([]);
@@ -164,6 +172,61 @@ export default function SalesDashboardPage() {
   const topStaffLeaderboard: any[] = data?.topStaffLeaderboard || [];
   const todaysMeetingsList: any[] = data?.todaysMeetingsList || [];
   const pendingFollowUpsList: any[] = data?.pendingFollowUpsList || [];
+
+  // Computed scoreboard list for Table 3 with dynamic tab sorting, role filter, and text search
+  const filteredScoreboardList = useMemo(() => {
+    let list = [...topStaffLeaderboard];
+
+    // Filter by Role
+    if (scoreboardRoleFilter !== 'ALL') {
+      list = list.filter((m) => (m.crmRole || 'EXECUTIVE').toUpperCase() === scoreboardRoleFilter.toUpperCase());
+    }
+
+    // Filter by Search term
+    if (scoreboardSearch.trim()) {
+      const term = scoreboardSearch.trim().toLowerCase();
+      list = list.filter(
+        (m) =>
+          m.name.toLowerCase().includes(term) ||
+          (m.email && m.email.toLowerCase().includes(term))
+      );
+    }
+
+    // Sort based on active scoreboard tab
+    if (scoreboardTab === 'visits') {
+      list.sort(
+        (a, b) =>
+          (b.visitsDone || 0) - (a.visitsDone || 0) ||
+          (b.visitsScheduled || 0) - (a.visitsScheduled || 0) ||
+          (b.quotationsAcceptedCount || 0) - (a.quotationsAcceptedCount || 0)
+      );
+    } else if (scoreboardTab === 'quotations') {
+      list.sort(
+        (a, b) =>
+          (b.quotationsAcceptedCount || 0) - (a.quotationsAcceptedCount || 0) ||
+          (b.quotationsAcceptedValue || 0) - (a.quotationsAcceptedValue || 0) ||
+          (b.quotationsValue || 0) - (a.quotationsValue || 0)
+      );
+    } else if (scoreboardTab === 'dealers') {
+      list.sort(
+        (a, b) =>
+          (b.dealersAddedCount || 0) - (a.dealersAddedCount || 0) ||
+          (b.dealersAssignedCount || 0) - (a.dealersAssignedCount || 0) ||
+          (b.visitsDone || 0) - (a.visitsDone || 0)
+      );
+    } else {
+      // overall
+      list.sort(
+        (a, b) =>
+          (b.visitsDone || 0) - (a.visitsDone || 0) ||
+          (b.quotationsAcceptedValue || 0) - (a.quotationsAcceptedValue || 0) ||
+          (b.dealersAddedCount || 0) - (a.dealersAddedCount || 0) ||
+          (b.quotationsValue || 0) - (a.quotationsValue || 0)
+      );
+    }
+
+    return list;
+  }, [topStaffLeaderboard, scoreboardTab, scoreboardRoleFilter, scoreboardSearch]);
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto py-2">
@@ -1127,66 +1190,229 @@ export default function SalesDashboardPage() {
         </div>
       </div>
 
-      {/* ─── TABLE 3: TOP Visits / Staff Leaderboard (From Note 1 & 2) ─── */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+      {/* ─── TABLE 3: Sales Staff Performance Scoreboard (Switchable: Visits, Quotes Accepted, Dealers, Overall) ─── */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4">
+        {/* Top Header & Tab Switcher Bar */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100">
           <div>
             <div className="flex items-center gap-2">
-              <Trophy className="w-5 h-5 text-amber-500" />
-              <h2 className="text-base font-extrabold text-slate-900">Table 3: Top Visits & Sales Staff Leaderboard</h2>
+              <div className="w-8 h-8 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-600">
+                <Trophy className="w-4 h-4" />
+              </div>
+              <h2 className="text-base font-extrabold text-slate-900 tracking-tight">Table 3: Sales Staff Performance Scoreboard</h2>
               <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                Top Performers
+                Multi-Metric Scoreboard
               </span>
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Ranked by verified client visits completed, quotations generated, and closed orders
+            <p className="text-xs text-slate-500 mt-1">
+              Switch scoreboard view to evaluate performance by verified visits, accepted commercial deals, dealer additions, or overall ranking
             </p>
           </div>
-          <span className="text-xs font-bold text-slate-600 bg-slate-100 px-3 py-1 rounded-lg">
-            {topStaffLeaderboard.length} Ranked Members
-          </span>
+
+          {/* View Switcher Pills */}
+          <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200/80">
+            <button
+              type="button"
+              onClick={() => setScoreboardTab('overall')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                scoreboardTab === 'overall'
+                  ? 'bg-white text-indigo-700 shadow-xs border border-slate-200/60'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+              }`}
+            >
+              <Trophy className="w-3.5 h-3.5 text-amber-500" />
+              Overall Scoreboard
+            </button>
+            <button
+              type="button"
+              onClick={() => setScoreboardTab('visits')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                scoreboardTab === 'visits'
+                  ? 'bg-white text-emerald-700 shadow-xs border border-slate-200/60'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+              }`}
+            >
+              <Calendar className="w-3.5 h-3.5 text-emerald-600" />
+              By Visits
+            </button>
+            <button
+              type="button"
+              onClick={() => setScoreboardTab('quotations')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                scoreboardTab === 'quotations'
+                  ? 'bg-white text-teal-700 shadow-xs border border-slate-200/60'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5 text-teal-600" />
+              By Quotations Accepted
+            </button>
+            <button
+              type="button"
+              onClick={() => setScoreboardTab('dealers')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                scoreboardTab === 'dealers'
+                  ? 'bg-white text-blue-700 shadow-xs border border-slate-200/60'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+              }`}
+            >
+              <Building2 className="w-3.5 h-3.5 text-blue-600" />
+              By Dealers
+            </button>
+          </div>
         </div>
 
-        <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200">
+        {/* Filter Bar: CRM Role Filter & Staff Search */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+          {/* Role Filter Pills */}
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="text-[11px] font-bold text-slate-500 mr-1 flex items-center gap-1">
+              <Filter className="w-3 h-3" /> Role:
+            </span>
+            {['ALL', 'GM', 'RM', 'SM', 'ASM', 'EXECUTIVE'].map((r) => (
+              <button
+                key={r}
+                type="button"
+                onClick={() => setScoreboardRoleFilter(r)}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                  scoreboardRoleFilter === r
+                    ? 'bg-slate-900 text-white shadow-2xs'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {r === 'ALL' ? 'All Roles' : r}
+              </button>
+            ))}
+          </div>
+
+          {/* Quick Search Box */}
+          <div className="flex items-center gap-2">
+            <div className="relative w-full sm:w-64">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Search staff name or email..."
+                value={scoreboardSearch}
+                onChange={(e) => setScoreboardSearch(e.target.value)}
+                className="w-full pl-8 pr-7 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-hidden focus:border-indigo-500 focus:bg-white transition-all placeholder:text-slate-400"
+              />
+              {scoreboardSearch && (
+                <button
+                  type="button"
+                  onClick={() => setScoreboardSearch('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+            <span className="text-xs font-bold text-slate-600 bg-slate-100 px-2.5 py-1.5 rounded-lg border border-slate-200/60 whitespace-nowrap">
+              {filteredScoreboardList.length} Staff
+            </span>
+          </div>
+        </div>
+
+        {/* Dynamic Scoreboard Table */}
+        <div className="overflow-x-auto rounded-xl border border-slate-200">
           <table className="w-full text-left text-xs text-slate-700">
             <thead className="bg-slate-50 font-bold text-slate-600 border-b border-slate-200 uppercase tracking-wider text-[10px]">
-              <tr>
-                <th className="py-3 px-3 text-center">Rank</th>
-                <th className="py-3 px-4">Sales Representative</th>
-                <th className="py-3 px-3 text-center">CRM Role</th>
-                <th className="py-3 px-3 text-center">Visits (Done / All)</th>
-                <th className="py-3 px-3 text-center">Quotations Issued</th>
-                <th className="py-3 px-3 text-center">Quotation Value (₹)</th>
-                <th className="py-3 px-4 text-center">Orders / Deals Closed</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {topStaffLeaderboard.length === 0 ? (
+              {scoreboardTab === 'visits' && (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-slate-400 text-xs">
-                    No staff performance records for the selected period.
+                  <th className="py-3 px-3 text-center">Rank</th>
+                  <th className="py-3 px-4">Sales Representative</th>
+                  <th className="py-3 px-3 text-center">CRM Role</th>
+                  <th className="py-3 px-3 text-center bg-emerald-50 text-emerald-800">Visits Done</th>
+                  <th className="py-3 px-3 text-center">Total Scheduled</th>
+                  <th className="py-3 px-3 text-center">Remaining</th>
+                  <th className="py-3 px-3 text-center">Completion Rate</th>
+                  <th className="py-3 px-3 text-center">Orders Closed</th>
+                  <th className="py-3 px-4 text-center">Actions</th>
+                </tr>
+              )}
+
+              {scoreboardTab === 'quotations' && (
+                <tr>
+                  <th className="py-3 px-3 text-center">Rank</th>
+                  <th className="py-3 px-4">Sales Representative</th>
+                  <th className="py-3 px-3 text-center">CRM Role</th>
+                  <th className="py-3 px-3 text-center bg-teal-50 text-teal-800">Quotes Accepted</th>
+                  <th className="py-3 px-3 text-center bg-teal-50 text-teal-800">Accepted Value (₹)</th>
+                  <th className="py-3 px-3 text-center">Quotes Issued</th>
+                  <th className="py-3 px-3 text-center">Total Value (₹)</th>
+                  <th className="py-3 px-3 text-center">Conversion %</th>
+                  <th className="py-3 px-3 text-center">Payments Collected</th>
+                  <th className="py-3 px-4 text-center">Actions</th>
+                </tr>
+              )}
+
+              {scoreboardTab === 'dealers' && (
+                <tr>
+                  <th className="py-3 px-3 text-center">Rank</th>
+                  <th className="py-3 px-4">Sales Representative</th>
+                  <th className="py-3 px-3 text-center">CRM Role</th>
+                  <th className="py-3 px-3 text-center bg-blue-50 text-blue-800">Dealers Added (Period)</th>
+                  <th className="py-3 px-3 text-center">Active Dealers Managed</th>
+                  <th className="py-3 px-3 text-center">Visits Completed</th>
+                  <th className="py-3 px-3 text-center">Quotes Accepted</th>
+                  <th className="py-3 px-3 text-center">Accepted Value (₹)</th>
+                  <th className="py-3 px-4 text-center">Actions</th>
+                </tr>
+              )}
+
+              {scoreboardTab === 'overall' && (
+                <tr>
+                  <th className="py-3 px-3 text-center">Rank</th>
+                  <th className="py-3 px-4">Sales Representative</th>
+                  <th className="py-3 px-3 text-center">CRM Role</th>
+                  <th className="py-3 px-3 text-center">Visits (Done / All)</th>
+                  <th className="py-3 px-3 text-center">Quotes Accepted</th>
+                  <th className="py-3 px-3 text-center">Accepted Value (₹)</th>
+                  <th className="py-3 px-3 text-center">Dealers Added</th>
+                  <th className="py-3 px-3 text-center">Dealers Managed</th>
+                  <th className="py-3 px-3 text-center">Payments Collected</th>
+                  <th className="py-3 px-4 text-center">Actions</th>
+                </tr>
+              )}
+            </thead>
+
+            <tbody className="divide-y divide-slate-100">
+              {filteredScoreboardList.length === 0 ? (
+                <tr>
+                  <td colSpan={10} className="py-10 text-center text-slate-400 text-xs">
+                    No sales staff records found matching your filters for this period.
                   </td>
                 </tr>
               ) : (
-                topStaffLeaderboard.map((member, idx) => {
+                filteredScoreboardList.map((member, idx) => {
                   const rankIcon = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
+                  const rankBadgeClass =
+                    idx === 0
+                      ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                      : idx === 1
+                      ? 'bg-slate-200 text-slate-800 border border-slate-300'
+                      : idx === 2
+                      ? 'bg-orange-100 text-orange-900 border border-orange-300'
+                      : 'text-slate-600';
+
                   return (
-                    <tr key={member.userId} className="hover:bg-slate-50/70 transition-colors">
+                    <tr key={member.userId} className="hover:bg-slate-50/80 transition-colors">
                       {/* Rank */}
-                      <td className="py-3 px-3 text-center font-black text-sm">
-                        {rankIcon}
+                      <td className="py-3 px-3 text-center font-black">
+                        <span className={`inline-flex items-center justify-center min-w-7 h-7 px-1.5 rounded-lg text-xs font-black ${rankBadgeClass}`}>
+                          {rankIcon}
+                        </span>
                       </td>
 
-                      {/* Name & Email */}
+                      {/* Rep Name & Email */}
                       <td className="py-3 px-4">
                         <Link
                           to={`/sales/meetings?userId=${member.userId}&view=all`}
-                          className="text-left font-bold text-slate-900 hover:text-indigo-600 hover:underline block"
+                          className="text-left font-bold text-slate-900 hover:text-indigo-600 hover:underline block leading-tight"
                           title="View all visits by this rep"
                         >
                           {member.name}
                         </Link>
-                        <span className="text-[10px] text-slate-400">{member.email}</span>
+                        <span className="text-[10px] text-slate-400 block truncate max-w-44">{member.email}</span>
                       </td>
 
                       {/* Role Badge */}
@@ -1209,55 +1435,174 @@ export default function SalesDashboardPage() {
                         </Link>
                       </td>
 
-                      {/* Visits */}
-                      <td className="py-3 px-3 text-center">
-                        <Link
-                          to={`/sales/meetings?userId=${member.userId}&view=all&status=COMPLETED`}
-                          className="font-bold text-emerald-700 hover:underline"
-                          title="View completed visits"
-                        >
-                          {member.visitsDone}
-                        </Link>
-                        <span className="text-slate-400 mx-1">/</span>
-                        <Link
-                          to={`/sales/meetings?userId=${member.userId}&view=all`}
-                          className="text-slate-600 hover:underline"
-                          title="View all visits"
-                        >
-                          {member.visitsScheduled}
-                        </Link>
-                      </td>
+                      {/* ─── BY VISITS VIEW ─── */}
+                      {scoreboardTab === 'visits' && (
+                        <>
+                          <td className="py-3 px-3 text-center bg-emerald-50/40">
+                            <Link
+                              to={`/sales/meetings?userId=${member.userId}&view=all&status=COMPLETED`}
+                              className="font-black text-sm text-emerald-700 hover:underline inline-flex items-center gap-1"
+                              title="View completed visits"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                              {member.visitsDone || 0}
+                            </Link>
+                          </td>
+                          <td className="py-3 px-3 text-center font-bold text-slate-700">
+                            {member.visitsScheduled || 0}
+                          </td>
+                          <td className="py-3 px-3 text-center font-semibold text-amber-700">
+                            {member.visitsRemaining || Math.max(0, (member.visitsScheduled || 0) - (member.visitsDone || 0))}
+                          </td>
+                          <td className="py-3 px-3 text-center">
+                            <span className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold border ${
+                              (member.visitsCompletionRate || 0) >= 80
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : (member.visitsCompletionRate || 0) >= 50
+                                ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                : 'bg-slate-100 text-slate-600 border-slate-200'
+                            }`}>
+                              {member.visitsCompletionRate || 0}%
+                            </span>
+                          </td>
+                          <td className="py-3 px-3 text-center">
+                            <span className="font-extrabold text-xs text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200">
+                              {member.ordersClosedCount || 0}
+                            </span>
+                          </td>
+                        </>
+                      )}
 
-                      {/* Quotations Count */}
-                      <td className="py-3 px-3 text-center">
-                        <Link
-                          to={`/sales/quotations?userId=${member.userId}`}
-                          className="font-bold text-teal-700 hover:underline"
-                          title="View quotations created by this rep"
-                        >
-                          {member.quotationsCount}
-                        </Link>
-                      </td>
+                      {/* ─── BY QUOTATIONS ACCEPTED VIEW ─── */}
+                      {scoreboardTab === 'quotations' && (
+                        <>
+                          <td className="py-3 px-3 text-center bg-teal-50/40">
+                            <Link
+                              to={`/sales/quotations?userId=${member.userId}&status=ACCEPTED`}
+                              className="font-black text-sm text-teal-800 hover:underline inline-flex items-center gap-1"
+                              title="View accepted quotes"
+                            >
+                              <CheckCircle className="w-3.5 h-3.5 text-teal-600" />
+                              {member.quotationsAcceptedCount || 0}
+                            </Link>
+                          </td>
+                          <td className="py-3 px-3 text-center bg-teal-50/40 font-black text-emerald-700">
+                            ₹{((member.quotationsAcceptedValue || 0) / 100000).toFixed(2)}L
+                          </td>
+                          <td className="py-3 px-3 text-center font-bold text-slate-700">
+                            {member.quotationsCount || 0}
+                          </td>
+                          <td className="py-3 px-3 text-center font-semibold text-slate-600">
+                            ₹{((member.quotationsValue || 0) / 100000).toFixed(2)}L
+                          </td>
+                          <td className="py-3 px-3 text-center">
+                            <span className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold border ${
+                              (member.quotationsConversionRate || 0) >= 40
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : (member.quotationsConversionRate || 0) >= 20
+                                ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                : 'bg-slate-100 text-slate-600 border-slate-200'
+                            }`}>
+                              {member.quotationsConversionRate || 0}%
+                            </span>
+                          </td>
+                          <td className="py-3 px-3 text-center font-bold text-slate-900">
+                            ₹{((member.paymentsCollected || 0) / 100000).toFixed(2)}L
+                          </td>
+                        </>
+                      )}
 
-                      {/* Quotations Value */}
-                      <td className="py-3 px-3 text-center">
-                        <Link
-                          to={`/sales/quotations?userId=${member.userId}`}
-                          className="font-bold text-slate-900 hover:underline"
-                        >
-                          ₹{(member.quotationsValue / 100000).toFixed(2)}L
-                        </Link>
-                      </td>
+                      {/* ─── BY DEALERS VIEW ─── */}
+                      {scoreboardTab === 'dealers' && (
+                        <>
+                          <td className="py-3 px-3 text-center bg-blue-50/40">
+                            <span className="font-black text-sm text-blue-700 bg-blue-100/70 px-2.5 py-0.5 rounded-full border border-blue-200">
+                              +{member.dealersAddedCount || 0}
+                            </span>
+                          </td>
+                          <td className="py-3 px-3 text-center">
+                            <Link
+                              to={`/sales/dealers?assignedToId=${member.userId}`}
+                              className="font-bold text-slate-800 hover:text-indigo-600 hover:underline"
+                              title="View assigned dealers"
+                            >
+                              {member.dealersAssignedCount || 0} dealers
+                            </Link>
+                          </td>
+                          <td className="py-3 px-3 text-center font-bold text-emerald-700">
+                            {member.visitsDone || 0}
+                          </td>
+                          <td className="py-3 px-3 text-center font-bold text-teal-700">
+                            {member.quotationsAcceptedCount || 0}
+                          </td>
+                          <td className="py-3 px-3 text-center font-bold text-slate-900">
+                            ₹{((member.quotationsAcceptedValue || 0) / 100000).toFixed(2)}L
+                          </td>
+                        </>
+                      )}
 
-                      {/* Orders Closed */}
+                      {/* ─── OVERALL SCOREBOARD VIEW ─── */}
+                      {scoreboardTab === 'overall' && (
+                        <>
+                          <td className="py-3 px-3 text-center">
+                            <Link
+                              to={`/sales/meetings?userId=${member.userId}&view=all&status=COMPLETED`}
+                              className="font-bold text-emerald-700 hover:underline"
+                              title="View completed visits"
+                            >
+                              {member.visitsDone || 0}
+                            </Link>
+                            <span className="text-slate-400 mx-1">/</span>
+                            <span className="text-slate-500">{member.visitsScheduled || 0}</span>
+                          </td>
+                          <td className="py-3 px-3 text-center">
+                            <Link
+                              to={`/sales/quotations?userId=${member.userId}&status=ACCEPTED`}
+                              className="font-bold text-teal-700 hover:underline"
+                            >
+                              {member.quotationsAcceptedCount || 0}
+                            </Link>
+                          </td>
+                          <td className="py-3 px-3 text-center font-black text-emerald-700">
+                            ₹{((member.quotationsAcceptedValue || 0) / 100000).toFixed(2)}L
+                          </td>
+                          <td className="py-3 px-3 text-center font-bold text-blue-700">
+                            +{member.dealersAddedCount || 0}
+                          </td>
+                          <td className="py-3 px-3 text-center font-semibold text-slate-600">
+                            {member.dealersAssignedCount || 0}
+                          </td>
+                          <td className="py-3 px-3 text-center font-bold text-slate-900">
+                            ₹{((member.paymentsCollected || 0) / 100000).toFixed(2)}L
+                          </td>
+                        </>
+                      )}
+
+                      {/* Actions Column */}
                       <td className="py-3 px-4 text-center">
-                        <Link
-                          to={`/sales/quotations?userId=${member.userId}&status=ACCEPTED`}
-                          className="font-black text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 text-xs hover:bg-emerald-100 transition-colors inline-block"
-                          title="View accepted quotes by this rep"
-                        >
-                          {member.ordersClosedCount}
-                        </Link>
+                        <div className="flex items-center justify-center gap-1.5">
+                          <Link
+                            to={`/sales/meetings?userId=${member.userId}&view=all`}
+                            className="p-1 rounded hover:bg-slate-200/80 text-slate-500 hover:text-indigo-600 transition-colors"
+                            title="View Meetings"
+                          >
+                            <Calendar className="w-3.5 h-3.5" />
+                          </Link>
+                          <Link
+                            to={`/sales/quotations?userId=${member.userId}`}
+                            className="p-1 rounded hover:bg-slate-200/80 text-slate-500 hover:text-teal-600 transition-colors"
+                            title="View Quotations"
+                          >
+                            <FileText className="w-3.5 h-3.5" />
+                          </Link>
+                          <Link
+                            to={`/sales/dealers?assignedToId=${member.userId}`}
+                            className="p-1 rounded hover:bg-slate-200/80 text-slate-500 hover:text-blue-600 transition-colors"
+                            title="View Dealers"
+                          >
+                            <Building2 className="w-3.5 h-3.5" />
+                          </Link>
+                        </div>
                       </td>
                     </tr>
                   );
