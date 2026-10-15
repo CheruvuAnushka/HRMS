@@ -538,7 +538,15 @@ export class SalesService {
 
     const leadWhere: any = { tenantId };
     const activityWhere: any = { lead: { tenantId } };
-    const quotationWhere: any = { lead: { tenantId } };
+    const quotationWhere: any = {
+      OR: [
+        { lead: { tenantId } },
+        { dealer: { tenantId } },
+        { company: { tenantId } },
+        { createdBy: { tenantId } },
+        { template: { config: { tenantId } } }
+      ]
+    };
 
     if (userContext && !userContext.isSuperAdmin) {
       leadWhere.OR = [
@@ -549,9 +557,14 @@ export class SalesService {
         { assignedToId: userContext.userId },
         { createdById: userContext.userId }
       ];
-      quotationWhere.lead.OR = [
-        { assignedToId: userContext.userId },
-        { createdById: userContext.userId }
+      quotationWhere.AND = [
+        {
+          OR: [
+            { createdById: userContext.userId },
+            { lead: { assignedToId: userContext.userId } },
+            { dealer: { assignedToId: userContext.userId } }
+          ]
+        }
       ];
     }
 
@@ -774,9 +787,24 @@ export class SalesService {
     });
 
     // Fetch all quotations in this tenant
-    const quoteWhere: any = { lead: { tenantId } };
+    const quoteWhere: any = {
+      OR: [
+        { lead: { tenantId } },
+        { dealer: { tenantId } },
+        { company: { tenantId } },
+        { createdBy: { tenantId } },
+        { template: { config: { tenantId } } }
+      ]
+    };
     if (timeframe && timeframe !== 'all' && Object.keys(dateFilter).length > 0) {
-      quoteWhere.date = dateFilter;
+      quoteWhere.AND = [
+        {
+          OR: [
+            { date: dateFilter },
+            { createdAt: dateFilter }
+          ]
+        }
+      ];
     }
     const allQuotations = await prisma.quotation.findMany({
       where: quoteWhere,
@@ -1248,30 +1276,69 @@ export class SalesService {
 
     // Base filters without date (All-Time in territory/scope)
     const meetingWhereAllTime: any = { tenantId };
-    const quoteWhereAllTime: any = { lead: { tenantId } };
+    const quoteTenantCondition = {
+      OR: [
+        { lead: { tenantId } },
+        { dealer: { tenantId } },
+        { company: { tenantId } },
+        { createdBy: { tenantId } },
+        { template: { config: { tenantId } } }
+      ]
+    };
+    const quoteWhereAllTime: any = {
+      AND: [quoteTenantCondition]
+    };
     const paymentWhereAllTime: any = { tenantId };
     const dealerWhere: any = { tenantId, isActive: true };
 
     // Particular Filters (State, District, Pincode, Employee)
     if (query.employeeId && query.employeeId.trim() !== '') {
-      meetingWhereAllTime.assignedToId = query.employeeId.trim();
-      quoteWhereAllTime.createdById = query.employeeId.trim();
-      dealerWhere.assignedToId = query.employeeId.trim();
+      const empId = query.employeeId.trim();
+      meetingWhereAllTime.assignedToId = empId;
+      dealerWhere.assignedToId = empId;
+      quoteWhereAllTime.AND.push({
+        OR: [
+          { createdById: empId },
+          { dealer: { assignedToId: empId } },
+          { lead: { assignedToId: empId } }
+        ]
+      });
+      paymentWhereAllTime.receivedById = empId;
     }
     if (query.state && query.state.trim() !== '') {
       const s = query.state.trim();
       dealerWhere.state = { equals: s, mode: 'insensitive' };
       meetingWhereAllTime.dealer = { ...(meetingWhereAllTime.dealer || {}), state: { equals: s, mode: 'insensitive' } };
+      quoteWhereAllTime.AND.push({
+        OR: [
+          { dealer: { state: { equals: s, mode: 'insensitive' } } },
+          { lead: { state: { equals: s, mode: 'insensitive' } } },
+          { consigneeState: { equals: s, mode: 'insensitive' } },
+          { buyerState: { equals: s, mode: 'insensitive' } }
+        ]
+      });
     }
     if (query.district && query.district.trim() !== '') {
       const d = query.district.trim();
       dealerWhere.district = { equals: d, mode: 'insensitive' };
       meetingWhereAllTime.dealer = { ...(meetingWhereAllTime.dealer || {}), district: { equals: d, mode: 'insensitive' } };
+      quoteWhereAllTime.AND.push({
+        OR: [
+          { dealer: { district: { equals: d, mode: 'insensitive' } } },
+          { lead: { district: { equals: d, mode: 'insensitive' } } }
+        ]
+      });
     }
     if (query.pincode && query.pincode.trim() !== '') {
       const pin = query.pincode.trim();
       dealerWhere.pincode = { contains: pin };
       meetingWhereAllTime.dealer = { ...(meetingWhereAllTime.dealer || {}), pincode: { contains: pin } };
+      quoteWhereAllTime.AND.push({
+        OR: [
+          { dealer: { pincode: { contains: pin } } },
+          { lead: { pincode: { contains: pin } } }
+        ]
+      });
     }
 
     // If not super admin, scope to user's territory and downline
@@ -1285,7 +1352,17 @@ export class SalesService {
         { scheduledById: { in: teamUserIds } }
       ];
 
-      quoteWhereAllTime.createdById = { in: teamUserIds };
+      quoteWhereAllTime.AND.push({
+        OR: [
+          { createdById: { in: teamUserIds } },
+          { dealer: { assignedToId: { in: teamUserIds } } },
+          { dealer: { gmId: { in: teamUserIds } } },
+          { dealer: { rmId: { in: teamUserIds } } },
+          { dealer: { smId: { in: teamUserIds } } },
+          { dealer: { asmId: { in: teamUserIds } } },
+          { lead: { assignedToId: { in: teamUserIds } } }
+        ]
+      });
 
       const istFormatter = new Intl.DateTimeFormat('en-CA', {
         timeZone: 'Asia/Kolkata',
@@ -1323,13 +1400,20 @@ export class SalesService {
 
     // Date-filtered variants for the selected timeframe
     const meetingWhere: any = { ...meetingWhereAllTime };
-    const quoteWhere: any = { ...quoteWhereAllTime };
+    const quoteWhere: any = {
+      AND: [...quoteWhereAllTime.AND]
+    };
     const paymentWhere: any = { ...paymentWhereAllTime };
     const dealerWherePeriod: any = { ...dealerWhere };
 
     if (Object.keys(dateFilter).length > 0) {
       meetingWhere.scheduledDate = dateFilter;
-      quoteWhere.createdAt = dateFilter;
+      quoteWhere.AND.push({
+        OR: [
+          { date: dateFilter },
+          { createdAt: dateFilter }
+        ]
+      });
       paymentWhere.paymentDate = dateFilter;
       dealerWherePeriod.createdAt = dateFilter;
     }
@@ -1392,6 +1476,15 @@ export class SalesService {
           status: true,
           companyId: true,
           createdById: true,
+          createdBy: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              crmRole: true
+            }
+          },
           payments: {
             select: { amount: true }
           }
@@ -1399,7 +1492,21 @@ export class SalesService {
       }),
       prisma.quotationPayment.findMany({
         where: paymentWhere,
-        select: { id: true, amount: true, quotationId: true, receivedById: true }
+        select: {
+          id: true,
+          amount: true,
+          quotationId: true,
+          receivedById: true,
+          receivedBy: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              crmRole: true
+            }
+          }
+        }
       }),
       prisma.quotation.aggregate({
         where: quoteWhereAllTime,
@@ -1408,8 +1515,10 @@ export class SalesService {
       }),
       prisma.quotation.aggregate({
         where: {
-          ...quoteWhereAllTime,
-          status: { in: ['ACCEPTED', 'DELIVERED'] }
+          AND: [
+            ...quoteWhereAllTime.AND,
+            { status: { in: ['ACCEPTED', 'DELIVERED'] } }
+          ]
         },
         _count: { id: true },
         _sum: { grandTotal: true }
@@ -1695,8 +1804,22 @@ export class SalesService {
       if (m.outcome === 'ORDER_CLOSED') entry.ordersClosedCount += 1;
     });
 
-    periodQuotes.forEach((q) => {
+    periodQuotes.forEach((q: any) => {
       const uid = q.createdById;
+      if (!topStaffMap.has(uid) && q.createdBy) {
+        topStaffMap.set(uid, {
+          userId: uid,
+          name: `${q.createdBy.firstName} ${q.createdBy.lastName}`.trim(),
+          email: q.createdBy.email,
+          crmRole: q.createdBy.crmRole || 'EXECUTIVE',
+          visitsScheduled: 0,
+          visitsDone: 0,
+          quotationsCount: 0,
+          quotationsValue: 0,
+          paymentsCollected: 0,
+          ordersClosedCount: 0,
+        });
+      }
       if (topStaffMap.has(uid)) {
         const entry = topStaffMap.get(uid)!;
         entry.quotationsCount += 1;
@@ -1707,9 +1830,26 @@ export class SalesService {
       }
     });
 
-    periodPayments.forEach((p) => {
-      if (p.receivedById && topStaffMap.has(p.receivedById)) {
-        topStaffMap.get(p.receivedById)!.paymentsCollected += p.amount;
+    periodPayments.forEach((p: any) => {
+      const uid = p.receivedById;
+      if (uid) {
+        if (!topStaffMap.has(uid) && p.receivedBy) {
+          topStaffMap.set(uid, {
+            userId: uid,
+            name: `${p.receivedBy.firstName} ${p.receivedBy.lastName}`.trim(),
+            email: p.receivedBy.email,
+            crmRole: p.receivedBy.crmRole || 'EXECUTIVE',
+            visitsScheduled: 0,
+            visitsDone: 0,
+            quotationsCount: 0,
+            quotationsValue: 0,
+            paymentsCollected: 0,
+            ordersClosedCount: 0,
+          });
+        }
+        if (topStaffMap.has(uid)) {
+          topStaffMap.get(uid)!.paymentsCollected += p.amount;
+        }
       }
     });
 

@@ -558,6 +558,7 @@ router.get('/quotations', async (req: any, res) => {
         { lead: { tenantId: req.user.tenantId } },
         { dealer: { tenantId: req.user.tenantId } },
         { company: { tenantId: req.user.tenantId } },
+        { createdBy: { tenantId: req.user.tenantId } },
         { template: { config: { tenantId: req.user.tenantId } } }
       ]
     };
@@ -568,7 +569,11 @@ router.get('/quotations', async (req: any, res) => {
           OR: [
             { createdById: req.user.userId },
             { lead: { assignedToId: req.user.userId } },
-            { dealer: { assignedToId: req.user.userId } }
+            { dealer: { assignedToId: req.user.userId } },
+            { dealer: { gmId: req.user.userId } },
+            { dealer: { rmId: req.user.userId } },
+            { dealer: { smId: req.user.userId } },
+            { dealer: { asmId: req.user.userId } }
           ]
         }
       ];
