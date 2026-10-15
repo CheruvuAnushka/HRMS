@@ -83,24 +83,11 @@ class DealerService {
     const reporteeUserIds = await getReporteeUserIds(tenantId, userContext.userId);
     const territoryScope = await getUserTerritoryScope(tenantId, userContext.userId);
 
-    const istFormatter = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Kolkata',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    });
-    const istDateStr = istFormatter.format(new Date());
-    const today = new Date(`${istDateStr}T00:00:00+05:30`);
-
-    const createdByMeToday = {
-      createdById: userContext.userId,
-      createdAt: { gte: today }
-    };
-
     if (scope === 'my') {
       return {
         OR: [
           { assignedToId: userContext.userId },
+          { createdById: userContext.userId },
           { gmId: userContext.userId },
           { rmId: userContext.userId },
           { smId: userContext.userId },
@@ -112,6 +99,7 @@ class DealerService {
       return {
         OR: [
           { assignedToId: { in: reporteeUserIds } },
+          { createdById: { in: reporteeUserIds } },
           { gmId: { in: reporteeUserIds } },
           { rmId: { in: reporteeUserIds } },
           { smId: { in: reporteeUserIds } },
@@ -122,6 +110,7 @@ class DealerService {
 
     const orConditions: any[] = [
       { assignedToId: userContext.userId },
+      { createdById: userContext.userId },
       { gmId: userContext.userId },
       { rmId: userContext.userId },
       { smId: userContext.userId },
@@ -130,6 +119,7 @@ class DealerService {
 
     if (reporteeUserIds.length > 0) {
       orConditions.push({ assignedToId: { in: reporteeUserIds } });
+      orConditions.push({ createdById: { in: reporteeUserIds } });
       orConditions.push({ gmId: { in: reporteeUserIds } });
       orConditions.push({ rmId: { in: reporteeUserIds } });
       orConditions.push({ smId: { in: reporteeUserIds } });
@@ -147,8 +137,6 @@ class DealerService {
     if (territoryScope.pincodes.length > 0) {
       orConditions.push({ pincode: { in: territoryScope.pincodes } });
     }
-
-    orConditions.push(createdByMeToday);
 
     return { OR: orConditions };
   }
@@ -523,66 +511,27 @@ class DealerService {
     const finalState = normState ? normState.name : data.state.trim();
     const finalDistrict = normalizeDistrictName(data.district, finalState);
 
-    // Auto-assignment engine: If assignedToId is not explicitly specified, auto-assign
-    // to the State GM (if state was handed over) or District/Pincode manager
-    let finalAssignedToId = data.assignedToId || null;
-    if (!finalAssignedToId) {
-      finalAssignedToId = await autoFindAssigneeForDealer(tenantId, finalState, finalDistrict, cleanPin);
-    }
+    // Auto-assignment engine:
+    // When a person creates a new dealer, assign it to the creator (or explicit assignedToId),
+    // and automatically resolve and assign the entire upline hierarchy chain (ASM, SM, RM, GM).
+    const targetAssigneeId = data.assignedToId || createdById;
 
+    let finalAssignedToId: string | null = targetAssigneeId;
     let finalGmId: string | null = null;
     let finalRmId: string | null = null;
     let finalSmId: string | null = null;
     let finalAsmId: string | null = null;
 
-    if (finalAssignedToId) {
-      const assignedUser = await prisma.user.findUnique({
-        where: { id: finalAssignedToId },
-        select: { id: true, crmRole: true, crmReportsToId: true }
+    if (targetAssigneeId) {
+      const chainResult = await resolveUserUplineChain(tenantId, targetAssigneeId, {
+        state: finalState,
+        district: finalDistrict
       });
-      if (assignedUser) {
-        if (assignedUser.crmRole === 'GM') finalGmId = assignedUser.id;
-        else if (assignedUser.crmRole === 'RM') finalRmId = assignedUser.id;
-        else if (assignedUser.crmRole === 'SM') finalSmId = assignedUser.id;
-        else if (assignedUser.crmRole === 'ASM') finalAsmId = assignedUser.id;
-
-        // Trace manager chain upwards
-        let wid = assignedUser.crmReportsToId;
-        let d = 0;
-        while (wid && d < 6) {
-          const mgr = await prisma.user.findUnique({
-            where: { id: wid },
-            select: { id: true, crmRole: true, crmReportsToId: true }
-          });
-          if (!mgr) break;
-          if (mgr.crmRole === 'SM' && !finalSmId) finalSmId = mgr.id;
-          if (mgr.crmRole === 'RM' && !finalRmId) finalRmId = mgr.id;
-          if (mgr.crmRole === 'GM' && !finalGmId) finalGmId = mgr.id;
-          wid = mgr.crmReportsToId;
-          d++;
-        }
-      }
-    }
-
-    // Fallback to territory assignments for state/district if GM or RM still null
-    if (!finalGmId || !finalRmId) {
-      const stateTerritories = await prisma.crmTerritoryAssignment.findMany({
-        where: {
-          tenantId,
-          state: { equals: finalState, mode: 'insensitive' }
-        },
-        include: {
-          user: { select: { id: true, crmRole: true } }
-        }
-      });
-      if (!finalGmId) {
-        const tGm = stateTerritories.find(t => t.user?.crmRole === 'GM');
-        if (tGm) finalGmId = tGm.user.id;
-      }
-      if (!finalRmId) {
-        const tRm = stateTerritories.find(t => t.user?.crmRole === 'RM');
-        if (tRm) finalRmId = tRm.user.id;
-      }
+      finalAssignedToId = chainResult.assignedToId;
+      finalGmId = chainResult.gmId;
+      finalRmId = chainResult.rmId;
+      finalSmId = chainResult.smId;
+      finalAsmId = chainResult.asmId;
     }
 
     try {
@@ -890,6 +839,22 @@ class DealerService {
     let updatedCount = 0;
     const errors: Array<{ rowNumber: number; reason: string; data?: any }> = [];
 
+    const targetAssigneeId = defaultAssignedToId || createdById;
+    let bulkGmId: string | null = null;
+    let bulkRmId: string | null = null;
+    let bulkSmId: string | null = null;
+    let bulkAsmId: string | null = null;
+    let bulkAssignedToId: string | null = targetAssigneeId;
+
+    if (targetAssigneeId) {
+      const chain = await resolveUserUplineChain(tenantId, targetAssigneeId);
+      bulkAssignedToId = chain.assignedToId;
+      bulkGmId = chain.gmId;
+      bulkRmId = chain.rmId;
+      bulkSmId = chain.smId;
+      bulkAsmId = chain.asmId;
+    }
+
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
       const rowNumber = i + 1;
@@ -975,7 +940,11 @@ class DealerService {
               category: category || 'Dealer',
               notes: notes || null,
               createdById,
-              assignedToId: defaultAssignedToId || null,
+              assignedToId: bulkAssignedToId,
+              gmId: bulkGmId,
+              rmId: bulkRmId,
+              smId: bulkSmId,
+              asmId: bulkAsmId,
               latitude: lat,
               longitude: lng,
               locationTag: locationTag === 'OTHER' ? 'OTHER' : 'ORIGINAL'
