@@ -846,6 +846,16 @@ router.get('/dealers/assignable-users', async (req: any, res) => {
   }
 });
 
+// Get resolved upline hierarchy chain for a sales representative
+router.get('/dealers/hierarchy-chain/:userId', async (req: any, res) => {
+  try {
+    const chain = await dealerService.getHierarchyChain(req.user.tenantId, req.params.userId);
+    res.json({ success: true, ...chain });
+  } catch (error: any) {
+    res.status(400).json({ success: false, message: error.message || 'Failed to resolve hierarchy chain' });
+  }
+});
+
 // Batch Assign Dealers to a Sales Representative
 router.post('/dealers/assign', async (req: any, res) => {
   try {

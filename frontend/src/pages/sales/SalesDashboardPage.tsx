@@ -127,10 +127,16 @@ export default function SalesDashboardPage() {
     pendingFollowUps: 0,
     quotationsCount: 0,
     quotationsValue: 0,
+    quotationsAcceptedCount: 0,
+    quotationsAcceptedValue: 0,
+    paymentsCollected: 0,
+    amountPendingFromAccepted: 0,
     totalQuotationsCount: 0,
     totalQuotationsValue: 0,
-    paymentsCollected: 0,
-    totalPaymentsCollected: 0
+    totalQuotationsAcceptedCount: 0,
+    totalQuotationsAcceptedValue: 0,
+    totalPaymentsCollected: 0,
+    totalAmountPendingFromAccepted: 0
   };
 
   const stateWiseDealerTable: any[] = data?.stateWiseDealerTable || [];
@@ -372,19 +378,25 @@ export default function SalesDashboardPage() {
         </div>
       </div>
 
-      {/* ─── 7 Primary Interactive KPI Cards with Period + Total Network stats ─── */}
-      <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
-        {/* Total Network Dealers */}
-        <Link
-          to={`/sales/dealers?${new URLSearchParams({
-            ...(selectedState ? { state: selectedState } : {}),
-            ...(selectedDistrict ? { district: selectedDistrict } : {}),
-            ...(selectedEmployeeId ? { assignedToId: selectedEmployeeId } : {}),
-            ...(pincode ? { pincode } : {}),
-          }).toString()}`}
-          className="group p-4 bg-white rounded-2xl border border-slate-200 hover:border-blue-400 hover:shadow-md transition-all relative overflow-hidden flex flex-col justify-between"
-        >
-          <div>
+      {/* ─── Primary Interactive KPI Cards (Individual Clickable Counters: Period vs Total Network) ─── */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
+        {/* 1. Dealer Network Card */}
+        <div className="bg-white rounded-2xl border border-slate-200 hover:border-blue-400 hover:shadow-md transition-all flex flex-col justify-between overflow-hidden">
+          {/* Top Counter: Added in Period */}
+          <Link
+            to={`/sales/dealers?${new URLSearchParams({
+              timeframe,
+              ...(timeframe === 'date' && selectedDate ? { date: selectedDate } : {}),
+              ...(timeframe === 'select_month' && selectedMonth ? { month: selectedMonth } : {}),
+              ...(timeframe === 'custom' && startDate ? { startDate, endDate } : {}),
+              ...(selectedState ? { state: selectedState } : {}),
+              ...(selectedDistrict ? { district: selectedDistrict } : {}),
+              ...(selectedEmployeeId ? { assignedToId: selectedEmployeeId } : {}),
+              ...(pincode ? { pincode } : {}),
+            }).toString()}`}
+            className="p-4 hover:bg-blue-50/50 transition-colors block group cursor-pointer"
+            title={`View only dealers added ${timeframeLabel}`}
+          >
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-500 group-hover:text-blue-600 transition-colors">
                 Dealer Network
@@ -395,7 +407,7 @@ export default function SalesDashboardPage() {
             </div>
             <div className="mt-2.5 flex items-baseline justify-between">
               <div>
-                <span className="text-2xl font-black text-slate-900">
+                <span className="text-2xl font-black text-slate-900 group-hover:text-blue-600 transition-colors">
                   {loading ? '—' : `+${(overview.periodDealersAdded || 0).toLocaleString('en-IN')}`}
                 </span>
                 <span className="text-[11px] font-bold text-blue-600 ml-1.5">
@@ -403,31 +415,48 @@ export default function SalesDashboardPage() {
                 </span>
               </div>
               <span className="text-[11px] font-semibold text-blue-600 flex items-center group-hover:translate-x-0.5 transition-transform">
-                Directory <ArrowUpRight className="w-3 h-3 ml-0.5" />
+                Open <ArrowUpRight className="w-3 h-3 ml-0.5" />
               </span>
             </div>
-          </div>
-          <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
-            <span className="text-slate-500 font-medium">Total Network:</span>
-            <span className="font-extrabold text-slate-800">
-              {loading ? '—' : overview.totalDealers.toLocaleString('en-IN')} dealers
-            </span>
-          </div>
-        </Link>
+          </Link>
 
-        {/* Scheduled Visits */}
-        <Link
-          to={`/sales/meetings?${new URLSearchParams({
-            view: timeframe === 'today' ? 'today' : 'all',
-            status: 'SCHEDULED',
-            ...(selectedState ? { state: selectedState } : {}),
-            ...(selectedDistrict ? { district: selectedDistrict } : {}),
-            ...(timeframe === 'date' && selectedDate ? { date: selectedDate } : {}),
-            ...(selectedEmployeeId ? { userId: selectedEmployeeId } : {}),
-          }).toString()}`}
-          className="group p-4 bg-white rounded-2xl border border-slate-200 hover:border-indigo-400 hover:shadow-md transition-all relative overflow-hidden flex flex-col justify-between"
-        >
-          <div>
+          {/* Bottom Counter: Total Network All-Time */}
+          <Link
+            to={`/sales/dealers?${new URLSearchParams({
+              ...(selectedState ? { state: selectedState } : {}),
+              ...(selectedDistrict ? { district: selectedDistrict } : {}),
+              ...(selectedEmployeeId ? { assignedToId: selectedEmployeeId } : {}),
+              ...(pincode ? { pincode } : {}),
+            }).toString()}`}
+            className="px-4 py-2.5 bg-slate-50/70 hover:bg-blue-100/60 border-t border-slate-100 flex items-center justify-between text-[11px] transition-colors group cursor-pointer"
+            title="View entire dealer network (all dealers)"
+          >
+            <span className="text-slate-500 font-medium group-hover:text-blue-900">Total Network:</span>
+            <span className="font-extrabold text-slate-800 group-hover:text-blue-700 flex items-center gap-1">
+              {loading ? '—' : overview.totalDealers.toLocaleString('en-IN')} dealers
+              <ArrowUpRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />
+            </span>
+          </Link>
+        </div>
+
+        {/* 2. Scheduled Visits Card */}
+        <div className="bg-white rounded-2xl border border-slate-200 hover:border-indigo-400 hover:shadow-md transition-all flex flex-col justify-between overflow-hidden">
+          {/* Top Counter: In Period */}
+          <Link
+            to={`/sales/meetings?${new URLSearchParams({
+              status: 'SCHEDULED',
+              timeframe,
+              ...(timeframe === 'today' ? { view: 'today' } : { view: 'all' }),
+              ...(timeframe === 'date' && selectedDate ? { date: selectedDate } : {}),
+              ...(timeframe === 'select_month' && selectedMonth ? { month: selectedMonth } : {}),
+              ...(timeframe === 'custom' && startDate ? { startDate, endDate } : {}),
+              ...(selectedState ? { state: selectedState } : {}),
+              ...(selectedDistrict ? { district: selectedDistrict } : {}),
+              ...(selectedEmployeeId ? { userId: selectedEmployeeId } : {}),
+            }).toString()}`}
+            className="p-4 hover:bg-indigo-50/50 transition-colors block group cursor-pointer"
+            title={`View scheduled visits for ${timeframeLabel}`}
+          >
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-500 group-hover:text-indigo-600 transition-colors">
                 Scheduled Visits
@@ -438,7 +467,7 @@ export default function SalesDashboardPage() {
             </div>
             <div className="mt-2.5 flex items-baseline justify-between">
               <div>
-                <span className="text-2xl font-black text-slate-900">
+                <span className="text-2xl font-black text-slate-900 group-hover:text-indigo-600 transition-colors">
                   {loading ? '—' : overview.meetingsScheduled.toLocaleString('en-IN')}
                 </span>
                 <span className="text-[11px] font-bold text-indigo-600 ml-1.5">
@@ -446,31 +475,49 @@ export default function SalesDashboardPage() {
                 </span>
               </div>
               <span className="text-[11px] font-semibold text-indigo-600 flex items-center group-hover:translate-x-0.5 transition-transform">
-                View All <ArrowUpRight className="w-3 h-3 ml-0.5" />
+                Open <ArrowUpRight className="w-3 h-3 ml-0.5" />
               </span>
             </div>
-          </div>
-          <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
-            <span className="text-slate-500 font-medium">Total All-Time:</span>
-            <span className="font-extrabold text-slate-800">
-              {loading ? '—' : (overview.totalMeetingsAllTime || overview.meetingsScheduled).toLocaleString('en-IN')} visits
-            </span>
-          </div>
-        </Link>
+          </Link>
 
-        {/* Visits Done */}
-        <Link
-          to={`/sales/meetings?${new URLSearchParams({
-            view: 'all',
-            status: 'COMPLETED',
-            ...(selectedState ? { state: selectedState } : {}),
-            ...(selectedDistrict ? { district: selectedDistrict } : {}),
-            ...(timeframe === 'date' && selectedDate ? { date: selectedDate } : {}),
-            ...(selectedEmployeeId ? { userId: selectedEmployeeId } : {}),
-          }).toString()}`}
-          className="group p-4 bg-white rounded-2xl border border-slate-200 hover:border-emerald-400 hover:shadow-md transition-all relative overflow-hidden flex flex-col justify-between"
-        >
-          <div>
+          {/* Bottom Counter: All-Time Scheduled */}
+          <Link
+            to={`/sales/meetings?${new URLSearchParams({
+              status: 'SCHEDULED',
+              view: 'all',
+              ...(selectedState ? { state: selectedState } : {}),
+              ...(selectedDistrict ? { district: selectedDistrict } : {}),
+              ...(selectedEmployeeId ? { userId: selectedEmployeeId } : {}),
+            }).toString()}`}
+            className="px-4 py-2.5 bg-slate-50/70 hover:bg-indigo-100/60 border-t border-slate-100 flex items-center justify-between text-[11px] transition-colors group cursor-pointer"
+            title="View all scheduled visits all-time"
+          >
+            <span className="text-slate-500 font-medium group-hover:text-indigo-900">Total All-Time:</span>
+            <span className="font-extrabold text-slate-800 group-hover:text-indigo-700 flex items-center gap-1">
+              {loading ? '—' : (overview.totalMeetingsAllTime || overview.meetingsScheduled).toLocaleString('en-IN')} visits
+              <ArrowUpRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />
+            </span>
+          </Link>
+        </div>
+
+        {/* 3. Visits Completed Card */}
+        <div className="bg-white rounded-2xl border border-slate-200 hover:border-emerald-400 hover:shadow-md transition-all flex flex-col justify-between overflow-hidden">
+          {/* Top Counter: In Period */}
+          <Link
+            to={`/sales/meetings?${new URLSearchParams({
+              status: 'COMPLETED',
+              timeframe,
+              ...(timeframe === 'today' ? { view: 'today' } : { view: 'all' }),
+              ...(timeframe === 'date' && selectedDate ? { date: selectedDate } : {}),
+              ...(timeframe === 'select_month' && selectedMonth ? { month: selectedMonth } : {}),
+              ...(timeframe === 'custom' && startDate ? { startDate, endDate } : {}),
+              ...(selectedState ? { state: selectedState } : {}),
+              ...(selectedDistrict ? { district: selectedDistrict } : {}),
+              ...(selectedEmployeeId ? { userId: selectedEmployeeId } : {}),
+            }).toString()}`}
+            className="p-4 hover:bg-emerald-50/50 transition-colors block group cursor-pointer"
+            title={`View visits completed in ${timeframeLabel}`}
+          >
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-500 group-hover:text-emerald-600 transition-colors">
                 Visits Completed
@@ -489,31 +536,49 @@ export default function SalesDashboardPage() {
                 </span>
               </div>
               <span className="text-[11px] font-semibold text-emerald-600 flex items-center group-hover:translate-x-0.5 transition-transform">
-                Verified <ArrowUpRight className="w-3 h-3 ml-0.5" />
+                Open <ArrowUpRight className="w-3 h-3 ml-0.5" />
               </span>
             </div>
-          </div>
-          <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
-            <span className="text-slate-500 font-medium">Total Completed:</span>
-            <span className="font-extrabold text-emerald-700">
-              {loading ? '—' : (overview.totalCompletedAllTime || overview.meetingsDone).toLocaleString('en-IN')} verified
-            </span>
-          </div>
-        </Link>
+          </Link>
 
-        {/* Visits Remaining */}
-        <Link
-          to={`/sales/meetings?${new URLSearchParams({
-            view: 'all',
-            status: 'SCHEDULED',
-            ...(selectedState ? { state: selectedState } : {}),
-            ...(selectedDistrict ? { district: selectedDistrict } : {}),
-            ...(timeframe === 'date' && selectedDate ? { date: selectedDate } : {}),
-            ...(selectedEmployeeId ? { userId: selectedEmployeeId } : {}),
-          }).toString()}`}
-          className="group p-4 bg-white rounded-2xl border border-slate-200 hover:border-amber-400 hover:shadow-md transition-all relative overflow-hidden flex flex-col justify-between"
-        >
-          <div>
+          {/* Bottom Counter: All-Time Completed */}
+          <Link
+            to={`/sales/meetings?${new URLSearchParams({
+              status: 'COMPLETED',
+              view: 'all',
+              ...(selectedState ? { state: selectedState } : {}),
+              ...(selectedDistrict ? { district: selectedDistrict } : {}),
+              ...(selectedEmployeeId ? { userId: selectedEmployeeId } : {}),
+            }).toString()}`}
+            className="px-4 py-2.5 bg-slate-50/70 hover:bg-emerald-100/60 border-t border-slate-100 flex items-center justify-between text-[11px] transition-colors group cursor-pointer"
+            title="View all completed visits all-time"
+          >
+            <span className="text-slate-500 font-medium group-hover:text-emerald-900">Total Completed:</span>
+            <span className="font-extrabold text-emerald-700 flex items-center gap-1">
+              {loading ? '—' : (overview.totalCompletedAllTime || overview.meetingsDone).toLocaleString('en-IN')} verified
+              <ArrowUpRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />
+            </span>
+          </Link>
+        </div>
+
+        {/* 4. Visits Remaining Card */}
+        <div className="bg-white rounded-2xl border border-slate-200 hover:border-amber-400 hover:shadow-md transition-all flex flex-col justify-between overflow-hidden">
+          {/* Top Counter: In Period */}
+          <Link
+            to={`/sales/meetings?${new URLSearchParams({
+              status: 'SCHEDULED',
+              timeframe,
+              ...(timeframe === 'today' ? { view: 'today' } : { view: 'all' }),
+              ...(timeframe === 'date' && selectedDate ? { date: selectedDate } : {}),
+              ...(timeframe === 'select_month' && selectedMonth ? { month: selectedMonth } : {}),
+              ...(timeframe === 'custom' && startDate ? { startDate, endDate } : {}),
+              ...(selectedState ? { state: selectedState } : {}),
+              ...(selectedDistrict ? { district: selectedDistrict } : {}),
+              ...(selectedEmployeeId ? { userId: selectedEmployeeId } : {}),
+            }).toString()}`}
+            className="p-4 hover:bg-amber-50/50 transition-colors block group cursor-pointer"
+            title={`View remaining visits in ${timeframeLabel}`}
+          >
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-500 group-hover:text-amber-600 transition-colors">
                 Visits Remaining
@@ -532,19 +597,32 @@ export default function SalesDashboardPage() {
                 </span>
               </div>
               <span className="text-[11px] font-semibold text-amber-600 flex items-center group-hover:translate-x-0.5 transition-transform">
-                Pending <ArrowUpRight className="w-3 h-3 ml-0.5" />
+                Open <ArrowUpRight className="w-3 h-3 ml-0.5" />
               </span>
             </div>
-          </div>
-          <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
-            <span className="text-slate-500 font-medium">Total Pending:</span>
-            <span className="font-extrabold text-amber-700">
-              {loading ? '—' : (overview.totalPendingAllTime || overview.meetingsRemaining).toLocaleString('en-IN')} remaining
-            </span>
-          </div>
-        </Link>
+          </Link>
 
-        {/* Pending Follow-ups */}
+          {/* Bottom Counter: All-Time Remaining */}
+          <Link
+            to={`/sales/meetings?${new URLSearchParams({
+              status: 'SCHEDULED',
+              view: 'all',
+              ...(selectedState ? { state: selectedState } : {}),
+              ...(selectedDistrict ? { district: selectedDistrict } : {}),
+              ...(selectedEmployeeId ? { userId: selectedEmployeeId } : {}),
+            }).toString()}`}
+            className="px-4 py-2.5 bg-slate-50/70 hover:bg-amber-100/60 border-t border-slate-100 flex items-center justify-between text-[11px] transition-colors group cursor-pointer"
+            title="View all remaining visits all-time"
+          >
+            <span className="text-slate-500 font-medium group-hover:text-amber-900">Total Pending:</span>
+            <span className="font-extrabold text-amber-700 flex items-center gap-1">
+              {loading ? '—' : (overview.totalPendingAllTime || overview.meetingsRemaining).toLocaleString('en-IN')} remaining
+              <ArrowUpRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />
+            </span>
+          </Link>
+        </div>
+
+        {/* 5. Pending Follow-ups */}
         <Link
           to={`/sales/meetings?${new URLSearchParams({
             view: 'follow_ups',
@@ -578,77 +656,126 @@ export default function SalesDashboardPage() {
           </div>
         </Link>
 
-        {/* Quotations Count & Value */}
-        <Link
-          to="/sales/quotations"
-          className="group p-4 bg-white rounded-2xl border border-slate-200 hover:border-teal-400 hover:shadow-md transition-all relative overflow-hidden flex flex-col justify-between"
-        >
+        {/* 6. MERGED FINANCIAL PERFORMANCE CARD (Quotations Made, Accepted, Received & Pending) */}
+        <div className="bg-white rounded-2xl border border-slate-200 hover:border-teal-400 hover:shadow-md transition-all p-4.5 col-span-1 sm:col-span-2 md:col-span-3 xl:col-span-3 flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-500 group-hover:text-teal-600 transition-colors">
-                Period Quotations
-              </span>
-              <div className="w-8 h-8 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center">
-                <FileText className="w-4 h-4" />
+            {/* Header */}
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                  <CreditCard className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-xs font-bold text-slate-800">
+                    Financial Performance & Collections
+                  </h3>
+                  <p className="text-[10px] text-slate-500">
+                    Quotations, Approvals & Cash Inflow overview for {timeframeLabel}
+                  </p>
+                </div>
               </div>
+              <Link
+                to="/sales/quotations"
+                className="text-[11px] font-semibold text-emerald-600 hover:text-emerald-700 flex items-center gap-0.5 hover:underline"
+              >
+                Quotations Ledger <ArrowUpRight className="w-3 h-3" />
+              </Link>
             </div>
-            <div className="mt-2.5 flex items-baseline justify-between">
-              <div>
-                <span className="text-2xl font-black text-slate-900">
-                  {loading ? '—' : overview.quotationsCount.toLocaleString('en-IN')}
-                </span>
-                <span className="text-[11px] font-bold text-teal-600 ml-1.5">
-                  ₹{loading ? '—' : Number(overview.quotationsValue).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
-                </span>
-              </div>
-              <span className="text-[11px] font-semibold text-teal-600 flex items-center group-hover:translate-x-0.5 transition-transform">
-                Quotations <ArrowUpRight className="w-3 h-3 ml-0.5" />
-              </span>
-            </div>
-          </div>
-          <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
-            <span className="text-slate-500 font-medium">Total All-Time:</span>
-            <span className="font-extrabold text-slate-800">
-              {loading ? '—' : (overview.totalQuotationsCount || 0).toLocaleString('en-IN')} quotes (₹{loading ? '—' : Number(overview.totalQuotationsValue || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })})
-            </span>
-          </div>
-        </Link>
 
-        {/* Payments Collected */}
-        <Link
-          to="/sales/quotations"
-          className="group p-4 bg-white rounded-2xl border border-slate-200 hover:border-emerald-500 hover:shadow-md transition-all relative overflow-hidden col-span-2 sm:col-span-2 md:col-span-1 lg:col-span-2 flex flex-col justify-between"
-        >
-          <div>
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-500 group-hover:text-emerald-700 transition-colors">
-                Payment Collections
-              </span>
-              <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                <CreditCard className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="mt-2.5 flex items-baseline justify-between">
-              <div>
-                <span className="text-2xl font-black text-emerald-700">
-                  ₹{loading ? '—' : Number(overview.paymentsCollected).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
-                </span>
-                <span className="text-[11px] font-bold text-emerald-600 ml-1.5">
-                  Received in {timeframeLabel}
-                </span>
-              </div>
-              <span className="text-[11px] font-semibold text-emerald-600 flex items-center group-hover:translate-x-0.5 transition-transform">
-                Ledger <ArrowUpRight className="w-3 h-3 ml-0.5" />
-              </span>
+            {/* 4 Interactive Key Financial Metrics */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-3">
+              {/* Metric 1: Quotations Made */}
+              <Link
+                to="/sales/quotations"
+                className="p-3 rounded-xl bg-slate-50/70 hover:bg-teal-50/70 border border-slate-100 hover:border-teal-200 transition-all group block cursor-pointer"
+              >
+                <div className="flex items-center justify-between text-[11px] text-slate-500 group-hover:text-teal-700">
+                  <span className="font-semibold">Quotations Made</span>
+                  <FileText className="w-3.5 h-3.5 text-slate-400 group-hover:text-teal-600" />
+                </div>
+                <div className="mt-1.5">
+                  <div className="text-lg font-black text-slate-900 group-hover:text-teal-700">
+                    ₹{loading ? '—' : Number(overview.quotationsValue).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+                  </div>
+                  <div className="text-[10.5px] font-medium text-slate-500">
+                    {loading ? '—' : (overview.quotationsCount || 0).toLocaleString('en-IN')} quotes issued
+                  </div>
+                </div>
+              </Link>
+
+              {/* Metric 2: Quotations Accepted */}
+              <Link
+                to="/sales/quotations?status=ACCEPTED"
+                className="p-3 rounded-xl bg-slate-50/70 hover:bg-blue-50/70 border border-slate-100 hover:border-blue-200 transition-all group block cursor-pointer"
+              >
+                <div className="flex items-center justify-between text-[11px] text-slate-500 group-hover:text-blue-700">
+                  <span className="font-semibold">Quotations Accepted</span>
+                  <CheckCircle2 className="w-3.5 h-3.5 text-slate-400 group-hover:text-blue-600" />
+                </div>
+                <div className="mt-1.5">
+                  <div className="text-lg font-black text-blue-700">
+                    ₹{loading ? '—' : Number(overview.quotationsAcceptedValue || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+                  </div>
+                  <div className="text-[10.5px] font-medium text-slate-500">
+                    {loading ? '—' : (overview.quotationsAcceptedCount || 0).toLocaleString('en-IN')} approved deals
+                  </div>
+                </div>
+              </Link>
+
+              {/* Metric 3: Amounts Received */}
+              <Link
+                to="/sales/quotations"
+                className="p-3 rounded-xl bg-slate-50/70 hover:bg-emerald-50/70 border border-slate-100 hover:border-emerald-200 transition-all group block cursor-pointer"
+              >
+                <div className="flex items-center justify-between text-[11px] text-slate-500 group-hover:text-emerald-700">
+                  <span className="font-semibold">Amounts Received</span>
+                  <CreditCard className="w-3.5 h-3.5 text-slate-400 group-hover:text-emerald-600" />
+                </div>
+                <div className="mt-1.5">
+                  <div className="text-lg font-black text-emerald-700">
+                    ₹{loading ? '—' : Number(overview.paymentsCollected || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+                  </div>
+                  <div className="text-[10.5px] font-medium text-emerald-600">
+                    Collected in {timeframeLabel}
+                  </div>
+                </div>
+              </Link>
+
+              {/* Metric 4: Amounts Pending (from Accepted) */}
+              <Link
+                to="/sales/quotations?status=ACCEPTED"
+                className="p-3 rounded-xl bg-slate-50/70 hover:bg-rose-50/70 border border-slate-100 hover:border-rose-200 transition-all group block cursor-pointer"
+              >
+                <div className="flex items-center justify-between text-[11px] text-slate-500 group-hover:text-rose-700">
+                  <span className="font-semibold">Amounts Pending</span>
+                  <Clock className="w-3.5 h-3.5 text-slate-400 group-hover:text-rose-600" />
+                </div>
+                <div className="mt-1.5">
+                  <div className="text-lg font-black text-rose-700">
+                    ₹{loading ? '—' : Number(overview.amountPendingFromAccepted || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+                  </div>
+                  <div className="text-[10.5px] font-medium text-rose-600">
+                    Pending from accepted
+                  </div>
+                </div>
+              </Link>
             </div>
           </div>
-          <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
-            <span className="text-slate-500 font-medium">Total All-Time Collected:</span>
-            <span className="font-extrabold text-emerald-700">
-              ₹{loading ? '—' : Number(overview.totalPaymentsCollected || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
-            </span>
+
+          {/* Bottom All-Time Summary Row */}
+          <div className="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+            <span className="font-bold text-slate-500">All-Time Totals:</span>
+            <div className="flex flex-wrap items-center gap-3">
+              <span>Made: <strong className="text-slate-800">₹{loading ? '—' : Number(overview.totalQuotationsValue || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</strong> ({(overview.totalQuotationsCount || 0)})</span>
+              <span className="text-slate-300">•</span>
+              <span>Accepted: <strong className="text-blue-700">₹{loading ? '—' : Number(overview.totalQuotationsAcceptedValue || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</strong> ({(overview.totalQuotationsAcceptedCount || 0)})</span>
+              <span className="text-slate-300">•</span>
+              <span>Collected: <strong className="text-emerald-700">₹{loading ? '—' : Number(overview.totalPaymentsCollected || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</strong></span>
+              <span className="text-slate-300">•</span>
+              <span>Pending: <strong className="text-rose-700">₹{loading ? '—' : Number(overview.totalAmountPendingFromAccepted || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</strong></span>
+            </div>
           </div>
-        </Link>
+        </div>
       </div>
 
       {/* ─── TABLE 1: State-wise Dealer & Hierarchy Distribution (From Note 1) ─── */}

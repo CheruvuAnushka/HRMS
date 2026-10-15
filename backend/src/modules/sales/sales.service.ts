@@ -1368,6 +1368,7 @@ export class SalesService {
       periodQuotes,
       periodPayments,
       allTimeQuotesAgg,
+      allTimeAcceptedQuotesAgg,
       allTimePaymentsAgg,
       allDealersInScope,
       allMeetingsInScope,
@@ -1385,7 +1386,16 @@ export class SalesService {
       prisma.dealerMeeting.count({ where: followUpWhere }),
       prisma.quotation.findMany({
         where: quoteWhere,
-        select: { id: true, grandTotal: true, status: true, companyId: true, createdById: true }
+        select: {
+          id: true,
+          grandTotal: true,
+          status: true,
+          companyId: true,
+          createdById: true,
+          payments: {
+            select: { amount: true }
+          }
+        }
       }),
       prisma.quotationPayment.findMany({
         where: paymentWhere,
@@ -1393,6 +1403,14 @@ export class SalesService {
       }),
       prisma.quotation.aggregate({
         where: quoteWhereAllTime,
+        _count: { id: true },
+        _sum: { grandTotal: true }
+      }),
+      prisma.quotation.aggregate({
+        where: {
+          ...quoteWhereAllTime,
+          status: { in: ['ACCEPTED', 'DELIVERED'] }
+        },
         _count: { id: true },
         _sum: { grandTotal: true }
       }),
@@ -1485,8 +1503,29 @@ export class SalesService {
       })
     ]);
 
-    const quotationsValue = periodQuotes.reduce((sum, q) => sum + q.grandTotal, 0);
-    const paymentsCollected = periodPayments.reduce((sum, p) => sum + p.amount, 0);
+    const quotationsCount = periodQuotes.length;
+    const quotationsValue = periodQuotes.reduce((sum, q) => sum + (q.grandTotal || 0), 0);
+
+    const acceptedPeriodQuotes = periodQuotes.filter(
+      (q) => q.status === 'ACCEPTED' || q.status === 'DELIVERED'
+    );
+    const quotationsAcceptedCount = acceptedPeriodQuotes.length;
+    const quotationsAcceptedValue = acceptedPeriodQuotes.reduce((sum, q) => sum + (q.grandTotal || 0), 0);
+
+    const paymentsCollected = periodPayments.reduce((sum, p) => sum + (p.amount || 0), 0);
+
+    const acceptedQuotesPaid = acceptedPeriodQuotes.reduce(
+      (sum, q) => sum + (q.payments?.reduce((pSum, p) => pSum + (p.amount || 0), 0) || 0),
+      0
+    );
+    const amountPendingFromAccepted = Math.max(0, quotationsAcceptedValue - acceptedQuotesPaid);
+
+    const totalQuotationsCount = allTimeQuotesAgg._count.id || 0;
+    const totalQuotationsValue = allTimeQuotesAgg._sum.grandTotal || 0;
+    const totalQuotationsAcceptedCount = allTimeAcceptedQuotesAgg._count.id || 0;
+    const totalQuotationsAcceptedValue = allTimeAcceptedQuotesAgg._sum.grandTotal || 0;
+    const totalPaymentsCollected = allTimePaymentsAgg._sum.amount || 0;
+    const totalAmountPendingFromAccepted = Math.max(0, totalQuotationsAcceptedValue - totalPaymentsCollected);
 
     // ─── TABLE 1: State-wise Dealer & Hierarchy Table (Image 1) ───
     const stateDealersMap = new Map<string, typeof allDealersInScope>();
@@ -1687,18 +1726,24 @@ export class SalesService {
         meetingsDone,
         meetingsRemaining,
         pendingFollowUps,
-        quotationsCount: periodQuotes.length,
+        quotationsCount,
         quotationsValue,
+        quotationsAcceptedCount,
+        quotationsAcceptedValue,
         paymentsCollected,
+        amountPendingFromAccepted,
 
         // Total all-time network metrics
         totalDealers,
         totalMeetingsAllTime,
         totalCompletedAllTime,
         totalPendingAllTime,
-        totalQuotationsCount: allTimeQuotesAgg._count.id || 0,
-        totalQuotationsValue: allTimeQuotesAgg._sum.grandTotal || 0,
-        totalPaymentsCollected: allTimePaymentsAgg._sum.amount || 0,
+        totalQuotationsCount,
+        totalQuotationsValue,
+        totalQuotationsAcceptedCount,
+        totalQuotationsAcceptedValue,
+        totalPaymentsCollected,
+        totalAmountPendingFromAccepted,
       },
       stateWiseDealerTable,
       stateWiseDealerSummary,

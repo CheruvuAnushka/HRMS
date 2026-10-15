@@ -313,6 +313,9 @@ class MeetingService {
     tenantId: string,
     query: {
       view?: string; // 'today' | 'remaining' | 'done' | 'followup' | 'all' | 'month'
+      timeframe?: string;
+      startDate?: string;
+      endDate?: string;
       date?: string; // 'YYYY-MM-DD'
       month?: string; // 'YYYY-MM'
       assignedToId?: string;
@@ -392,7 +395,53 @@ class MeetingService {
     const targetDayStart = new Date(`${targetDateStr}T00:00:00.000+05:30`);
     const targetDayEnd = new Date(`${targetDateStr}T23:59:59.999+05:30`);
 
-    if (query.view === 'today') {
+    if (query.timeframe === 'today') {
+      where.scheduledDate = { gte: startOfToday, lte: endOfToday };
+    } else if (query.timeframe === 'week' || query.timeframe === '7day') {
+      const now = new Date();
+      const istFormatter = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      });
+      const [year, m, d] = istFormatter.format(now).split('-').map(Number);
+      const todayIST = new Date(year, m - 1, d);
+      const dayOfWeek = todayIST.getDay();
+      const distanceToMonday = (dayOfWeek + 6) % 7;
+      const monday = new Date(todayIST);
+      monday.setDate(todayIST.getDate() - distanceToMonday);
+      const sunday = new Date(monday);
+      sunday.setDate(monday.getDate() + 6);
+      const mStr = `${monday.getFullYear()}-${String(monday.getMonth() + 1).padStart(2, '0')}-${String(monday.getDate()).padStart(2, '0')}`;
+      const sStr = `${sunday.getFullYear()}-${String(sunday.getMonth() + 1).padStart(2, '0')}-${String(sunday.getDate()).padStart(2, '0')}`;
+      where.scheduledDate = {
+        gte: new Date(`${mStr}T00:00:00+05:30`),
+        lte: new Date(`${sStr}T23:59:59.999+05:30`)
+      };
+    } else if (query.timeframe === 'month') {
+      const now = new Date();
+      const istFormatter = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      });
+      const [year, m] = istFormatter.format(now).split('-').map(Number);
+      const startOfMonth = new Date(`${year}-${String(m).padStart(2, '0')}-01T00:00:00+05:30`);
+      const lastDay = new Date(year, m, 0).getDate();
+      const endOfMonth = new Date(`${year}-${String(m).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}T23:59:59.999+05:30`);
+      where.scheduledDate = { gte: startOfMonth, lte: endOfMonth };
+    } else if (query.timeframe === 'custom' || query.timeframe === 'range' || (query.startDate && query.endDate)) {
+      const s = query.startDate || query.date;
+      const e = query.endDate || query.date || s;
+      if (s) {
+        where.scheduledDate = {
+          gte: new Date(`${s}T00:00:00+05:30`),
+          lte: new Date(`${e}T23:59:59.999+05:30`)
+        };
+      }
+    } else if (query.view === 'today') {
       if (query.date) {
         where.scheduledDate = { gte: targetDayStart, lte: targetDayEnd };
       } else {

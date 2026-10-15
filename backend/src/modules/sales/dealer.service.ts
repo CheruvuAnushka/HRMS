@@ -3,10 +3,12 @@ import {
   getReporteeUserIds,
   getUserTerritoryScope,
   autoFindAssigneeForDealer,
-  getAssignableSalesUsers
+  getAssignableSalesUsers,
+  resolveUserUplineChain
 } from './sales-hierarchy.helper';
 import { gstService } from './gst.service';
 import { normalizeStateName, normalizeDistrictName } from '../../utils/india-geo';
+import { getLocalDateStr } from './meeting.service';
 
 export interface DealerFilters {
   state?: string;
@@ -23,6 +25,10 @@ export interface DealerFilters {
   page?: number;
   limit?: number | string;
   all?: boolean | string;
+  timeframe?: string; // 'today' | 'week' | 'month' | 'custom' | 'date'
+  startDate?: string;
+  endDate?: string;
+  date?: string;
 }
 
 export interface CreateDealerInput {
@@ -213,6 +219,42 @@ class DealerService {
           // If trying to access non-reportee dealers, scope down to none
           where.assignedToId = 'unauthorized';
         }
+      }
+    }
+
+    // Timeframe / Date filter (e.g. dealers added today, this week, this month, or custom range)
+    if (filters.timeframe || filters.startDate || filters.endDate || filters.date) {
+      let start: Date | undefined;
+      let end: Date | undefined;
+      const todayStr = getLocalDateStr(new Date());
+
+      if (filters.timeframe === 'today' || (!filters.timeframe && filters.date === todayStr)) {
+        start = new Date(`${todayStr}T00:00:00.000+05:30`);
+        end = new Date(`${todayStr}T23:59:59.999+05:30`);
+      } else if (filters.timeframe === 'week' || filters.timeframe === '7day') {
+        const now = new Date();
+        const day = now.getDay();
+        const diff = (day === 0 ? -6 : 1) - day;
+        const monday = new Date(now);
+        monday.setDate(now.getDate() + diff);
+        const monStr = getLocalDateStr(monday);
+        start = new Date(`${monStr}T00:00:00.000+05:30`);
+        end = new Date(`${todayStr}T23:59:59.999+05:30`);
+      } else if (filters.timeframe === 'month') {
+        const now = new Date();
+        const firstDay = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+        start = new Date(`${firstDay}T00:00:00.000+05:30`);
+        end = new Date(`${todayStr}T23:59:59.999+05:30`);
+      } else if (filters.date) {
+        start = new Date(`${filters.date}T00:00:00.000+05:30`);
+        end = new Date(`${filters.date}T23:59:59.999+05:30`);
+      } else if (filters.startDate && filters.endDate) {
+        start = new Date(`${filters.startDate}T00:00:00.000+05:30`);
+        end = new Date(`${filters.endDate}T23:59:59.999+05:30`);
+      }
+
+      if (start && end) {
+        where.createdAt = { gte: start, lte: end };
       }
     }
 
@@ -750,38 +792,19 @@ class DealerService {
 
     const effectiveRole = targetRoleOverride || targetUser.crmRole || 'EXECUTIVE';
 
-    // Retrieve target user's upline management chain (who is their SM, RM, GM)
-    let uplineSmId: string | null = null;
-    let uplineRmId: string | null = null;
-    let uplineGmId: string | null = null;
+    // Resolve target user's full upline hierarchy chain (Executive -> ASM -> SM -> RM -> GM)
+    const hierarchy = await resolveUserUplineChain(tenantId, targetUserId);
 
-    if (effectiveRole === 'GM') uplineGmId = targetUser.id;
-    if (effectiveRole === 'RM') uplineRmId = targetUser.id;
-    if (effectiveRole === 'SM') uplineSmId = targetUser.id;
+    // If current logged-in manager is higher up, ensure their tier is honored
+    if (currentUser?.crmRole === 'GM' && !hierarchy.gmId) hierarchy.gmId = currentUser.id;
+    if (currentUser?.crmRole === 'RM' && !hierarchy.rmId) hierarchy.rmId = currentUser.id;
+    if (currentUser?.crmRole === 'SM' && !hierarchy.smId) hierarchy.smId = currentUser.id;
+    if (currentUser?.crmRole === 'ASM' && !hierarchy.asmId) hierarchy.asmId = currentUser.id;
 
-    if (currentUser?.crmRole === 'GM' && !uplineGmId) uplineGmId = currentUser.id;
-    if (currentUser?.crmRole === 'RM' && !uplineRmId) uplineRmId = currentUser.id;
-    if (currentUser?.crmRole === 'SM' && !uplineSmId) uplineSmId = currentUser.id;
-
-    let walkerId = targetUser.crmReportsToId;
-    let depth = 0;
-    while (walkerId && depth < 6) {
-      const manager = await prisma.user.findUnique({
-        where: { id: walkerId },
-        select: { id: true, crmRole: true, crmReportsToId: true }
-      });
-      if (!manager) break;
-      if (manager.crmRole === 'SM' && !uplineSmId) uplineSmId = manager.id;
-      if (manager.crmRole === 'RM' && !uplineRmId) uplineRmId = manager.id;
-      if (manager.crmRole === 'GM' && !uplineGmId) uplineGmId = manager.id;
-      walkerId = manager.crmReportsToId;
-      depth++;
-    }
-
-    // Fetch existing dealers to preserve any existing upline roles
+    // Fetch existing dealers to assign
     const existingDealers = await prisma.dealer.findMany({
       where: { id: { in: dealerIds }, tenantId },
-      select: { id: true, state: true, gmId: true, rmId: true, smId: true, asmId: true, assignedToId: true }
+      select: { id: true, state: true, district: true, gmId: true, rmId: true, smId: true, asmId: true, assignedToId: true }
     });
 
     const stateTerritories = await prisma.crmTerritoryAssignment.findMany({
@@ -794,42 +817,26 @@ class DealerService {
       }
     });
 
-    // Update each dealer while preserving upper-level hierarchy assignments
+    // Update each dealer while auto-linking all levels of the sales hierarchy
     const updatePromises = existingDealers.map((d) => {
-      let finalGmId = d.gmId || uplineGmId;
-      let finalRmId = d.rmId || uplineRmId;
-      let finalSmId = d.smId || uplineSmId;
-      let finalAsmId = d.asmId;
-      let finalAssignedToId = d.assignedToId;
+      let finalGmId = hierarchy.gmId || d.gmId;
+      let finalRmId = hierarchy.rmId || d.rmId;
+      let finalSmId = hierarchy.smId || d.smId;
+      let finalAsmId = hierarchy.asmId || d.asmId;
+      const finalAssignedToId = hierarchy.assignedToId;
 
-      if (!finalGmId) {
+      // Territory fallbacks if GM or RM are not present in personal upline
+      if (!finalGmId && d.state) {
         const stateGm = stateTerritories.find(
           (t) => t.state.toLowerCase() === d.state.toLowerCase() && t.user?.crmRole === 'GM'
         );
         if (stateGm) finalGmId = stateGm.user.id;
       }
-      if (!finalRmId) {
+      if (!finalRmId && d.state) {
         const stateRm = stateTerritories.find(
           (t) => t.state.toLowerCase() === d.state.toLowerCase() && t.user?.crmRole === 'RM'
         );
         if (stateRm) finalRmId = stateRm.user.id;
-      }
-
-      if (effectiveRole === 'GM') {
-        finalGmId = targetUserId;
-        finalAssignedToId = targetUserId;
-      } else if (effectiveRole === 'RM') {
-        finalRmId = targetUserId;
-        finalAssignedToId = targetUserId;
-      } else if (effectiveRole === 'SM') {
-        finalSmId = targetUserId;
-        finalAssignedToId = targetUserId;
-      } else if (effectiveRole === 'ASM') {
-        finalAsmId = targetUserId;
-        finalAssignedToId = targetUserId;
-      } else {
-        // EXECUTIVE or active field rep
-        finalAssignedToId = targetUserId;
       }
 
       return prisma.dealer.update({
@@ -854,8 +861,16 @@ class DealerService {
         email: targetUser.email,
         crmRole: effectiveRole
       },
-      message: `Successfully assigned ${existingDealers.length} dealer(s) to ${targetUser.firstName} ${targetUser.lastName} (${effectiveRole}).`
+      hierarchyChain: hierarchy,
+      message: `Successfully assigned ${existingDealers.length} dealer(s) to ${targetUser.firstName} ${targetUser.lastName} (${effectiveRole}) with full upline chain auto-linked.`
     };
+  }
+
+  /**
+   * Get resolved hierarchy chain preview for a sales representative
+   */
+  async getHierarchyChain(tenantId: string, userId: string) {
+    return resolveUserUplineChain(tenantId, userId);
   }
 
   /**

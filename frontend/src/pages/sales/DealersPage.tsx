@@ -107,12 +107,16 @@ interface AssignableUser {
 
 export default function DealersPage() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const urlAssignedToId = searchParams.get('assignedToId') || searchParams.get('employeeId') || '';
   const urlState = searchParams.get('state') || '';
   const urlDistrict = searchParams.get('district') || '';
   const urlArea = searchParams.get('area') || '';
   const urlScope = (searchParams.get('scope') as any) || 'all';
+  const urlTimeframe = searchParams.get('timeframe') || '';
+  const urlStartDate = searchParams.get('startDate') || '';
+  const urlEndDate = searchParams.get('endDate') || '';
+  const urlDate = searchParams.get('date') || '';
 
   const [dealers, setDealers] = useState<Dealer[]>([]);
   const [total, setTotal] = useState(0);
@@ -125,6 +129,10 @@ export default function DealersPage() {
   const [selectedArea, setSelectedArea] = useState(urlArea);
   const [assignedToFilter, setAssignedToFilter] = useState(urlAssignedToId);
   const [scopeFilter, setScopeFilter] = useState<'all' | 'my' | 'team' | 'unassigned'>(urlScope);
+  const [timeframeFilter, setTimeframeFilter] = useState(urlTimeframe);
+  const [startDateFilter, setStartDateFilter] = useState(urlStartDate);
+  const [endDateFilter, setEndDateFilter] = useState(urlEndDate);
+  const [dateFilter, setDateFilter] = useState(urlDate);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<string>('state');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
@@ -138,12 +146,20 @@ export default function DealersPage() {
     const sAssigned = searchParams.get('assignedToId') || searchParams.get('employeeId');
     const sScope = searchParams.get('scope');
     const sArea = searchParams.get('area');
+    const sTimeframe = searchParams.get('timeframe');
+    const sStartDate = searchParams.get('startDate');
+    const sEndDate = searchParams.get('endDate');
+    const sDate = searchParams.get('date');
 
     if (sState !== null) setSelectedState(sState);
     if (sDistrict !== null) setSelectedDistrict(sDistrict);
     if (sAssigned !== null) setAssignedToFilter(sAssigned);
     if (sScope !== null) setScopeFilter(sScope as any);
     if (sArea !== null) setSelectedArea(sArea);
+    if (sTimeframe !== null) setTimeframeFilter(sTimeframe);
+    if (sStartDate !== null) setStartDateFilter(sStartDate);
+    if (sEndDate !== null) setEndDateFilter(sEndDate);
+    if (sDate !== null) setDateFilter(sDate);
   }, [searchParams]);
 
   // Selected Dealers for Batch Actions
@@ -191,6 +207,10 @@ export default function DealersPage() {
       if (selectedArea) params.area = selectedArea;
       if (assignedToFilter) params.assignedToId = assignedToFilter;
       if (scopeFilter && scopeFilter !== 'all') params.scope = scopeFilter;
+      if (timeframeFilter) params.timeframe = timeframeFilter;
+      if (startDateFilter) params.startDate = startDateFilter;
+      if (endDateFilter) params.endDate = endDateFilter;
+      if (dateFilter) params.date = dateFilter;
       if (searchQuery) params.search = searchQuery;
       if (sortBy) params.sortBy = sortBy;
       if (sortOrder) params.sortOrder = sortOrder;
@@ -215,6 +235,10 @@ export default function DealersPage() {
       if (selectedArea) params.area = selectedArea;
       if (assignedToFilter) params.assignedToId = assignedToFilter;
       if (scopeFilter && scopeFilter !== 'all') params.scope = scopeFilter;
+      if (timeframeFilter) params.timeframe = timeframeFilter;
+      if (startDateFilter) params.startDate = startDateFilter;
+      if (endDateFilter) params.endDate = endDateFilter;
+      if (dateFilter) params.date = dateFilter;
       if (searchQuery) params.search = searchQuery;
       const res = await api.get('/sales/dealers', { params });
       const allList = res.data?.dealers || [];
@@ -243,7 +267,7 @@ export default function DealersPage() {
 
   useEffect(() => {
     fetchDealers();
-  }, [selectedState, selectedDistrict, selectedArea, assignedToFilter, scopeFilter, page, pageSize, sortBy, sortOrder]);
+  }, [selectedState, selectedDistrict, selectedArea, assignedToFilter, scopeFilter, timeframeFilter, startDateFilter, endDateFilter, dateFilter, page, pageSize, sortBy, sortOrder]);
 
   // Handle Search on Enter or debounced
   const handleSearchSubmit = (e: React.FormEvent) => {
@@ -328,6 +352,39 @@ export default function DealersPage() {
           </button>
         </div>
       </div>
+
+      {/* Timeframe / Period Filter Active Banner */}
+      {(timeframeFilter || dateFilter || (startDateFilter && endDateFilter)) && (
+        <div className="p-3.5 bg-blue-50/90 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-2xl flex flex-wrap items-center justify-between gap-3 text-xs text-blue-900 dark:text-blue-200 animate-in fade-in shadow-2xs">
+          <div className="flex items-center gap-2.5">
+            <span className="px-2 py-0.5 rounded-md bg-blue-600 text-white font-extrabold text-[10px] tracking-wide uppercase">
+              Period Filter Active
+            </span>
+            <span className="font-semibold">
+              Showing {dealers.length} {dealers.length === 1 ? 'dealer' : 'dealers'} added {timeframeFilter === 'today' ? 'Today' : timeframeFilter === 'week' ? 'This Week' : timeframeFilter === 'month' ? 'This Month' : dateFilter ? `on ${dateFilter}` : (startDateFilter && endDateFilter) ? `between ${startDateFilter} and ${endDateFilter}` : timeframeFilter}
+            </span>
+          </div>
+          <button
+            onClick={() => {
+              setTimeframeFilter('');
+              setStartDateFilter('');
+              setEndDateFilter('');
+              setDateFilter('');
+              setSearchParams((prev) => {
+                const updated = new URLSearchParams(prev);
+                updated.delete('timeframe');
+                updated.delete('startDate');
+                updated.delete('endDate');
+                updated.delete('date');
+                return updated;
+              });
+            }}
+            className="px-3 py-1 bg-white dark:bg-slate-800 hover:bg-blue-100 dark:hover:bg-blue-900/60 rounded-xl font-bold text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-700 cursor-pointer transition-all shadow-2xs"
+          >
+            Show All Dealers ({total})
+          </button>
+        </div>
+      )}
 
       {/* Filter Bar with Cascading Geo Dropdowns and Scoping */}
       <div className="bg-surface-card border border-border rounded-2xl p-4 shadow-2xs space-y-3">
@@ -1075,10 +1132,43 @@ function AssignDealersModal({
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [chainLoading, setChainLoading] = useState(false);
+  const [hierarchyChain, setHierarchyChain] = useState<{
+    gm?: { id: string; name: string; role: string } | null;
+    rm?: { id: string; name: string; role: string } | null;
+    sm?: { id: string; name: string; role: string } | null;
+    asm?: { id: string; name: string; role: string } | null;
+    assignedTo?: { id: string; name: string; role: string } | null;
+  } | null>(null);
 
   useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab, isOpen]);
+
+  useEffect(() => {
+    if (!selectedUserId || activeTab !== 'assign') {
+      setHierarchyChain(null);
+      return;
+    }
+    let isCurrent = true;
+    const fetchChain = async () => {
+      setChainLoading(true);
+      try {
+        const res = await api.get(`/sales/dealers/hierarchy-chain/${selectedUserId}`);
+        if (isCurrent && res.data?.chain) {
+          setHierarchyChain(res.data.chain);
+        }
+      } catch (err) {
+        console.error('Failed to load hierarchy chain', err);
+      } finally {
+        if (isCurrent) setChainLoading(false);
+      }
+    };
+    fetchChain();
+    return () => {
+      isCurrent = false;
+    };
+  }, [selectedUserId, activeTab]);
 
   useEffect(() => {
     const fetchUsers = async () => {
@@ -1276,6 +1366,59 @@ function AssignDealersModal({
                   onChange={setSelectedUserId}
                   placeholder="Search Team Member by Name or Role..."
                 />
+              )}
+
+              {chainLoading ? (
+                <div className="mt-2.5 py-2 px-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 text-[11px] text-text-muted flex items-center gap-2">
+                  <Loader2 size={13} className="animate-spin text-indigo-500" />
+                  <span>Tracing upline management chain...</span>
+                </div>
+              ) : hierarchyChain && (
+                <div className="mt-2.5 p-3 bg-emerald-50/70 dark:bg-emerald-950/20 rounded-xl border border-emerald-200 dark:border-emerald-800/60 text-xs space-y-1.5 animate-in fade-in">
+                  <div className="flex items-center gap-1.5 text-emerald-900 dark:text-emerald-300 font-bold text-[11px]">
+                    <CheckCircle2 size={13} className="text-emerald-600 dark:text-emerald-400" />
+                    <span>Auto-Assigns Management Chain (from reporting hierarchy):</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1 pt-1 text-[11px]">
+                    {hierarchyChain.gm && (
+                      <span className="px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-900/40 text-purple-800 dark:text-purple-300 font-medium">
+                        GM: {hierarchyChain.gm.name}
+                      </span>
+                    )}
+                    {hierarchyChain.rm && (
+                      <>
+                        <span className="text-slate-400">→</span>
+                        <span className="px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-300 font-medium">
+                          RM: {hierarchyChain.rm.name}
+                        </span>
+                      </>
+                    )}
+                    {hierarchyChain.sm && (
+                      <>
+                        <span className="text-slate-400">→</span>
+                        <span className="px-1.5 py-0.5 rounded bg-teal-100 dark:bg-teal-900/40 text-teal-800 dark:text-teal-300 font-medium">
+                          SM: {hierarchyChain.sm.name}
+                        </span>
+                      </>
+                    )}
+                    {hierarchyChain.asm && (
+                      <>
+                        <span className="text-slate-400">→</span>
+                        <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 font-medium">
+                          ASM: {hierarchyChain.asm.name}
+                        </span>
+                      </>
+                    )}
+                    {hierarchyChain.assignedTo && (
+                      <>
+                        <span className="text-slate-400">→</span>
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-300 font-bold">
+                          Rep: {hierarchyChain.assignedTo.name} ({hierarchyChain.assignedTo.role || 'Executive'})
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </div>
               )}
             </div>
           ) : (

@@ -375,3 +375,223 @@ export async function getAssignableSalesUsers(
   };
 }
 
+export interface ResolvedHierarchyChain {
+  assignedToId: string;
+  asmId: string | null;
+  smId: string | null;
+  rmId: string | null;
+  gmId: string | null;
+  chain: Array<{
+    id: string;
+    name: string;
+    email: string;
+    crmRole: string;
+    designation?: string;
+  }>;
+}
+
+/**
+ * Resolve full upline sales management hierarchy chain for a given sales user
+ * Walking up via crmReportsToId, employee.reportingManager, and CRM territory assignments.
+ */
+export async function resolveUserUplineChain(
+  tenantId: string,
+  targetUserId: string,
+  territoryHint?: { state?: string; district?: string }
+): Promise<ResolvedHierarchyChain> {
+  const targetUser = await prisma.user.findFirst({
+    where: { id: targetUserId, tenantId, isActive: true },
+    select: {
+      id: true,
+      firstName: true,
+      lastName: true,
+      email: true,
+      crmRole: true,
+      crmReportsToId: true,
+      employee: {
+        select: {
+          employeeCode: true,
+          reportingManagerId: true,
+          designation: { select: { name: true } },
+          reportingManager: {
+            select: {
+              userId: true
+            }
+          }
+        }
+      }
+    }
+  });
+
+  if (!targetUser) {
+    throw new Error('Target sales representative could not be found or is inactive.');
+  }
+
+  const effectiveRole = targetUser.crmRole || 'EXECUTIVE';
+  let gmId: string | null = null;
+  let rmId: string | null = null;
+  let smId: string | null = null;
+  let asmId: string | null = null;
+  const assignedToId: string = targetUser.id;
+
+  if (effectiveRole === 'GM') gmId = targetUser.id;
+  else if (effectiveRole === 'RM') rmId = targetUser.id;
+  else if (effectiveRole === 'SM') smId = targetUser.id;
+  else if (effectiveRole === 'ASM') asmId = targetUser.id;
+
+  const chainUsers: Array<{
+    id: string;
+    name: string;
+    email: string;
+    crmRole: string;
+    designation?: string;
+  }> = [];
+
+  chainUsers.push({
+    id: targetUser.id,
+    name: `${targetUser.firstName} ${targetUser.lastName}`.trim(),
+    email: targetUser.email,
+    crmRole: effectiveRole,
+    designation: targetUser.employee?.designation?.name
+  });
+
+  // Walk up reporting hierarchy:
+  // Primary: crmReportsToId, Secondary: employee.reportingManager.userId
+  let walkerUserId: string | null =
+    targetUser.crmReportsToId || targetUser.employee?.reportingManager?.userId || null;
+  const visited = new Set<string>([targetUser.id]);
+  let depth = 0;
+
+  while (walkerUserId && !visited.has(walkerUserId) && depth < 8) {
+    visited.add(walkerUserId);
+    depth++;
+
+    const mgr = await prisma.user.findFirst({
+      where: { id: walkerUserId, tenantId, isActive: true },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        email: true,
+        crmRole: true,
+        crmReportsToId: true,
+        employee: {
+          select: {
+            reportingManager: { select: { userId: true } },
+            designation: { select: { name: true } }
+          }
+        }
+      }
+    });
+
+    if (!mgr) break;
+
+    const mgrRole = mgr.crmRole || '';
+    const desigName = (mgr.employee?.designation?.name || '').toUpperCase();
+
+    // Map role or designation
+    if ((mgrRole === 'ASM' || desigName.includes('ASM') || desigName.includes('AREA SALES')) && !asmId) {
+      asmId = mgr.id;
+    } else if (
+      (mgrRole === 'SM' || desigName.includes('SALES MANAGER') || desigName.includes('STATE MANAGER')) &&
+      !smId
+    ) {
+      smId = mgr.id;
+    } else if ((mgrRole === 'RM' || desigName.includes('REGIONAL MANAGER')) && !rmId) {
+      rmId = mgr.id;
+    } else if ((mgrRole === 'GM' || desigName.includes('GENERAL MANAGER')) && !gmId) {
+      gmId = mgr.id;
+    } else {
+      // If role/designation isn't explicitly tagged, fill the next missing upline tier based on position
+      if (!asmId && effectiveRole === 'EXECUTIVE') {
+        asmId = mgr.id;
+      } else if (!smId && (asmId || effectiveRole === 'ASM')) {
+        smId = mgr.id;
+      } else if (!rmId && (smId || effectiveRole === 'SM')) {
+        rmId = mgr.id;
+      } else if (!gmId && (rmId || effectiveRole === 'RM')) {
+        gmId = mgr.id;
+      }
+    }
+
+    chainUsers.push({
+      id: mgr.id,
+      name: `${mgr.firstName} ${mgr.lastName}`.trim(),
+      email: mgr.email,
+      crmRole: mgrRole || 'MANAGER',
+      designation: mgr.employee?.designation?.name
+    });
+
+    walkerUserId = mgr.crmReportsToId || mgr.employee?.reportingManager?.userId || null;
+  }
+
+  // Fallback: If territoryHint provided, check territory assignments for any missing tiers
+  if (territoryHint?.state && (!gmId || !rmId)) {
+    const cleanState = territoryHint.state.trim();
+    const cleanDistrict = territoryHint.district?.trim();
+
+    if (!gmId) {
+      const stateGm = await prisma.crmTerritoryAssignment.findFirst({
+        where: {
+          tenantId,
+          state: { equals: cleanState, mode: 'insensitive' },
+          district: null,
+          user: { isActive: true, crmRole: 'GM' }
+        },
+        select: {
+          user: {
+            select: { id: true, firstName: true, lastName: true, email: true, crmRole: true }
+          }
+        }
+      });
+      if (stateGm?.user) {
+        gmId = stateGm.user.id;
+        if (!chainUsers.some((u) => u.id === gmId)) {
+          chainUsers.push({
+            id: stateGm.user.id,
+            name: `${stateGm.user.firstName} ${stateGm.user.lastName}`.trim(),
+            email: stateGm.user.email,
+            crmRole: 'GM'
+          });
+        }
+      }
+    }
+
+    if (!rmId && cleanDistrict) {
+      const distRm = await prisma.crmTerritoryAssignment.findFirst({
+        where: {
+          tenantId,
+          state: { equals: cleanState, mode: 'insensitive' },
+          district: { equals: cleanDistrict, mode: 'insensitive' },
+          user: { isActive: true, crmRole: 'RM' }
+        },
+        select: {
+          user: {
+            select: { id: true, firstName: true, lastName: true, email: true, crmRole: true }
+          }
+        }
+      });
+      if (distRm?.user) {
+        rmId = distRm.user.id;
+        if (!chainUsers.some((u) => u.id === rmId)) {
+          chainUsers.push({
+            id: distRm.user.id,
+            name: `${distRm.user.firstName} ${distRm.user.lastName}`.trim(),
+            email: distRm.user.email,
+            crmRole: 'RM'
+          });
+        }
+      }
+    }
+  }
+
+  return {
+    assignedToId,
+    asmId,
+    smId,
+    rmId,
+    gmId,
+    chain: chainUsers
+  };
+}
+
