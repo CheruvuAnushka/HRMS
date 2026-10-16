@@ -1067,6 +1067,15 @@ router.put('/meetings/:id/reschedule', async (req: any, res) => {
   }
 });
 
+router.put('/meetings/batch-reschedule', async (req: any, res) => {
+  try {
+    const result = await meetingService.batchRescheduleMeetings(req.user.tenantId, req.body.meetings);
+    res.json({ success: true, count: result.length, data: result });
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to batch reschedule meetings', error: error.message });
+  }
+});
+
 router.get('/meetings/follow-ups', async (req: any, res) => {
   try {
     const followUps = await meetingService.getFollowUps(req.user.tenantId, {

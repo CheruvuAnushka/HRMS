@@ -682,6 +682,29 @@ class MeetingService {
   }
 
   /**
+   * Batch reschedule meetings with optimized timings
+   */
+  async batchRescheduleMeetings(
+    tenantId: string,
+    updates: Array<{ id: string; scheduledDate: string; scheduledTime?: string }>
+  ) {
+    if (!Array.isArray(updates) || updates.length === 0) return [];
+    const results = [];
+    for (const item of updates) {
+      const updated = await prisma.dealerMeeting.update({
+        where: { id: item.id },
+        data: {
+          scheduledDate: new Date(item.scheduledDate),
+          scheduledTime: item.scheduledTime || undefined,
+          status: DealerMeetingStatus.RESCHEDULED
+        }
+      });
+      results.push(updated);
+    }
+    return results;
+  }
+
+  /**
    * Get all active pending follow-ups
    */
   async getFollowUps(

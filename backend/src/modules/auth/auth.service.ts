@@ -15,7 +15,15 @@ export const authService = {
       where: { email: { equals: normalizedEmail, mode: 'insensitive' }, isActive: true },
       include: {
         tenant: true,
-        employee: { select: { id: true, firstName: true, lastName: true, profileImageUrl: true } },
+        employee: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            employeeCode: true,
+            profileImageUrl: true,
+          },
+        },
         userRoles: { include: { role: true } },
       },
     });
@@ -64,6 +72,15 @@ export const authService = {
         tenantName: user.tenant.name,
         employeeId: user.employee?.id,
         profileImageUrl: user.employee?.profileImageUrl,
+        employee: user.employee
+          ? {
+              id: user.employee.id,
+              firstName: user.employee.firstName,
+              lastName: user.employee.lastName,
+              employeeCode: user.employee.employeeCode,
+              profileImageUrl: user.employee.profileImageUrl,
+            }
+          : null,
         roles: user.userRoles.map((ur) => ({
           id: ur.role.id,
           name: ur.role.name,
