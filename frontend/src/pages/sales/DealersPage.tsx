@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import {
   Search,
   Plus,
@@ -8,6 +8,7 @@ import {
   MapPin,
   Phone,
   Building2,
+  ExternalLink,
   CheckSquare,
   Square,
   X,
@@ -727,7 +728,15 @@ export default function DealersPage() {
 
                     <div className="space-y-1.5 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-bold text-sm text-text-primary">{d.name}</span>
+                        <Link
+                          to={`/sales/dealers/${d.id}`}
+                          onClick={(e) => e.stopPropagation()}
+                          className="font-bold text-sm text-text-primary hover:text-primary-600 transition-colors inline-flex items-center gap-1.5 group"
+                          title="View Dealer Details"
+                        >
+                          <span>{d.name}</span>
+                          <ExternalLink size={12} className="opacity-0 group-hover:opacity-100 transition-opacity text-primary-500" />
+                        </Link>
                         
                         {d.category && (
                           <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-text-secondary border border-border">
@@ -936,6 +945,15 @@ export default function DealersPage() {
                     </div>
 
                     <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => navigate(`/sales/dealers/${d.id}`)}
+                        className="px-2.5 py-1.5 text-xs font-semibold bg-surface border border-border hover:bg-surface-hover text-text-secondary hover:text-primary-600 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                        title="View Dealer Details"
+                      >
+                        <ExternalLink size={13} className="text-primary-500" />
+                        <span>View</span>
+                      </button>
+
                       {/* Edit Dealer Button (Only Creator or Super Admin) */}
                       {(isAdmin || d.createdById === user?.id || d.createdBy?.id === user?.id) && (
                         <button

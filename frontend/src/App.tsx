@@ -50,6 +50,7 @@ const SalaryPage = lazy(() => import('./pages/payroll/SalaryPage'));
 const SalesLayout = lazy(() => import('./pages/sales/SalesLayout'));
 const SalesDashboardPage = lazy(() => import('./pages/sales/SalesDashboardPage'));
 const DealersPage = lazy(() => import('./pages/sales/DealersPage'));
+const DealerDetailPage = lazy(() => import('./pages/sales/DealerDetailPage'));
 const MeetingsPage = lazy(() => import('./pages/sales/MeetingsPage'));
 const ScheduleMeetingsPage = lazy(() => import('./pages/sales/ScheduleMeetingsPage'));
 const QuotationsPage = lazy(() => import('./pages/sales/QuotationsPage'));
@@ -244,6 +245,7 @@ export default function App() {
                   <Route index element={<Navigate to="dashboard" replace />} />
                   <Route path="dashboard" element={<SalesDashboardPage />} />
                   <Route path="dealers" element={<DealersPage />} />
+                  <Route path="dealers/:id" element={<DealerDetailPage />} />
                   <Route path="meetings" element={<MeetingsPage />} />
                   <Route path="meetings/schedule" element={<ScheduleMeetingsPage />} />
                   <Route path="quotations" element={<QuotationsPage />} />
