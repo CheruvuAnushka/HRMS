@@ -18,6 +18,7 @@ export interface DealerFilters {
   search?: string;
   assignedToId?: string;
   createdById?: string;
+  coordinatorId?: string;
   category?: string;
   isActive?: boolean | string;
   scope?: 'all' | 'my' | 'team' | 'unassigned';
@@ -47,6 +48,7 @@ export interface CreateDealerInput {
   category?: string;
   notes?: string;
   assignedToId?: string;
+  coordinatorId?: string;
 
   // Geographic coordinates and location verification tag
   latitude?: number;
@@ -66,7 +68,7 @@ class DealerService {
    * - Super Admin / Admin: global visibility
    * - GM: state-level visibility + downline + created today
    * - RM: district-level visibility + downline + created today
-   * - SM/ASM: assigned area/pincodes + downline + created today
+   * - SM/Coordinator/ASM: assigned area/pincodes + downline + created today
    * - Executive: assigned to self + created today (temporary same-day access)
    */
   private async buildScopingWhere(
@@ -92,6 +94,7 @@ class DealerService {
           { gmId: userContext.userId },
           { rmId: userContext.userId },
           { smId: userContext.userId },
+          { coordinatorId: userContext.userId },
           { asmId: userContext.userId }
         ]
       };
@@ -104,6 +107,7 @@ class DealerService {
           { gmId: { in: reporteeUserIds } },
           { rmId: { in: reporteeUserIds } },
           { smId: { in: reporteeUserIds } },
+          { coordinatorId: { in: reporteeUserIds } },
           { asmId: { in: reporteeUserIds } }
         ]
       };
@@ -115,6 +119,7 @@ class DealerService {
       { gmId: userContext.userId },
       { rmId: userContext.userId },
       { smId: userContext.userId },
+      { coordinatorId: userContext.userId },
       { asmId: userContext.userId }
     ];
 
@@ -124,6 +129,7 @@ class DealerService {
       orConditions.push({ gmId: { in: reporteeUserIds } });
       orConditions.push({ rmId: { in: reporteeUserIds } });
       orConditions.push({ smId: { in: reporteeUserIds } });
+      orConditions.push({ coordinatorId: { in: reporteeUserIds } });
       orConditions.push({ asmId: { in: reporteeUserIds } });
     }
 
@@ -190,6 +196,11 @@ class DealerService {
       where.createdById = filters.createdById.trim();
     }
 
+    // Filter by specific coordinator
+    if (filters.coordinatorId && filters.coordinatorId.trim() !== '') {
+      where.coordinatorId = filters.coordinatorId.trim();
+    }
+
     // Specific assignedToId / manager filter check across all hierarchy tiers
     if (filters.assignedToId && filters.assignedToId.trim() !== '') {
       const targetUserId = filters.assignedToId.trim();
@@ -199,6 +210,7 @@ class DealerService {
           { gmId: targetUserId },
           { rmId: targetUserId },
           { smId: targetUserId },
+          { coordinatorId: targetUserId },
           { asmId: targetUserId }
         ]
       };
@@ -331,6 +343,7 @@ class DealerService {
           gm: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
           rm: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
           sm: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
+          coordinator: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
           asm: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
           createdBy: {
             select: {
@@ -438,6 +451,7 @@ class DealerService {
         gm: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
         rm: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
         sm: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
+        coordinator: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
         asm: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
         createdBy: {
           select: {
@@ -562,7 +576,7 @@ class DealerService {
 
     const normState = normalizeStateName(data.state);
     const finalState = normState ? normState.name : data.state.trim();
-    const finalDistrict = normalizeDistrictName(data.district, finalState);
+    const finalDistrict = normalizeDistrictName(data.district, finalState) || data.district.trim();
 
     // Auto-assignment engine:
     // When a person creates a new dealer, assign it to the creator (or explicit assignedToId),
@@ -573,6 +587,7 @@ class DealerService {
     let finalGmId: string | null = null;
     let finalRmId: string | null = null;
     let finalSmId: string | null = null;
+    let finalCoordinatorId: string | null = data.coordinatorId || null;
     let finalAsmId: string | null = null;
 
     if (targetAssigneeId) {
@@ -584,6 +599,7 @@ class DealerService {
       finalGmId = chainResult.gmId;
       finalRmId = chainResult.rmId;
       finalSmId = chainResult.smId;
+      finalCoordinatorId = chainResult.coordinatorId || finalCoordinatorId;
       finalAsmId = chainResult.asmId;
     }
 
@@ -608,6 +624,7 @@ class DealerService {
           gmId: finalGmId,
           rmId: finalRmId,
           smId: finalSmId,
+          coordinatorId: finalCoordinatorId,
           asmId: finalAsmId,
           createdById,
           latitude: lat,
@@ -674,7 +691,7 @@ class DealerService {
 
     const existingDealers = await prisma.dealer.findMany({
       where: { id: { in: dealerIds }, tenantId },
-      select: { id: true, gmId: true, rmId: true, smId: true, asmId: true, assignedToId: true }
+      select: { id: true, gmId: true, rmId: true, smId: true, coordinatorId: true, asmId: true, assignedToId: true }
     });
 
     if (existingDealers.length === 0) {
@@ -687,6 +704,7 @@ class DealerService {
       let finalGmId: string | null = d.gmId;
       let finalRmId: string | null = d.rmId;
       let finalSmId: string | null = d.smId;
+      let finalCoordinatorId: string | null = d.coordinatorId;
       let finalAsmId: string | null = d.asmId;
       let finalAssignedToId: string | null = d.assignedToId;
 
@@ -694,6 +712,7 @@ class DealerService {
         finalGmId = null;
         finalRmId = null;
         finalSmId = null;
+        finalCoordinatorId = null;
         finalAsmId = null;
         finalAssignedToId = null;
       } else if (m === 'EXECUTIVE_ONLY' || m === 'EXECUTIVE') {
@@ -701,15 +720,21 @@ class DealerService {
         if (
           finalAssignedToId &&
           finalAssignedToId !== finalAsmId &&
+          finalAssignedToId !== finalCoordinatorId &&
           finalAssignedToId !== finalSmId &&
           finalAssignedToId !== finalRmId &&
           finalAssignedToId !== finalGmId
         ) {
-          finalAssignedToId = finalAsmId || finalSmId || finalRmId || finalGmId || null;
+          finalAssignedToId = finalAsmId || finalCoordinatorId || finalSmId || finalRmId || finalGmId || null;
         }
       } else if (m === 'ASM_ONLY') {
         finalAsmId = null;
         if (finalAssignedToId === d.asmId) {
+          finalAssignedToId = finalCoordinatorId || finalSmId || finalRmId || finalGmId || null;
+        }
+      } else if (m === 'COORDINATOR_ONLY') {
+        finalCoordinatorId = null;
+        if (finalAssignedToId === d.coordinatorId) {
           finalAssignedToId = finalSmId || finalRmId || finalGmId || null;
         }
       } else if (m === 'SM_ONLY') {
@@ -725,18 +750,24 @@ class DealerService {
       } else if (m === 'GM_ONLY') {
         finalGmId = null;
         if (finalAssignedToId === d.gmId) {
-          finalAssignedToId = finalRmId || finalSmId || finalAsmId || null;
+          finalAssignedToId = finalRmId || finalSmId || finalCoordinatorId || finalAsmId || null;
         }
       } else if (m === 'ASM' || m === 'ASM_AND_BELOW') {
+        finalAsmId = null;
+        finalAssignedToId = finalCoordinatorId || finalSmId || finalRmId || finalGmId || null;
+      } else if (m === 'COORDINATOR' || m === 'COORDINATOR_AND_BELOW') {
+        finalCoordinatorId = null;
         finalAsmId = null;
         finalAssignedToId = finalSmId || finalRmId || finalGmId || null;
       } else if (m === 'SM' || m === 'SM_AND_BELOW') {
         finalSmId = null;
+        finalCoordinatorId = null;
         finalAsmId = null;
         finalAssignedToId = finalRmId || finalGmId || null;
       } else if (m === 'RM' || m === 'RM_AND_BELOW') {
         finalRmId = null;
         finalSmId = null;
+        finalCoordinatorId = null;
         finalAsmId = null;
         finalAssignedToId = finalGmId || null;
       } else {
@@ -744,6 +775,7 @@ class DealerService {
         finalGmId = null;
         finalRmId = null;
         finalSmId = null;
+        finalCoordinatorId = null;
         finalAsmId = null;
         finalAssignedToId = null;
       }
@@ -754,6 +786,7 @@ class DealerService {
           gmId: finalGmId,
           rmId: finalRmId,
           smId: finalSmId,
+          coordinatorId: finalCoordinatorId,
           asmId: finalAsmId,
           assignedToId: finalAssignedToId
         }
@@ -767,12 +800,15 @@ class DealerService {
       CLEAR_ALL: 'moved to Unassigned Pool (all hierarchy cleared)',
       EXECUTIVE_ONLY: 'Field Executive removed',
       EXECUTIVE: 'Field Executive removed',
-      ASM_ONLY: 'ASM removed (SM/RM/GM and executive preserved)',
+      ASM_ONLY: 'ASM removed (Coordinator/SM/RM/GM and executive preserved)',
+      COORDINATOR_ONLY: 'Coordinator removed',
       SM_ONLY: 'SM removed (RM/GM and downline preserved)',
       RM_ONLY: 'RM removed (GM and downline preserved)',
       GM_ONLY: 'GM removed (downline preserved)',
       ASM_AND_BELOW: 'ASM & Executive removed',
       ASM: 'ASM & Executive removed',
+      COORDINATOR_AND_BELOW: 'Coordinator & downline removed',
+      COORDINATOR: 'Coordinator & downline removed',
       SM_AND_BELOW: 'SM & below removed',
       SM: 'SM & below removed',
       RM_AND_BELOW: 'RM & below removed',
@@ -853,12 +889,13 @@ class DealerService {
     if (currentUser?.crmRole === 'GM' && !hierarchy.gmId) hierarchy.gmId = currentUser.id;
     if (currentUser?.crmRole === 'RM' && !hierarchy.rmId) hierarchy.rmId = currentUser.id;
     if (currentUser?.crmRole === 'SM' && !hierarchy.smId) hierarchy.smId = currentUser.id;
+    if (currentUser?.crmRole === 'COORDINATOR' && !hierarchy.coordinatorId) hierarchy.coordinatorId = currentUser.id;
     if (currentUser?.crmRole === 'ASM' && !hierarchy.asmId) hierarchy.asmId = currentUser.id;
 
     // Fetch existing dealers to assign
     const existingDealers = await prisma.dealer.findMany({
       where: { id: { in: dealerIds }, tenantId },
-      select: { id: true, state: true, district: true, gmId: true, rmId: true, smId: true, asmId: true, assignedToId: true }
+      select: { id: true, state: true, district: true, gmId: true, rmId: true, smId: true, coordinatorId: true, asmId: true, assignedToId: true }
     });
 
     const stateTerritories = await prisma.crmTerritoryAssignment.findMany({
@@ -876,6 +913,7 @@ class DealerService {
       let finalGmId = hierarchy.gmId || d.gmId;
       let finalRmId = hierarchy.rmId || d.rmId;
       let finalSmId = hierarchy.smId || d.smId;
+      let finalCoordinatorId = hierarchy.coordinatorId || d.coordinatorId;
       let finalAsmId = hierarchy.asmId || d.asmId;
       const finalAssignedToId = hierarchy.assignedToId;
 
@@ -899,6 +937,7 @@ class DealerService {
           gmId: finalGmId,
           rmId: finalRmId,
           smId: finalSmId,
+          coordinatorId: finalCoordinatorId,
           asmId: finalAsmId,
           assignedToId: finalAssignedToId
         }
@@ -948,6 +987,7 @@ class DealerService {
     let bulkGmId: string | null = null;
     let bulkRmId: string | null = null;
     let bulkSmId: string | null = null;
+    let bulkCoordinatorId: string | null = null;
     let bulkAsmId: string | null = null;
     let bulkAssignedToId: string | null = targetAssigneeId;
 
@@ -957,6 +997,7 @@ class DealerService {
       bulkGmId = chain.gmId;
       bulkRmId = chain.rmId;
       bulkSmId = chain.smId;
+      bulkCoordinatorId = chain.coordinatorId;
       bulkAsmId = chain.asmId;
     }
 
@@ -1049,6 +1090,7 @@ class DealerService {
               gmId: bulkGmId,
               rmId: bulkRmId,
               smId: bulkSmId,
+              coordinatorId: bulkCoordinatorId,
               asmId: bulkAsmId,
               latitude: lat,
               longitude: lng,
@@ -1206,7 +1248,12 @@ class DealerService {
         where: { id },
         data: updateData,
         include: {
-          assignedTo: { select: { id: true, firstName: true, lastName: true } }
+          assignedTo: { select: { id: true, firstName: true, lastName: true, crmRole: true } },
+          gm: { select: { id: true, firstName: true, lastName: true, crmRole: true } },
+          rm: { select: { id: true, firstName: true, lastName: true, crmRole: true } },
+          sm: { select: { id: true, firstName: true, lastName: true, crmRole: true } },
+          coordinator: { select: { id: true, firstName: true, lastName: true, crmRole: true } },
+          asm: { select: { id: true, firstName: true, lastName: true, crmRole: true } }
         }
       });
     } catch (err: any) {

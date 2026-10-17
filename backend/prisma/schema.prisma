@@ -137,6 +137,7 @@ enum CrmRole {
   GM
   RM
   SM
+  COORDINATOR
   ASM
   EXECUTIVE
 }
@@ -337,8 +338,9 @@ model User {
   dealersCreated    Dealer[]           @relation("DealerCreator")
   dealersAsGm       Dealer[]           @relation("DealerGm")
   dealersAsRm       Dealer[]           @relation("DealerRm")
-  dealersAsSm       Dealer[]           @relation("DealerSm")
-  dealersAsAsm      Dealer[]           @relation("DealerAsm")
+  dealersAsSm          Dealer[]           @relation("DealerSm")
+  dealersAsCoordinator Dealer[]           @relation("DealerCoordinator")
+  dealersAsAsm         Dealer[]           @relation("DealerAsm")
   meetingsAssigned    DealerMeeting[]          @relation("MeetingAssignee")
   meetingsScheduled   DealerMeeting[]          @relation("MeetingScheduler")
   paymentsReceived    QuotationPayment[]       @relation("PaymentReceiver")
@@ -1868,8 +1870,9 @@ model Dealer {
   assignedToId String? // Primary / Field Representative Assignee
   gmId         String? // State General Manager User ID
   rmId         String? // Regional Manager User ID
-  smId         String? // Sales Manager User ID
-  asmId        String? // Area Sales Manager User ID
+  smId          String? // Sales Manager User ID
+  coordinatorId String? // Coordinator User ID (between SM and ASM)
+  asmId         String? // Area Sales Manager User ID
 
   // Exact Geographic Location & Tagging
   latitude         Float?
@@ -1890,8 +1893,9 @@ model Dealer {
   assignedTo User?           @relation("DealerAssignee", fields: [assignedToId], references: [id])
   gm         User?           @relation("DealerGm", fields: [gmId], references: [id])
   rm         User?           @relation("DealerRm", fields: [rmId], references: [id])
-  sm         User?           @relation("DealerSm", fields: [smId], references: [id])
-  asm        User?           @relation("DealerAsm", fields: [asmId], references: [id])
+  sm          User?           @relation("DealerSm", fields: [smId], references: [id])
+  coordinator User?           @relation("DealerCoordinator", fields: [coordinatorId], references: [id])
+  asm         User?           @relation("DealerAsm", fields: [asmId], references: [id])
   meetings   DealerMeeting[]
   quotations Quotation[]
 
@@ -1905,6 +1909,7 @@ model Dealer {
   @@index([gmId])
   @@index([rmId])
   @@index([smId])
+  @@index([coordinatorId])
   @@index([asmId])
   @@map("dealers")
 }

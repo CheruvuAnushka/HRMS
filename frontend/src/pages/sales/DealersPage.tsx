@@ -80,6 +80,8 @@ interface Dealer {
   rm?: DealerUserSummary;
   smId?: string;
   sm?: DealerUserSummary;
+  coordinatorId?: string;
+  coordinator?: DealerUserSummary;
   asmId?: string;
   asm?: DealerUserSummary;
   createdAt?: string;
@@ -880,25 +882,34 @@ export default function DealersPage() {
                             </span>
                           </>
                         )}
+                        {d.coordinator && (
+                          <>
+                            <span className="text-slate-400 text-[10px]">→</span>
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-[11px] font-medium" title={`Sales Coordinator: ${d.coordinator.firstName} ${d.coordinator.lastName}`}>
+                              <span className="font-bold text-[9px] uppercase tracking-wider text-amber-700 dark:text-amber-400">Coord</span>
+                              <span>{d.coordinator.firstName} {d.coordinator.lastName}</span>
+                            </span>
+                          </>
+                        )}
                         {d.asm && (
                           <>
                             <span className="text-slate-400 text-[10px]">→</span>
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-[11px] font-medium" title={`Area Sales Manager: ${d.asm.firstName} ${d.asm.lastName}`}>
-                              <span className="font-bold text-[9px] uppercase tracking-wider text-amber-600 dark:text-amber-400">ASM</span>
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 text-[11px] font-medium" title={`Area Sales Manager: ${d.asm.firstName} ${d.asm.lastName}`}>
+                              <span className="font-bold text-[9px] uppercase tracking-wider text-sky-600 dark:text-sky-400">ASM</span>
                               <span>{d.asm.firstName} {d.asm.lastName}</span>
                             </span>
                           </>
                         )}
-                        {d.assignedTo && (!d.gm || d.assignedTo.id !== d.gm.id) && (!d.rm || d.assignedTo.id !== d.rm.id) && (!d.sm || d.assignedTo.id !== d.sm.id) && (!d.asm || d.assignedTo.id !== d.asm.id) && (
+                        {d.assignedTo && (!d.gm || d.assignedTo.id !== d.gm.id) && (!d.rm || d.assignedTo.id !== d.rm.id) && (!d.sm || d.assignedTo.id !== d.sm.id) && (!d.coordinator || d.assignedTo.id !== d.coordinator.id) && (!d.asm || d.assignedTo.id !== d.asm.id) && (
                           <>
-                            {(d.gm || d.rm || d.sm || d.asm) && <span className="text-slate-400 text-[10px]">→</span>}
+                            {(d.gm || d.rm || d.sm || d.coordinator || d.asm) && <span className="text-slate-400 text-[10px]">→</span>}
                             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[11px] font-semibold" title={`Field Representative: ${d.assignedTo.firstName} ${d.assignedTo.lastName}`}>
                               <span className="font-bold text-[9px] uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Rep</span>
                               <span>{d.assignedTo.firstName} {d.assignedTo.lastName}</span>
                             </span>
                           </>
                         )}
-                        {!d.gm && !d.rm && !d.sm && !d.asm && !d.assignedTo && (
+                        {!d.gm && !d.rm && !d.sm && !d.coordinator && !d.asm && !d.assignedTo && (
                           <span className="text-amber-600 dark:text-amber-400 text-[11px] font-medium italic">Unassigned</span>
                         )}
                       </div>
@@ -1168,7 +1179,7 @@ function AssignDealersModal({
 }) {
   const [activeTab, setActiveTab] = useState<'assign' | 'unassign'>(initialTab);
   const [unassignMode, setUnassignMode] = useState<
-    'ALL' | 'EXECUTIVE_ONLY' | 'ASM_ONLY' | 'SM_ONLY' | 'RM_ONLY' | 'GM_ONLY' | 'ASM_AND_BELOW' | 'SM_AND_BELOW' | 'RM_AND_BELOW'
+    'ALL' | 'EXECUTIVE_ONLY' | 'ASM_ONLY' | 'COORDINATOR_ONLY' | 'SM_ONLY' | 'RM_ONLY' | 'GM_ONLY' | 'ASM_AND_BELOW' | 'COORDINATOR_AND_BELOW' | 'SM_AND_BELOW' | 'RM_AND_BELOW'
   >('ALL');
   const [users, setUsers] = useState<AssignableUser[]>([]);
   const [selectedUserId, setSelectedUserId] = useState('');
@@ -1180,6 +1191,7 @@ function AssignDealersModal({
     gm?: { id: string; name: string; role: string } | null;
     rm?: { id: string; name: string; role: string } | null;
     sm?: { id: string; name: string; role: string } | null;
+    coordinator?: { id: string; name: string; role: string } | null;
     asm?: { id: string; name: string; role: string } | null;
     assignedTo?: { id: string; name: string; role: string } | null;
   } | null>(null);
@@ -1363,15 +1375,23 @@ function AssignDealersModal({
                       </span>
                     </>
                   )}
-                  {singleDealer.asm && (
+                  {singleDealer.coordinator && (
                     <>
                       <span className="text-slate-400">→</span>
                       <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 font-medium">
+                        Coord: {singleDealer.coordinator.firstName} {singleDealer.coordinator.lastName}
+                      </span>
+                    </>
+                  )}
+                  {singleDealer.asm && (
+                    <>
+                      <span className="text-slate-400">→</span>
+                      <span className="px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-900/40 text-sky-800 dark:text-sky-300 font-medium">
                         ASM: {singleDealer.asm.firstName} {singleDealer.asm.lastName}
                       </span>
                     </>
                   )}
-                  {singleDealer.assignedTo && (!singleDealer.gm || singleDealer.assignedTo.id !== singleDealer.gm.id) && (!singleDealer.rm || singleDealer.assignedTo.id !== singleDealer.rm.id) && (!singleDealer.sm || singleDealer.assignedTo.id !== singleDealer.sm.id) && (!singleDealer.asm || singleDealer.assignedTo.id !== singleDealer.asm.id) && (
+                  {singleDealer.assignedTo && (!singleDealer.gm || singleDealer.assignedTo.id !== singleDealer.gm.id) && (!singleDealer.rm || singleDealer.assignedTo.id !== singleDealer.rm.id) && (!singleDealer.sm || singleDealer.assignedTo.id !== singleDealer.sm.id) && (!singleDealer.coordinator || singleDealer.assignedTo.id !== singleDealer.coordinator.id) && (!singleDealer.asm || singleDealer.assignedTo.id !== singleDealer.asm.id) && (
                     <>
                       <span className="text-slate-400">→</span>
                       <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-900/40 text-indigo-800 dark:text-indigo-300 font-bold">
@@ -1445,10 +1465,18 @@ function AssignDealersModal({
                           </span>
                         </>
                       )}
-                      {hierarchyChain.asm && (
+                      {hierarchyChain.coordinator && (
                         <>
                           <span className="text-slate-400">→</span>
                           <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 font-medium">
+                            Coord: {hierarchyChain.coordinator.name}
+                          </span>
+                        </>
+                      )}
+                      {hierarchyChain.asm && (
+                        <>
+                          <span className="text-slate-400">→</span>
+                          <span className="px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-900/40 text-sky-800 dark:text-sky-300 font-medium">
                             ASM: {hierarchyChain.asm.name}
                           </span>
                         </>
@@ -1499,7 +1527,7 @@ function AssignDealersModal({
 
                     <label className={`block p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
                       unassignMode === 'ASM_ONLY'
-                        ? 'border-amber-500 bg-amber-50/50 dark:bg-amber-950/20 shadow-2xs ring-1 ring-amber-500/30'
+                        ? 'border-sky-500 bg-sky-50/50 dark:bg-sky-950/20 shadow-2xs ring-1 ring-sky-500/30'
                         : 'border-border hover:bg-surface-hover'
                     }`}>
                       <div className="flex items-start gap-2.5">
@@ -1509,12 +1537,35 @@ function AssignDealersModal({
                           value="ASM_ONLY"
                           checked={unassignMode === 'ASM_ONLY'}
                           onChange={() => setUnassignMode('ASM_ONLY')}
-                          className="mt-0.5 text-amber-600 focus:ring-amber-500"
+                          className="mt-0.5 text-sky-600 focus:ring-sky-500"
                         />
                         <div>
                           <div className="font-bold text-text-primary">Remove Area Sales Manager (ASM) Only</div>
                           <p className="text-[11px] text-text-muted mt-0.5">
-                            Clears only the ASM. SM, RM, GM, and field representative remain intact.
+                            Clears only the ASM. Coordinator, SM, RM, GM, and field representative remain intact.
+                          </p>
+                        </div>
+                      </div>
+                    </label>
+
+                    <label className={`block p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
+                      unassignMode === 'COORDINATOR_ONLY'
+                        ? 'border-amber-500 bg-amber-50/50 dark:bg-amber-950/20 shadow-2xs ring-1 ring-amber-500/30'
+                        : 'border-border hover:bg-surface-hover'
+                    }`}>
+                      <div className="flex items-start gap-2.5">
+                        <input
+                          type="radio"
+                          name="unassignMode"
+                          value="COORDINATOR_ONLY"
+                          checked={unassignMode === 'COORDINATOR_ONLY'}
+                          onChange={() => setUnassignMode('COORDINATOR_ONLY')}
+                          className="mt-0.5 text-amber-600 focus:ring-amber-500"
+                        />
+                        <div>
+                          <div className="font-bold text-text-primary">Remove Sales Coordinator Only</div>
+                          <p className="text-[11px] text-text-muted mt-0.5">
+                            Clears only the Coordinator. ASM, SM, RM, GM, and field representative remain intact.
                           </p>
                         </div>
                       </div>
@@ -1537,7 +1588,7 @@ function AssignDealersModal({
                         <div>
                           <div className="font-bold text-text-primary">Remove Sales Manager (SM) Only</div>
                           <p className="text-[11px] text-text-muted mt-0.5">
-                            Clears only the SM. ASM, RM, GM, and field representative remain intact.
+                            Clears only the SM. Coordinator, ASM, RM, GM, and field representative remain intact.
                           </p>
                         </div>
                       </div>
@@ -1560,7 +1611,7 @@ function AssignDealersModal({
                         <div>
                           <div className="font-bold text-text-primary">Remove Regional Manager (RM) Only</div>
                           <p className="text-[11px] text-text-muted mt-0.5">
-                            Clears only the RM. GM, SM, ASM, and field representative remain intact.
+                            Clears only the RM. GM, SM, Coordinator, ASM, and field representative remain intact.
                           </p>
                         </div>
                       </div>
@@ -1583,7 +1634,7 @@ function AssignDealersModal({
                         <div>
                           <div className="font-bold text-text-primary">Remove General Manager (GM) Only</div>
                           <p className="text-[11px] text-text-muted mt-0.5">
-                            Clears only the GM. RM, SM, ASM, and field representative remain intact.
+                            Clears only the GM. RM, SM, Coordinator, ASM, and field representative remain intact.
                           </p>
                         </div>
                       </div>
@@ -1600,7 +1651,7 @@ function AssignDealersModal({
                   <div className="space-y-1.5">
                     <label className={`block p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
                       unassignMode === 'ASM_AND_BELOW'
-                        ? 'border-amber-500 bg-amber-50/50 dark:bg-amber-950/20 shadow-2xs ring-1 ring-amber-500/30'
+                        ? 'border-sky-500 bg-sky-50/50 dark:bg-sky-950/20 shadow-2xs ring-1 ring-sky-500/30'
                         : 'border-border hover:bg-surface-hover'
                     }`}>
                       <div className="flex items-start gap-2.5">
@@ -1610,12 +1661,35 @@ function AssignDealersModal({
                           value="ASM_AND_BELOW"
                           checked={unassignMode === 'ASM_AND_BELOW'}
                           onChange={() => setUnassignMode('ASM_AND_BELOW')}
-                          className="mt-0.5 text-amber-600 focus:ring-amber-500"
+                          className="mt-0.5 text-sky-600 focus:ring-sky-500"
                         />
                         <div>
                           <div className="font-bold text-text-primary">Remove ASM & Field Executive</div>
                           <p className="text-[11px] text-text-muted mt-0.5">
-                            Removes ASM and field executive. SM, RM, and GM upline remain intact.
+                            Removes ASM and field executive. Coordinator, SM, RM, and GM upline remain intact.
+                          </p>
+                        </div>
+                      </div>
+                    </label>
+
+                    <label className={`block p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
+                      unassignMode === 'COORDINATOR_AND_BELOW'
+                        ? 'border-amber-500 bg-amber-50/50 dark:bg-amber-950/20 shadow-2xs ring-1 ring-amber-500/30'
+                        : 'border-border hover:bg-surface-hover'
+                    }`}>
+                      <div className="flex items-start gap-2.5">
+                        <input
+                          type="radio"
+                          name="unassignMode"
+                          value="COORDINATOR_AND_BELOW"
+                          checked={unassignMode === 'COORDINATOR_AND_BELOW'}
+                          onChange={() => setUnassignMode('COORDINATOR_AND_BELOW')}
+                          className="mt-0.5 text-amber-600 focus:ring-amber-500"
+                        />
+                        <div>
+                          <div className="font-bold text-text-primary">Remove Coordinator, ASM & Field Executive</div>
+                          <p className="text-[11px] text-text-muted mt-0.5">
+                            Removes Coordinator, ASM, and field executive. SM, RM, and GM upline remain intact.
                           </p>
                         </div>
                       </div>
@@ -1623,7 +1697,7 @@ function AssignDealersModal({
 
                     <label className={`block p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
                       unassignMode === 'SM_AND_BELOW'
-                        ? 'border-blue-500 bg-blue-50/50 dark:bg-blue-950/20 shadow-2xs ring-1 ring-blue-500/30'
+                        ? 'border-teal-500 bg-teal-50/50 dark:bg-teal-950/20 shadow-2xs ring-1 ring-teal-500/30'
                         : 'border-border hover:bg-surface-hover'
                     }`}>
                       <div className="flex items-start gap-2.5">
@@ -1633,12 +1707,12 @@ function AssignDealersModal({
                           value="SM_AND_BELOW"
                           checked={unassignMode === 'SM_AND_BELOW'}
                           onChange={() => setUnassignMode('SM_AND_BELOW')}
-                          className="mt-0.5 text-blue-600 focus:ring-blue-500"
+                          className="mt-0.5 text-teal-600 focus:ring-teal-500"
                         />
                         <div>
-                          <div className="font-bold text-text-primary">Remove SM, ASM & Field Executive</div>
+                          <div className="font-bold text-text-primary">Remove SM, Coordinator, ASM & Field Executive</div>
                           <p className="text-[11px] text-text-muted mt-0.5">
-                            Removes SM, ASM, and field executive. RM and GM upline remain intact.
+                            Removes SM, Coordinator, ASM, and field executive. RM and GM upline remain intact.
                           </p>
                         </div>
                       </div>
@@ -1646,7 +1720,7 @@ function AssignDealersModal({
 
                     <label className={`block p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
                       unassignMode === 'RM_AND_BELOW'
-                        ? 'border-indigo-500 bg-indigo-50/50 dark:bg-indigo-950/20 shadow-2xs ring-1 ring-indigo-500/30'
+                        ? 'border-blue-500 bg-blue-50/50 dark:bg-blue-950/20 shadow-2xs ring-1 ring-blue-500/30'
                         : 'border-border hover:bg-surface-hover'
                     }`}>
                       <div className="flex items-start gap-2.5">
@@ -1656,12 +1730,12 @@ function AssignDealersModal({
                           value="RM_AND_BELOW"
                           checked={unassignMode === 'RM_AND_BELOW'}
                           onChange={() => setUnassignMode('RM_AND_BELOW')}
-                          className="mt-0.5 text-indigo-600 focus:ring-indigo-500"
+                          className="mt-0.5 text-blue-600 focus:ring-blue-500"
                         />
                         <div>
-                          <div className="font-bold text-text-primary">Remove RM, SM, ASM & Field Executive</div>
+                          <div className="font-bold text-text-primary">Remove RM, SM, Coordinator, ASM & Field Executive</div>
                           <p className="text-[11px] text-text-muted mt-0.5">
-                            Removes RM, SM, ASM, and field executive. GM remains assigned.
+                            Removes RM, SM, Coordinator, ASM, and field executive. GM remains assigned.
                           </p>
                         </div>
                       </div>

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { 
   Settings, 
@@ -19,7 +19,12 @@ import {
   Info,
   ExternalLink,
   Building2,
-  MapPin
+  MapPin,
+  ChevronDown,
+  ChevronRight,
+  Layers,
+  Network,
+  AlertTriangle
 } from 'lucide-react';
 import api from '../../services/api';
 import Modal from '../../components/ui/Modal';
@@ -127,6 +132,14 @@ export default function SalesSettingsPage() {
     area: '',
   });
   const [savingTerritory, setSavingTerritory] = useState(false);
+
+  // Territory Enhanced SubTabs State
+  const [territorySubTab, setTerritorySubTab] = useState<'matrix' | 'tree' | 'assignments'>('matrix');
+  const [matrixStateSearch, setMatrixStateSearch] = useState<string>('');
+  const [treeSearch, setTreeSearch] = useState<string>('');
+  const [treeRoleFilter, setTreeRoleFilter] = useState<string>('ALL');
+  const [collapsedTreeNodes, setCollapsedTreeNodes] = useState<Record<string, boolean>>({});
+  const [territoryAssignmentSearch, setTerritoryAssignmentSearch] = useState<string>('');
 
   // CRM Role Modal State
   const [crmRoleModalUser, setCrmRoleModalUser] = useState<any | null>(null);
@@ -513,6 +526,270 @@ export default function SalesSettingsPage() {
 
   const activeSalesUserCount = activeSalesUsers.length;
 
+  // Build state coverage matrix by combining INDIAN_STATES and territories
+  const territoryCoverageMatrix = useMemo(() => {
+    const territoryStates = new Set<string>();
+    territories.forEach(t => { if (t.state) territoryStates.add(t.state); });
+
+    const activeStatesList = Array.from(territoryStates);
+    const remainingStates = INDIAN_STATES.map(s => s.name).filter(s => !territoryStates.has(s));
+    const allStatesCombined = [...activeStatesList, ...remainingStates];
+
+    const matrix = allStatesCombined.map(stateName => {
+      const stateTerritories = territories.filter(t => t.state?.toLowerCase() === stateName.toLowerCase());
+      
+      const gmTerritory = stateTerritories.find(t => !t.district || t.user?.crmRole === 'GM');
+      const stateGm = gmTerritory ? gmTerritory.user : null;
+
+      const districtAssignments = stateTerritories.filter(t => Boolean(t.district));
+      
+      const allDistrictsOfState = getDistrictsForState(stateName);
+      const coveredDistrictNames = new Set(districtAssignments.map(d => d.district?.toLowerCase()));
+      const unassignedDistricts = allDistrictsOfState.filter(d => !coveredDistrictNames.has(d.toLowerCase()));
+
+      const hasFullCoverage = Boolean(gmTerritory && !gmTerritory.district);
+      const isPartiallyCovered = districtAssignments.length > 0;
+      const isUncovered = !stateGm && districtAssignments.length === 0;
+
+      return {
+        state: stateName,
+        stateGm,
+        gmTerritory,
+        districtAssignments,
+        allDistrictsCount: allDistrictsOfState.length,
+        coveredDistrictsCount: hasFullCoverage ? allDistrictsOfState.length : districtAssignments.length,
+        unassignedDistricts,
+        hasFullCoverage,
+        isPartiallyCovered,
+        isUncovered
+      };
+    });
+
+    if (matrixStateSearch.trim()) {
+      const q = matrixStateSearch.toLowerCase();
+      return matrix.filter(m => 
+        m.state.toLowerCase().includes(q) ||
+        (m.stateGm && `${m.stateGm.firstName} ${m.stateGm.lastName}`.toLowerCase().includes(q)) ||
+        m.districtAssignments.some(d => d.district?.toLowerCase().includes(q) || (d.user && `${d.user.firstName} ${d.user.lastName}`.toLowerCase().includes(q)))
+      );
+    }
+
+    return matrix;
+  }, [territories, matrixStateSearch]);
+
+  // Group sales team members into a 6-tier hierarchical tree
+  const hierarchyTreeData = useMemo(() => {
+    const salesUsers = allUsers.filter(u => u.isSalesUser || u.crmRole);
+
+    const reporteesMap = new Map<string, any[]>();
+    salesUsers.forEach(u => {
+      const parentId = u.crmReportsToId || u.reportsToId || 'ROOT';
+      if (!reporteesMap.has(parentId)) {
+        reporteesMap.set(parentId, []);
+      }
+      reporteesMap.get(parentId)!.push(u);
+    });
+
+    const roots = salesUsers.filter(u => {
+      const managerId = u.crmReportsToId || u.reportsToId;
+      return !managerId || !salesUsers.some(other => other.id === managerId) || u.crmRole === 'GM';
+    });
+
+    const buildNode = (user: any): any => {
+      const children = (reporteesMap.get(user.id) || []).filter(c => c.id !== user.id);
+      return {
+        ...user,
+        reportees: children.map(buildNode)
+      };
+    };
+
+    return roots.map(buildNode);
+  }, [allUsers]);
+
+  // Counts of staff in each 6-tier hierarchy role
+  const tierCounts = useMemo(() => {
+    const salesUsers = allUsers.filter(u => u.isSalesUser || u.crmRole);
+    return {
+      total: salesUsers.length,
+      gm: salesUsers.filter(u => u.crmRole === 'GM').length,
+      rm: salesUsers.filter(u => u.crmRole === 'RM').length,
+      sm: salesUsers.filter(u => u.crmRole === 'SM').length,
+      coordinator: salesUsers.filter(u => u.crmRole === 'COORDINATOR').length,
+      asm: salesUsers.filter(u => u.crmRole === 'ASM').length,
+      executive: salesUsers.filter(u => !u.crmRole || u.crmRole === 'EXECUTIVE').length,
+    };
+  }, [allUsers]);
+
+  // Filtered territory assignments table
+  const filteredTerritoryAssignments = useMemo(() => {
+    if (!territoryAssignmentSearch.trim()) return territories;
+    const q = territoryAssignmentSearch.toLowerCase();
+    return territories.filter(t => 
+      (t.user && `${t.user.firstName} ${t.user.lastName}`.toLowerCase().includes(q)) ||
+      (t.state && t.state.toLowerCase().includes(q)) ||
+      (t.district && t.district.toLowerCase().includes(q)) ||
+      (t.user?.crmRole && t.user.crmRole.toLowerCase().includes(q))
+    );
+  }, [territories, territoryAssignmentSearch]);
+
+  // Tree collapse/expand helpers
+  const handleToggleNode = (nodeId: string) => {
+    setCollapsedTreeNodes(prev => ({
+      ...prev,
+      [nodeId]: !prev[nodeId]
+    }));
+  };
+
+  const handleExpandAllNodes = () => {
+    setCollapsedTreeNodes({});
+  };
+
+  const handleCollapseAllNodes = () => {
+    const allNodeIds: Record<string, boolean> = {};
+    const collectIds = (nodes: any[]) => {
+      nodes.forEach(n => {
+        if (n.reportees && n.reportees.length > 0) {
+          allNodeIds[n.id] = true;
+          collectIds(n.reportees);
+        }
+      });
+    };
+    collectIds(hierarchyTreeData);
+    setCollapsedTreeNodes(allNodeIds);
+  };
+
+  const nodeMatchesFilter = (node: any): boolean => {
+    const q = treeSearch.trim().toLowerCase();
+    const nameMatch = !q || 
+      `${node.firstName} ${node.lastName}`.toLowerCase().includes(q) ||
+      node.email?.toLowerCase().includes(q);
+    const roleMatch = treeRoleFilter === 'ALL' || (node.crmRole || 'EXECUTIVE') === treeRoleFilter;
+    const directMatch = nameMatch && roleMatch;
+    const childMatch = node.reportees?.some((c: any) => nodeMatchesFilter(c));
+    return directMatch || Boolean(childMatch);
+  };
+
+  const getRoleBadgeClass = (role?: string) => {
+    switch (role) {
+      case 'GM': return 'bg-indigo-50 text-indigo-700 border-indigo-200';
+      case 'RM': return 'bg-purple-50 text-purple-700 border-purple-200';
+      case 'SM': return 'bg-teal-50 text-teal-700 border-teal-200';
+      case 'COORDINATOR': return 'bg-amber-50 text-amber-700 border-amber-200';
+      case 'ASM': return 'bg-blue-50 text-blue-700 border-blue-200';
+      default: return 'bg-slate-100 text-slate-700 border-slate-200';
+    }
+  };
+
+  const getRoleRingClass = (role?: string) => {
+    switch (role) {
+      case 'GM': return 'border-indigo-500 bg-indigo-50 text-indigo-700';
+      case 'RM': return 'border-purple-500 bg-purple-50 text-purple-700';
+      case 'SM': return 'border-teal-500 bg-teal-50 text-teal-700';
+      case 'COORDINATOR': return 'border-amber-500 bg-amber-50 text-amber-700';
+      case 'ASM': return 'border-blue-500 bg-blue-50 text-blue-700';
+      default: return 'border-slate-400 bg-slate-50 text-slate-700';
+    }
+  };
+
+  const renderHierarchyNode = (node: any, depth = 0): React.ReactNode => {
+    if (!nodeMatchesFilter(node)) return null;
+
+    const isCollapsed = Boolean(collapsedTreeNodes[node.id]);
+    const hasChildren = node.reportees && node.reportees.length > 0;
+    const nodeTerritories = territories.filter(t => t.userId === node.id);
+    const role = node.crmRole || 'EXECUTIVE';
+
+    return (
+      <div key={node.id} className="relative">
+        <div className="flex items-start gap-2.5 p-3 rounded-lg border border-slate-200 bg-white hover:border-slate-300 transition-all shadow-xs group">
+          {/* Chevron expand/collapse */}
+          <div className="pt-0.5">
+            {hasChildren ? (
+              <button
+                type="button"
+                onClick={() => handleToggleNode(node.id)}
+                className="w-5 h-5 flex items-center justify-center rounded text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
+                title={isCollapsed ? 'Expand reportees' : 'Collapse reportees'}
+              >
+                {isCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              </button>
+            ) : (
+              <div className="w-5 h-5 flex items-center justify-center text-slate-300">
+                <span className="w-1.5 h-1.5 rounded-full bg-slate-300" />
+              </div>
+            )}
+          </div>
+
+          {/* Avatar Ring */}
+          <div className={`w-9 h-9 rounded-full border-2 flex items-center justify-center text-xs font-bold shrink-0 ${getRoleRingClass(role)}`}>
+            {node.firstName?.[0] || 'U'}{node.lastName?.[0] || ''}
+          </div>
+
+          {/* User Details */}
+          <div className="flex-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-bold text-xs text-slate-900">
+                {node.firstName} {node.lastName}
+              </span>
+              <span className={`px-2 py-0.5 rounded text-[10px] font-bold border uppercase tracking-wider ${getRoleBadgeClass(role)}`}>
+                {role}
+              </span>
+              {node.crmReportsTo && (
+                <span className="text-[11px] text-slate-400">
+                  reports to <strong className="text-slate-600">{node.crmReportsTo.firstName} {node.crmReportsTo.lastName}</strong>
+                </span>
+              )}
+            </div>
+
+            <div className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span>{node.email}</span>
+              {node.phone && <span>• {node.phone}</span>}
+              {hasChildren && (
+                <span className="px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-700 font-semibold text-[10px]">
+                  {node.reportees.length} direct {node.reportees.length === 1 ? 'reportee' : 'reportees'}
+                </span>
+              )}
+            </div>
+
+            {/* Territory assignments tags */}
+            {nodeTerritories.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Territory:</span>
+                {nodeTerritories.map(t => (
+                  <span
+                    key={t.id}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200"
+                  >
+                    <MapPin className="w-2.5 h-2.5" />
+                    {t.state}{t.district ? ` (${t.district})` : ' [All Districts]'}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Action button */}
+          <button
+            type="button"
+            onClick={() => handleOpenCrmRoleModal(node)}
+            className="px-2.5 py-1 rounded text-xs font-semibold text-slate-600 hover:text-slate-900 bg-slate-50 hover:bg-slate-100 border border-slate-200 transition-colors flex items-center gap-1 shrink-0 cursor-pointer"
+            title="Edit CRM Role or Manager"
+          >
+            <Edit2 className="w-3 h-3 text-slate-500" />
+            <span className="hidden sm:inline">Edit Role</span>
+          </button>
+        </div>
+
+        {/* Children reportees tree branch */}
+        {hasChildren && !isCollapsed && (
+          <div className="pl-6 border-l-2 border-slate-200 ml-5 mt-2 space-y-2">
+            {node.reportees.map((child: any) => renderHierarchyNode(child, depth + 1))}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   if (loading) {
     return (
       <div className="p-8 text-center text-xs text-slate-500 font-medium">Loading settings...</div>
@@ -787,122 +1064,534 @@ export default function SalesSettingsPage() {
         </div>
       )}
 
-      {/* ─── TAB 2: Territory & Hierarchy Handover ─── */}
+      {/* ─── TAB 2: Territory & Hierarchy Handover Suite ─── */}
       {activeTab === 'territory' && (
-        <div className="bg-white rounded-lg border border-slate-200 shadow-xs overflow-hidden">
-          <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-              <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
-                <MapPin className="w-4 h-4 text-blue-600" />
-                Territory Assignments & Hierarchy Handover
-              </h2>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                Admin assigns States to General Managers (GM). GMs handover Districts to Regional Managers (RM) and Sales Managers (SM).
-              </p>
-            </div>
-
-            <button
-              onClick={() => {
-                setTerritoryForm({ userId: '', state: '', district: '', pincode: '', area: '' });
-                setShowTerritoryModal(true);
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 text-white rounded-md text-xs font-semibold hover:bg-slate-800 transition-colors shadow-xs whitespace-nowrap self-start sm:self-auto"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Assign Territory
-            </button>
-          </div>
-
-          <div className="p-4">
-            {loadingTerritories ? (
-              <div className="py-12 text-center text-xs text-slate-400">Loading territory assignments...</div>
-            ) : territories.length === 0 ? (
-              <div className="py-12 px-4 text-center">
-                <div className="w-12 h-12 rounded-full bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center mx-auto mb-3">
-                  <MapPin className="w-6 h-6" />
-                </div>
-                <h3 className="text-sm font-bold text-slate-900 mb-1">No Territory Handover Recorded</h3>
-                <p className="text-xs text-slate-500 max-w-sm mx-auto mb-4">
-                  Assign entire states to General Managers (GM) or specific districts and pincodes to Regional Managers (RM) and Sales Managers (SM).
+        <div className="space-y-4">
+          {/* Territory Section Header & SubTab Switcher */}
+          <div className="bg-white rounded-lg border border-slate-200 shadow-xs p-3.5">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 tracking-tight flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-blue-600" />
+                  Territory Coverage & 6-Tier Hierarchy Suite
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  State-to-district territory delegation, gap analysis, and interactive 6-tier reporting tree (GM → RM → SM → Coordinator → ASM → Executive).
                 </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-lg bg-slate-100 p-0.5 border border-slate-200">
+                  <button
+                    onClick={() => setTerritorySubTab('matrix')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                      territorySubTab === 'matrix'
+                        ? 'bg-white text-blue-700 shadow-xs font-bold'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    Coverage Matrix
+                  </button>
+                  <button
+                    onClick={() => setTerritorySubTab('tree')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                      territorySubTab === 'tree'
+                        ? 'bg-white text-indigo-700 shadow-xs font-bold'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Network className="w-3.5 h-3.5" />
+                    Org Hierarchy Tree
+                  </button>
+                  <button
+                    onClick={() => setTerritorySubTab('assignments')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                      territorySubTab === 'assignments'
+                        ? 'bg-white text-emerald-700 shadow-xs font-bold'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    Handover Log ({territories.length})
+                  </button>
+                </div>
+
                 <button
                   onClick={() => {
                     setTerritoryForm({ userId: '', state: '', district: '', pincode: '', area: '' });
                     setShowTerritoryModal(true);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-900 text-white rounded-md text-xs font-semibold hover:bg-slate-800 shadow-xs"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 text-white rounded-md text-xs font-semibold hover:bg-slate-800 transition-colors shadow-xs whitespace-nowrap cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  Assign First Territory
+                  Assign Territory
                 </button>
               </div>
-            ) : (
-              <div className="overflow-x-auto rounded-lg border border-slate-200">
-                <table className="w-full text-left text-xs text-slate-700">
-                  <thead className="bg-slate-50 font-bold text-slate-600 border-b border-slate-200 uppercase tracking-wider text-[10px]">
-                    <tr>
-                      <th className="py-2.5 px-3">Sales Leader / Rep</th>
-                      <th className="py-2.5 px-3 text-center">CRM Role</th>
-                      <th className="py-2.5 px-3">State</th>
-                      <th className="py-2.5 px-3">District / Coverage</th>
-                      <th className="py-2.5 px-3">Area / Pincode</th>
-                      <th className="py-2.5 px-3">Assigned By</th>
-                      <th className="py-2.5 px-3 text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {territories.map((t) => (
-                      <tr key={t.id} className="hover:bg-slate-50/70 transition-colors">
-                        <td className="py-2.5 px-3 font-bold text-slate-900">
-                          {t.user ? `${t.user.firstName} ${t.user.lastName}` : 'Unknown'}
-                        </td>
-                        <td className="py-2.5 px-3 text-center">
-                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
-                            t.user?.crmRole === 'GM'
-                              ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                              : t.user?.crmRole === 'RM'
-                              ? 'bg-purple-50 text-purple-700 border-purple-200'
-                              : t.user?.crmRole === 'SM'
-                              ? 'bg-teal-50 text-teal-700 border-teal-200'
-                              : 'bg-slate-100 text-slate-700 border-slate-200'
-                          }`}>
-                            {t.user?.crmRole || 'REP'}
+            </div>
+          </div>
+
+          {/* ─── SUBVIEW 1: Territory Coverage Matrix & Gap Analysis ─── */}
+          {territorySubTab === 'matrix' && (
+            <div className="space-y-4">
+              {/* Summary KPI Cards */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="p-3.5 bg-white rounded-lg border border-slate-200 shadow-xs">
+                  <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">States Covered</span>
+                  <div className="text-xl font-bold text-slate-900 mt-1">
+                    {territoryCoverageMatrix.filter(m => !m.isUncovered).length}{' '}
+                    <span className="text-xs font-normal text-slate-400">/ {INDIAN_STATES.length} States</span>
+                  </div>
+                  <span className="text-[10px] text-emerald-600 font-medium block mt-0.5">
+                    {Math.round((territoryCoverageMatrix.filter(m => !m.isUncovered).length / INDIAN_STATES.length) * 100)}% Geographical Reach
+                  </span>
+                </div>
+
+                <div className="p-3.5 bg-white rounded-lg border border-slate-200 shadow-xs">
+                  <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">State GMs Assigned</span>
+                  <div className="text-xl font-bold text-indigo-700 mt-1">
+                    {territoryCoverageMatrix.filter(m => Boolean(m.stateGm)).length}
+                  </div>
+                  <span className="text-[10px] text-slate-500 font-medium block mt-0.5">
+                    General Managers managing states
+                  </span>
+                </div>
+
+                <div className="p-3.5 bg-white rounded-lg border border-slate-200 shadow-xs">
+                  <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">Districts Delegated</span>
+                  <div className="text-xl font-bold text-blue-700 mt-1">
+                    {territories.filter(t => Boolean(t.district)).length}
+                  </div>
+                  <span className="text-[10px] text-slate-500 font-medium block mt-0.5">
+                    Direct RM / SM / Coord / ASM assignments
+                  </span>
+                </div>
+
+                <div className="p-3.5 bg-white rounded-lg border border-slate-200 shadow-xs">
+                  <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">Uncovered Territory Gaps</span>
+                  <div className="text-xl font-bold text-rose-600 mt-1">
+                    {territoryCoverageMatrix.filter(m => m.isUncovered).length}
+                  </div>
+                  <span className="text-[10px] text-rose-600 font-medium block mt-0.5 flex items-center gap-1">
+                    <AlertTriangle className="w-3 h-3 shrink-0" />
+                    States without any leader or GM
+                  </span>
+                </div>
+              </div>
+
+              {/* Search Bar */}
+              <div className="bg-white rounded-lg border border-slate-200 shadow-xs p-3 flex flex-col sm:flex-row items-center justify-between gap-3">
+                <div className="relative w-full sm:w-80">
+                  <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    placeholder="Filter states, districts, or leaders..."
+                    value={matrixStateSearch}
+                    onChange={(e) => setMatrixStateSearch(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-md pl-8 pr-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  />
+                  {matrixStateSearch && (
+                    <button
+                      onClick={() => setMatrixStateSearch('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="text-xs text-slate-500 font-medium self-end sm:self-auto">
+                  Showing <strong>{territoryCoverageMatrix.length}</strong> States
+                </div>
+              </div>
+
+              {/* State Cards Grid */}
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+                {territoryCoverageMatrix.map((m) => (
+                  <div
+                    key={m.state}
+                    className={`bg-white rounded-lg border transition-all shadow-xs flex flex-col justify-between ${
+                      m.hasFullCoverage
+                        ? 'border-emerald-200/80 hover:border-emerald-300'
+                        : m.isPartiallyCovered
+                        ? 'border-blue-200/80 hover:border-blue-300'
+                        : 'border-rose-200/80 hover:border-rose-300 bg-rose-50/20'
+                    }`}
+                  >
+                    <div className="p-4 space-y-3">
+                      {/* State Header */}
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                            <MapPin className="w-3.5 h-3.5 text-blue-600" />
+                            {m.state}
+                          </h3>
+                          <span className="text-[11px] text-slate-400">
+                            {m.allDistrictsCount} Total Districts
                           </span>
-                        </td>
-                        <td className="py-2.5 px-3 font-semibold text-slate-800">
-                          {t.state}
-                        </td>
-                        <td className="py-2.5 px-3">
-                          {t.district ? (
-                            <span className="font-medium text-slate-700">{t.district}</span>
-                          ) : (
+                        </div>
+
+                        <div>
+                          {m.hasFullCoverage ? (
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                              Entire State Handover (All Districts)
+                              Full State Handover
+                            </span>
+                          ) : m.isPartiallyCovered ? (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                              {m.districtAssignments.length} Districts Assigned
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 flex items-center gap-1">
+                              <AlertTriangle className="w-3 h-3" />
+                              Unassigned Gap
                             </span>
                           )}
-                        </td>
-                        <td className="py-2.5 px-3 text-slate-600">
-                          {t.area || t.pincode ? `${t.area || ''} ${t.pincode ? `(${t.pincode})` : ''}` : '—'}
-                        </td>
-                        <td className="py-2.5 px-3 text-slate-500 text-[11px]">
-                          {t.assignedBy ? `${t.assignedBy.firstName} ${t.assignedBy.lastName}` : 'Admin'}
-                        </td>
-                        <td className="py-2.5 px-3 text-right">
-                          <button
-                            onClick={() => handleDeleteTerritory(t.id)}
-                            className="p-1 rounded text-rose-600 hover:bg-rose-50 transition-colors"
-                            title="Revoke Territory Assignment"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                        </div>
+                      </div>
+
+                      {/* State GM Section */}
+                      <div className="rounded-md p-2.5 bg-slate-50 border border-slate-200/80">
+                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
+                          General Manager (GM)
+                        </span>
+                        {m.stateGm ? (
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <div className="w-7 h-7 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 font-bold text-xs flex items-center justify-center shrink-0">
+                                {m.stateGm.firstName?.[0]}{m.stateGm.lastName?.[0]}
+                              </div>
+                              <div className="min-w-0">
+                                <span className="font-bold text-xs text-slate-900 truncate block">
+                                  {m.stateGm.firstName} {m.stateGm.lastName}
+                                </span>
+                                <span className="text-[10px] text-slate-400 truncate block">
+                                  {m.stateGm.email}
+                                </span>
+                              </div>
+                            </div>
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0">
+                              GM
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="text-[11px] text-amber-700 bg-amber-50/70 p-2 rounded border border-amber-200 flex items-center gap-1.5">
+                            <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                            <span>No State GM appointed. Dealers fall back to Admin.</span>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* District Assignments & Coverage Breakdown */}
+                      <div>
+                        <div className="flex items-center justify-between mb-1.5">
+                          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                            District Handover & Delegations
+                          </span>
+                          <span className="text-[10px] text-slate-500 font-semibold">
+                            {m.coveredDistrictsCount} / {m.allDistrictsCount} Covered
+                          </span>
+                        </div>
+
+                        {m.districtAssignments.length > 0 ? (
+                          <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto pr-1">
+                            {m.districtAssignments.map((d) => (
+                              <span
+                                key={d.id}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-800 border border-slate-200 group"
+                              >
+                                <strong>{d.district}</strong>: {d.user ? `${d.user.firstName} ${d.user.lastName}` : 'Assigned'}{' '}
+                                {d.user?.crmRole && (
+                                  <span className="text-[9px] font-bold text-indigo-600">[{d.user.crmRole}]</span>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteTerritory(d.id)}
+                                  className="text-slate-400 hover:text-rose-600 transition-colors ml-0.5"
+                                  title="Revoke District Assignment"
+                                >
+                                  <X className="w-2.5 h-2.5" />
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                        ) : m.hasFullCoverage ? (
+                          <div className="p-2 bg-emerald-50 border border-emerald-200 rounded text-[11px] text-emerald-800 font-medium">
+                            ✓ All {m.allDistrictsCount} districts automatically flow under GM state handover.
+                          </div>
+                        ) : (
+                          <div className="p-2 bg-slate-100/70 border border-dashed border-slate-300 rounded text-[11px] text-slate-500 text-center">
+                            No district-level delegations recorded for {m.state}.
+                          </div>
+                        )}
+
+                        {m.unassignedDistricts.length > 0 && !m.hasFullCoverage && (
+                          <div className="mt-2 text-[10px] text-amber-700 bg-amber-50 p-1.5 rounded border border-amber-200">
+                            <strong>{m.unassignedDistricts.length} Unassigned Districts:</strong>{' '}
+                            {m.unassignedDistricts.slice(0, 5).join(', ')}
+                            {m.unassignedDistricts.length > 5 ? ` +${m.unassignedDistricts.length - 5} more` : ''}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Card Action Footer */}
+                    <div className="p-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
+                      <span className="text-[10px] text-slate-500 font-medium">
+                        {m.hasFullCoverage ? 'Full State Handover' : `${m.districtAssignments.length} delegated`}
+                      </span>
+                      <button
+                        onClick={() => {
+                          setTerritoryForm({ userId: '', state: m.state, district: '', pincode: '', area: '' });
+                          setShowTerritoryModal(true);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3 text-slate-500" />
+                        Handover District
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
-            )}
-          </div>
+            </div>
+          )}
+
+          {/* ─── SUBVIEW 2: Interactive 6-Tier Hierarchy Tree ─── */}
+          {territorySubTab === 'tree' && (
+            <div className="space-y-4">
+              {/* 6-Tier Role Distribution Bar */}
+              <div className="bg-white rounded-lg border border-slate-200 shadow-xs p-3.5">
+                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-2">
+                  6-Tier Sales Hierarchy Breakdown
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="px-3 py-1.5 rounded-lg border bg-indigo-50 border-indigo-200 text-indigo-900 flex items-center gap-2">
+                    <span className="font-bold text-xs">General Manager (GM):</span>
+                    <span className="px-1.5 py-0.2 rounded-full bg-indigo-200/70 text-indigo-900 font-extrabold text-xs">
+                      {tierCounts.gm}
+                    </span>
+                  </div>
+
+                  <div className="px-3 py-1.5 rounded-lg border bg-purple-50 border-purple-200 text-purple-900 flex items-center gap-2">
+                    <span className="font-bold text-xs">Regional Manager (RM):</span>
+                    <span className="px-1.5 py-0.2 rounded-full bg-purple-200/70 text-purple-900 font-extrabold text-xs">
+                      {tierCounts.rm}
+                    </span>
+                  </div>
+
+                  <div className="px-3 py-1.5 rounded-lg border bg-teal-50 border-teal-200 text-teal-900 flex items-center gap-2">
+                    <span className="font-bold text-xs">Sales Manager (SM):</span>
+                    <span className="px-1.5 py-0.2 rounded-full bg-teal-200/70 text-teal-900 font-extrabold text-xs">
+                      {tierCounts.sm}
+                    </span>
+                  </div>
+
+                  <div className="px-3 py-1.5 rounded-lg border bg-amber-50 border-amber-200 text-amber-900 flex items-center gap-2">
+                    <span className="font-bold text-xs">Coordinator:</span>
+                    <span className="px-1.5 py-0.2 rounded-full bg-amber-200/70 text-amber-900 font-extrabold text-xs">
+                      {tierCounts.coordinator}
+                    </span>
+                  </div>
+
+                  <div className="px-3 py-1.5 rounded-lg border bg-blue-50 border-blue-200 text-blue-900 flex items-center gap-2">
+                    <span className="font-bold text-xs">Area Sales Mgr (ASM):</span>
+                    <span className="px-1.5 py-0.2 rounded-full bg-blue-200/70 text-blue-900 font-extrabold text-xs">
+                      {tierCounts.asm}
+                    </span>
+                  </div>
+
+                  <div className="px-3 py-1.5 rounded-lg border bg-slate-100 border-slate-200 text-slate-800 flex items-center gap-2">
+                    <span className="font-bold text-xs">Sales Executive:</span>
+                    <span className="px-1.5 py-0.2 rounded-full bg-slate-200 text-slate-800 font-extrabold text-xs">
+                      {tierCounts.executive}
+                    </span>
+                  </div>
+
+                  <div className="ml-auto text-xs text-slate-500 font-semibold">
+                    Total: <strong>{tierCounts.total}</strong> Team Members
+                  </div>
+                </div>
+              </div>
+
+              {/* Tree Controls Toolbar */}
+              <div className="bg-white rounded-lg border border-slate-200 shadow-xs p-3 flex flex-col md:flex-row items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+                  <div className="relative w-full sm:w-64">
+                    <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      placeholder="Search member by name or email..."
+                      value={treeSearch}
+                      onChange={(e) => setTreeSearch(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-md pl-8 pr-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    />
+                  </div>
+
+                  <select
+                    value={treeRoleFilter}
+                    onChange={(e) => setTreeRoleFilter(e.target.value)}
+                    className="bg-slate-50 border border-slate-200 rounded-md px-2.5 py-1.5 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  >
+                    <option value="ALL">All CRM Roles</option>
+                    <option value="GM">General Manager (GM)</option>
+                    <option value="RM">Regional Manager (RM)</option>
+                    <option value="SM">Sales Manager (SM)</option>
+                    <option value="COORDINATOR">Coordinator</option>
+                    <option value="ASM">Area Sales Manager (ASM)</option>
+                    <option value="EXECUTIVE">Executive / Rep</option>
+                  </select>
+                </div>
+
+                <div className="flex items-center gap-2 self-end md:self-auto">
+                  <button
+                    onClick={handleExpandAllNodes}
+                    className="px-2.5 py-1 rounded text-xs font-semibold text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 transition-colors cursor-pointer"
+                  >
+                    Expand All
+                  </button>
+                  <button
+                    onClick={handleCollapseAllNodes}
+                    className="px-2.5 py-1 rounded text-xs font-semibold text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 transition-colors cursor-pointer"
+                  >
+                    Collapse All
+                  </button>
+                </div>
+              </div>
+
+              {/* Tree Container */}
+              <div className="bg-white rounded-lg border border-slate-200 shadow-xs p-4 space-y-3">
+                {hierarchyTreeData.length === 0 ? (
+                  <div className="py-12 text-center text-xs text-slate-400">
+                    No active sales users configured in hierarchy.
+                  </div>
+                ) : (
+                  hierarchyTreeData.map((rootNode) => renderHierarchyNode(rootNode, 0))
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* ─── SUBVIEW 3: Handover Assignments & Delegation Log ─── */}
+          {territorySubTab === 'assignments' && (
+            <div className="bg-white rounded-lg border border-slate-200 shadow-xs overflow-hidden">
+              <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                    <FileText className="w-4 h-4 text-emerald-600" />
+                    Territory Handover Log & Assignments
+                  </h2>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Searchable log of all active territory assignments with instant revoke capability.
+                  </p>
+                </div>
+
+                <div className="relative w-full sm:w-64">
+                  <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    placeholder="Search leader, state, district..."
+                    value={territoryAssignmentSearch}
+                    onChange={(e) => setTerritoryAssignmentSearch(e.target.value)}
+                    className="w-full bg-white border border-slate-200 rounded-md pl-8 pr-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  />
+                  {territoryAssignmentSearch && (
+                    <button
+                      onClick={() => setTerritoryAssignmentSearch('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="p-4">
+                {loadingTerritories ? (
+                  <div className="py-12 text-center text-xs text-slate-400">Loading territory assignments...</div>
+                ) : filteredTerritoryAssignments.length === 0 ? (
+                  <div className="py-12 px-4 text-center">
+                    <div className="w-12 h-12 rounded-full bg-emerald-50 text-emerald-600 border border-emerald-100 flex items-center justify-center mx-auto mb-3">
+                      <MapPin className="w-6 h-6" />
+                    </div>
+                    <h3 className="text-sm font-bold text-slate-900 mb-1">No Territory Handover Found</h3>
+                    <p className="text-xs text-slate-500 max-w-sm mx-auto mb-4">
+                      {territoryAssignmentSearch ? 'No assignments match your search query.' : 'Assign entire states to General Managers (GM) or specific districts and pincodes.'}
+                    </p>
+                    <button
+                      onClick={() => {
+                        setTerritoryForm({ userId: '', state: '', district: '', pincode: '', area: '' });
+                        setShowTerritoryModal(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-900 text-white rounded-md text-xs font-semibold hover:bg-slate-800 shadow-xs cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Assign Territory
+                    </button>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto rounded-lg border border-slate-200">
+                    <table className="w-full text-left text-xs text-slate-700">
+                      <thead className="bg-slate-50 font-bold text-slate-600 border-b border-slate-200 uppercase tracking-wider text-[10px]">
+                        <tr>
+                          <th className="py-2.5 px-3">Sales Leader / Rep</th>
+                          <th className="py-2.5 px-3 text-center">CRM Role</th>
+                          <th className="py-2.5 px-3">State</th>
+                          <th className="py-2.5 px-3">District / Coverage</th>
+                          <th className="py-2.5 px-3">Area / Pincode</th>
+                          <th className="py-2.5 px-3">Assigned By</th>
+                          <th className="py-2.5 px-3 text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {filteredTerritoryAssignments.map((t) => (
+                          <tr key={t.id} className="hover:bg-slate-50/70 transition-colors">
+                            <td className="py-2.5 px-3 font-bold text-slate-900">
+                              <div>{t.user ? `${t.user.firstName} ${t.user.lastName}` : 'Unknown'}</div>
+                              {t.user?.email && <div className="text-[10px] text-slate-400 font-normal">{t.user.email}</div>}
+                            </td>
+                            <td className="py-2.5 px-3 text-center">
+                              <span className={`px-2 py-0.5 rounded text-[10px] font-bold border uppercase tracking-wider ${getRoleBadgeClass(t.user?.crmRole)}`}>
+                                {t.user?.crmRole || 'REP'}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 font-semibold text-slate-800">
+                              {t.state}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              {t.district ? (
+                                <span className="font-semibold text-slate-800 bg-slate-100 px-2 py-0.5 rounded border border-slate-200 text-[11px]">
+                                  {t.district}
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                  Entire State Handover (All Districts)
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-600">
+                              {t.area || t.pincode ? `${t.area || ''} ${t.pincode ? `(${t.pincode})` : ''}` : '—'}
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-500 text-[11px]">
+                              {t.assignedBy ? `${t.assignedBy.firstName} ${t.assignedBy.lastName}` : 'Admin'}
+                            </td>
+                            <td className="py-2.5 px-3 text-right">
+                              <button
+                                onClick={() => handleDeleteTerritory(t.id)}
+                                className="p-1 rounded text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                                title="Revoke Territory Assignment"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1819,12 +2508,13 @@ export default function SalesSettingsPage() {
         >
           <div className="p-5 space-y-4">
             <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl text-xs text-indigo-900">
-              <span className="font-bold block mb-1">CRM 5-Tier Sales Hierarchy:</span>
+              <span className="font-bold block mb-1">CRM 6-Tier Sales Hierarchy:</span>
               <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-indigo-800">
                 <li><strong>GM (General Manager)</strong>: Head of State. Auto-assigned dealers for complete states.</li>
                 <li><strong>RM (Regional Manager)</strong>: Head of Region / Districts under GM.</li>
-                <li><strong>SM (Sales Manager)</strong>: Under RM. District & area sales management.</li>
-                <li><strong>ASM (Area Sales Manager)</strong>: Under SM. District coordinator.</li>
+                <li><strong>SM (Sales Manager)</strong>: Under RM. Regional sales team leader.</li>
+                <li><strong>COORDINATOR (Sales Coordinator)</strong>: Between SM and ASM. Coordinates district field operations and dealer communication.</li>
+                <li><strong>ASM (Area Sales Manager)</strong>: Under Coordinator. District field leader.</li>
                 <li><strong>EXECUTIVE</strong>: Field Sales Executive under ASM.</li>
               </ul>
             </div>
@@ -1842,7 +2532,8 @@ export default function SalesSettingsPage() {
                 <option value="GM">GM - General Manager (Head of State)</option>
                 <option value="RM">RM - Regional Manager (Head of Region/Districts)</option>
                 <option value="SM">SM - Sales Manager (Under RM)</option>
-                <option value="ASM">ASM - Area Sales Manager (Under SM)</option>
+                <option value="COORDINATOR">COORDINATOR - Sales Coordinator (Between SM and ASM)</option>
+                <option value="ASM">ASM - Area Sales Manager (Under Coordinator/SM)</option>
                 <option value="EXECUTIVE">EXECUTIVE - Field Sales Executive (Under ASM)</option>
               </select>
             </div>

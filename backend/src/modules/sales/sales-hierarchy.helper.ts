@@ -378,6 +378,7 @@ export async function getAssignableSalesUsers(
 export interface ResolvedHierarchyChain {
   assignedToId: string;
   asmId: string | null;
+  coordinatorId: string | null;
   smId: string | null;
   rmId: string | null;
   gmId: string | null;
@@ -431,12 +432,14 @@ export async function resolveUserUplineChain(
   let gmId: string | null = null;
   let rmId: string | null = null;
   let smId: string | null = null;
+  let coordinatorId: string | null = null;
   let asmId: string | null = null;
   const assignedToId: string = targetUser.id;
 
   if (effectiveRole === 'GM') gmId = targetUser.id;
   else if (effectiveRole === 'RM') rmId = targetUser.id;
   else if (effectiveRole === 'SM') smId = targetUser.id;
+  else if (effectiveRole === 'COORDINATOR') coordinatorId = targetUser.id;
   else if (effectiveRole === 'ASM') asmId = targetUser.id;
 
   const chainUsers: Array<{
@@ -488,7 +491,7 @@ export async function resolveUserUplineChain(
     if (!mgr) break;
 
     // A user must have CRM access (crmRole or isSalesUser) to be in the Sales CRM hierarchy.
-    // Non-sales employees (e.g. HR, IT, Finance) must never be assigned as ASM/SM/RM/GM.
+    // Non-sales employees (e.g. HR, IT, Finance) must never be assigned as ASM/Coordinator/SM/RM/GM.
     if (!mgr.crmRole && !mgr.isSalesUser) {
       walkerUserId = mgr.crmReportsToId || mgr.employee?.reportingManager?.userId || null;
       continue;
@@ -497,7 +500,7 @@ export async function resolveUserUplineChain(
     const mgrRole = mgr.crmRole || '';
     const desigName = (mgr.employee?.designation?.name || '').toUpperCase();
 
-    let mappedRole: 'ASM' | 'SM' | 'RM' | 'GM' | null = null;
+    let mappedRole: 'ASM' | 'COORDINATOR' | 'SM' | 'RM' | 'GM' | null = null;
 
     if (mgrRole === 'GM' || desigName.includes('GENERAL MANAGER')) {
       mappedRole = 'GM';
@@ -505,15 +508,19 @@ export async function resolveUserUplineChain(
       mappedRole = 'RM';
     } else if (mgrRole === 'SM' || desigName.includes('SALES MANAGER') || desigName.includes('STATE MANAGER')) {
       mappedRole = 'SM';
+    } else if (mgrRole === 'COORDINATOR' || desigName.includes('COORDINATOR')) {
+      mappedRole = 'COORDINATOR';
     } else if (mgrRole === 'ASM' || desigName.includes('ASM') || desigName.includes('AREA SALES')) {
       mappedRole = 'ASM';
     }
 
-    // Strictly enforce 5-tier sales hierarchy order:
-    // GM > RM > SM > ASM > EXECUTIVE.
-    // Never assign a lower tier (like ASM or SM) if an upper tier (like RM or GM) has already been reached.
-    if (mappedRole === 'ASM' && !asmId && !smId && !rmId && !gmId) {
+    // Strictly enforce 6-tier sales hierarchy order:
+    // GM > RM > SM > COORDINATOR > ASM > EXECUTIVE.
+    // Never assign a lower tier if an upper tier has already been reached.
+    if (mappedRole === 'ASM' && !asmId && !coordinatorId && !smId && !rmId && !gmId) {
       asmId = mgr.id;
+    } else if (mappedRole === 'COORDINATOR' && !coordinatorId && !smId && !rmId && !gmId) {
+      coordinatorId = mgr.id;
     } else if (mappedRole === 'SM' && !smId && !rmId && !gmId) {
       smId = mgr.id;
     } else if (mappedRole === 'RM' && !rmId && !gmId) {
@@ -598,6 +605,7 @@ export async function resolveUserUplineChain(
   return {
     assignedToId,
     asmId,
+    coordinatorId,
     smId,
     rmId,
     gmId,

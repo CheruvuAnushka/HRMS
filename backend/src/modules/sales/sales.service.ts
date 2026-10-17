@@ -1533,6 +1533,13 @@ export class SalesService {
         select: {
           id: true,
           name: true,
+          contactPerson: true,
+          phone: true,
+          altPhone: true,
+          category: true,
+          isActive: true,
+          address: true,
+          area: true,
           state: true,
           district: true,
           pincode: true,
@@ -1551,6 +1558,7 @@ export class SalesService {
           gmId: true,
           rmId: true,
           smId: true,
+          coordinatorId: true,
           asmId: true,
           assignedTo: {
             select: {
@@ -1566,6 +1574,7 @@ export class SalesService {
               id: true,
               firstName: true,
               lastName: true,
+              email: true,
               crmRole: true
             }
           },
@@ -1574,6 +1583,7 @@ export class SalesService {
               id: true,
               firstName: true,
               lastName: true,
+              email: true,
               crmRole: true
             }
           },
@@ -1582,6 +1592,16 @@ export class SalesService {
               id: true,
               firstName: true,
               lastName: true,
+              email: true,
+              crmRole: true
+            }
+          },
+          coordinator: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
               crmRole: true
             }
           },
@@ -1590,6 +1610,7 @@ export class SalesService {
               id: true,
               firstName: true,
               lastName: true,
+              email: true,
               crmRole: true
             }
           }
@@ -1600,8 +1621,31 @@ export class SalesService {
         where: meetingWhere,
         orderBy: [{ scheduledDate: 'asc' }, { scheduledTime: 'asc' }],
         include: {
-          dealer: { select: { id: true, name: true, phone: true, area: true, district: true, state: true } },
-          assignedTo: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } }
+          dealer: {
+            select: {
+              id: true,
+              name: true,
+              phone: true,
+              area: true,
+              district: true,
+              state: true,
+              category: true,
+              gmId: true,
+              rmId: true,
+              smId: true,
+              coordinatorId: true,
+              asmId: true,
+              assignedToId: true,
+              gm: { select: { id: true, firstName: true, lastName: true, crmRole: true } },
+              rm: { select: { id: true, firstName: true, lastName: true, crmRole: true } },
+              sm: { select: { id: true, firstName: true, lastName: true, crmRole: true } },
+              coordinator: { select: { id: true, firstName: true, lastName: true, crmRole: true } },
+              asm: { select: { id: true, firstName: true, lastName: true, crmRole: true } },
+              assignedTo: { select: { id: true, firstName: true, lastName: true, crmRole: true } }
+            }
+          },
+          assignedTo: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
+          scheduledBy: { select: { id: true, firstName: true, lastName: true } }
         }
       }),
       // Follow-ups due in period or pending
@@ -1618,7 +1662,7 @@ export class SalesService {
       prisma.crmTerritoryAssignment.findMany({
         where: { tenantId },
         include: {
-          user: { select: { id: true, firstName: true, lastName: true, crmRole: true } }
+          user: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } }
         }
       })
     ]);
@@ -1647,7 +1691,84 @@ export class SalesService {
     const totalPaymentsCollected = allTimePaymentsAgg._sum.amount || 0;
     const totalAmountPendingFromAccepted = Math.max(0, totalQuotationsAcceptedValue - totalPaymentsCollected);
 
-    // ─── TABLE 1: State-wise Dealer & Hierarchy Table (Image 1) ───
+    // ─── TABLE 1: State & District Dealer & Hierarchy Breakdown with Partition & Drilldowns ───
+    const formatDealerSummary = (d: any) => ({
+      id: d.id,
+      name: d.name,
+      contactPerson: d.contactPerson || null,
+      phone: d.phone,
+      altPhone: d.altPhone || null,
+      state: d.state?.trim() || 'Other',
+      district: d.district?.trim() || 'Other',
+      area: d.area || null,
+      pincode: d.pincode || null,
+      category: d.category || 'Dealer',
+      isActive: d.isActive !== false,
+      createdAt: d.createdAt,
+      executiveName: d.assignedTo ? `${d.assignedTo.firstName} ${d.assignedTo.lastName}`.trim() : null,
+      asmName: d.asm ? `${d.asm.firstName} ${d.asm.lastName}`.trim() : null,
+      coordinatorName: d.coordinator ? `${d.coordinator.firstName} ${d.coordinator.lastName}`.trim() : null,
+      smName: d.sm ? `${d.sm.firstName} ${d.sm.lastName}`.trim() : null,
+      rmName: d.rm ? `${d.rm.firstName} ${d.rm.lastName}`.trim() : null,
+      gmName: d.gm ? `${d.gm.firstName} ${d.gm.lastName}`.trim() : null
+    });
+
+    const isUnassignedDealer = (d: any) =>
+      !d.assignedToId && !d.gmId && !d.rmId && !d.smId && !d.coordinatorId && !d.asmId;
+
+    const buildRoleDealersBreakdown = (
+      dealers: any[],
+      roleGetter: (d: any) => { id: string; firstName: string; lastName: string; email?: string } | null,
+      territoryUsers: Array<{ id: string; firstName: string; lastName: string; email?: string }> = []
+    ) => {
+      const userMap = new Map<string, { userId: string; name: string; email?: string; dealers: any[] }>();
+
+      // Seed designated territory leaders so they appear even if dealer count is zero
+      territoryUsers.forEach((u) => {
+        if (!userMap.has(u.id)) {
+          userMap.set(u.id, {
+            userId: u.id,
+            name: `${u.firstName} ${u.lastName}`.trim(),
+            email: u.email,
+            dealers: []
+          });
+        }
+      });
+
+      dealers.forEach((d) => {
+        const u = roleGetter(d);
+        if (u) {
+          if (!userMap.has(u.id)) {
+            userMap.set(u.id, {
+              userId: u.id,
+              name: `${u.firstName} ${u.lastName}`.trim(),
+              email: u.email,
+              dealers: []
+            });
+          }
+          userMap.get(u.id)!.dealers.push(formatDealerSummary(d));
+        }
+      });
+
+      const breakdown = Array.from(userMap.values())
+        .map((entry) => ({
+          userId: entry.userId,
+          name: entry.name,
+          email: entry.email,
+          count: entry.dealers.length,
+          dealers: entry.dealers
+        }))
+        .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+
+      const assignedCount = dealers.filter((d) => Boolean(roleGetter(d))).length;
+
+      return {
+        count: assignedCount,
+        names: breakdown.map((b) => b.name),
+        breakdown
+      };
+    };
+
     const stateDealersMap = new Map<string, typeof allDealersInScope>();
     allDealersInScope.forEach((d) => {
       const s = d.state?.trim() || 'Other';
@@ -1662,6 +1783,7 @@ export class SalesService {
     let totalAllGm = 0;
     let totalAllRm = 0;
     let totalAllSm = 0;
+    let totalAllCoordinator = 0;
     let totalAllAsm = 0;
     let totalAllExec = 0;
     let totalAllUnassigned = 0;
@@ -1671,62 +1793,58 @@ export class SalesService {
       const totalCount = sDealers.length;
       totalAllDealers += totalCount;
 
-      // GM Assigned: either explicitly assigned as State GM or designated as primary
-      const gmDealers = sDealers.filter((d) => d.gm || d.assignedTo?.crmRole === 'GM');
-      const gmNamesSet = new Set<string>();
-      gmDealers.forEach((d) => {
-        const u = d.gm || (d.assignedTo?.crmRole === 'GM' ? d.assignedTo : null);
-        if (u) gmNamesSet.add(`${u.firstName} ${u.lastName}`.trim());
-      });
-      // Also include designated state GM from territory
-      territoryAssignments
+      const stateTerritoryGm = territoryAssignments
         .filter((t) => t.state.toLowerCase() === stateName.toLowerCase() && !t.district && t.user?.crmRole === 'GM')
-        .forEach((t) => gmNamesSet.add(`${t.user.firstName} ${t.user.lastName}`.trim()));
-
-      // RM Assigned
-      const rmDealers = sDealers.filter((d) => d.rm || d.assignedTo?.crmRole === 'RM');
-      const rmNamesSet = new Set<string>();
-      rmDealers.forEach((d) => {
-        const u = d.rm || (d.assignedTo?.crmRole === 'RM' ? d.assignedTo : null);
-        if (u) rmNamesSet.add(`${u.firstName} ${u.lastName}`.trim());
-      });
-      territoryAssignments
+        .map((t) => t.user);
+      const stateTerritoryRm = territoryAssignments
         .filter((t) => t.state.toLowerCase() === stateName.toLowerCase() && t.user?.crmRole === 'RM')
-        .forEach((t) => rmNamesSet.add(`${t.user.firstName} ${t.user.lastName}`.trim()));
-
-      // SM Assigned
-      const smDealers = sDealers.filter((d) => d.sm || d.assignedTo?.crmRole === 'SM');
-      const smNamesSet = new Set<string>();
-      smDealers.forEach((d) => {
-        const u = d.sm || (d.assignedTo?.crmRole === 'SM' ? d.assignedTo : null);
-        if (u) smNamesSet.add(`${u.firstName} ${u.lastName}`.trim());
-      });
-      territoryAssignments
+        .map((t) => t.user);
+      const stateTerritorySm = territoryAssignments
         .filter((t) => t.state.toLowerCase() === stateName.toLowerCase() && t.user?.crmRole === 'SM')
-        .forEach((t) => smNamesSet.add(`${t.user.firstName} ${t.user.lastName}`.trim()));
+        .map((t) => t.user);
+      const stateTerritoryCoord = territoryAssignments
+        .filter((t) => t.state.toLowerCase() === stateName.toLowerCase() && t.user?.crmRole === 'COORDINATOR')
+        .map((t) => t.user);
 
-      // ASM Assigned
-      const asmDealers = sDealers.filter((d) => d.asm || d.assignedTo?.crmRole === 'ASM');
-      const asmNamesSet = new Set<string>();
-      asmDealers.forEach((d) => {
-        const u = d.asm || (d.assignedTo?.crmRole === 'ASM' ? d.assignedTo : null);
-        if (u) asmNamesSet.add(`${u.firstName} ${u.lastName}`.trim());
-      });
+      // State-level role breakdowns
+      const stateGm = buildRoleDealersBreakdown(
+        sDealers,
+        (d) => d.gm || (d.assignedTo?.crmRole === 'GM' ? d.assignedTo : null),
+        stateTerritoryGm
+      );
+      const stateRm = buildRoleDealersBreakdown(
+        sDealers,
+        (d) => d.rm || (d.assignedTo?.crmRole === 'RM' ? d.assignedTo : null),
+        stateTerritoryRm
+      );
+      const stateSm = buildRoleDealersBreakdown(
+        sDealers,
+        (d) => d.sm || (d.assignedTo?.crmRole === 'SM' ? d.assignedTo : null),
+        stateTerritorySm
+      );
+      const stateCoordinator = buildRoleDealersBreakdown(
+        sDealers,
+        (d) => d.coordinator || (d.assignedTo?.crmRole === 'COORDINATOR' ? d.assignedTo : null),
+        stateTerritoryCoord
+      );
+      const stateAsm = buildRoleDealersBreakdown(
+        sDealers,
+        (d) => d.asm || (d.assignedTo?.crmRole === 'ASM' ? d.assignedTo : null)
+      );
+      const stateExec = buildRoleDealersBreakdown(
+        sDealers,
+        (d) => (d.assignedTo && (!d.assignedTo.crmRole || d.assignedTo.crmRole === 'EXECUTIVE') ? d.assignedTo : null)
+      );
 
-      // Executive Assigned (active field rep)
-      const execDealers = sDealers.filter((d) => d.assignedTo && (!d.assignedTo.crmRole || d.assignedTo.crmRole === 'EXECUTIVE'));
-      const execNamesSet = new Set<string>();
-      execDealers.forEach((d) => {
-        if (d.assignedTo) execNamesSet.add(`${d.assignedTo.firstName} ${d.assignedTo.lastName}`.trim());
-      });
+      const unassignedList = sDealers.filter(isUnassignedDealer).map(formatDealerSummary);
+      const unassignedCount = unassignedList.length;
 
-      const unassignedCount = sDealers.filter((d) => !d.assignedToId && !d.gmId && !d.rmId && !d.smId).length;
-
-      totalAllGm += gmDealers.length;
-      totalAllRm += rmDealers.length;
-      totalAllSm += smDealers.length;
-      totalAllAsm += asmDealers.length;
-      totalAllExec += execDealers.length;
+      totalAllGm += stateGm.count;
+      totalAllRm += stateRm.count;
+      totalAllSm += stateSm.count;
+      totalAllCoordinator += stateCoordinator.count;
+      totalAllAsm += stateAsm.count;
+      totalAllExec += stateExec.count;
       totalAllUnassigned += unassignedCount;
 
       const periodAddedCount = sDealers.filter((d: any) => {
@@ -1735,16 +1853,57 @@ export class SalesService {
         return c >= dateFilter.gte && (!dateFilter.lte || c <= dateFilter.lte);
       }).length;
 
+      // Group district-wise within this state for drill-down
+      const districtMap = new Map<string, typeof sDealers>();
+      sDealers.forEach((d) => {
+        const dist = d.district?.trim() || 'Other';
+        if (!districtMap.has(dist)) districtMap.set(dist, []);
+        districtMap.get(dist)!.push(d);
+      });
+
+      const districtBreakdowns = Array.from(districtMap.keys())
+        .sort()
+        .map((distName) => {
+          const dDealers = districtMap.get(distName) || [];
+          const dPeriodAdded = dDealers.filter((d: any) => {
+            if (!dateFilter.gte) return true;
+            const c = new Date(d.createdAt);
+            return c >= dateFilter.gte && (!dateFilter.lte || c <= dateFilter.lte);
+          }).length;
+          const dUnassigned = dDealers.filter(isUnassignedDealer).map(formatDealerSummary);
+
+          return {
+            district: distName,
+            state: stateName,
+            totalDealers: dDealers.length,
+            periodDealersAdded: dPeriodAdded,
+            gm: buildRoleDealersBreakdown(dDealers, (d) => d.gm || (d.assignedTo?.crmRole === 'GM' ? d.assignedTo : null)),
+            rm: buildRoleDealersBreakdown(dDealers, (d) => d.rm || (d.assignedTo?.crmRole === 'RM' ? d.assignedTo : null)),
+            sm: buildRoleDealersBreakdown(dDealers, (d) => d.sm || (d.assignedTo?.crmRole === 'SM' ? d.assignedTo : null)),
+            coordinator: buildRoleDealersBreakdown(dDealers, (d) => d.coordinator || (d.assignedTo?.crmRole === 'COORDINATOR' ? d.assignedTo : null)),
+            asm: buildRoleDealersBreakdown(dDealers, (d) => d.asm || (d.assignedTo?.crmRole === 'ASM' ? d.assignedTo : null)),
+            executive: buildRoleDealersBreakdown(dDealers, (d) => (d.assignedTo && (!d.assignedTo.crmRole || d.assignedTo.crmRole === 'EXECUTIVE') ? d.assignedTo : null)),
+            unassigned: dUnassigned.length,
+            unassignedDealers: dUnassigned,
+            allDealers: dDealers.map(formatDealerSummary)
+          };
+        })
+        .sort((a, b) => b.totalDealers - a.totalDealers || a.district.localeCompare(b.district));
+
       stateWiseDealerTable.push({
         state: stateName,
         totalDealers: totalCount,
         periodDealersAdded: periodAddedCount,
-        gm: { count: gmDealers.length, names: Array.from(gmNamesSet) },
-        rm: { count: rmDealers.length, names: Array.from(rmNamesSet) },
-        sm: { count: smDealers.length, names: Array.from(smNamesSet) },
-        asm: { count: asmDealers.length, names: Array.from(asmNamesSet) },
-        executive: { count: execDealers.length, names: Array.from(execNamesSet) },
-        unassigned: unassignedCount
+        gm: stateGm,
+        rm: stateRm,
+        sm: stateSm,
+        coordinator: stateCoordinator,
+        asm: stateAsm,
+        executive: stateExec,
+        unassigned: unassignedCount,
+        unassignedDealers: unassignedList,
+        allDealers: sDealers.map(formatDealerSummary),
+        districts: districtBreakdowns
       });
     }
 
@@ -1754,29 +1913,164 @@ export class SalesService {
       totalGm: totalAllGm,
       totalRm: totalAllRm,
       totalSm: totalAllSm,
+      totalCoordinator: totalAllCoordinator,
       totalAsm: totalAllAsm,
       totalExecutive: totalAllExec,
       totalUnassigned: totalAllUnassigned
     };
 
-    // ─── TABLE 2: State-wise Visits Table (Image 1) ───
-    const stateVisitsMap = new Map<string, { total: number; completed: number; scheduled: number; followUps: number }>();
-    allMeetingsInScope.forEach((m) => {
-      const s = m.dealer?.state?.trim() || 'Other';
-      if (!stateVisitsMap.has(s)) {
-        stateVisitsMap.set(s, { total: 0, completed: 0, scheduled: 0, followUps: 0 });
-      }
-      const entry = stateVisitsMap.get(s)!;
-      entry.total += 1;
-      if (m.status === 'COMPLETED') entry.completed += 1;
-      if (m.status === 'SCHEDULED') entry.scheduled += 1;
-      if (m.followUpDate && !m.followUpCompleted) entry.followUps += 1;
+    // ─── TABLE 2: State & District Field Visits & Progress Breakdown ───
+    const formatVisitSummary = (m: any) => ({
+      id: m.id,
+      scheduledDate: m.scheduledDate,
+      scheduledTime: m.scheduledTime || null,
+      status: m.status,
+      purpose: m.purpose || null,
+      meetingType: m.meetingType || null,
+      notes: m.notes || null,
+      outcome: m.outcome || null,
+      dealerId: m.dealer?.id || null,
+      dealerName: m.dealer?.name || 'Unknown Dealer',
+      dealerPhone: m.dealer?.phone || null,
+      dealerArea: m.dealer?.area || null,
+      state: m.dealer?.state?.trim() || 'Other',
+      district: m.dealer?.district?.trim() || 'Other',
+      visitorName: m.assignedTo ? `${m.assignedTo.firstName} ${m.assignedTo.lastName}`.trim() : 'Unassigned',
+      visitorRole: m.assignedTo?.crmRole || 'EXECUTIVE',
+      scheduledByName: m.scheduledBy ? `${m.scheduledBy.firstName} ${m.scheduledBy.lastName}`.trim() : null
     });
 
-    const stateWiseVisitsTable = Array.from(stateVisitsMap.keys()).sort().map((st) => ({
-      state: st,
-      ...stateVisitsMap.get(st)!
-    }));
+    const buildRoleVisitsBreakdown = (
+      meetings: any[],
+      roleGetter: (m: any) => { id: string; firstName: string; lastName: string } | null
+    ) => {
+      const userMap = new Map<string, { userId: string; name: string; visits: any[] }>();
+
+      meetings.forEach((m) => {
+        const u = roleGetter(m);
+        if (u) {
+          if (!userMap.has(u.id)) {
+            userMap.set(u.id, {
+              userId: u.id,
+              name: `${u.firstName} ${u.lastName}`.trim(),
+              visits: []
+            });
+          }
+          userMap.get(u.id)!.visits.push(formatVisitSummary(m));
+        }
+      });
+
+      const breakdown = Array.from(userMap.values())
+        .map((entry) => ({
+          userId: entry.userId,
+          name: entry.name,
+          count: entry.visits.length,
+          completedCount: entry.visits.filter((v) => v.status === 'COMPLETED').length,
+          scheduledCount: entry.visits.filter((v) => v.status === 'SCHEDULED').length,
+          visits: entry.visits
+        }))
+        .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+
+      return {
+        count: meetings.filter((m) => Boolean(roleGetter(m))).length,
+        names: breakdown.map((b) => b.name),
+        breakdown
+      };
+    };
+
+    const stateVisitsMeetingsMap = new Map<string, typeof allMeetingsInScope>();
+    allMeetingsInScope.forEach((m) => {
+      const s = m.dealer?.state?.trim() || 'Other';
+      if (!stateVisitsMeetingsMap.has(s)) stateVisitsMeetingsMap.set(s, []);
+      stateVisitsMeetingsMap.get(s)!.push(m);
+    });
+
+    const stateWiseVisitsTable = Array.from(stateVisitsMeetingsMap.keys())
+      .sort()
+      .map((st) => {
+        const sMeetings = stateVisitsMeetingsMap.get(st) || [];
+        const totalVisits = sMeetings.length;
+        const completedVisits = sMeetings.filter((m) => m.status === 'COMPLETED').map(formatVisitSummary);
+        const scheduledVisits = sMeetings.filter((m) => m.status === 'SCHEDULED').map(formatVisitSummary);
+        const followUpVisits = sMeetings.filter((m) => m.followUpDate && !m.followUpCompleted).map(formatVisitSummary);
+
+        const vGm = buildRoleVisitsBreakdown(
+          sMeetings,
+          (m) => m.dealer?.gm || (m.dealer?.assignedTo?.crmRole === 'GM' ? m.dealer.assignedTo : null)
+        );
+        const vRm = buildRoleVisitsBreakdown(
+          sMeetings,
+          (m) => m.dealer?.rm || (m.dealer?.assignedTo?.crmRole === 'RM' ? m.dealer.assignedTo : null)
+        );
+        const vSm = buildRoleVisitsBreakdown(
+          sMeetings,
+          (m) => m.dealer?.sm || (m.dealer?.assignedTo?.crmRole === 'SM' ? m.dealer.assignedTo : null)
+        );
+        const vCoordinator = buildRoleVisitsBreakdown(
+          sMeetings,
+          (m) => m.dealer?.coordinator || (m.dealer?.assignedTo?.crmRole === 'COORDINATOR' ? m.dealer.assignedTo : null)
+        );
+        const vAsm = buildRoleVisitsBreakdown(
+          sMeetings,
+          (m) => m.dealer?.asm || (m.dealer?.assignedTo?.crmRole === 'ASM' ? m.dealer.assignedTo : null)
+        );
+        const vExec = buildRoleVisitsBreakdown(
+          sMeetings,
+          (m) => m.assignedTo || (m.dealer?.assignedTo && (!m.dealer.assignedTo.crmRole || m.dealer.assignedTo.crmRole === 'EXECUTIVE') ? m.dealer.assignedTo : null)
+        );
+
+        // District drilldown for visits in this state
+        const districtVisitsMap = new Map<string, typeof sMeetings>();
+        sMeetings.forEach((m) => {
+          const d = m.dealer?.district?.trim() || 'Other';
+          if (!districtVisitsMap.has(d)) districtVisitsMap.set(d, []);
+          districtVisitsMap.get(d)!.push(m);
+        });
+
+        const districtVisitsBreakdown = Array.from(districtVisitsMap.keys())
+          .sort()
+          .map((dist) => {
+            const dMeetings = districtVisitsMap.get(dist) || [];
+            return {
+              district: dist,
+              state: st,
+              total: dMeetings.length,
+              completed: dMeetings.filter((m) => m.status === 'COMPLETED').length,
+              scheduled: dMeetings.filter((m) => m.status === 'SCHEDULED').length,
+              followUps: dMeetings.filter((m) => m.followUpDate && !m.followUpCompleted).length,
+              gm: buildRoleVisitsBreakdown(dMeetings, (m) => m.dealer?.gm || (m.dealer?.assignedTo?.crmRole === 'GM' ? m.dealer.assignedTo : null)),
+              rm: buildRoleVisitsBreakdown(dMeetings, (m) => m.dealer?.rm || (m.dealer?.assignedTo?.crmRole === 'RM' ? m.dealer.assignedTo : null)),
+              sm: buildRoleVisitsBreakdown(dMeetings, (m) => m.dealer?.sm || (m.dealer?.assignedTo?.crmRole === 'SM' ? m.dealer.assignedTo : null)),
+              coordinator: buildRoleVisitsBreakdown(dMeetings, (m) => m.dealer?.coordinator || (m.dealer?.assignedTo?.crmRole === 'COORDINATOR' ? m.dealer.assignedTo : null)),
+              asm: buildRoleVisitsBreakdown(dMeetings, (m) => m.dealer?.asm || (m.dealer?.assignedTo?.crmRole === 'ASM' ? m.dealer.assignedTo : null)),
+              executive: buildRoleVisitsBreakdown(dMeetings, (m) => m.assignedTo || (m.dealer?.assignedTo && (!m.dealer.assignedTo.crmRole || m.dealer.assignedTo.crmRole === 'EXECUTIVE') ? m.dealer.assignedTo : null)),
+              allVisits: dMeetings.map(formatVisitSummary),
+              completedVisits: dMeetings.filter((m) => m.status === 'COMPLETED').map(formatVisitSummary),
+              scheduledVisits: dMeetings.filter((m) => m.status === 'SCHEDULED').map(formatVisitSummary),
+              followUpVisits: dMeetings.filter((m) => m.followUpDate && !m.followUpCompleted).map(formatVisitSummary)
+            };
+          })
+          .sort((a, b) => b.total - a.total || a.district.localeCompare(b.district));
+
+        return {
+          state: st,
+          total: totalVisits,
+          completed: completedVisits.length,
+          scheduled: scheduledVisits.length,
+          followUps: followUpVisits.length,
+          gm: vGm,
+          rm: vRm,
+          sm: vSm,
+          coordinator: vCoordinator,
+          asm: vAsm,
+          executive: vExec,
+          allVisits: sMeetings.map(formatVisitSummary),
+          completedVisits,
+          scheduledVisits,
+          followUpVisits,
+          districts: districtVisitsBreakdown
+        };
+      });
 
     // ─── TABLE 3: TOP Visits / Staff Leaderboard (Image 1) ───
     const topStaffMap = new Map<string, {
