@@ -24,6 +24,7 @@ export default function DispatchOrdersPage() {
 
   // Modals state
   const [selectedOrder, setSelectedOrder] = useState<any | null>(null);
+  const [selectedChallanOffice, setSelectedChallanOffice] = useState<any | null>(null);
   const [statusModalOpen, setStatusModalOpen] = useState(false);
   const [assignModalOpen, setAssignModalOpen] = useState(false);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
@@ -234,6 +235,7 @@ export default function DispatchOrdersPage() {
   // Print Delivery Challan
   const handleOpenChallanModal = (order: any) => {
     setSelectedOrder(order);
+    setSelectedChallanOffice(order.dispatchOffice || null);
     setChallanModalOpen(true);
   };
 
@@ -393,6 +395,14 @@ export default function DispatchOrdersPage() {
                         <span className="inline-block mt-1 px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                           ✓ Stock Deducted
                         </span>
+                      )}
+                      {order.dispatchOffice && (
+                        <div className="text-[10.5px] text-slate-500 font-medium mt-1 flex items-center gap-1">
+                          <span className="text-amber-500 text-xs">📍</span>
+                          <span className="truncate max-w-[150px]" title={order.dispatchOffice.name}>
+                            {order.dispatchOffice.name}
+                          </span>
+                        </div>
                       )}
                     </td>
 
@@ -890,174 +900,269 @@ export default function DispatchOrdersPage() {
       {/* ========================================================================= */}
       {/* MODAL 4: PRINTABLE OFFICIAL DELIVERY CHALLAN */}
       {/* ========================================================================= */}
-      {challanModalOpen && selectedOrder && (
-        <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4 overflow-y-auto" onClick={() => setChallanModalOpen(false)}>
-          <div className="bg-white rounded-2xl w-full max-w-3xl p-6 sm:p-8 shadow-2xl my-6" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between pb-4 border-b border-slate-200 print:hidden">
-              <div className="flex items-center gap-2">
-                <FileText size={20} className="text-amber-600" />
-                <h3 className="text-base font-bold text-slate-900">
-                  Official Delivery Challan & Dispatch Note
-                </h3>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={handlePrintChallan}
-                  className="flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-900 text-white rounded-xl text-xs font-bold hover:bg-slate-800 transition-all"
-                >
-                  <Printer size={14} />
-                  Print Challan
-                </button>
-                <button onClick={() => setChallanModalOpen(false)} className="text-slate-400 hover:text-slate-600">
-                  <X size={18} />
-                </button>
-              </div>
-            </div>
+      {challanModalOpen && selectedOrder && (() => {
+        const challanOffice = selectedChallanOffice || selectedOrder.dispatchOffice || {
+          name: 'SHREE KALYAN SOLAR ENERGY PRIVATE LIMITED (Jaipur Office)',
+          companyName: 'SHREE KALYAN SOLAR ENERGY PRIVATE LIMITED',
+          address: 'S-1, SECOND FLOOR, SHREE VINAYAK COMPLEX, R-9 RIICO, INDUSTRIAL AREA, JAIPUR- 302041',
+          godownAddress: 'Godown:- 76, NA, VIJAYPURA BAS, NANOSAR, PATWAR HALKA, SINWAR POST BINDAYAKA, Jaipur, Rajasthan, 302012',
+          city: 'Jaipur',
+          state: 'Rajasthan',
+          stateCode: '08',
+          gstin: '08ABNCS8715P1ZC',
+          phone: '+91 141-2800000',
+          email: 'sksolarenergy87@gmail.com',
+          cinNumber: 'U43222RJ2024PTC095938',
+        };
 
-            {/* Printable Document Sheet */}
-            <div ref={challanPrintRef} className="p-6 bg-white text-slate-900 border border-slate-300 mt-4 rounded-xl space-y-6">
-              {/* Header */}
-              <div className="flex justify-between items-start border-b-2 border-slate-900 pb-4">
-                <div>
-                  <h2 className="text-xl font-black tracking-tight text-slate-900">
-                    CITYSCENE SOLAR PVT. LTD.
-                  </h2>
-                  <p className="text-xs text-slate-600 mt-0.5">
-                    Renewable Solar EPC & High Efficiency PV Distribution
-                  </p>
-                  <p className="text-[11px] text-slate-500 mt-1">
-                    Jaipur, Rajasthan, India | Phone: +91 141-2800000 | Email: dispatch@cityscenesolar.com
-                  </p>
-                  <p className="text-[11px] font-bold text-slate-700">
-                    GSTIN: 08AAACC1234F1Z5
-                  </p>
-                </div>
-
-                <div className="text-right">
-                  <div className="inline-block px-3 py-1 bg-slate-900 text-white font-black text-xs uppercase tracking-wider rounded">
-                    DELIVERY CHALLAN
-                  </div>
-                  <div className="text-xs font-bold text-slate-900 mt-2">
-                    Challan No: <span className="font-mono">{selectedOrder.deliveryChallanNumber || selectedOrder.orderNumber}</span>
-                  </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">
-                    Date: {new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
-                  </div>
-                  <div className="text-[11px] text-slate-500">
-                    Quotation Ref: <b>{selectedOrder.quotation?.quotationNumber || 'N/A'}</b>
-                  </div>
-                </div>
-              </div>
-
-              {/* Consignee & Logistics Row */}
-              <div className="grid grid-cols-2 gap-6 text-xs">
-                {/* Consignee */}
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
-                  <div className="font-bold text-slate-700 uppercase tracking-wider text-[10px] mb-1">
-                    Consignee / Deliver To:
-                  </div>
-                  <div className="font-extrabold text-slate-900 text-sm">
-                    {selectedOrder.quotation?.consigneeName || selectedOrder.quotation?.buyerName || selectedOrder.dealer?.name || 'Customer'}
-                  </div>
-                  <div className="text-slate-600 mt-1 leading-relaxed">
-                    {selectedOrder.shippingAddress || selectedOrder.destination || 'On-site Delivery Address'}
-                  </div>
-                  {selectedOrder.quotation?.buyerGst && (
-                    <div className="font-mono font-bold text-slate-700 mt-1">
-                      GSTIN: {selectedOrder.quotation.buyerGst}
-                    </div>
-                  )}
-                  {selectedOrder.dealer?.phone && (
-                    <div className="text-slate-600 mt-0.5">
-                      Contact: {selectedOrder.dealer.phone}
-                    </div>
-                  )}
-                </div>
-
-                {/* Logistics */}
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
-                  <div className="font-bold text-slate-700 uppercase tracking-wider text-[10px] mb-1">
-                    Transport & Dispatch Details:
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 mt-1">
-                    <div>
-                      <span className="text-slate-500 block text-[10px]">Transporter:</span>
-                      <span className="font-bold text-slate-800">{selectedOrder.transporterName || 'Fleet / Own'}</span>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block text-[10px]">Vehicle No:</span>
-                      <span className="font-bold text-slate-800 font-mono">{selectedOrder.vehicleNumber || 'Pending'}</span>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block text-[10px]">Driver Name:</span>
-                      <span className="font-bold text-slate-800">{selectedOrder.driverName || 'N/A'}</span>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block text-[10px]">Driver Phone:</span>
-                      <span className="font-bold text-slate-800">{selectedOrder.driverPhone || 'N/A'}</span>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block text-[10px]">LR / Docket No:</span>
-                      <span className="font-bold text-slate-800 font-mono">{selectedOrder.trackingNumber || 'N/A'}</span>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block text-[10px]">Invoice Ref:</span>
-                      <span className="font-bold text-slate-800 font-mono">{selectedOrder.invoiceNumber || 'Attached'}</span>
+        return (
+          <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4 overflow-y-auto" onClick={() => setChallanModalOpen(false)}>
+            <div className="bg-white rounded-2xl w-full max-w-3xl p-6 sm:p-8 shadow-2xl my-6" onClick={(e) => e.stopPropagation()}>
+              {/* Modal Top Bar */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200 print:hidden">
+                <div className="flex items-center gap-2">
+                  <FileText size={20} className="text-amber-600 flex-shrink-0" />
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 leading-tight">
+                      Official Delivery Challan & Dispatch Note
+                    </h3>
+                    <div className="flex items-center gap-2 text-xs text-slate-500 mt-1">
+                      <span>Dispatch Office:</span>
+                      {selectedOrder.availableOffices && selectedOrder.availableOffices.length > 1 ? (
+                        <select
+                          value={challanOffice.id || ''}
+                          onChange={(e) => {
+                            const chosen = selectedOrder.availableOffices.find((o: any) => o.id === e.target.value);
+                            if (chosen) setSelectedChallanOffice(chosen);
+                          }}
+                          className="font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded px-2 py-0.5 text-xs focus:ring-1 focus:ring-amber-500 cursor-pointer"
+                        >
+                          {selectedOrder.availableOffices.map((off: any) => (
+                            <option key={off.id} value={off.id}>
+                              {off.name} {off.id === selectedOrder.dispatchOffice?.id ? '(Assigned)' : ''}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span className="font-bold text-slate-800 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
+                          {challanOffice.name}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
+
+                <div className="flex items-center gap-2 self-end sm:self-center">
+                  <button
+                    onClick={handlePrintChallan}
+                    className="flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-900 text-white rounded-xl text-xs font-bold hover:bg-slate-800 transition-all shadow-xs"
+                  >
+                    <Printer size={14} />
+                    Print Challan
+                  </button>
+                  <button onClick={() => setChallanModalOpen(false)} className="text-slate-400 hover:text-slate-600 p-1">
+                    <X size={18} />
+                  </button>
+                </div>
               </div>
 
-              {/* Items Table */}
-              <div className="border border-slate-300 rounded-lg overflow-hidden">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-100 text-slate-700 font-bold border-b border-slate-300">
-                    <tr>
-                      <th className="px-3 py-2 text-center w-12">#</th>
-                      <th className="px-3 py-2">Item Description & Specifications</th>
-                      <th className="px-3 py-2 text-center">Unit</th>
-                      <th className="px-3 py-2 text-right">Ordered Qty</th>
-                      <th className="px-3 py-2 text-right">Dispatched Qty</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {selectedOrder.items?.map((item: any, idx: number) => (
-                      <tr key={item.id}>
-                        <td className="px-3 py-2 text-center font-bold text-slate-500">{idx + 1}</td>
-                        <td className="px-3 py-2">
-                          <div className="font-bold text-slate-900">{item.description}</div>
-                        </td>
-                        <td className="px-3 py-2 text-center font-medium text-slate-600">{item.unit || 'Nos'}</td>
-                        <td className="px-3 py-2 text-right font-medium text-slate-700">{item.orderedQuantity}</td>
-                        <td className="px-3 py-2 text-right font-black text-slate-900">{item.dispatchedQuantity}</td>
+              {/* Printable Document Sheet */}
+              <div 
+                ref={challanPrintRef} 
+                id="printable-challan"
+                className="p-6 bg-white text-slate-900 border border-slate-300 mt-4 rounded-xl space-y-6"
+              >
+                {/* Header */}
+                <div className="flex justify-between items-start border-b-2 border-slate-900 pb-4">
+                  <div className="flex-1 pr-4">
+                    <h2 className="text-xl font-black tracking-tight text-slate-900 uppercase">
+                      {challanOffice.name}
+                    </h2>
+                    {challanOffice.companyName && challanOffice.name !== challanOffice.companyName && (
+                      <p className="text-xs font-bold text-slate-700">
+                        {challanOffice.companyName}
+                      </p>
+                    )}
+                    <p className="text-xs text-slate-600 mt-1 leading-snug">
+                      {challanOffice.address}
+                    </p>
+                    {challanOffice.godownAddress && (
+                      <p className="text-[11px] text-slate-500 mt-0.5 italic">
+                        Dispatch Godown: {challanOffice.godownAddress}
+                      </p>
+                    )}
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      {challanOffice.city ? `${challanOffice.city}, ` : ''}{challanOffice.state || 'Rajasthan'} | Phone: {challanOffice.phone || '+91 141-2800000'} | Email: {challanOffice.email || 'sksolarenergy87@gmail.com'}
+                    </p>
+                    <p className="text-[11px] font-bold text-slate-800 mt-0.5">
+                      GSTIN: {challanOffice.gstin || '08ABNCS8715P1ZC'} {challanOffice.cinNumber ? ` | CIN: ${challanOffice.cinNumber}` : ''}
+                    </p>
+                  </div>
+
+                  <div className="text-right flex-shrink-0">
+                    <div className="inline-block px-3 py-1 bg-slate-900 text-white font-black text-xs uppercase tracking-wider rounded">
+                      DELIVERY CHALLAN
+                    </div>
+                    <div className="text-xs font-bold text-slate-900 mt-2">
+                      Challan No: <span className="font-mono">{selectedOrder.deliveryChallanNumber || selectedOrder.orderNumber}</span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Date: {new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Quotation Ref: <b>{selectedOrder.quotation?.quotationNumber || 'N/A'}</b>
+                    </div>
+                    {selectedOrder.invoiceNumber && (
+                      <div className="text-[11px] text-slate-500">
+                        Invoice Ref: <b className="font-mono">{selectedOrder.invoiceNumber}</b>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Consignee & Logistics Row */}
+                <div className="grid grid-cols-2 gap-6 text-xs">
+                  {/* Consignee */}
+                  <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
+                    <div className="font-bold text-slate-700 uppercase tracking-wider text-[10px] mb-1">
+                      Consignee / Deliver To:
+                    </div>
+                    <div className="font-extrabold text-slate-900 text-sm">
+                      {selectedOrder.quotation?.consigneeName || selectedOrder.quotation?.buyerName || selectedOrder.dealer?.name || 'Customer'}
+                    </div>
+                    <div className="text-slate-600 mt-1 leading-relaxed">
+                      {selectedOrder.shippingAddress || selectedOrder.destination || 'On-site Delivery Address'}
+                    </div>
+                    {selectedOrder.quotation?.buyerGst && (
+                      <div className="font-mono font-bold text-slate-700 mt-1">
+                        GSTIN: {selectedOrder.quotation.buyerGst}
+                      </div>
+                    )}
+                    {selectedOrder.dealer?.phone && (
+                      <div className="text-slate-600 mt-0.5">
+                        Contact: {selectedOrder.dealer.phone}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Logistics */}
+                  <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
+                    <div className="font-bold text-slate-700 uppercase tracking-wider text-[10px] mb-1">
+                      Transport & Dispatch Details:
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 mt-1">
+                      <div>
+                        <span className="text-slate-500 block text-[10px]">Transporter:</span>
+                        <span className="font-bold text-slate-800">{selectedOrder.transporterName || 'Fleet / Own'}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block text-[10px]">Vehicle No:</span>
+                        <span className="font-bold text-slate-800 font-mono">{selectedOrder.vehicleNumber || 'Pending'}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block text-[10px]">Driver Name:</span>
+                        <span className="font-bold text-slate-800">{selectedOrder.driverName || 'N/A'}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block text-[10px]">Driver Phone:</span>
+                        <span className="font-bold text-slate-800">{selectedOrder.driverPhone || 'N/A'}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block text-[10px]">LR / Docket No:</span>
+                        <span className="font-bold text-slate-800 font-mono">{selectedOrder.trackingNumber || 'N/A'}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block text-[10px]">Invoice Ref:</span>
+                        <span className="font-bold text-slate-800 font-mono">{selectedOrder.invoiceNumber || 'Attached'}</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Items Table */}
+                <div className="border border-slate-300 rounded-lg overflow-hidden">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-100 text-slate-700 font-bold border-b border-slate-300">
+                      <tr>
+                        <th className="px-3 py-2 text-center w-12">#</th>
+                        <th className="px-3 py-2">Item Description & Specifications</th>
+                        <th className="px-3 py-2 text-center">Unit</th>
+                        <th className="px-3 py-2 text-right">Ordered Qty</th>
+                        <th className="px-3 py-2 text-right">Dispatched Qty</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {selectedOrder.items?.map((item: any, idx: number) => (
+                        <tr key={item.id}>
+                          <td className="px-3 py-2 text-center font-bold text-slate-500">{idx + 1}</td>
+                          <td className="px-3 py-2">
+                            <div className="font-bold text-slate-900">{item.description}</div>
+                          </td>
+                          <td className="px-3 py-2 text-center font-medium text-slate-600">{item.unit || 'Nos'}</td>
+                          <td className="px-3 py-2 text-right font-medium text-slate-700">{item.orderedQuantity}</td>
+                          <td className="px-3 py-2 text-right font-black text-slate-900">{item.dispatchedQuantity}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
 
-              {/* Declaration & Signatures */}
-              <div className="pt-4 border-t border-slate-200 text-[11px] text-slate-500 space-y-4">
-                <p>
-                  <b>Terms & Conditions:</b> Goods once dispatched must be verified against this challan at the time of unloading. Any transit shortages or physical damages must be endorsed on this copy immediately.
-                </p>
+                {/* Declaration & Signatures */}
+                <div className="pt-4 border-t border-slate-200 text-[11px] text-slate-500 space-y-4">
+                  <p>
+                    <b>Terms & Conditions:</b> Goods once dispatched must be verified against this challan at the time of unloading. Any transit shortages or physical damages must be endorsed on this copy immediately. All disputes subject to {challanOffice.city || 'Jaipur'} jurisdiction.
+                  </p>
 
-                <div className="grid grid-cols-3 gap-6 pt-12 text-center text-xs font-bold text-slate-800">
-                  <div className="border-t border-slate-400 pt-2">
-                    Prepared By (Warehouse Executive)
-                  </div>
-                  <div className="border-t border-slate-400 pt-2">
-                    Transporter / Driver Acknowledgment
-                  </div>
-                  <div className="border-t border-slate-400 pt-2">
-                    Receiver's Signature & Stamp
+                  <div className="grid grid-cols-3 gap-6 pt-12 text-center text-xs font-bold text-slate-800">
+                    <div className="border-t border-slate-400 pt-2">
+                      Prepared By ({challanOffice.name})
+                    </div>
+                    <div className="border-t border-slate-400 pt-2">
+                      Transporter / Driver Acknowledgment
+                    </div>
+                    <div className="border-t border-slate-400 pt-2">
+                      Receiver's Signature & Stamp
+                    </div>
                   </div>
                 </div>
               </div>
+
+              {/* Strict A4 Print Stylesheet */}
+              <style>{`
+                @media print {
+                  @page {
+                    size: A4 portrait;
+                    margin: 8mm 10mm;
+                  }
+                  body {
+                    background: white !important;
+                    color: black !important;
+                  }
+                  body * {
+                    visibility: hidden;
+                  }
+                  #printable-challan, #printable-challan * {
+                    visibility: visible;
+                  }
+                  #printable-challan {
+                    position: absolute;
+                    left: 0;
+                    top: 0;
+                    width: 100% !important;
+                    margin: 0 !important;
+                    padding: 16px !important;
+                    box-shadow: none !important;
+                    border: 1.5px solid black !important;
+                  }
+                  .print\\:hidden {
+                    display: none !important;
+                  }
+                }
+              `}</style>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

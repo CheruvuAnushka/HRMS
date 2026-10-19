@@ -7,6 +7,19 @@ import {
 } from './dispatch-hierarchy.helper';
 import { BadRequestError, NotFoundError, UnauthorizedError } from '../../utils/errors';
 
+const KALYAN_DEFAULTS = {
+  companyName: 'SHREE KALYAN SOLAR ENERGY PRIVATE LIMITED',
+  companyAddress: 'S-1, SECOND FLOOR, SHREE VINAYAK COMPLEX, R-9 RIICO, INDUSTRIAL AREA, JAIPUR- 302041',
+  godownAddress: 'Godown:- 76, NA, VIJAYPURA BAS, NANOSAR, PATWAR HALKA, SINWAR POST BINDAYAKA, Jaipur, Rajasthan, 302012',
+  cinNumber: 'U43222RJ2024PTC095938',
+  gstin: '08ABNCS8715P1ZC',
+  panNumber: 'ABNCS8715P',
+  stateCode: '08',
+  stateName: 'Rajasthan',
+  companyEmail: 'sksolarenergy87@gmail.com',
+  companyLogoUrl: '/SK LOGO.png',
+};
+
 export class DispatchService {
   /**
    * Helper: Ensure tenant has SalesModuleConfig
@@ -19,11 +32,78 @@ export class DispatchService {
       config = await prisma.salesModuleConfig.create({
         data: {
           tenantId,
-          companyName: 'Cityscene Solar',
+          ...KALYAN_DEFAULTS,
         },
       });
     }
     return config;
+  }
+
+  /**
+   * Helper: Resolve dispatch office dynamically: Assigned Office -> Jaipur Office Fallback -> Defaults
+   */
+  private formatDispatchOffice(
+    order: any,
+    jaipurOffice: any,
+    salesConfig: any
+  ) {
+    const fallbackComp = salesConfig?.companyName || KALYAN_DEFAULTS.companyName;
+    const fallbackAddr = salesConfig?.companyAddress || KALYAN_DEFAULTS.companyAddress;
+    const fallbackGodown = salesConfig?.godownAddress || KALYAN_DEFAULTS.godownAddress;
+    const fallbackGstin = salesConfig?.gstin || KALYAN_DEFAULTS.gstin;
+    const fallbackEmail = salesConfig?.companyEmail || KALYAN_DEFAULTS.companyEmail;
+    const fallbackPhone = '+91 141-2800000';
+
+    const resolvedOffice = 
+      order.quotation?.office || 
+      order.quotation?.createdBy?.employee?.office || 
+      order.assignedTo?.employee?.office || 
+      jaipurOffice;
+
+    const officeDisplayName = resolvedOffice?.name && resolvedOffice.name !== 'HQ'
+      ? resolvedOffice.name
+      : `${resolvedOffice?.company?.name || fallbackComp} (Jaipur Office)`;
+
+    return {
+      id: resolvedOffice?.id || 'jaipur-hq',
+      name: officeDisplayName,
+      companyName: resolvedOffice?.company?.name || fallbackComp,
+      address: resolvedOffice?.address || fallbackAddr,
+      godownAddress: resolvedOffice?.godownAddress || fallbackGodown,
+      city: resolvedOffice?.city || 'Jaipur',
+      state: resolvedOffice?.state || resolvedOffice?.stateName || 'Rajasthan',
+      stateCode: resolvedOffice?.stateCode || '08',
+      gstin: resolvedOffice?.gstin || resolvedOffice?.company?.gstin || fallbackGstin,
+      phone: resolvedOffice?.phone || resolvedOffice?.company?.phone || fallbackPhone,
+      email: resolvedOffice?.email || resolvedOffice?.company?.email || fallbackEmail,
+      cinNumber: resolvedOffice?.cinNumber || resolvedOffice?.company?.cinNumber || salesConfig?.cinNumber || KALYAN_DEFAULTS.cinNumber,
+      isAssignedOffice: !!(order.quotation?.office || order.quotation?.createdBy?.employee?.office),
+    };
+  }
+
+  /**
+   * Helper: Format an office option for the delivery challan
+   */
+  private formatOfficeOption(office: any, salesConfig: any) {
+    const fallbackComp = salesConfig?.companyName || KALYAN_DEFAULTS.companyName;
+    const displayName = office.name && office.name !== 'HQ' 
+      ? office.name 
+      : `${office.company?.name || fallbackComp} (Jaipur Office)`;
+
+    return {
+      id: office.id || 'jaipur-hq',
+      name: displayName,
+      companyName: office.company?.name || fallbackComp,
+      address: office.address || office.company?.address || salesConfig?.companyAddress || KALYAN_DEFAULTS.companyAddress,
+      godownAddress: office.godownAddress || office.company?.godownAddress || salesConfig?.godownAddress || KALYAN_DEFAULTS.godownAddress,
+      city: office.city || 'Jaipur',
+      state: office.state || office.stateName || 'Rajasthan',
+      stateCode: office.stateCode || '08',
+      gstin: office.gstin || office.company?.gstin || salesConfig?.gstin || KALYAN_DEFAULTS.gstin,
+      phone: office.phone || office.company?.phone || '+91 141-2800000',
+      email: office.email || office.company?.email || salesConfig?.companyEmail || KALYAN_DEFAULTS.companyEmail,
+      cinNumber: office.cinNumber || office.company?.cinNumber || salesConfig?.cinNumber || KALYAN_DEFAULTS.cinNumber,
+    };
   }
 
   /**
@@ -219,11 +299,85 @@ export class DispatchService {
             buyerName: true,
             buyerAddress: true,
             buyerGst: true,
+            buyerState: true,
+            buyerStateCode: true,
             consigneeName: true,
             consigneeAddress: true,
             consigneeGst: true,
+            consigneeState: true,
+            consigneeStateCode: true,
             dispatchedThrough: true,
             destination: true,
+            office: {
+              select: {
+                id: true,
+                name: true,
+                code: true,
+                address: true,
+                city: true,
+                state: true,
+                stateName: true,
+                stateCode: true,
+                gstin: true,
+                phone: true,
+                email: true,
+                godownAddress: true,
+                cinNumber: true,
+                panNumber: true,
+                company: {
+                  select: {
+                    id: true,
+                    name: true,
+                    address: true,
+                    gstin: true,
+                    phone: true,
+                    email: true,
+                    godownAddress: true,
+                  },
+                },
+              },
+            },
+            company: {
+              select: {
+                id: true,
+                name: true,
+                address: true,
+                gstin: true,
+                phone: true,
+                email: true,
+                godownAddress: true,
+              },
+            },
+            createdBy: {
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                email: true,
+                employee: {
+                  select: {
+                    office: {
+                      select: {
+                        id: true,
+                        name: true,
+                        code: true,
+                        address: true,
+                        city: true,
+                        state: true,
+                        stateName: true,
+                        stateCode: true,
+                        gstin: true,
+                        phone: true,
+                        email: true,
+                        godownAddress: true,
+                        cinNumber: true,
+                        panNumber: true,
+                      },
+                    },
+                  },
+                },
+              },
+            },
             payments: {
               select: {
                 id: true,
@@ -246,7 +400,30 @@ export class DispatchService {
           },
         },
         assignedTo: {
-          select: { id: true, firstName: true, lastName: true, email: true, dispatchRole: true },
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            dispatchRole: true,
+            employee: {
+              select: {
+                office: {
+                  select: {
+                    id: true,
+                    name: true,
+                    address: true,
+                    city: true,
+                    stateName: true,
+                    gstin: true,
+                    phone: true,
+                    email: true,
+                    godownAddress: true,
+                  },
+                },
+              },
+            },
+          },
         },
         coordinator: {
           select: { id: true, firstName: true, lastName: true, email: true, dispatchRole: true },
@@ -256,12 +433,48 @@ export class DispatchService {
       orderBy: { createdAt: 'desc' },
     });
 
+    // Resolve fallback Jaipur Office and salesConfig for dynamic challan generation
+    const [jaipurOffice, salesConfig, rawTenantOffices] = await Promise.all([
+      prisma.office.findFirst({
+        where: {
+          company: { tenantId },
+          isActive: true,
+          OR: [
+            { name: { contains: 'Jaipur', mode: 'insensitive' } },
+            { city: { contains: 'Jaipur', mode: 'insensitive' } },
+            { address: { contains: 'Jaipur', mode: 'insensitive' } },
+            { name: { equals: 'HQ', mode: 'insensitive' } },
+          ],
+        },
+        include: { company: true },
+      }).then(async (found) => {
+        if (found) return found;
+        return prisma.office.findFirst({
+          where: { company: { tenantId }, isActive: true },
+          include: { company: true },
+        });
+      }),
+      prisma.salesModuleConfig.findUnique({
+        where: { tenantId },
+      }),
+      prisma.office.findMany({
+        where: { company: { tenantId }, isActive: true },
+        include: { company: true },
+        orderBy: { name: 'asc' },
+      }),
+    ]);
+
+    const formattedOffices = rawTenantOffices.length > 0
+      ? rawTenantOffices.map((off) => this.formatOfficeOption(off, salesConfig))
+      : [this.formatOfficeOption(jaipurOffice || { name: 'Jaipur Office', address: 'Jaipur, Rajasthan' }, salesConfig)];
+
     // Format and calculate paid / remaining balance
     return orders.map((o: any) => {
       const grandTotal = o.quotation.grandTotal || 0;
       const totalPaid = o.quotation.payments.reduce((sum: number, p: any) => sum + p.amount, 0);
       const balanceDue = Math.max(0, grandTotal - totalPaid);
       const isFullyPaid = balanceDue <= 0.01;
+      const dispatchOffice = this.formatDispatchOffice(o, jaipurOffice, salesConfig);
 
       return {
         ...o,
@@ -269,6 +482,8 @@ export class DispatchService {
         totalPaid,
         balanceDue,
         isFullyPaid,
+        dispatchOffice,
+        availableOffices: formattedOffices,
       };
     });
   }
@@ -282,8 +497,28 @@ export class DispatchService {
       include: {
         quotation: {
           include: {
+            office: {
+              include: {
+                company: true,
+              },
+            },
+            company: true,
             createdBy: {
-              select: { id: true, firstName: true, lastName: true, email: true },
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                email: true,
+                employee: {
+                  include: {
+                    office: {
+                      include: {
+                        company: true,
+                      },
+                    },
+                  },
+                },
+              },
             },
             payments: {
               include: {
@@ -297,7 +532,22 @@ export class DispatchService {
         },
         dealer: true,
         assignedTo: {
-          select: { id: true, firstName: true, lastName: true, email: true, dispatchRole: true },
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            dispatchRole: true,
+            employee: {
+              include: {
+                office: {
+                  include: {
+                    company: true,
+                  },
+                },
+              },
+            },
+          },
         },
         coordinator: {
           select: { id: true, firstName: true, lastName: true, email: true, dispatchRole: true },
@@ -337,9 +587,44 @@ export class DispatchService {
       throw new NotFoundError('Dispatch order not found');
     }
 
+    const [jaipurOffice, salesConfig, rawTenantOffices] = await Promise.all([
+      prisma.office.findFirst({
+        where: {
+          company: { tenantId },
+          isActive: true,
+          OR: [
+            { name: { contains: 'Jaipur', mode: 'insensitive' } },
+            { city: { contains: 'Jaipur', mode: 'insensitive' } },
+            { address: { contains: 'Jaipur', mode: 'insensitive' } },
+            { name: { equals: 'HQ', mode: 'insensitive' } },
+          ],
+        },
+        include: { company: true },
+      }).then(async (found) => {
+        if (found) return found;
+        return prisma.office.findFirst({
+          where: { company: { tenantId }, isActive: true },
+          include: { company: true },
+        });
+      }),
+      prisma.salesModuleConfig.findUnique({
+        where: { tenantId },
+      }),
+      prisma.office.findMany({
+        where: { company: { tenantId }, isActive: true },
+        include: { company: true },
+        orderBy: { name: 'asc' },
+      }),
+    ]);
+
+    const formattedOffices = rawTenantOffices.length > 0
+      ? rawTenantOffices.map((off) => this.formatOfficeOption(off, salesConfig))
+      : [this.formatOfficeOption(jaipurOffice || { name: 'Jaipur Office', address: 'Jaipur, Rajasthan' }, salesConfig)];
+
     const grandTotal = order.quotation.grandTotal || 0;
     const totalPaid = order.quotation.payments.reduce((sum: number, p: any) => sum + p.amount, 0);
     const balanceDue = Math.max(0, grandTotal - totalPaid);
+    const dispatchOffice = this.formatDispatchOffice(order, jaipurOffice, salesConfig);
 
     return {
       ...order,
@@ -347,6 +632,8 @@ export class DispatchService {
       totalPaid,
       balanceDue,
       isFullyPaid: balanceDue <= 0.01,
+      dispatchOffice,
+      availableOffices: formattedOffices,
     };
   }
 
