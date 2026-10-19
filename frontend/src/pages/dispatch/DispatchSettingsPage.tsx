@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { 
   Settings, 
   Layers, 
@@ -9,7 +10,11 @@ import {
   Edit, 
   Trash2, 
   AlertCircle, 
-  X
+  X,
+  UserPlus,
+  Search,
+  UserX,
+  CheckCircle2
 } from 'lucide-react';
 import api from '../../services/api';
 
@@ -27,7 +32,9 @@ interface DispatchRoleItem {
 }
 
 export default function DispatchSettingsPage() {
-  const [activeTab, setActiveTab] = useState<SettingsTab>('roles');
+  const [searchParams] = useSearchParams();
+  const initialTab = searchParams.get('tab') === 'users' ? 'users' : 'roles';
+  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
   
   // Roles state
   const [roles, setRoles] = useState<DispatchRoleItem[]>([]);
@@ -45,8 +52,15 @@ export default function DispatchSettingsPage() {
     description: '',
   });
 
-  // Users state
+  // Users & Access state
   const [team, setTeam] = useState<any[]>([]);
+  const [allPortalUsers, setAllPortalUsers] = useState<any[]>([]);
+  const [showAddUserModal, setShowAddUserModal] = useState(false);
+  const [portalUserSearch, setPortalUserSearch] = useState('');
+  const [togglingAccessUserId, setTogglingAccessUserId] = useState<string | null>(null);
+  const [revokeConfirmUser, setRevokeConfirmUser] = useState<any | null>(null);
+  const [toast, setToast] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
+
   const [loadingUsers, setLoadingUsers] = useState(true);
   const [editUserModal, setEditUserModal] = useState<any | null>(null);
   const [userForm, setUserForm] = useState({
@@ -58,6 +72,25 @@ export default function DispatchSettingsPage() {
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const unassignedPortalUsers = useMemo(() => {
+    return allPortalUsers
+      .filter((u) => !u.isDispatchUser && !team.some((t) => t.id === u.id))
+      .filter((u) => {
+        if (!portalUserSearch.trim()) return true;
+        const q = portalUserSearch.toLowerCase();
+        const name = `${u.firstName || ''} ${u.lastName || ''}`.toLowerCase();
+        const email = (u.email || '').toLowerCase();
+        const desig = (u.employee?.designation?.name || '').toLowerCase();
+        const dept = (u.employee?.department?.name || '').toLowerCase();
+        return name.includes(q) || email.includes(q) || desig.includes(q) || dept.includes(q);
+      });
+  }, [allPortalUsers, team, portalUserSearch]);
+
+  const showToast = (type: 'success' | 'error', msg: string) => {
+    setToast({ type, msg });
+    setTimeout(() => setToast(null), 3500);
+  };
 
   useEffect(() => {
     fetchRoles();
@@ -79,12 +112,34 @@ export default function DispatchSettingsPage() {
   const fetchUsers = async () => {
     try {
       setLoadingUsers(true);
-      const res = await api.get('/dispatch/assignable-users');
-      setTeam(res.data);
+      const [teamRes, portalRes] = await Promise.all([
+        api.get('/dispatch/team-users'),
+        api.get('/dispatch/all-portal-users'),
+      ]);
+      setTeam(teamRes.data);
+      setAllPortalUsers(portalRes.data);
     } catch (err) {
       console.error('Failed to load dispatch users:', err);
     } finally {
       setLoadingUsers(false);
+    }
+  };
+
+  const handleToggleAccess = async (userId: string, grant: boolean, isDispatchOnly = false) => {
+    try {
+      setTogglingAccessUserId(userId);
+      await api.post('/dispatch/access/toggle', { userId, grant, isDispatchOnly });
+      showToast('success', grant ? 'Dispatch module access granted successfully' : 'Dispatch access revoked');
+      await fetchUsers();
+      if (grant) {
+        setShowAddUserModal(false);
+      } else {
+        setRevokeConfirmUser(null);
+      }
+    } catch (err: any) {
+      showToast('error', err.response?.data?.message || 'Failed to update dispatch access');
+    } finally {
+      setTogglingAccessUserId(null);
     }
   };
 
@@ -228,6 +283,16 @@ export default function DispatchSettingsPage() {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
+      {/* Toast Notification */}
+      {toast && (
+        <div className={`fixed bottom-5 right-5 z-50 flex items-center gap-2 px-4 py-2.5 rounded-xl shadow-xl text-xs font-semibold text-white animate-fade-in ${
+          toast.type === 'success' ? 'bg-emerald-600' : 'bg-rose-600'
+        }`}>
+          {toast.type === 'success' ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
+          <span>{toast.msg}</span>
+        </div>
+      )}
+
       {/* Title */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
         <div>
@@ -415,98 +480,151 @@ export default function DispatchSettingsPage() {
       )}
 
       {/* ========================================================================= */}
-      {/* TAB 2: USER ASSIGNMENTS */}
+      {/* TAB 2: DISPATCH TEAM & ACCESS MANAGEMENT */}
       {/* ========================================================================= */}
       {activeTab === 'users' && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-          <div className="p-4.5 border-b border-slate-200 flex items-center justify-between">
+          <div className="p-4.5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h3 className="font-bold text-slate-900 text-sm">
-                Dispatch Team Credentials & Permissions
+                Dispatch Team & Access Management
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Assign dispatch hierarchy roles, direct reporting managers, and stock management privileges.
+                Grant or revoke Dispatch module access, assign hierarchy roles, direct reporting managers, and stock privileges.
               </p>
             </div>
-            <span className="text-xs text-slate-400 font-medium">
-              {team.length} Active Accounts
-            </span>
+            <div className="flex items-center gap-2 self-start sm:self-center">
+              <span className="text-xs text-slate-400 font-medium mr-1">
+                {team.length} Active Dispatch Account{team.length === 1 ? '' : 's'}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setPortalUserSearch('');
+                  setShowAddUserModal(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 text-white rounded-xl text-xs font-bold hover:bg-slate-800 transition-all shadow-xs"
+              >
+                <UserPlus size={14} />
+                <span>Grant Dispatch Access</span>
+              </button>
+            </div>
           </div>
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 text-slate-500 font-bold border-b border-slate-200">
                 <tr>
-                  <th className="px-4 py-3">User & Email</th>
+                  <th className="px-4 py-3">User & Designation</th>
                   <th className="px-4 py-3">Dispatch Hierarchy Role</th>
+                  <th className="px-4 py-3">Direct Reporting Line</th>
                   <th className="px-4 py-3">Stock Management</th>
                   <th className="px-4 py-3">Portal Scope</th>
-                  <th className="px-4 py-3 text-right">Action</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {loadingUsers ? (
                   <tr>
-                    <td colSpan={5} className="py-8 text-center text-slate-400">
-                      Loading team members...
+                    <td colSpan={6} className="py-12 text-center text-slate-400">
+                      <div className="w-6 h-6 border-2 border-amber-600 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
+                      Loading dispatch team members...
                     </td>
                   </tr>
                 ) : team.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-8 text-center text-slate-400">
-                      No team members found.
+                    <td colSpan={6} className="py-12 text-center text-slate-400">
+                      <p className="font-semibold text-slate-700 mb-1">No dispatch users assigned yet</p>
+                      <p className="text-xs text-slate-400 mb-3">Click "Grant Dispatch Access" to invoke users from your organization.</p>
+                      <button
+                        onClick={() => { setPortalUserSearch(''); setShowAddUserModal(true); }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-600 text-white rounded-xl text-xs font-bold hover:bg-amber-700 transition-all"
+                      >
+                        <UserPlus size={14} />
+                        Grant Dispatch Access
+                      </button>
                     </td>
                   </tr>
                 ) : (
                   team.map((u) => (
-                  <tr key={u.id} className="hover:bg-slate-50/80 transition-all">
-                    <td className="px-4 py-3">
-                      <div className="font-bold text-slate-900 text-[13px]">
-                        {u.firstName} {u.lastName}
-                      </div>
-                      <div className="text-[11px] text-slate-400">{u.email}</div>
-                    </td>
+                    <tr key={u.id} className="hover:bg-slate-50/80 transition-all">
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-7 h-7 rounded-full bg-amber-100 text-amber-800 font-bold text-xs flex items-center justify-center flex-shrink-0">
+                            {u.firstName?.[0]}{u.lastName?.[0]}
+                          </div>
+                          <div>
+                            <div className="font-bold text-slate-900 text-[13px]">
+                              {u.firstName} {u.lastName}
+                            </div>
+                            <div className="text-[11px] text-slate-400">
+                              {u.email} {u.employee?.designation?.name ? `• ${u.employee.designation.name}` : ''}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
 
-                    <td className="px-4 py-3">
-                      {u.dispatchRole ? (
-                        <span className="px-2 py-0.5 rounded text-[11px] font-black bg-amber-50 text-amber-800 border border-amber-200">
-                          {u.dispatchRole}
-                        </span>
-                      ) : (
-                        <span className="text-slate-400 italic">None</span>
-                      )}
-                    </td>
+                      <td className="px-4 py-3">
+                        {u.dispatchRole ? (
+                          <span className="px-2 py-0.5 rounded text-[11px] font-black bg-amber-50 text-amber-800 border border-amber-200">
+                            {u.dispatchRole}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400 italic">No Role Assigned</span>
+                        )}
+                      </td>
 
-                    <td className="px-4 py-3">
-                      {u.canManageStock ? (
-                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          ✓ Authorized Stock Mgr
-                        </span>
-                      ) : (
-                        <span className="text-slate-400">View Only</span>
-                      )}
-                    </td>
+                      <td className="px-4 py-3">
+                        {u.dispatchReportsTo ? (
+                          <span className="text-slate-700 font-medium">
+                            {u.dispatchReportsTo.firstName} {u.dispatchReportsTo.lastName}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400 italic">None (Top Tier)</span>
+                        )}
+                      </td>
 
-                    <td className="px-4 py-3">
-                      {u.isDispatchOnly ? (
-                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">
-                          Dispatch Only
-                        </span>
-                      ) : (
-                        <span className="text-slate-500">Standard Access</span>
-                      )}
-                    </td>
+                      <td className="px-4 py-3">
+                        {u.canManageStock ? (
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            ✓ Authorized Stock Mgr
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">View Only</span>
+                        )}
+                      </td>
 
-                    <td className="px-4 py-3 text-right">
-                      <button
-                        onClick={() => handleOpenUserModal(u)}
-                        className="px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold transition-all"
-                      >
-                        Configure
-                      </button>
-                    </td>
-                  </tr>
-                )))}
+                      <td className="px-4 py-3">
+                        {u.isDispatchOnly ? (
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">
+                            Dispatch Only
+                          </span>
+                        ) : (
+                          <span className="text-slate-500">Standard Access</span>
+                        )}
+                      </td>
+
+                      <td className="px-4 py-3 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            onClick={() => handleOpenUserModal(u)}
+                            className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold transition-all"
+                            title="Configure Role & Stock Authority"
+                          >
+                            Configure
+                          </button>
+                          <button
+                            onClick={() => setRevokeConfirmUser(u)}
+                            className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all"
+                            title="Revoke Dispatch Module Access"
+                          >
+                            <UserX size={15} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -739,6 +857,143 @@ export default function DispatchSettingsPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: GRANT DISPATCH ACCESS */}
+      {/* ========================================================================= */}
+      {showAddUserModal && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => setShowAddUserModal(false)}>
+          <div className="bg-white rounded-2xl w-full max-w-lg p-6 shadow-2xl flex flex-col max-h-[85vh]" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Grant Dispatch Module Access
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Invoke employees from your organization into the Dispatch & Logistics team.
+                </p>
+              </div>
+              <button onClick={() => setShowAddUserModal(false)} className="text-slate-400 hover:text-slate-600">
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Search Input */}
+            <div className="pt-3 pb-2">
+              <div className="relative">
+                <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Search employee by name, email, or designation..."
+                  value={portalUserSearch}
+                  onChange={(e) => setPortalUserSearch(e.target.value)}
+                  className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
+                  autoFocus
+                />
+              </div>
+            </div>
+
+            {/* Unassigned Users List */}
+            <div className="flex-1 overflow-y-auto divide-y divide-slate-100 pr-1 py-1">
+              {unassignedPortalUsers.length === 0 ? (
+                <div className="py-12 text-center text-slate-400 text-xs">
+                  {allPortalUsers.length === 0
+                    ? 'Loading organization employees...'
+                    : team.length === allPortalUsers.length
+                    ? 'All organization employees already have Dispatch access.'
+                    : `No employees found matching "${portalUserSearch}".`}
+                </div>
+              ) : (
+                unassignedPortalUsers.map((u) => (
+                  <div key={u.id} className="py-2.5 px-2 flex items-center justify-between gap-3 hover:bg-slate-50 rounded-xl transition-colors">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-full bg-slate-100 text-slate-700 font-bold text-xs flex items-center justify-center flex-shrink-0">
+                        {u.firstName?.[0]}{u.lastName?.[0]}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-900 truncate">
+                          {u.firstName} {u.lastName}
+                        </div>
+                        <div className="text-[11px] text-slate-400 truncate">
+                          {u.email} {u.employee?.designation?.name ? `• ${u.employee.designation.name}` : ''}
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      onClick={() => handleToggleAccess(u.id, true)}
+                      disabled={togglingAccessUserId === u.id}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs disabled:opacity-50 flex-shrink-0"
+                    >
+                      {togglingAccessUserId === u.id ? (
+                        <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      ) : (
+                        <>
+                          <UserPlus size={13} />
+                          <span>Grant Access</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="pt-3 border-t border-slate-200 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowAddUserModal(false)}
+                className="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: REVOKE ACCESS CONFIRMATION */}
+      {/* ========================================================================= */}
+      {revokeConfirmUser && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => setRevokeConfirmUser(null)}>
+          <div className="bg-white rounded-2xl w-full max-w-sm p-6 shadow-2xl space-y-4" onClick={(e) => e.stopPropagation()}>
+            <div className="w-12 h-12 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+              <UserX size={24} />
+            </div>
+
+            <div className="text-center">
+              <h3 className="text-base font-bold text-slate-900">
+                Revoke Dispatch Access?
+              </h3>
+              <p className="text-xs text-slate-500 mt-1">
+                Are you sure you want to revoke Dispatch access from <span className="font-bold text-slate-800">{revokeConfirmUser.firstName} {revokeConfirmUser.lastName}</span>?
+              </p>
+              <p className="text-[11px] text-slate-400 mt-2 bg-slate-50 p-2 rounded-lg border border-slate-200/60">
+                This will unassign their dispatch hierarchy role, direct reporting line, and any stock management privileges.
+              </p>
+            </div>
+
+            <div className="flex justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setRevokeConfirmUser(null)}
+                className="w-1/2 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => handleToggleAccess(revokeConfirmUser.id, false)}
+                disabled={togglingAccessUserId === revokeConfirmUser.id}
+                className="w-1/2 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl shadow-xs transition-all disabled:opacity-50"
+              >
+                {togglingAccessUserId === revokeConfirmUser.id ? 'Revoking...' : 'Revoke Access'}
+              </button>
+            </div>
           </div>
         </div>
       )}

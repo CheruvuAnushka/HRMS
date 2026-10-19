@@ -21,7 +21,7 @@ router.get('/dashboard', async (req: any, res) => {
 });
 
 // =========================================================================
-// ASSIGNABLE DISPATCH USERS
+// ASSIGNABLE DISPATCH USERS & TEAM ACCESS
 // =========================================================================
 router.get('/assignable-users', async (req: any, res) => {
   const users = await getAssignableDispatchUsers(
@@ -30,6 +30,30 @@ router.get('/assignable-users', async (req: any, res) => {
     req.user.tenantId
   );
   res.json(users);
+});
+
+router.get('/team-users', async (req: any, res) => {
+  const users = await dispatchService.getDispatchTeamUsers(req.user.tenantId);
+  res.json(users);
+});
+
+router.get('/all-portal-users', async (req: any, res) => {
+  const users = await dispatchService.getAllPortalUsersForDispatch(req.user.tenantId);
+  res.json(users);
+});
+
+router.post('/access/toggle', async (req: any, res) => {
+  const { userId, grant, isDispatchOnly } = req.body;
+  if (!userId) throw new BadRequestError('userId is required');
+  if (typeof grant !== 'boolean') throw new BadRequestError('grant boolean is required');
+
+  const result = await dispatchService.toggleDispatchUserAccess(
+    req.user.tenantId,
+    userId,
+    grant,
+    isDispatchOnly
+  );
+  res.json(result);
 });
 
 // =========================================================================

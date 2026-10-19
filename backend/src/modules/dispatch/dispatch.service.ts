@@ -983,7 +983,7 @@ export class DispatchService {
       data: {
         dispatchRole: data.dispatchRole ? data.dispatchRole.trim().toUpperCase() : null,
         dispatchReportsToId: data.dispatchReportsToId !== undefined ? data.dispatchReportsToId : user.dispatchReportsToId,
-        isDispatchUser: Boolean(data.dispatchRole || data.isDispatchOnly),
+        isDispatchUser: Boolean(data.dispatchRole || data.isDispatchOnly || user.isDispatchUser),
         isDispatchOnly: data.isDispatchOnly !== undefined ? Boolean(data.isDispatchOnly) : user.isDispatchOnly,
         canManageStock: data.canManageStock !== undefined ? Boolean(data.canManageStock) : user.canManageStock,
       },
@@ -992,6 +992,7 @@ export class DispatchService {
         firstName: true,
         lastName: true,
         email: true,
+        isDispatchUser: true,
         dispatchRole: true,
         dispatchReportsToId: true,
         isDispatchOnly: true,
@@ -1000,6 +1001,119 @@ export class DispatchService {
     });
 
     return updated;
+  }
+
+  /**
+   * Fetch all users who have Dispatch module access or a dispatch role
+   */
+  async getDispatchTeamUsers(tenantId: string) {
+    return prisma.user.findMany({
+      where: {
+        tenantId,
+        OR: [
+          { isDispatchUser: true },
+          { isDispatchOnly: true },
+          { dispatchRole: { not: null } },
+        ],
+      },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        email: true,
+        isDispatchUser: true,
+        isDispatchOnly: true,
+        dispatchRole: true,
+        dispatchReportsToId: true,
+        canManageStock: true,
+        dispatchReportsTo: {
+          select: { id: true, firstName: true, lastName: true, dispatchRole: true },
+        },
+        employee: {
+          select: {
+            employeeCode: true,
+            officeId: true,
+            office: { select: { id: true, name: true, city: true, stateName: true } },
+            designation: { select: { name: true } },
+            department: { select: { name: true } },
+          },
+        },
+      },
+      orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
+    });
+  }
+
+  /**
+   * Fetch all active organization users to allow granting Dispatch access
+   */
+  async getAllPortalUsersForDispatch(tenantId: string) {
+    return prisma.user.findMany({
+      where: { tenantId, isActive: true },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        email: true,
+        isDispatchUser: true,
+        isDispatchOnly: true,
+        dispatchRole: true,
+        dispatchReportsToId: true,
+        canManageStock: true,
+        dispatchReportsTo: {
+          select: { id: true, firstName: true, lastName: true, dispatchRole: true },
+        },
+        employee: {
+          select: {
+            employeeCode: true,
+            officeId: true,
+            office: { select: { id: true, name: true, city: true, stateName: true } },
+            designation: { select: { name: true } },
+            department: { select: { name: true } },
+          },
+        },
+      },
+      orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
+    });
+  }
+
+  /**
+   * Toggle (grant or revoke) Dispatch module access for a user
+   */
+  async toggleDispatchUserAccess(
+    tenantId: string,
+    userId: string,
+    grant: boolean,
+    isDispatchOnly?: boolean
+  ) {
+    const user = await prisma.user.findFirst({ where: { id: userId, tenantId } });
+    if (!user) throw new NotFoundError('User not found in tenant');
+
+    return prisma.user.update({
+      where: { id: userId },
+      data: {
+        isDispatchUser: grant,
+        ...(grant
+          ? {
+              ...(isDispatchOnly !== undefined ? { isDispatchOnly: Boolean(isDispatchOnly) } : {}),
+            }
+          : {
+              isDispatchOnly: false,
+              dispatchRole: null,
+              dispatchReportsToId: null,
+              canManageStock: false,
+            }),
+      },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        email: true,
+        isDispatchUser: true,
+        isDispatchOnly: true,
+        dispatchRole: true,
+        canManageStock: true,
+      },
+    });
   }
 
   // =========================================================================

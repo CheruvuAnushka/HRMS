@@ -1,8 +1,10 @@
 import { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { 
   Users, 
   Search, 
-  X
+  X,
+  Settings
 } from 'lucide-react';
 import api from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
@@ -36,7 +38,7 @@ export default function DispatchTeamPage() {
     try {
       setLoading(true);
       const [usersRes, rolesRes] = await Promise.all([
-        api.get('/dispatch/assignable-users'),
+        api.get('/dispatch/team-users'),
         api.get('/dispatch/roles'),
       ]);
       setTeam(usersRes.data);
@@ -103,15 +105,25 @@ export default function DispatchTeamPage() {
           </p>
         </div>
 
-        <div className="relative w-full sm:w-72">
-          <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            placeholder="Search by name, email, or role..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500 text-slate-900"
-          />
+        <div className="flex items-center gap-2.5 w-full sm:w-auto">
+          <div className="relative flex-1 sm:w-64">
+            <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Search by name, email, or role..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full pl-9 pr-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500 text-slate-900"
+            />
+          </div>
+
+          <Link
+            to="/dispatch/settings?tab=users"
+            className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-900 text-white rounded-xl text-xs font-bold hover:bg-slate-800 transition-all shadow-xs whitespace-nowrap"
+          >
+            <Settings size={14} />
+            <span className="hidden sm:inline">Manage Team Access</span>
+          </Link>
         </div>
       </div>
 
