@@ -11,6 +11,7 @@ import {
   BarChart3,
   Wallet,
   Target,
+  Truck,
 } from 'lucide-react';
 
 const navItems = [
@@ -35,6 +36,7 @@ const navItems = [
   { label: 'Travel & Exp', path: '/travel-expense', icon: Wallet },
   { label: 'Expenses', path: '/expenses', icon: Wallet },
   { path: '/sales', label: 'Sales CRM', icon: Target },
+  { path: '/dispatch', label: 'Dispatch', icon: Truck },
   // { label: 'Performance', path: '/performance', icon: Target },
   { label: 'Org Chart', path: '/organization-chart', icon: Users },
   { label: 'Settings', path: '/settings', icon: Settings },
@@ -51,8 +53,9 @@ export default function Sidebar({
   isOpen,
   onClose,
 }: SidebarProps) {
-  const { hasPermission, canAccessSalesCrm, isCrmOnly } = useAuthStore();
+  const { hasPermission, canAccessSalesCrm, isCrmOnly, canAccessDispatch, isDispatchOnlyUser } = useAuthStore();
   const crmOnly = typeof isCrmOnly === 'function' ? isCrmOnly() : false;
+  const dispatchOnly = typeof isDispatchOnlyUser === 'function' ? isDispatchOnlyUser() : false;
   return (
     <>
       {isOpen && (
@@ -73,22 +76,24 @@ export default function Sidebar({
         <div className="h-16 flex items-center px-4 border-b border-slate-700">
           <div className="flex items-center gap-2.5">
             <div className={`w-8 h-8 rounded-lg flex items-center justify-center shadow-lg shrink-0 ${
-              crmOnly
+              dispatchOnly
+                ? 'bg-gradient-to-br from-amber-500 to-amber-700'
+                : crmOnly
                 ? 'bg-gradient-to-br from-indigo-500 to-indigo-700'
                 : 'bg-gradient-to-br from-blue-500 to-blue-700'
             }`}>
               <span className="text-white font-bold text-xs">
-                {crmOnly ? 'CRM' : 'HR'}
+                {dispatchOnly ? 'DSP' : crmOnly ? 'CRM' : 'HR'}
               </span>
             </div>
 
             <div className="min-w-0">
               <h1 className="text-xs font-bold text-white truncate">
-                {crmOnly ? 'Cityscene Sales' : 'Cityscene HRMS'}
+                {dispatchOnly ? 'Cityscene Dispatch' : crmOnly ? 'Cityscene Sales' : 'Cityscene HRMS'}
               </h1>
 
               <p className="text-[9px] text-blue-400 truncate">
-                {crmOnly ? 'Field CRM' : 'Platform'}
+                {dispatchOnly ? 'Logistics & Stock' : crmOnly ? 'Field CRM' : 'Platform'}
               </p>
             </div>
           </div>
@@ -98,10 +103,15 @@ export default function Sidebar({
         <nav className="p-2 overflow-y-auto h-[calc(100%-4rem)]">
           <ul className="space-y-0.5">
             {navItems.filter(item => {
+              // Dispatch Only users only see Dispatch
+              if (dispatchOnly) {
+                return item.label === 'Dispatch';
+              }
               // CRM Only users only see Sales CRM
               if (crmOnly) {
                 return item.label === 'Sales CRM';
               }
+              if (item.label === 'Dispatch') return typeof canAccessDispatch === 'function' ? canAccessDispatch() : true;
               if (item.label === 'Sales CRM') return canAccessSalesCrm();
               if (item.label === 'Organization') return hasPermission('company:edit');
               if (item.label === 'Settings') return hasPermission('tenant:manage') || hasPermission('company:edit');

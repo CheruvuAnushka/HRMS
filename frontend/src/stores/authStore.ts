@@ -22,6 +22,10 @@ interface UserProfile {
   isSalesUser?: boolean;
   isSalesOnly?: boolean;
   crmRole?: string;
+  isDispatchUser?: boolean;
+  isDispatchOnly?: boolean;
+  dispatchRole?: string;
+  canManageStock?: boolean;
   roles: UserRole[];
   permissions?: string[];
   employee?: {
@@ -60,6 +64,9 @@ interface AuthState {
   isSuperAdmin: () => boolean;
   canAccessSalesCrm: () => boolean;
   isCrmOnly: () => boolean;
+  canAccessDispatch: () => boolean;
+  isDispatchOnlyUser: () => boolean;
+  canManageInventory: () => boolean;
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({
@@ -129,5 +136,28 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const user = get().user;
     if (!user) return false;
     return Boolean(user.isSalesOnly);
+  },
+
+  canAccessDispatch: () => {
+    const user = get().user;
+    if (!user) return false;
+    const isSuper = user.roles?.some((r) => r.name === 'Super Admin' || r.name === 'SuperAdmin');
+    return isSuper || Boolean(user.isDispatchUser) || Boolean(user.dispatchRole);
+  },
+
+  isDispatchOnlyUser: () => {
+    const user = get().user;
+    if (!user) return false;
+    return Boolean(user.isDispatchOnly);
+  },
+
+  canManageInventory: () => {
+    const user = get().user;
+    if (!user) return false;
+    const isSuper = user.roles?.some((r) => r.name === 'Super Admin' || r.name === 'SuperAdmin');
+    if (isSuper) return true;
+    if (user.canManageStock) return true;
+    const role = user.dispatchRole?.toUpperCase();
+    return role === 'DISPATCH_COORDINATOR' || role === 'DISPATCH_MANAGER' || role === 'DISPATCH_HEAD';
   },
 }));

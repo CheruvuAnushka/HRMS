@@ -32,6 +32,7 @@ import reportsRoutes from './modules/reports/reports.routes';
 import advanceRoutes from './modules/advance/advance.routes';
 import salesRoutes from './modules/sales/sales.routes';
 import catalogRoutes from './modules/sales/catalog.routes';
+import dispatchRoutes from './modules/dispatch/dispatch.routes';
 
 const app = express();
 
@@ -82,6 +83,7 @@ app.use('/api/reports', reportsRoutes);
 app.use('/api/advances', advanceRoutes);
 app.use('/api/sales', salesRoutes);
 app.use('/api/sales/catalogs', catalogRoutes);
+app.use('/api/dispatch', dispatchRoutes);
 
 // Error handler (must be last)
 app.use(errorHandler);

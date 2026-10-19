@@ -22,6 +22,10 @@ const createUserSchema = z.object({
   isSalesOnly: z.boolean().optional(),
   isSalesUser: z.boolean().optional(),
   crmRole: z.string().optional().nullable(),
+  isDispatchOnly: z.boolean().optional(),
+  isDispatchUser: z.boolean().optional(),
+  dispatchRole: z.string().optional().nullable(),
+  canManageStock: z.boolean().optional(),
 });
 
 const updateUserSchema = z.object({
@@ -32,6 +36,10 @@ const updateUserSchema = z.object({
   isSalesOnly: z.boolean().optional(),
   isSalesUser: z.boolean().optional(),
   crmRole: z.string().optional().nullable(),
+  isDispatchOnly: z.boolean().optional(),
+  isDispatchUser: z.boolean().optional(),
+  dispatchRole: z.string().optional().nullable(),
+  canManageStock: z.boolean().optional(),
 });
 
 const assignRoleSchema = z.object({
@@ -64,6 +72,7 @@ router.get('/', requirePermission('employee:view'), async (req, res) => {
         id: true, email: true, firstName: true, lastName: true,
         isActive: true, lastLoginAt: true, createdAt: true,
         isSalesUser: true, isSalesOnly: true, crmRole: true,
+        isDispatchUser: true, isDispatchOnly: true, dispatchRole: true, canManageStock: true,
         employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
         userRoles: {
           include: {
@@ -86,6 +95,7 @@ router.get('/:id', requirePermission('tenant:manage'), async (req, res) => {
       id: true, email: true, firstName: true, lastName: true,
       isActive: true, lastLoginAt: true, createdAt: true,
       isSalesUser: true, isSalesOnly: true, crmRole: true,
+      isDispatchUser: true, isDispatchOnly: true, dispatchRole: true, canManageStock: true,
       employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
       userRoles: {
         include: {
@@ -116,6 +126,11 @@ router.post('/', requirePermission('tenant:manage'), validate(createUserSchema),
   const isSalesUser = isSalesOnly || Boolean(req.body.isSalesUser) || Boolean(req.body.crmRole);
   const crmRole = req.body.crmRole || null;
 
+  const isDispatchOnly = Boolean(req.body.isDispatchOnly);
+  const isDispatchUser = isDispatchOnly || Boolean(req.body.isDispatchUser) || Boolean(req.body.dispatchRole);
+  const dispatchRole = req.body.dispatchRole || null;
+  const canManageStock = Boolean(req.body.canManageStock);
+
   const user = await prisma.user.create({
     data: {
       tenantId: req.user!.tenantId,
@@ -126,8 +141,17 @@ router.post('/', requirePermission('tenant:manage'), validate(createUserSchema),
       isSalesOnly,
       isSalesUser,
       crmRole,
+      isDispatchOnly,
+      isDispatchUser,
+      dispatchRole,
+      canManageStock,
     },
-    select: { id: true, email: true, firstName: true, lastName: true, isSalesOnly: true, isSalesUser: true, crmRole: true, createdAt: true },
+    select: { 
+      id: true, email: true, firstName: true, lastName: true, 
+      isSalesOnly: true, isSalesUser: true, crmRole: true, 
+      isDispatchOnly: true, isDispatchUser: true, dispatchRole: true, canManageStock: true, 
+      createdAt: true 
+    },
   });
 
   sendCreated(res, user);
@@ -187,7 +211,11 @@ router.put('/:id', requirePermission('tenant:manage'), validate(updateUserSchema
   const updated = await prisma.user.update({
     where: { id: req.params.id },
     data,
-    select: { id: true, email: true, firstName: true, lastName: true, isActive: true, isSalesUser: true, isSalesOnly: true, crmRole: true },
+    select: { 
+      id: true, email: true, firstName: true, lastName: true, isActive: true, 
+      isSalesUser: true, isSalesOnly: true, crmRole: true,
+      isDispatchUser: true, isDispatchOnly: true, dispatchRole: true, canManageStock: true,
+    },
   });
   sendSuccess(res, updated, 200, 'User updated');
 });

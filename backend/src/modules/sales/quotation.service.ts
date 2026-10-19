@@ -511,10 +511,28 @@ export class QuotationService {
   }
 
   async updateQuotationStatus(id: string, status: any) {
-    return prisma.quotation.update({
+    const updated = await prisma.quotation.update({
       where: { id },
-      data: { status }
+      data: { status },
+      include: {
+        dealer: true,
+        createdBy: true,
+      },
     });
+
+    if (status === 'ACCEPTED') {
+      try {
+        const tenantId = updated.dealer?.tenantId || updated.createdBy?.tenantId;
+        if (tenantId) {
+          const { dispatchService } = await import('../dispatch/dispatch.service');
+          await dispatchService.ensureDispatchOrderForQuotation(id, tenantId);
+        }
+      } catch (err) {
+        console.error('Failed to auto-create dispatch order upon quotation acceptance:', err);
+      }
+    }
+
+    return updated;
   }
 
   /**

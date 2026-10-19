@@ -377,6 +377,21 @@ function UsersTab() {
                           {user.crmRole}
                         </span>
                       )}
+                      {user.isDispatchOnly && (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-amber-50 text-amber-700 border border-amber-200">
+                          DISPATCH ONLY
+                        </span>
+                      )}
+                      {user.dispatchRole && (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                          {user.dispatchRole}
+                        </span>
+                      )}
+                      {user.canManageStock && (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          Stock Mgr
+                        </span>
+                      )}
                     </div>
                     <p className="text-xs text-text-muted">
                       {user.email?.includes('#archived#') ? (
@@ -497,7 +512,10 @@ function UserFormModal({ initialData, onClose, onSuccess }: { initialData?: any;
     firstName: initialData?.firstName || '', 
     lastName: initialData?.lastName || '',
     isSalesOnly: Boolean(initialData?.isSalesOnly),
-    crmRole: initialData?.crmRole || ''
+    crmRole: initialData?.crmRole || '',
+    isDispatchOnly: Boolean(initialData?.isDispatchOnly),
+    dispatchRole: initialData?.dispatchRole || '',
+    canManageStock: Boolean(initialData?.canManageStock)
   });
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -514,12 +532,17 @@ function UserFormModal({ initialData, onClose, onSuccess }: { initialData?: any;
           email: form.email,
           isSalesOnly: form.isSalesOnly,
           crmRole: form.crmRole || undefined,
-          isSalesUser: form.isSalesOnly ? true : undefined
+          isSalesUser: form.isSalesOnly ? true : undefined,
+          isDispatchOnly: form.isDispatchOnly,
+          dispatchRole: form.dispatchRole || undefined,
+          isDispatchUser: form.isDispatchOnly || Boolean(form.dispatchRole) ? true : undefined,
+          canManageStock: form.canManageStock
         });
       } else {
         await api.post('/users', {
           ...form,
-          isSalesUser: form.isSalesOnly ? true : undefined
+          isSalesUser: form.isSalesOnly ? true : undefined,
+          isDispatchUser: form.isDispatchOnly || Boolean(form.dispatchRole) ? true : undefined
         }); 
       }
       onSuccess(); 
@@ -607,6 +630,58 @@ function UserFormModal({ initialData, onClose, onSuccess }: { initialData?: any;
                 </select>
               </div>
             )}
+          </div>
+
+          {/* Dispatch-Only & Stock Configuration */}
+          <div className="p-3.5 bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/40 rounded-xl space-y-3">
+            <label className="flex items-start gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={form.isDispatchOnly}
+                onChange={(e) => setForm({ ...form, isDispatchOnly: e.target.checked })}
+                className="mt-0.5 rounded text-amber-600 focus:ring-amber-500"
+              />
+              <div>
+                <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                  Dispatch & Logistics Only User
+                </span>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                  Restricts this user strictly to the Dispatch & Inventory module. All other HRMS and Sales tabs will be hidden.
+                </p>
+              </div>
+            </label>
+
+            <div className="pt-2 border-t border-amber-100 dark:border-amber-900/40 space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Dispatch Hierarchy Role
+                </label>
+                <select
+                  value={form.dispatchRole}
+                  onChange={(e) => setForm({ ...form, dispatchRole: e.target.value })}
+                  className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-xs text-text-primary focus:ring-2 focus:ring-amber-500 focus:outline-none"
+                >
+                  <option value="">No Dispatch Role Assigned</option>
+                  <option value="DISPATCH_HEAD">Dispatch Head (Level 1)</option>
+                  <option value="DISPATCH_MANAGER">Dispatch / Warehouse Manager (Level 2)</option>
+                  <option value="DISPATCH_COORDINATOR">Dispatch Coordinator (Level 3)</option>
+                  <option value="DISPATCH_EXECUTIVE">Dispatch Executive (Level 4)</option>
+                  <option value="DELIVERY_AGENT">Delivery Agent / Driver (Level 5)</option>
+                </select>
+              </div>
+
+              <label className="flex items-center gap-2 cursor-pointer pt-1">
+                <input
+                  type="checkbox"
+                  checked={form.canManageStock}
+                  onChange={(e) => setForm({ ...form, canManageStock: e.target.checked })}
+                  className="rounded text-emerald-600 focus:ring-emerald-500"
+                />
+                <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  Allow Stock & Inventory Management (Inward, Outward & SKU creation)
+                </span>
+              </label>
+            </div>
           </div>
           
           <div className="flex justify-end gap-3 pt-2">

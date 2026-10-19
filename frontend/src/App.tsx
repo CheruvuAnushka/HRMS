@@ -62,6 +62,15 @@ const SalesTeamPage = lazy(() => import('./pages/sales/SalesTeamPage'));
 const SalesReportsPage = lazy(() => import('./pages/sales/SalesReportsPage'));
 const SalesSettingsPage = lazy(() => import('./pages/sales/SalesSettingsPage'));
 
+// Dispatch Module
+const DispatchLayout = lazy(() => import('./pages/dispatch/DispatchLayout'));
+const DispatchDashboardPage = lazy(() => import('./pages/dispatch/DispatchDashboardPage'));
+const DispatchOrdersPage = lazy(() => import('./pages/dispatch/DispatchOrdersPage'));
+const DispatchInventoryPage = lazy(() => import('./pages/dispatch/DispatchInventoryPage'));
+const DispatchTeamPage = lazy(() => import('./pages/dispatch/DispatchTeamPage'));
+const DispatchSettingsPage = lazy(() => import('./pages/dispatch/DispatchSettingsPage'));
+
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -260,6 +269,16 @@ export default function App() {
                   <Route path="leads" element={<Navigate to="/sales/dealers" replace />} />
                   <Route path="contacts" element={<Navigate to="/sales/dealers" replace />} />
                   <Route path="activities" element={<Navigate to="/sales/meetings" replace />} />
+                </Route>
+
+                {/* Dispatch Module */}
+                <Route path="dispatch" element={<DispatchLayout />}>
+                  <Route index element={<Navigate to="dashboard" replace />} />
+                  <Route path="dashboard" element={<DispatchDashboardPage />} />
+                  <Route path="orders" element={<DispatchOrdersPage />} />
+                  <Route path="inventory" element={<DispatchInventoryPage />} />
+                  <Route path="team" element={<DispatchTeamPage />} />
+                  <Route path="settings" element={<DispatchSettingsPage />} />
                 </Route>
 
                 {/* Notifications */}

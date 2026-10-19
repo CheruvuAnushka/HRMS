@@ -93,6 +93,10 @@ export const authService = {
         isSalesUser: Boolean(user.isSalesUser),
         isSalesOnly: Boolean(user.isSalesOnly),
         crmRole: user.crmRole,
+        isDispatchUser: Boolean(user.isDispatchUser),
+        isDispatchOnly: Boolean(user.isDispatchOnly),
+        dispatchRole: user.dispatchRole,
+        canManageStock: Boolean(user.canManageStock),
       },
     };
   },
@@ -193,6 +197,10 @@ export const authService = {
       isSalesUser: Boolean(user.isSalesUser),
       isSalesOnly: Boolean(user.isSalesOnly),
       crmRole: user.crmRole,
+      isDispatchUser: Boolean(user.isDispatchUser),
+      isDispatchOnly: Boolean(user.isDispatchOnly),
+      dispatchRole: user.dispatchRole,
+      canManageStock: Boolean(user.canManageStock),
     };
   },
 };

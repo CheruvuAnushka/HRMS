@@ -165,6 +165,9 @@ model Tenant {
   SupplierCatalog         SupplierCatalog[]
   crmTerritoryAssignments CrmTerritoryAssignment[]
   crmRoleDefinitions      CrmRoleDefinition[]
+  dispatchRoleDefinitions DispatchRoleDefinition[]
+  dispatchOrders          DispatchOrder[]
+  stockMovements          ItemStockMovement[]
 
   @@map("tenants")
 }
@@ -344,6 +347,19 @@ model User {
   crmSubordinates     User[]                   @relation("CrmHierarchy")
   crmTerritories      CrmTerritoryAssignment[] @relation("UserTerritories")
   assignedTerritories CrmTerritoryAssignment[] @relation("TerritoryAssigner")
+
+  isDispatchUser        Boolean             @default(false)
+  isDispatchOnly        Boolean             @default(false)
+  dispatchRole          String?
+  dispatchReportsToId   String?
+  dispatchReportsTo     User?               @relation("DispatchHierarchy", fields: [dispatchReportsToId], references: [id])
+  dispatchSubordinates  User[]              @relation("DispatchHierarchy")
+  canManageStock        Boolean             @default(false)
+  assignedDispatches    DispatchOrder[]     @relation("DispatchAssignee")
+  coordinatedDispatches DispatchOrder[]     @relation("DispatchCoordinator")
+  managedDispatches     DispatchOrder[]     @relation("DispatchManager")
+  headedDispatches      DispatchOrder[]     @relation("DispatchHead")
+  stockMovementsCreated ItemStockMovement[] @relation("StockMovementCreator")
 
   @@unique([tenantId, email])
   @@index([tenantId])
@@ -1477,6 +1493,23 @@ enum QuotationStatus {
   DELIVERED
 }
 
+enum StockChangeType {
+  DISPATCH
+  MANUAL_ADD
+  MANUAL_DEDUCT
+  RETURN
+  ADJUSTMENT
+}
+
+enum DispatchOrderStatus {
+  PENDING
+  PREPARING
+  READY_FOR_DISPATCH
+  DISPATCHED
+  DELIVERED
+  CANCELLED
+}
+
 enum DealerMeetingStatus {
   SCHEDULED
   COMPLETED
@@ -1576,12 +1609,16 @@ model ProductCatalogItem {
   gstPercentage Float    @default(18)
   wattsPerPanel Float?
   ratePerWatt   Float?
+  stockQuantity Float    @default(0)
+  minStockLevel Float?   @default(0)
   isActive      Boolean  @default(true)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  config         SalesModuleConfig   @relation(fields: [configId], references: [id])
-  quotationItems QuotationLineItem[]
+  config             SalesModuleConfig   @relation(fields: [configId], references: [id])
+  quotationItems     QuotationLineItem[]
+  dispatchOrderItems DispatchOrderItem[]
+  stockMovements     ItemStockMovement[]
 
   @@index([configId])
   @@index([category])
@@ -1799,8 +1836,9 @@ model Quotation {
   office    Office?             @relation(fields: [officeId], references: [id])
   createdBy User                @relation("QuotationCreator", fields: [createdById], references: [id])
   updatedBy User?               @relation("QuotationUpdater", fields: [updatedById], references: [id])
-  lineItems QuotationLineItem[]
-  payments  QuotationPayment[]
+  lineItems     QuotationLineItem[]
+  payments      QuotationPayment[]
+  dispatchOrder DispatchOrder?
 
   @@index([leadId])
   @@index([dealerId])
@@ -1888,8 +1926,9 @@ model Dealer {
   sm          User?           @relation("DealerSm", fields: [smId], references: [id])
   coordinator User?           @relation("DealerCoordinator", fields: [coordinatorId], references: [id])
   asm         User?           @relation("DealerAsm", fields: [asmId], references: [id])
-  meetings   DealerMeeting[]
-  quotations Quotation[]
+  meetings       DealerMeeting[]
+  quotations     Quotation[]
+  dispatchOrders DispatchOrder[]
 
   @@unique([tenantId, phone])
   @@unique([tenantId, gstin])
@@ -2052,4 +2091,126 @@ model CrmRoleDefinition {
   @@unique([tenantId, code])
   @@index([tenantId, level])
   @@map("crm_role_definitions")
+}
+
+model DispatchRoleDefinition {
+  id          String   @id @default(uuid())
+  tenantId    String
+  code        String
+  name        String
+  level       Int
+  description String?
+  isSystem    Boolean  @default(false)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, code])
+  @@index([tenantId, level])
+  @@map("dispatch_role_definitions")
+}
+
+model DispatchOrder {
+  id                    String              @id @default(uuid())
+  tenantId              String
+  quotationId           String              @unique
+  dealerId              String?
+  orderNumber           String              @unique
+  status                DispatchOrderStatus @default(PENDING)
+  assignedToId          String?
+  coordinatorId         String?
+  managerId             String?
+  headId                String?
+  dispatchedAt          DateTime?
+  deliveredAt           DateTime?
+  dispatchedThrough     String?
+  transporterName       String?
+  vehicleNumber         String?
+  driverName            String?
+  driverPhone           String?
+  trackingNumber        String?
+  shippingAddress       String?
+  destination           String?
+  invoiceNumber         String?
+  invoiceDate           DateTime?
+  invoiceUrl            String?
+  deliveryNoteNumber    String?
+  deliveryNoteUrl       String?
+  deliveryChallanNumber String?
+  deliveryChallanUrl    String?
+  eWayBillNumber        String?
+  eWayBillUrl           String?
+  dispatchNotes         String?
+  isStockDeducted       Boolean             @default(false)
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+
+  tenant         Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  quotation      Quotation           @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  dealer         Dealer?             @relation(fields: [dealerId], references: [id], onDelete: SetNull)
+  assignedTo     User?               @relation("DispatchAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  coordinator    User?               @relation("DispatchCoordinator", fields: [coordinatorId], references: [id], onDelete: SetNull)
+  manager        User?               @relation("DispatchManager", fields: [managerId], references: [id], onDelete: SetNull)
+  head           User?               @relation("DispatchHead", fields: [headId], references: [id], onDelete: SetNull)
+  items          DispatchOrderItem[]
+  stockMovements ItemStockMovement[]
+
+  @@index([tenantId])
+  @@index([status])
+  @@index([assignedToId])
+  @@index([coordinatorId])
+  @@index([managerId])
+  @@index([headId])
+  @@index([dealerId])
+  @@index([createdAt])
+  @@map("dispatch_orders")
+}
+
+model DispatchOrderItem {
+  id                 String   @id @default(uuid())
+  dispatchOrderId    String
+  productId          String?
+  description        String
+  orderedQuantity    Float    @default(1)
+  dispatchedQuantity Float    @default(1)
+  unit               String   @default("Nos")
+  unitRate           Float    @default(0)
+  totalAmount        Float    @default(0)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  dispatchOrder DispatchOrder       @relation(fields: [dispatchOrderId], references: [id], onDelete: Cascade)
+  product       ProductCatalogItem? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([dispatchOrderId])
+  @@index([productId])
+  @@map("dispatch_order_items")
+}
+
+model ItemStockMovement {
+  id              String          @id @default(uuid())
+  tenantId        String
+  productId       String
+  dispatchOrderId String?
+  changeType      StockChangeType
+  quantity        Float
+  previousStock   Float
+  newStock        Float
+  reason          String?
+  createdById     String
+  createdAt       DateTime        @default(now())
+
+  tenant        Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  product       ProductCatalogItem @relation(fields: [productId], references: [id], onDelete: Cascade)
+  dispatchOrder DispatchOrder?     @relation(fields: [dispatchOrderId], references: [id], onDelete: SetNull)
+  createdBy     User               @relation("StockMovementCreator", fields: [createdById], references: [id])
+
+  @@index([tenantId])
+  @@index([productId])
+  @@index([dispatchOrderId])
+  @@index([createdById])
+  @@index([createdAt])
+  @@map("item_stock_movements")
 }

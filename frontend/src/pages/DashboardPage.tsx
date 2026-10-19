@@ -311,6 +311,12 @@ export default function DashboardPage() {
   const [expenseModal, setExpenseModal] = useState<{ title: string; type: string } | null>(null);
   const navigate = useNavigate();
 
+  useEffect(() => {
+    if (user?.isDispatchOnly) {
+      navigate('/dispatch/dashboard', { replace: true });
+    }
+  }, [user?.isDispatchOnly, navigate]);
+
   const effectiveTimeFilter = attendanceViewMode === 'daily' ? 'custom_date' : timeFilter;
 
   useEffect(() => {
