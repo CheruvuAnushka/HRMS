@@ -1,5 +1,5 @@
 import { PrismaClient } from '@prisma/client';
-import { getReporteeUserIds, getUserTerritoryScope } from './sales-hierarchy.helper';
+import { getReporteeUserIds, getCrmDownlineUserIds, getUserTerritoryScope } from './sales-hierarchy.helper';
 import { normalizeStateName, normalizeDistrictName } from '../../utils/india-geo';
 
 const prisma = new PrismaClient();
@@ -1359,6 +1359,7 @@ export class SalesService {
           { dealer: { gmId: { in: teamUserIds } } },
           { dealer: { rmId: { in: teamUserIds } } },
           { dealer: { smId: { in: teamUserIds } } },
+          { dealer: { coordinatorId: { in: teamUserIds } } },
           { dealer: { asmId: { in: teamUserIds } } },
           { lead: { assignedToId: { in: teamUserIds } } }
         ]
@@ -2090,6 +2091,80 @@ export class SalesService {
       ordersClosedCount: number;
     }>();
 
+    // Pre-seed team members in scope so all CRM team members appear, even if 0 activity in this period:
+    let teamMembersToInclude: Array<{
+      id: string;
+      firstName: string;
+      lastName: string;
+      email: string;
+      crmRole: string | null;
+    }> = [];
+
+    if (userContext.isSuperAdmin) {
+      // Super Admin is supremo of CRM & HRMS: sees all active sales/CRM users in tenant
+      teamMembersToInclude = await prisma.user.findMany({
+        where: {
+          tenantId,
+          isActive: true,
+          OR: [
+            { isSalesUser: true },
+            { isSalesOnly: true },
+            { crmRole: { not: null } },
+            { crmReportsToId: { not: null } },
+            { dealersAssigned: { some: {} } },
+            { meetingsAssigned: { some: {} } }
+          ]
+        },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          crmRole: true
+        },
+        orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }]
+      });
+    } else {
+      // Multi-level CRM downline hierarchy (reportees of reportees down the tree) + self
+      const crmDownlineIds = await getCrmDownlineUserIds(tenantId, userContext.userId);
+      const allScopeUserIds = [userContext.userId, ...crmDownlineIds];
+
+      teamMembersToInclude = await prisma.user.findMany({
+        where: {
+          id: { in: allScopeUserIds },
+          tenantId,
+          isActive: true
+        },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          crmRole: true
+        },
+        orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }]
+      });
+    }
+
+    teamMembersToInclude.forEach((u) => {
+      topStaffMap.set(u.id, {
+        userId: u.id,
+        name: `${u.firstName} ${u.lastName}`.trim() || 'Team Member',
+        email: u.email || '',
+        crmRole: u.crmRole || 'EXECUTIVE',
+        visitsScheduled: 0,
+        visitsDone: 0,
+        dealersAddedCount: 0,
+        dealersAssignedCount: 0,
+        quotationsCount: 0,
+        quotationsValue: 0,
+        quotationsAcceptedCount: 0,
+        quotationsAcceptedValue: 0,
+        paymentsCollected: 0,
+        ordersClosedCount: 0,
+      });
+    });
+
     // 1. Process Dealers (Assigned count & Created in period count)
     allDealersInScope.forEach((d) => {
       // Assigned to rep
@@ -2276,6 +2351,7 @@ export class SalesService {
       stateWiseDealerSummary,
       stateWiseVisitsTable,
       topStaffLeaderboard,
+      userWiseStats: topStaffLeaderboard,
       todaysMeetingsList: allMeetingsInScope.slice(0, 20),
       pendingFollowUpsList: dueFollowUps.slice(0, 20)
     };

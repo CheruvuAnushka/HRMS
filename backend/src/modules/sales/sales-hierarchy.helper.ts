@@ -6,8 +6,9 @@ export const CRM_ROLE_LEVELS: Record<string, number> = {
   GM: 1, // General Manager -> Head of a State
   RM: 2, // Regional Manager -> Head of Region (districts under GM)
   SM: 3, // Sales Manager -> Under RM
-  ASM: 4, // Area Sales Manager -> Under SM
-  EXECUTIVE: 5, // Sales Executive -> Under ASM
+  COORDINATOR: 4, // Coordinator -> Under SM / Sales Operations
+  ASM: 5, // Area Sales Manager -> Under SM / Coordinator
+  EXECUTIVE: 6, // Sales Executive -> Under ASM
 };
 
 export interface AssignableSalesUser {
@@ -24,12 +25,10 @@ export interface AssignableSalesUser {
 }
 
 /**
- * Recursively find all user IDs of employees who report to the given user (HRMS + CRM hierarchy combined)
+ * Recursively find all user IDs in the CRM hierarchy who report to the given user (multi-level crmReportsToId tree)
  */
-export async function getReporteeUserIds(tenantId: string, managerUserId: string): Promise<string[]> {
+export async function getCrmDownlineUserIds(tenantId: string, managerUserId: string): Promise<string[]> {
   const reporteeUserIds = new Set<string>();
-
-  // 1. Direct and indirect CRM subordinates via crmReportsToId
   let currentCrmManagerIds = [managerUserId];
   const visitedCrmIds = new Set<string>([managerUserId]);
 
@@ -55,6 +54,15 @@ export async function getReporteeUserIds(tenantId: string, managerUserId: string
     }
     currentCrmManagerIds = nextCrmIds;
   }
+
+  return Array.from(reporteeUserIds);
+}
+
+/**
+ * Recursively find all user IDs of employees who report to the given user (HRMS + CRM hierarchy combined)
+ */
+export async function getReporteeUserIds(tenantId: string, managerUserId: string): Promise<string[]> {
+  const reporteeUserIds = new Set<string>(await getCrmDownlineUserIds(tenantId, managerUserId));
 
   // 2. HRMS Reporting hierarchy fallback
   const managerEmp = await prisma.employee.findFirst({
@@ -290,8 +298,8 @@ export async function getAssignableSalesUsers(
     return { canAssign: false, isSuperAdmin: false, isManager: false, users: [] };
   }
 
-  const myLevel = me.crmRole ? (CRM_ROLE_LEVELS[me.crmRole] ?? 5) : 5;
-  const isExecutive = myLevel >= 5;
+  const myLevel = me.crmRole ? (CRM_ROLE_LEVELS[me.crmRole] ?? 6) : 6;
+  const isExecutive = myLevel >= 6;
 
   // Find all downline reportees via CRM / HRMS
   const reporteeUserIds = await getReporteeUserIds(tenantId, currentUserId);
@@ -350,7 +358,7 @@ export async function getAssignableSalesUsers(
   // Filter: A manager can assign to subordinates strictly below their level OR themselves
   const filteredUsers = candidateUsers.filter((u) => {
     if (u.id === currentUserId) return true;
-    const targetLevel = u.crmRole ? (CRM_ROLE_LEVELS[u.crmRole] ?? 5) : 5;
+    const targetLevel = u.crmRole ? (CRM_ROLE_LEVELS[u.crmRole] ?? 6) : 6;
     return targetLevel > myLevel || reporteeUserIds.includes(u.id);
   });
 
