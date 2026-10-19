@@ -11,6 +11,81 @@ export const CRM_ROLE_LEVELS: Record<string, number> = {
   EXECUTIVE: 6, // Sales Executive -> Under ASM
 };
 
+export const DEFAULT_SYSTEM_CRM_ROLES = [
+  { code: 'GM', name: 'General Manager', level: 1, description: 'Head of State / Apex State Sales Leader', isSystem: true },
+  { code: 'RM', name: 'Regional Manager', level: 2, description: 'Head of Region / Districts under State GM', isSystem: true },
+  { code: 'SM', name: 'Sales Manager', level: 3, description: 'Regional Sales Manager under RM', isSystem: true },
+  { code: 'COORDINATOR', name: 'Sales Coordinator', level: 4, description: 'Coordinates field operations and dealer communication between SM and ASM', isSystem: true },
+  { code: 'ASM', name: 'Area Sales Manager', level: 5, description: 'District / Area Sales Leader under Coordinator/SM', isSystem: true },
+  { code: 'EXECUTIVE', name: 'Sales Executive', level: 6, description: 'Field Sales Representative under Area Sales Manager', isSystem: true },
+];
+
+/**
+ * Ensures standard 6-tier system CRM roles exist for a tenant.
+ */
+export async function ensureDefaultCrmRoles(tenantId: string): Promise<void> {
+  try {
+    for (const d of DEFAULT_SYSTEM_CRM_ROLES) {
+      await prisma.crmRoleDefinition.upsert({
+        where: {
+          tenantId_code: {
+            tenantId,
+            code: d.code
+          }
+        },
+        update: {
+          isSystem: true
+        },
+        create: {
+          tenantId,
+          code: d.code,
+          name: d.name,
+          level: d.level,
+          description: d.description,
+          isSystem: true,
+          isActive: true
+        }
+      });
+    }
+  } catch (err) {
+    console.error('Error ensuring default CRM roles:', err);
+  }
+}
+
+/**
+ * Dynamically resolves all CRM role hierarchy levels for a tenant.
+ * Lower number = higher in hierarchy (1 is highest/top of hierarchy).
+ */
+export async function getCrmRoleLevels(tenantId: string): Promise<Record<string, number>> {
+  try {
+    const roles = await prisma.crmRoleDefinition.findMany({
+      where: { tenantId, isActive: true },
+      orderBy: { level: 'asc' },
+      select: { code: true, level: true }
+    });
+
+    if (roles.length === 0) {
+      await ensureDefaultCrmRoles(tenantId);
+      return { ...CRM_ROLE_LEVELS };
+    }
+
+    const levels: Record<string, number> = {
+      SUPER_ADMIN: 0,
+      ADMIN: 0
+    };
+
+    for (const r of roles) {
+      levels[r.code] = r.level;
+      levels[r.code.toUpperCase()] = r.level;
+    }
+
+    return levels;
+  } catch (err) {
+    console.error('Error in getCrmRoleLevels, using default levels:', err);
+    return { ...CRM_ROLE_LEVELS };
+  }
+}
+
 export interface AssignableSalesUser {
   id: string;
   name: string;
@@ -298,8 +373,10 @@ export async function getAssignableSalesUsers(
     return { canAssign: false, isSuperAdmin: false, isManager: false, users: [] };
   }
 
-  const myLevel = me.crmRole ? (CRM_ROLE_LEVELS[me.crmRole] ?? 6) : 6;
-  const isExecutive = myLevel >= 6;
+  const roleLevels = await getCrmRoleLevels(tenantId);
+  const maxLevel = Math.max(...Object.values(roleLevels), 6);
+  const myLevel = me.crmRole ? (roleLevels[me.crmRole.toUpperCase()] ?? maxLevel) : maxLevel;
+  const isExecutive = myLevel >= maxLevel;
 
   // Find all downline reportees via CRM / HRMS
   const reporteeUserIds = await getReporteeUserIds(tenantId, currentUserId);
@@ -358,7 +435,7 @@ export async function getAssignableSalesUsers(
   // Filter: A manager can assign to subordinates strictly below their level OR themselves
   const filteredUsers = candidateUsers.filter((u) => {
     if (u.id === currentUserId) return true;
-    const targetLevel = u.crmRole ? (CRM_ROLE_LEVELS[u.crmRole] ?? 6) : 6;
+    const targetLevel = u.crmRole ? (roleLevels[u.crmRole.toUpperCase()] ?? maxLevel) : maxLevel;
     return targetLevel > myLevel || reporteeUserIds.includes(u.id);
   });
 

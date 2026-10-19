@@ -21,7 +21,7 @@ const createUserSchema = z.object({
   lastName: z.string().min(1),
   isSalesOnly: z.boolean().optional(),
   isSalesUser: z.boolean().optional(),
-  crmRole: z.enum(['GM', 'RM', 'SM', 'ASM', 'EXECUTIVE']).optional().nullable(),
+  crmRole: z.string().optional().nullable(),
 });
 
 const updateUserSchema = z.object({
@@ -31,7 +31,7 @@ const updateUserSchema = z.object({
   isActive: z.boolean().optional(),
   isSalesOnly: z.boolean().optional(),
   isSalesUser: z.boolean().optional(),
-  crmRole: z.enum(['GM', 'RM', 'SM', 'ASM', 'EXECUTIVE']).optional().nullable(),
+  crmRole: z.string().optional().nullable(),
 });
 
 const assignRoleSchema = z.object({

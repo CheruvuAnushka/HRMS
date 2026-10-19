@@ -133,15 +133,6 @@ enum AppraisalStatus {
   FINALIZED
 }
 
-enum CrmRole {
-  GM
-  RM
-  SM
-  COORDINATOR
-  ASM
-  EXECUTIVE
-}
-
 // ─── TENANT & ORGANIZATION ──────────────────────────────
 
 model Tenant {
@@ -173,6 +164,7 @@ model Tenant {
   SupplierCatalogCategory SupplierCatalogCategory[]
   SupplierCatalog         SupplierCatalog[]
   crmTerritoryAssignments CrmTerritoryAssignment[]
+  crmRoleDefinitions      CrmRoleDefinition[]
 
   @@map("tenants")
 }
@@ -346,7 +338,7 @@ model User {
   paymentsReceived    QuotationPayment[]       @relation("PaymentReceiver")
   notifications       Notification[]
   SupplierCatalog     SupplierCatalog[]
-  crmRole             CrmRole?
+  crmRole             String?
   crmReportsToId      String?
   crmReportsTo        User?                    @relation("CrmHierarchy", fields: [crmReportsToId], references: [id])
   crmSubordinates     User[]                   @relation("CrmHierarchy")
@@ -2041,4 +2033,23 @@ model CrmTerritoryAssignment {
   @@index([tenantId, state])
   @@index([userId])
   @@map("crm_territory_assignments")
+}
+
+model CrmRoleDefinition {
+  id          String   @id @default(uuid())
+  tenantId    String
+  code        String
+  name        String
+  level       Int
+  description String?
+  isSystem    Boolean  @default(false)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, code])
+  @@index([tenantId, level])
+  @@map("crm_role_definitions")
 }

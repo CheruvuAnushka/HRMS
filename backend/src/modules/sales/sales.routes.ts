@@ -247,6 +247,54 @@ router.put('/team/users/:userId/crm-role', requireSuperAdmin, async (req: any, r
 });
 
 // -----------------------------------------------------
+// Dynamic CRM Roles & Organizational Hierarchy
+// -----------------------------------------------------
+router.get('/roles', async (req: any, res) => {
+  try {
+    const roles = await salesService.getCrmRoles(req.user.tenantId);
+    res.json(roles);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to fetch CRM roles', error: error.message });
+  }
+});
+
+router.post('/roles', requireSuperAdmin, async (req: any, res) => {
+  try {
+    const role = await salesService.createCrmRole(req.user.tenantId, req.body);
+    res.status(201).json(role);
+  } catch (error: any) {
+    res.status(400).json({ message: error.message || 'Failed to create CRM role' });
+  }
+});
+
+router.put('/roles/reorder', requireSuperAdmin, async (req: any, res) => {
+  try {
+    const roles = await salesService.reorderCrmRoles(req.user.tenantId, req.body.roleIds);
+    res.json(roles);
+  } catch (error: any) {
+    res.status(400).json({ message: error.message || 'Failed to reorder CRM roles' });
+  }
+});
+
+router.put('/roles/:roleId', requireSuperAdmin, async (req: any, res) => {
+  try {
+    const role = await salesService.updateCrmRole(req.user.tenantId, req.params.roleId, req.body);
+    res.json(role);
+  } catch (error: any) {
+    res.status(400).json({ message: error.message || 'Failed to update CRM role' });
+  }
+});
+
+router.delete('/roles/:roleId', requireSuperAdmin, async (req: any, res) => {
+  try {
+    const result = await salesService.deleteCrmRole(req.user.tenantId, req.params.roleId);
+    res.json(result);
+  } catch (error: any) {
+    res.status(400).json({ message: error.message || 'Failed to delete CRM role' });
+  }
+});
+
+// -----------------------------------------------------
 // Territory Assignments (State to GM, District to RM, etc.)
 // -----------------------------------------------------
 router.get('/territories', async (req: any, res) => {

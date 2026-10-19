@@ -24,6 +24,8 @@ import {
   ChevronRight,
   Layers,
   Network,
+  ArrowUp,
+  ArrowDown,
   AlertTriangle
 } from 'lucide-react';
 import api from '../../services/api';
@@ -42,7 +44,7 @@ const DEFAULT_ITEM_CATEGORIES = [
   { id: 'cat-5', name: 'Services & Installation', subCategories: ['Installation & Commissioning', 'Site Survey & Design', 'Net Metering Liaisoning', 'O&M Maintenance'] }
 ];
 
-type SettingsTab = 'access' | 'territory' | 'categories' | 'general' | 'catalogCategories';
+type SettingsTab = 'access' | 'roles' | 'territory' | 'categories' | 'general' | 'catalogCategories';
 
 export default function SalesSettingsPage() {
   const { isSuperAdmin } = useAuthStore();
@@ -147,12 +149,150 @@ export default function SalesSettingsPage() {
   const [selectedReportsToId, setSelectedReportsToId] = useState<string>('');
   const [savingCrmRole, setSavingCrmRole] = useState(false);
 
+  // CRM Dynamic Roles State
+  const [crmRoles, setCrmRoles] = useState<any[]>([]);
+  const [loadingCrmRoles, setLoadingCrmRoles] = useState(false);
+  const [showRoleModal, setShowRoleModal] = useState(false);
+  const [editingRole, setEditingRole] = useState<any | null>(null);
+  const [roleForm, setRoleForm] = useState({
+    name: '',
+    code: '',
+    level: 1,
+    description: '',
+    isActive: true,
+  });
+  const [savingRole, setSavingRole] = useState(false);
+  const [deletingRoleId, setDeletingRoleId] = useState<string | null>(null);
+
   useEffect(() => { 
     fetchConfig(); 
     fetchTeamUsers();
     fetchCatalogCategories();
     fetchTerritories();
+    fetchCrmRoles();
   }, []);
+
+  const fetchCrmRoles = async () => {
+    try {
+      setLoadingCrmRoles(true);
+      const res = await api.get('/sales/roles');
+      setCrmRoles(Array.isArray(res.data) ? res.data : []);
+    } catch (err: any) {
+      console.error('Failed to fetch CRM roles:', err);
+    } finally {
+      setLoadingCrmRoles(false);
+    }
+  };
+
+  const handleOpenCreateRole = () => {
+    setEditingRole(null);
+    const nextLevel = crmRoles.length > 0 ? Math.max(...crmRoles.map(r => r.level || 0)) + 1 : 1;
+    setRoleForm({
+      name: '',
+      code: '',
+      level: nextLevel,
+      description: '',
+      isActive: true,
+    });
+    setShowRoleModal(true);
+  };
+
+  const handleOpenEditRole = (role: any) => {
+    setEditingRole(role);
+    setRoleForm({
+      name: role.name || '',
+      code: role.code || '',
+      level: role.level || 1,
+      description: role.description || '',
+      isActive: role.isActive ?? true,
+    });
+    setShowRoleModal(true);
+  };
+
+  const handleSaveRole = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!roleForm.name.trim()) {
+      showToast('error', 'Role name is required');
+      return;
+    }
+    setSavingRole(true);
+    try {
+      if (editingRole) {
+        await api.put(`/sales/roles/${editingRole.id}`, {
+          name: roleForm.name,
+          code: roleForm.code,
+          level: Number(roleForm.level),
+          description: roleForm.description,
+          isActive: roleForm.isActive,
+        });
+        showToast('success', `CRM Role "${roleForm.name}" updated successfully`);
+      } else {
+        await api.post('/sales/roles', {
+          name: roleForm.name,
+          code: roleForm.code,
+          level: Number(roleForm.level),
+          description: roleForm.description,
+        });
+        showToast('success', `CRM Role "${roleForm.name}" created successfully`);
+      }
+      setShowRoleModal(false);
+      await fetchCrmRoles();
+    } catch (err: any) {
+      showToast('error', err.response?.data?.message || 'Failed to save CRM role');
+    } finally {
+      setSavingRole(false);
+    }
+  };
+
+  const handleDeleteRole = async (role: any) => {
+    if (role.isSystem) {
+      showToast('error', 'System base CRM roles cannot be deleted');
+      return;
+    }
+    if (role.userCount > 0) {
+      showToast('error', `Cannot delete "${role.name}" because ${role.userCount} active users are currently assigned to it.`);
+      return;
+    }
+    if (!window.confirm(`Are you sure you want to delete the CRM role "${role.name}" (${role.code})?`)) {
+      return;
+    }
+    setDeletingRoleId(role.id);
+    try {
+      await api.delete(`/sales/roles/${role.id}`);
+      showToast('success', `Role "${role.name}" deleted successfully`);
+      await fetchCrmRoles();
+    } catch (err: any) {
+      showToast('error', err.response?.data?.message || 'Failed to delete CRM role');
+    } finally {
+      setDeletingRoleId(null);
+    }
+  };
+
+  const handleMoveRole = async (index: number, direction: 'up' | 'down') => {
+    const targetIndex = direction === 'up' ? index - 1 : index + 1;
+    if (targetIndex < 0 || targetIndex >= crmRoles.length) return;
+
+    const newRoles = [...crmRoles];
+    const temp = newRoles[index];
+    newRoles[index] = newRoles[targetIndex];
+    newRoles[targetIndex] = temp;
+
+    // Immediately update local UI
+    setCrmRoles(newRoles.map((r, i) => ({ ...r, level: i + 1 })));
+
+    try {
+      const res = await api.put('/sales/roles/reorder', {
+        roleIds: newRoles.map(r => r.id)
+      });
+      if (Array.isArray(res.data)) {
+        setCrmRoles(res.data);
+      }
+      showToast('success', 'Hierarchy ladder reordered successfully');
+    } catch (err: any) {
+      showToast('error', err.response?.data?.message || 'Failed to reorder roles');
+      await fetchCrmRoles();
+    }
+  };
 
   const fetchConfig = async () => {
     try {
@@ -844,6 +984,21 @@ export default function SalesSettingsPage() {
         </button>
 
         <button
+          onClick={() => { setActiveTab('roles'); fetchCrmRoles(); }}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all whitespace-nowrap ${
+            activeTab === 'roles'
+              ? 'bg-white text-slate-900 shadow-xs border border-slate-200/60'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+          }`}
+        >
+          <Network className="w-3.5 h-3.5 text-indigo-600" />
+          CRM Roles & Hierarchy
+          <span className="px-1.5 py-0.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-md text-[10px] font-bold ml-1">
+            {crmRoles.length}
+          </span>
+        </button>
+
+        <button
           onClick={() => { setActiveTab('territory'); fetchTerritories(); }}
           className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all whitespace-nowrap ${
             activeTab === 'territory'
@@ -979,16 +1134,20 @@ export default function SalesSettingsPage() {
                             <span
                               className={`px-1.5 py-0.2 rounded text-[10px] font-bold border ${
                                 user.crmRole === 'GM'
-                                  ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                                  : user.crmRole === 'RM'
                                   ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                  : user.crmRole === 'RM'
+                                  ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
                                   : user.crmRole === 'SM'
+                                  ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                  : user.crmRole === 'COORDINATOR'
                                   ? 'bg-teal-50 text-teal-700 border-teal-200'
                                   : user.crmRole === 'ASM'
-                                  ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                  ? 'bg-amber-50 text-amber-700 border-amber-200'
                                   : user.crmRole === 'EXECUTIVE'
                                   ? 'bg-slate-100 text-slate-700 border-slate-200'
-                                  : 'bg-amber-50 text-amber-700 border-amber-200'
+                                  : user.crmRole
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : 'bg-slate-100 text-slate-500 border-slate-200'
                               }`}
                             >
                               CRM: {user.crmRole || 'No Role'}
@@ -1055,6 +1214,207 @@ export default function SalesSettingsPage() {
                           )}
                         </button>
                       </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ─── TAB: CRM Roles & Hierarchy Ladder ─── */}
+      {activeTab === 'roles' && (
+        <div className="space-y-4">
+          {/* Header Card */}
+          <div className="bg-white rounded-lg border border-slate-200 shadow-xs p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 tracking-tight flex items-center gap-2">
+                <Network className="w-4 h-4 text-indigo-600" />
+                CRM Roles & Organizational Hierarchy Ladder
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Manage custom sales CRM roles, adjust hierarchy rank (Level 1 apex state leaders down to field executives), and control reporting lines.
+              </p>
+            </div>
+
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={handleOpenCreateRole}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 text-white rounded-md text-xs font-semibold hover:bg-slate-800 transition-colors shadow-xs whitespace-nowrap self-start sm:self-center cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Create CRM Role
+              </button>
+            )}
+          </div>
+
+          {/* Hierarchy Guide Callout */}
+          <div className="bg-indigo-50/70 border border-indigo-200/80 rounded-lg p-3.5 flex items-start gap-2.5">
+            <Info className="w-4 h-4 text-indigo-600 flex-shrink-0 mt-0.5" />
+            <div className="text-xs text-indigo-950 space-y-1">
+              <span className="font-bold block">How CRM Hierarchy Works:</span>
+              <p className="text-[11px] text-indigo-900 leading-relaxed">
+                Roles are ordered from <strong>highest authority (Level 1)</strong> to <strong>ground reps (highest level number)</strong>. 
+                Managers can assign dealers and meetings to subordinates strictly below their level or downline in their reporting tree (<code className="bg-indigo-100 px-1 rounded">crmReportsToId</code>).
+                Use the <strong>Up (↑)</strong> and <strong>Down (↓)</strong> buttons to shift rank levels without manual renumbering.
+              </p>
+            </div>
+          </div>
+
+          {/* Roles Hierarchy List */}
+          <div className="bg-white rounded-lg border border-slate-200 shadow-xs overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/50 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+                  Hierarchy Ladder
+                </span>
+                <span className="px-2 py-0.5 bg-slate-200 text-slate-700 rounded-md text-[11px] font-bold">
+                  {crmRoles.length} Roles Defined
+                </span>
+              </div>
+              <span className="text-[11px] text-slate-500 hidden sm:inline">
+                Top rank on top &bull; Use arrows to reorder
+              </span>
+            </div>
+
+            {loadingCrmRoles ? (
+              <div className="py-12 text-center text-xs text-slate-500">
+                <div className="w-6 h-6 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
+                Loading CRM roles...
+              </div>
+            ) : crmRoles.length === 0 ? (
+              <div className="py-12 px-4 text-center">
+                <Network className="w-8 h-8 text-slate-400 mx-auto mb-2" />
+                <h3 className="text-xs font-bold text-slate-900">No CRM roles configured</h3>
+                <p className="text-[11px] text-slate-500 max-w-sm mx-auto mt-1 mb-3">
+                  Click below to initialize the standard 6-tier sales hierarchy.
+                </p>
+                <button
+                  type="button"
+                  onClick={fetchCrmRoles}
+                  className="px-3 py-1.5 bg-indigo-600 text-white rounded-md text-xs font-semibold hover:bg-indigo-700 cursor-pointer"
+                >
+                  Seed Default Roles
+                </button>
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {crmRoles.map((role, idx) => {
+                  const isFirst = idx === 0;
+                  const isLast = idx === crmRoles.length - 1;
+
+                  return (
+                    <div 
+                      key={role.id}
+                      className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/80 transition-colors"
+                    >
+                      <div className="flex items-start sm:items-center gap-3 min-w-0">
+                        {/* Rank Badge */}
+                        <div className={`w-9 h-9 rounded-xl flex flex-col items-center justify-center flex-shrink-0 font-bold border shadow-2xs ${
+                          role.level === 1
+                            ? 'bg-purple-100 text-purple-900 border-purple-300'
+                            : role.level === 2
+                            ? 'bg-indigo-100 text-indigo-900 border-indigo-300'
+                            : role.level === 3
+                            ? 'bg-blue-100 text-blue-900 border-blue-300'
+                            : role.level === 4
+                            ? 'bg-teal-100 text-teal-900 border-teal-300'
+                            : role.level === 5
+                            ? 'bg-amber-100 text-amber-900 border-amber-300'
+                            : 'bg-slate-100 text-slate-900 border-slate-300'
+                        }`}>
+                          <span className="text-[10px] leading-none uppercase font-semibold text-slate-500">Lvl</span>
+                          <span className="text-xs leading-none font-extrabold">{role.level}</span>
+                        </div>
+
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-xs font-bold text-slate-900">{role.name}</span>
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold border bg-slate-100 text-slate-800 border-slate-300">
+                              [{role.code}]
+                            </span>
+                            {role.isSystem ? (
+                              <span className="px-1.5 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded text-[10px] font-semibold">
+                                System Base
+                              </span>
+                            ) : (
+                              <span className="px-1.5 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded text-[10px] font-semibold">
+                                Custom Role
+                              </span>
+                            )}
+                            <span className="px-1.5 py-0.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded text-[10px] font-semibold">
+                              👥 {role.userCount || 0} Member{role.userCount === 1 ? '' : 's'}
+                            </span>
+                            {!role.isActive && (
+                              <span className="px-1.5 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 rounded text-[10px] font-semibold">
+                                Inactive
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-1">
+                            {role.description || 'No description provided.'}
+                          </p>
+                        </div>
+                      </div>
+
+                      {isAdmin && (
+                        <div className="flex items-center gap-1.5 self-end sm:self-center flex-shrink-0">
+                          {/* Move Up */}
+                          <button
+                            type="button"
+                            onClick={() => handleMoveRole(idx, 'up')}
+                            disabled={isFirst}
+                            title="Move Up (Increase Rank)"
+                            className="p-1.5 rounded-md border border-slate-200 hover:bg-slate-100 text-slate-600 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                          >
+                            <ArrowUp size={13} />
+                          </button>
+
+                          {/* Move Down */}
+                          <button
+                            type="button"
+                            onClick={() => handleMoveRole(idx, 'down')}
+                            disabled={isLast}
+                            title="Move Down (Decrease Rank)"
+                            className="p-1.5 rounded-md border border-slate-200 hover:bg-slate-100 text-slate-600 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                          >
+                            <ArrowDown size={13} />
+                          </button>
+
+                          {/* Edit */}
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditRole(role)}
+                            title="Edit Role Details"
+                            className="p-1.5 rounded-md border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                          >
+                            <Edit2 size={13} />
+                          </button>
+
+                          {/* Delete */}
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteRole(role)}
+                            disabled={role.isSystem || role.userCount > 0 || deletingRoleId === role.id}
+                            title={
+                              role.isSystem
+                                ? 'System roles cannot be deleted'
+                                : role.userCount > 0
+                                ? `Cannot delete: ${role.userCount} users assigned`
+                                : 'Delete Role'
+                            }
+                            className="p-1.5 rounded-md border border-rose-200 hover:bg-rose-50 text-rose-600 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                          >
+                            {deletingRoleId === role.id ? (
+                              <div className="w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                            ) : (
+                              <Trash2 size={13} />
+                            )}
+                          </button>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -2508,14 +2868,13 @@ export default function SalesSettingsPage() {
         >
           <div className="p-5 space-y-4">
             <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl text-xs text-indigo-900">
-              <span className="font-bold block mb-1">CRM 6-Tier Sales Hierarchy:</span>
-              <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-indigo-800">
-                <li><strong>GM (General Manager)</strong>: Head of State. Auto-assigned dealers for complete states.</li>
-                <li><strong>RM (Regional Manager)</strong>: Head of Region / Districts under GM.</li>
-                <li><strong>SM (Sales Manager)</strong>: Under RM. Regional sales team leader.</li>
-                <li><strong>COORDINATOR (Sales Coordinator)</strong>: Between SM and ASM. Coordinates district field operations and dealer communication.</li>
-                <li><strong>ASM (Area Sales Manager)</strong>: Under Coordinator. District field leader.</li>
-                <li><strong>EXECUTIVE</strong>: Field Sales Executive under ASM.</li>
+              <span className="font-bold block mb-1">CRM Organizational Hierarchy Ladder:</span>
+              <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-indigo-800 max-h-36 overflow-y-auto">
+                {crmRoles.map((r) => (
+                  <li key={r.id}>
+                    <strong>Level {r.level} - {r.name} [{r.code}]</strong>: {r.description || 'Active sales tier'}
+                  </li>
+                ))}
               </ul>
             </div>
 
@@ -2529,12 +2888,11 @@ export default function SalesSettingsPage() {
                 className={INPUT_CLS}
               >
                 <option value="">No Role (Standard Rep)</option>
-                <option value="GM">GM - General Manager (Head of State)</option>
-                <option value="RM">RM - Regional Manager (Head of Region/Districts)</option>
-                <option value="SM">SM - Sales Manager (Under RM)</option>
-                <option value="COORDINATOR">COORDINATOR - Sales Coordinator (Between SM and ASM)</option>
-                <option value="ASM">ASM - Area Sales Manager (Under Coordinator/SM)</option>
-                <option value="EXECUTIVE">EXECUTIVE - Field Sales Executive (Under ASM)</option>
+                {crmRoles.map((r) => (
+                  <option key={r.id} value={r.code}>
+                    Level {r.level}: {r.name} [{r.code}] {r.isSystem ? '' : '• Custom'}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -2560,7 +2918,7 @@ export default function SalesSettingsPage() {
               <button
                 type="button"
                 onClick={() => setCrmRoleModalUser(null)}
-                className="px-3.5 py-1.5 border border-slate-300 text-slate-700 rounded-lg text-xs font-semibold hover:bg-slate-50 transition-colors"
+                className="px-3.5 py-1.5 border border-slate-300 text-slate-700 rounded-lg text-xs font-semibold hover:bg-slate-50 transition-colors cursor-pointer"
               >
                 Cancel
               </button>
@@ -2568,12 +2926,126 @@ export default function SalesSettingsPage() {
                 type="button"
                 onClick={handleSaveCrmRole}
                 disabled={savingCrmRole}
-                className="px-4 py-1.5 bg-indigo-600 text-white rounded-lg text-xs font-semibold hover:bg-indigo-700 transition-colors shadow-xs flex items-center gap-1.5 disabled:opacity-60"
+                className="px-4 py-1.5 bg-indigo-600 text-white rounded-lg text-xs font-semibold hover:bg-indigo-700 transition-colors shadow-xs flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
               >
                 {savingCrmRole ? 'Saving...' : 'Save CRM Role'}
               </button>
             </div>
           </div>
+        </Modal>
+      )}
+
+      {/* Create / Edit CRM Role Modal */}
+      {showRoleModal && (
+        <Modal
+          isOpen={showRoleModal}
+          onClose={() => setShowRoleModal(false)}
+          title={editingRole ? `Edit CRM Role: ${editingRole.name}` : 'Create New CRM Role'}
+        >
+          <form onSubmit={handleSaveRole} className="p-5 space-y-4">
+            <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl text-xs text-indigo-900">
+              <span className="font-bold block mb-1">Hierarchy Placement:</span>
+              <p className="text-[11px] text-indigo-800">
+                Lower level numbers represent higher authority in the hierarchy (Level 1 is top/apex). Reps can assign and oversee subordinate members below their level number.
+              </p>
+            </div>
+
+            <div>
+              <label className={LABEL_CLS}>
+                Role Name <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. Zonal Head, Assistant Sales Manager"
+                value={roleForm.name}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  const newCode = !editingRole ? val.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '_') : roleForm.code;
+                  setRoleForm({ ...roleForm, name: val, code: newCode });
+                }}
+                required
+                className={INPUT_CLS}
+              />
+            </div>
+
+            <div>
+              <label className={LABEL_CLS}>
+                Role Code <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. ZONAL_HEAD"
+                value={roleForm.code}
+                disabled={Boolean(editingRole?.isSystem)}
+                onChange={(e) => setRoleForm({ ...roleForm, code: e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '_') })}
+                required
+                className={`${INPUT_CLS} ${editingRole?.isSystem ? 'bg-slate-100 cursor-not-allowed' : ''}`}
+              />
+              {editingRole?.isSystem && (
+                <span className="text-[10px] text-slate-500 mt-1 block">
+                  System base role codes cannot be modified.
+                </span>
+              )}
+            </div>
+
+            <div>
+              <label className={LABEL_CLS}>
+                Hierarchy Level / Rank (1 = Highest) <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="number"
+                min="1"
+                max="50"
+                value={roleForm.level}
+                onChange={(e) => setRoleForm({ ...roleForm, level: parseInt(e.target.value) || 1 })}
+                required
+                className={INPUT_CLS}
+              />
+            </div>
+
+            <div>
+              <label className={LABEL_CLS}>Description</label>
+              <textarea
+                rows={2}
+                placeholder="Describe this role's sales and territorial responsibilities..."
+                value={roleForm.description}
+                onChange={(e) => setRoleForm({ ...roleForm, description: e.target.value })}
+                className={INPUT_CLS}
+              />
+            </div>
+
+            {editingRole && (
+              <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  id="roleActiveCheckbox"
+                  checked={roleForm.isActive}
+                  onChange={(e) => setRoleForm({ ...roleForm, isActive: e.target.checked })}
+                  className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                />
+                <label htmlFor="roleActiveCheckbox" className="text-xs font-semibold text-slate-700 cursor-pointer">
+                  Role is Active
+                </label>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setShowRoleModal(false)}
+                className="px-3.5 py-1.5 border border-slate-300 text-slate-700 rounded-lg text-xs font-semibold hover:bg-slate-50 transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingRole}
+                className="px-4 py-1.5 bg-slate-900 text-white rounded-lg text-xs font-semibold hover:bg-slate-800 transition-colors shadow-xs flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
+              >
+                {savingRole ? 'Saving...' : editingRole ? 'Update Role' : 'Create Role'}
+              </button>
+            </div>
+          </form>
         </Modal>
       )}
 

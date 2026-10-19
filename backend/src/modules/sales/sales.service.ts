@@ -1,5 +1,5 @@
 import { PrismaClient } from '@prisma/client';
-import { getReporteeUserIds, getCrmDownlineUserIds, getUserTerritoryScope } from './sales-hierarchy.helper';
+import { getReporteeUserIds, getCrmDownlineUserIds, getUserTerritoryScope, ensureDefaultCrmRoles, getCrmRoleLevels } from './sales-hierarchy.helper';
 import { normalizeStateName, normalizeDistrictName } from '../../utils/india-geo';
 
 const prisma = new PrismaClient();
@@ -1014,16 +1014,189 @@ export class SalesService {
     });
   }
 
+  async getCrmRoles(tenantId: string) {
+    await ensureDefaultCrmRoles(tenantId);
+    const roles = await prisma.crmRoleDefinition.findMany({
+      where: { tenantId },
+      orderBy: { level: 'asc' }
+    });
+
+    // Get count of active users per role in tenant
+    const activeUsers = await prisma.user.findMany({
+      where: { tenantId, isActive: true, crmRole: { not: null } },
+      select: { crmRole: true }
+    });
+
+    const userCountMap = new Map<string, number>();
+    for (const u of activeUsers) {
+      if (u.crmRole) {
+        const key = u.crmRole.toUpperCase();
+        userCountMap.set(key, (userCountMap.get(key) || 0) + 1);
+      }
+    }
+
+    return roles.map(r => ({
+      ...r,
+      userCount: userCountMap.get(r.code.toUpperCase()) || 0
+    }));
+  }
+
+  async createCrmRole(tenantId: string, data: { name: string; code?: string; level?: number; description?: string }) {
+    if (!data.name || !data.name.trim()) {
+      throw new Error('Role name is required');
+    }
+    const cleanName = data.name.trim();
+    const cleanCode = (data.code && data.code.trim()) 
+      ? data.code.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '_')
+      : cleanName.toUpperCase().replace(/[^A-Z0-9_]/g, '_');
+
+    if (!cleanCode) {
+      throw new Error('Valid role code could not be determined');
+    }
+
+    // Check code uniqueness within tenant
+    const existing = await prisma.crmRoleDefinition.findFirst({
+      where: { tenantId, code: cleanCode }
+    });
+    if (existing) {
+      throw new Error(`A CRM role with code "${cleanCode}" already exists in your organization`);
+    }
+
+    // Determine level
+    let targetLevel = Number(data.level);
+    if (!targetLevel || isNaN(targetLevel) || targetLevel < 1) {
+      const highestRole = await prisma.crmRoleDefinition.findFirst({
+        where: { tenantId },
+        orderBy: { level: 'desc' },
+        select: { level: true }
+      });
+      targetLevel = (highestRole?.level ?? 6) + 1;
+    } else {
+      // If user specified an explicit level, shift any existing roles with level >= targetLevel up by 1
+      await prisma.crmRoleDefinition.updateMany({
+        where: { tenantId, level: { gte: targetLevel } },
+        data: { level: { increment: 1 } }
+      });
+    }
+
+    return prisma.crmRoleDefinition.create({
+      data: {
+        tenantId,
+        code: cleanCode,
+        name: cleanName,
+        level: targetLevel,
+        description: data.description?.trim() || null,
+        isSystem: false,
+        isActive: true
+      }
+    });
+  }
+
+  async updateCrmRole(tenantId: string, roleId: string, data: { name?: string; code?: string; level?: number; description?: string; isActive?: boolean }) {
+    const role = await prisma.crmRoleDefinition.findFirst({
+      where: { id: roleId, tenantId }
+    });
+    if (!role) {
+      throw new Error('CRM role not found');
+    }
+
+    const updates: any = {};
+    if (data.name !== undefined) {
+      if (!data.name.trim()) throw new Error('Role name cannot be empty');
+      updates.name = data.name.trim();
+    }
+    if (data.description !== undefined) {
+      updates.description = data.description?.trim() || null;
+    }
+    if (data.isActive !== undefined) {
+      updates.isActive = Boolean(data.isActive);
+    }
+
+    if (data.code !== undefined && data.code.trim().toUpperCase() !== role.code) {
+      if (role.isSystem) {
+        throw new Error('System base role codes (GM, RM, SM, etc.) cannot be changed');
+      }
+      const newCode = data.code.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '_');
+      const conflict = await prisma.crmRoleDefinition.findFirst({
+        where: { tenantId, code: newCode, id: { not: roleId } }
+      });
+      if (conflict) {
+        throw new Error(`A CRM role with code "${newCode}" already exists`);
+      }
+      updates.code = newCode;
+
+      // Update all users currently having old role code
+      await prisma.user.updateMany({
+        where: { tenantId, crmRole: role.code },
+        data: { crmRole: newCode }
+      });
+    }
+
+    if (data.level !== undefined && Number(data.level) > 0 && Number(data.level) !== role.level) {
+      updates.level = Number(data.level);
+    }
+
+    return prisma.crmRoleDefinition.update({
+      where: { id: roleId },
+      data: updates
+    });
+  }
+
+  async reorderCrmRoles(tenantId: string, roleIds: string[]) {
+    if (!Array.isArray(roleIds) || roleIds.length === 0) {
+      throw new Error('roleIds array is required for reordering');
+    }
+
+    // In a transaction, assign sequential levels 1..N
+    await prisma.$transaction(
+      roleIds.map((id, index) =>
+        prisma.crmRoleDefinition.updateMany({
+          where: { id, tenantId },
+          data: { level: index + 1 }
+        })
+      )
+    );
+
+    return this.getCrmRoles(tenantId);
+  }
+
+  async deleteCrmRole(tenantId: string, roleId: string) {
+    const role = await prisma.crmRoleDefinition.findFirst({
+      where: { id: roleId, tenantId }
+    });
+    if (!role) {
+      throw new Error('CRM role not found');
+    }
+    if (role.isSystem) {
+      throw new Error(`System base CRM role "${role.code}" cannot be deleted as it is required for core sales workflows. You can rename or reorder it instead.`);
+    }
+
+    const assignedUsersCount = await prisma.user.count({
+      where: { tenantId, crmRole: role.code, isActive: true }
+    });
+    if (assignedUsersCount > 0) {
+      throw new Error(`Cannot delete CRM role "${role.name}" because ${assignedUsersCount} active user(s) are currently assigned to it. Please reassign those users first.`);
+    }
+
+    await prisma.crmRoleDefinition.delete({
+      where: { id: roleId }
+    });
+
+    return { message: `CRM role "${role.name}" was successfully deleted.` };
+  }
+
   async updateUserCrmRole(tenantId: string, userId: string, crmRole: any, crmReportsToId?: string | null, isSalesOnly?: boolean) {
     const user = await prisma.user.findFirst({ where: { id: userId, tenantId } });
     if (!user) throw new Error('User not found in this tenant');
 
+    const cleanRole = crmRole ? String(crmRole).trim().toUpperCase() : null;
+
     return prisma.user.update({
       where: { id: userId },
       data: {
-        crmRole: crmRole || null,
+        crmRole: cleanRole,
         crmReportsToId: crmReportsToId || null,
-        ...(crmRole ? { isSalesUser: true } : {}),
+        ...(cleanRole ? { isSalesUser: true } : {}),
         ...(isSalesOnly !== undefined ? { isSalesOnly: Boolean(isSalesOnly) } : {})
       },
       select: {
@@ -1034,7 +1207,10 @@ export class SalesService {
         crmRole: true,
         crmReportsToId: true,
         isSalesUser: true,
-        isSalesOnly: true
+        isSalesOnly: true,
+        crmReportsTo: {
+          select: { id: true, firstName: true, lastName: true, email: true, crmRole: true }
+        }
       }
     });
   }
