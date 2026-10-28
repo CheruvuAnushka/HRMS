@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
-import { Building2, MapPin, Users, Plus, Calendar, Clock, Trash2, Laptop, MoreVertical, Edit2, AlertTriangle, Upload, Image, Phone, Mail, FileText, Sparkles, Copy } from 'lucide-react';
+import { Building2, MapPin, Users, Plus, Calendar, Clock, Trash2, Laptop, MoreVertical, Edit2, AlertTriangle, Upload, Image, Phone, Mail, FileText, Sparkles, Copy, Smartphone, Monitor, Car, CreditCard, RotateCcw, User } from 'lucide-react';
 import { useToast } from '../../contexts/ToastContext';
 import LocationPickerMap from '../../components/common/LocationPickerMap';
 import { useAuthStore } from '../../stores/authStore';
+import SearchableEmployeeSelect from '../../components/common/SearchableEmployeeSelect';
 
 interface Company { 
   id: string; 
@@ -80,6 +81,8 @@ export default function OrganizationPage() {
   const [editItem, setEditItem] = useState<any>(null);
   const [deleteItem, setDeleteItem] = useState<any>(null);
   const [managingGroup, setManagingGroup] = useState<any>(null);
+  const [assignAsset, setAssignAsset] = useState<any>(null);
+  const [returnAsset, setReturnAsset] = useState<any>(null);
   const { addToast } = useToast();
   const { hasPermission } = useAuthStore();
 
@@ -383,29 +386,85 @@ export default function OrganizationPage() {
               </div>
             </div>
           ))}
-          {tab === 'assets' && assets.map((a: any) => (
-            <div key={a.id} className="bg-surface-card border border-border rounded-xl p-5 hover:border-primary-500/50 transition-colors">
-              <div className="flex items-start justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="p-2 rounded-lg bg-teal-500/10"><Laptop size={20} className="text-teal-400" /></div>
-                  <div>
-                    <h3 className="font-semibold text-text-primary">{a.name}</h3>
-                    <p className="text-xs text-text-muted">S/N: {a.serialNumber || 'N/A'}</p>
+          {tab === 'assets' && assets.map((a: any) => {
+            const assignedInfo = a.employeeAssets?.[0];
+            const assignedEmp = assignedInfo?.employee;
+            return (
+              <div key={a.id} className="bg-surface-card border border-border rounded-xl p-5 hover:border-primary-500/50 transition-colors flex flex-col justify-between">
+                <div>
+                  <div className="flex items-start justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="p-2 rounded-lg bg-teal-500/10 text-teal-400">
+                        {getAssetIcon(a.category)}
+                      </div>
+                      <div>
+                        <h3 className="font-semibold text-text-primary">{a.name}</h3>
+                        <p className="text-xs text-text-muted">S/N: {a.serialNumber || 'N/A'}</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${a.isAvailable ? 'bg-green-500/20 text-green-400' : 'bg-blue-500/20 text-blue-400'}`}>
+                        {a.isAvailable ? 'Available' : 'Assigned'}
+                      </span>
+                      <ActionMenu show={hasPermission('asset:manage')} onEdit={() => setEditItem(a)} onDelete={() => setDeleteItem(a)} />
+                    </div>
                   </div>
+
+                  <div className="mt-3 text-xs text-text-secondary space-y-1">
+                    <p>Category: <span className="font-medium text-text-primary">{formatAssetCategory(a.category)}</span></p>
+                    <p>Condition: <span className="font-medium text-text-primary">{a.condition}</span></p>
+                    {a.notes && <p className="text-[11px] text-text-muted italic">{a.notes}</p>}
+                  </div>
+
+                  {assignedEmp && (
+                    <div className="mt-3 pt-3 border-t border-border/60 text-xs">
+                      <span className="text-[11px] font-medium text-text-muted">Currently Assigned To:</span>
+                      <div className="mt-1 flex items-center justify-between">
+                        <div className="flex items-center gap-1.5 font-medium text-text-primary">
+                          <User size={13} className="text-primary-400" />
+                          <span>{assignedEmp.firstName} {assignedEmp.lastName}</span>
+                          {assignedEmp.employeeCode && (
+                            <span className="text-[10px] px-1.5 py-0.5 bg-surface border border-border rounded text-text-muted">
+                              {assignedEmp.employeeCode}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      {assignedInfo.assignedDate && (
+                        <p className="text-[10px] text-text-muted mt-0.5">
+                          Since {new Date(assignedInfo.assignedDate).toLocaleDateString()}
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
-                <div className="flex items-center gap-3">
-                  <span className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${a.isAvailable ? 'bg-green-500/20 text-green-400' : 'bg-red-500/20 text-red-400'}`}>
-                    {a.isAvailable ? 'Available' : 'Assigned'}
-                  </span>
-                  <ActionMenu show={hasPermission('asset:manage')} onEdit={() => setEditItem(a)} onDelete={() => setDeleteItem(a)} />
-                </div>
+
+                {hasPermission('asset:manage') && (
+                  <div className="mt-4 pt-3 border-t border-border flex items-center justify-end gap-2">
+                    {a.isAvailable ? (
+                      <button
+                        type="button"
+                        onClick={() => setAssignAsset(a)}
+                        className="flex items-center gap-1.5 px-3 py-1.5 bg-primary-600/10 hover:bg-primary-600/20 text-primary-400 border border-primary-500/30 rounded-lg text-xs font-medium transition-colors"
+                      >
+                        <User size={13} />
+                        Assign to Employee
+                      </button>
+                    ) : assignedInfo ? (
+                      <button
+                        type="button"
+                        onClick={() => setReturnAsset({ ...a, assignmentId: assignedInfo.id })}
+                        className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 rounded-lg text-xs font-medium transition-colors"
+                      >
+                        <RotateCcw size={13} />
+                        Return Asset
+                      </button>
+                    ) : null}
+                  </div>
+                )}
               </div>
-              <div className="mt-3 text-xs text-text-secondary">
-                <p>Category: {a.category}</p>
-                <p>Condition: <span className="font-medium text-text-primary">{a.condition}</span></p>
-              </div>
-            </div>
-          ))}
+            );
+          })}
           {((tab === 'companies' && companies.length === 0) || (tab === 'offices' && offices.length === 0) ||
             (tab === 'departments' && departments.length === 0) || (tab === 'designations' && designations.length === 0) ||
             (tab === 'shifts' && shifts.length === 0) || (tab === 'holiday-lists' && holidayGroups.length === 0) ||
@@ -462,6 +521,28 @@ export default function OrganizationPage() {
       )}
 
       {managingGroup && <ManageHolidayDatesModal group={managingGroup} onClose={() => { setManagingGroup(null); fetchData(); }} />}
+
+      {assignAsset && (
+        <AssignAssetModal
+          asset={assignAsset}
+          onClose={() => setAssignAsset(null)}
+          onSuccess={() => {
+            setAssignAsset(null);
+            fetchData();
+          }}
+        />
+      )}
+
+      {returnAsset && (
+        <ReturnAssetModal
+          asset={returnAsset}
+          onClose={() => setReturnAsset(null)}
+          onSuccess={() => {
+            setReturnAsset(null);
+            fetchData();
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -1502,20 +1583,70 @@ function ManageHolidayDatesModal({ group, onClose }: { group: any; onClose: () =
   );
 }
 
+function getAssetIcon(category?: string) {
+  const cat = (category || '').toUpperCase();
+  if (cat.includes('LAPTOP')) return <Laptop size={20} />;
+  if (cat.includes('PHONE') || cat.includes('MOBILE')) return <Smartphone size={20} />;
+  if (cat.includes('SIM')) return <Smartphone size={20} />;
+  if (cat.includes('MONITOR')) return <Monitor size={20} />;
+  if (cat.includes('VEHICLE')) return <Car size={20} />;
+  if (cat.includes('ID_CARD') || cat.includes('CARD')) return <CreditCard size={20} />;
+  return <Laptop size={20} />;
+}
+
+function formatAssetCategory(category?: string) {
+  if (!category) return 'N/A';
+  if (category.startsWith('OTHER: ')) return category.replace('OTHER: ', '');
+  if (category === 'SIM_CARD') return 'SIM Card';
+  if (category === 'ID_CARD') return 'ID Card';
+  if (category === 'TABLET') return 'Tablet / iPad';
+  if (category === 'VEHICLE') return 'Vehicle';
+  return category.charAt(0).toUpperCase() + category.slice(1).toLowerCase();
+}
+
 function CreateAssetModal({ initialData, onClose, onSuccess }: { initialData?: any; onClose: () => void; onSuccess: () => void }) {
-  const [form, setForm] = useState(initialData || { name: '', category: 'LAPTOP', serialNumber: '', condition: 'NEW', isAvailable: true });
+  const initCat = initialData?.category || 'LAPTOP';
+  const isOther = initCat.startsWith('OTHER') || !['LAPTOP', 'PHONE', 'SIM_CARD', 'MONITOR', 'TABLET', 'VEHICLE', 'ID_CARD'].includes(initCat);
+  const otherName = initCat.startsWith('OTHER: ') ? initCat.replace('OTHER: ', '') : (isOther && initCat !== 'OTHER' ? initCat : '');
+
+  const [form, setForm] = useState({
+    name: initialData?.name || '',
+    category: isOther ? 'OTHER' : initCat,
+    customCategoryName: otherName,
+    serialNumber: initialData?.serialNumber || '',
+    condition: initialData?.condition || 'NEW',
+    notes: initialData?.notes || '',
+    isAvailable: initialData?.isAvailable !== undefined ? initialData.isAvailable : true,
+  });
   const [loading, setLoading] = useState(false);
   const { addToast } = useToast();
+
   const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault(); setLoading(true);
-    try { 
-      const payload = stripNulls(form);
+    e.preventDefault();
+    setLoading(true);
+    try {
+      const categoryToSave = form.category === 'OTHER' && form.customCategoryName?.trim()
+        ? `OTHER: ${form.customCategoryName.trim()}`
+        : form.category;
+
+      const payload = stripNulls({
+        name: form.name,
+        category: categoryToSave,
+        serialNumber: form.serialNumber,
+        condition: form.condition,
+        notes: form.notes,
+        isAvailable: form.isAvailable,
+      });
+
       if (initialData) await api.put(`/assets/${initialData.id}`, payload);
-      else await api.post('/assets', payload); 
-      onSuccess(); 
-    } catch (err: any) { addToast('error', err.response?.data?.message || 'Failed'); }
+      else await api.post('/assets', payload);
+      onSuccess();
+    } catch (err: any) {
+      addToast('error', err.response?.data?.message || 'Failed');
+    }
     setLoading(false);
   };
+
   return (
     <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
       <div className="bg-surface-light border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
@@ -1523,22 +1654,32 @@ function CreateAssetModal({ initialData, onClose, onSuccess }: { initialData?: a
         <form onSubmit={handleSubmit} className="space-y-4">
           <InputField label="Name *" required value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
           <InputField label="Serial Number" value={form.serialNumber} onChange={(v) => setForm({ ...form, serialNumber: v })} />
+          
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-sm text-text-secondary mb-1">Category</label>
-              <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}
-                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
+              <select
+                value={form.category}
+                onChange={(e) => setForm({ ...form, category: e.target.value })}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              >
                 <option value="LAPTOP">Laptop</option>
                 <option value="PHONE">Phone</option>
+                <option value="SIM_CARD">SIM Card</option>
                 <option value="MONITOR">Monitor</option>
+                <option value="TABLET">Tablet / iPad</option>
+                <option value="VEHICLE">Vehicle</option>
                 <option value="ID_CARD">ID Card</option>
                 <option value="OTHER">Other</option>
               </select>
             </div>
             <div>
               <label className="block text-sm text-text-secondary mb-1">Condition</label>
-              <select value={form.condition} onChange={(e) => setForm({ ...form, condition: e.target.value })}
-                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none">
+              <select
+                value={form.condition}
+                onChange={(e) => setForm({ ...form, condition: e.target.value })}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              >
                 <option value="NEW">New</option>
                 <option value="GOOD">Good</option>
                 <option value="FAIR">Fair</option>
@@ -1546,7 +1687,183 @@ function CreateAssetModal({ initialData, onClose, onSuccess }: { initialData?: a
               </select>
             </div>
           </div>
+
+          {form.category === 'OTHER' && (
+            <InputField
+              label="Specify Asset Type / Name *"
+              required
+              placeholder="e.g. Dongle, Tool Set, Uniform, Keycard..."
+              value={form.customCategoryName}
+              onChange={(v) => setForm({ ...form, customCategoryName: v })}
+            />
+          )}
+
+          <div>
+            <label className="block text-xs font-semibold text-text-secondary mb-1">Notes / Description</label>
+            <input
+              value={form.notes}
+              placeholder="Additional specifications or remarks..."
+              onChange={(e) => setForm({ ...form, notes: e.target.value })}
+              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary placeholder:text-text-muted focus:ring-2 focus:ring-primary-500 focus:outline-none"
+            />
+          </div>
+
           <ModalActions loading={loading} onClose={onClose} label={initialData ? 'Save Changes' : 'Create Asset'} />
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function AssignAssetModal({
+  asset,
+  onClose,
+  onSuccess,
+}: {
+  asset: any;
+  onClose: () => void;
+  onSuccess: () => void;
+}) {
+  const [employees, setEmployees] = useState<any[]>([]);
+  const [employeeId, setEmployeeId] = useState('');
+  const [notes, setNotes] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [fetchingEmployees, setFetchingEmployees] = useState(true);
+  const { addToast } = useToast();
+
+  useEffect(() => {
+    // Only active employees as requested
+    api.get('/employees?pageSize=2000&status=ACTIVE')
+      .then(res => {
+        setEmployees(res.data?.data?.items || res.data?.data || []);
+      })
+      .catch(console.error)
+      .finally(() => setFetchingEmployees(false));
+  }, []);
+
+  const handleAssign = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!employeeId) {
+      addToast('error', 'Please select an employee');
+      return;
+    }
+    setLoading(true);
+    try {
+      await api.post('/assets/assign', {
+        assetId: asset.id,
+        employeeId,
+        notes: notes || undefined,
+      });
+      addToast('success', 'Asset assigned successfully');
+      onSuccess();
+    } catch (err: any) {
+      addToast('error', err.response?.data?.message || 'Failed to assign asset');
+    }
+    setLoading(false);
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl" onClick={e => e.stopPropagation()}>
+        <h2 className="text-lg font-bold text-text-primary mb-1">Assign Asset</h2>
+        <p className="text-xs text-text-muted mb-4">
+          Assigning <span className="font-semibold text-text-primary">{asset.name}</span> ({formatAssetCategory(asset.category)})
+        </p>
+        <form onSubmit={handleAssign} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-text-secondary mb-1">
+              Select Active Employee *
+            </label>
+            {fetchingEmployees ? (
+              <p className="text-xs text-text-muted py-2">Loading employees...</p>
+            ) : (
+              <SearchableEmployeeSelect
+                employees={employees}
+                value={employeeId}
+                onChange={setEmployeeId}
+                placeholder="-- Choose Active Employee --"
+              />
+            )}
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-text-secondary mb-1">Assignment Notes</label>
+            <textarea
+              value={notes}
+              onChange={e => setNotes(e.target.value)}
+              placeholder="e.g. Handed over with charger, SIM card activated..."
+              rows={3}
+              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary placeholder:text-text-muted focus:ring-2 focus:ring-primary-500 focus:outline-none"
+            />
+          </div>
+          <ModalActions loading={loading} onClose={onClose} label="Confirm Assignment" />
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function ReturnAssetModal({
+  asset,
+  onClose,
+  onSuccess,
+}: {
+  asset: any;
+  onClose: () => void;
+  onSuccess: () => void;
+}) {
+  const [returnCondition, setReturnCondition] = useState('GOOD');
+  const [notes, setNotes] = useState('');
+  const [loading, setLoading] = useState(false);
+  const { addToast } = useToast();
+
+  const handleReturn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    try {
+      await api.post(`/assets/return/${asset.assignmentId}`, {
+        returnCondition,
+        notes: notes || undefined,
+      });
+      addToast('success', 'Asset returned successfully');
+      onSuccess();
+    } catch (err: any) {
+      addToast('error', err.response?.data?.message || 'Failed to return asset');
+    }
+    setLoading(false);
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl" onClick={e => e.stopPropagation()}>
+        <h2 className="text-lg font-bold text-text-primary mb-1">Return Asset</h2>
+        <p className="text-xs text-text-muted mb-4">
+          Returning <span className="font-semibold text-text-primary">{asset.name}</span>
+        </p>
+        <form onSubmit={handleReturn} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-text-secondary mb-1">Return Condition *</label>
+            <select
+              value={returnCondition}
+              onChange={e => setReturnCondition(e.target.value)}
+              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+            >
+              <option value="NEW">New</option>
+              <option value="GOOD">Good</option>
+              <option value="FAIR">Fair</option>
+              <option value="DAMAGED">Damaged</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-text-secondary mb-1">Return Notes / Comments</label>
+            <textarea
+              value={notes}
+              onChange={e => setNotes(e.target.value)}
+              placeholder="e.g. Returned in intact condition, cable included..."
+              rows={3}
+              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary placeholder:text-text-muted focus:ring-2 focus:ring-primary-500 focus:outline-none"
+            />
+          </div>
+          <ModalActions loading={loading} onClose={onClose} label="Confirm Return" />
         </form>
       </div>
     </div>

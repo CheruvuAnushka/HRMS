@@ -420,4 +420,274 @@ router.get('/team-leave', async (req, res) => {
   sendSuccess(res, { year, employees: result });
 });
 
+// ─── EMPLOYEE SCORECARD REPORT ────────────────
+// Top Presents, Top KMs, Most Expenses, Top On-Time across Monthly, Quarterly, and Yearly
+router.get('/scorecard', async (req, res) => {
+  const tenantId = req.user!.tenantId;
+  const now = new Date();
+  const period = ((req.query.period as string) || 'monthly').toLowerCase();
+  const year = parseInt(req.query.year as string, 10) || now.getFullYear();
+  const month = parseInt(req.query.month as string, 10) || (now.getMonth() + 1);
+  const quarter = parseInt(req.query.quarter as string, 10) || (Math.floor(now.getMonth() / 3) + 1);
+
+  let startDate: Date;
+  let endDate: Date;
+  let periodLabel = '';
+
+  if (period === 'yearly') {
+    startDate = new Date(Date.UTC(year, 0, 1, 0, 0, 0, 0));
+    endDate = new Date(Date.UTC(year, 11, 31, 23, 59, 59, 999));
+    periodLabel = `Year ${year}`;
+  } else if (period === 'quarterly') {
+    const q = Math.min(4, Math.max(1, quarter));
+    const startMonth = (q - 1) * 3;
+    const endMonth = q * 3;
+    startDate = new Date(Date.UTC(year, startMonth, 1, 0, 0, 0, 0));
+    endDate = new Date(Date.UTC(year, endMonth, 0, 23, 59, 59, 999));
+    periodLabel = `Q${q} ${year}`;
+  } else {
+    // monthly
+    const m = Math.min(12, Math.max(1, month));
+    startDate = new Date(Date.UTC(year, m - 1, 1, 0, 0, 0, 0));
+    endDate = new Date(Date.UTC(year, m, 0, 23, 59, 59, 999));
+    const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    periodLabel = `${monthNames[m - 1]} ${year}`;
+  }
+
+  const perms = (req as any).permissions || {};
+  const empWhere: any = { tenantId, isActive: true };
+
+  if (!perms.isSuperHR && !perms.tenantScoped) {
+    const currentEmp = await prisma.employee.findFirst({
+      where: { userId: req.user!.userId, tenantId },
+      select: { id: true },
+    });
+    if (currentEmp) {
+      empWhere.OR = [
+        { id: currentEmp.id },
+        { reportingManagerId: currentEmp.id },
+      ];
+    } else {
+      return sendSuccess(res, {
+        period, year, month, quarter, periodLabel,
+        podium: { topPresents: [], topKm: [], mostExpenses: [], topOnTime: [] },
+        leaderboard: [],
+      });
+    }
+  }
+
+  if (req.query.companyId) {
+    empWhere.OR = [
+      { primaryCompanyId: req.query.companyId as string },
+      { office: { companyId: req.query.companyId as string } },
+      { employeeCompanies: { some: { companyId: req.query.companyId as string } } },
+    ];
+  }
+  if (req.query.officeId) empWhere.officeId = req.query.officeId as string;
+  if (req.query.departmentId) empWhere.departmentId = req.query.departmentId as string;
+
+  const employees: any[] = await prisma.employee.findMany({
+    where: empWhere,
+    select: {
+      id: true,
+      firstName: true,
+      lastName: true,
+      employeeCode: true,
+      department: { select: { name: true } },
+      designation: { select: { name: true } },
+    },
+    orderBy: { firstName: 'asc' },
+  });
+
+  const empIds = employees.map(e => e.id);
+  if (empIds.length === 0) {
+    return sendSuccess(res, {
+      period, year, month, quarter, periodLabel,
+      podium: { topPresents: [], topKm: [], mostExpenses: [], topOnTime: [] },
+      leaderboard: [],
+    });
+  }
+
+  const [attendances, travelLogs, expenseClaims] = await Promise.all([
+    prisma.attendance.findMany({
+      where: {
+        tenantId,
+        employeeId: { in: empIds },
+        date: { gte: startDate, lte: endDate },
+      },
+      select: {
+        employeeId: true,
+        status: true,
+        lateMinutes: true,
+        workingHours: true,
+      },
+    }),
+    prisma.travelLog.findMany({
+      where: {
+        tenantId,
+        employeeId: { in: empIds },
+        date: { gte: startDate, lte: endDate },
+        workflowStatus: { in: ['COMPLETED', 'HR_APPROVED', 'RM_APPROVED'] },
+      },
+      select: {
+        employeeId: true,
+        totalKm: true,
+      },
+    }),
+    prisma.expenseClaim.findMany({
+      where: {
+        tenantId,
+        employeeId: { in: empIds },
+        createdAt: { gte: startDate, lte: endDate },
+        workflowStatus: { in: ['COMPLETED', 'HR_APPROVED', 'RM_APPROVED', 'SUBMITTED'] },
+      },
+      select: {
+        employeeId: true,
+        totalAmount: true,
+        approvedAmount: true,
+      },
+    }),
+  ]);
+
+  const metricsMap = new Map<string, {
+    presentDays: number;
+    halfDays: number;
+    lateDays: number;
+    onTimeDays: number;
+    totalWorkingHours: number;
+    totalKm: number;
+    tripsCount: number;
+    totalExpenses: number;
+    claimsCount: number;
+  }>();
+
+  for (const id of empIds) {
+    metricsMap.set(id, {
+      presentDays: 0,
+      halfDays: 0,
+      lateDays: 0,
+      onTimeDays: 0,
+      totalWorkingHours: 0,
+      totalKm: 0,
+      tripsCount: 0,
+      totalExpenses: 0,
+      claimsCount: 0,
+    });
+  }
+
+  for (const att of attendances) {
+    const m = metricsMap.get(att.employeeId);
+    if (!m) continue;
+
+    const isPresent = att.status === 'PRESENT';
+    const isHalfDay = att.status === 'HALF_DAY';
+    const isLateArrival = Boolean(att.lateMinutes && att.lateMinutes > 0);
+
+    if (isPresent || isHalfDay) {
+      if (isPresent) m.presentDays += 1;
+      else m.halfDays += 1;
+
+      if (isLateArrival) {
+        m.lateDays += 1;
+      } else {
+        m.onTimeDays += 1;
+      }
+
+      if (att.workingHours) m.totalWorkingHours += att.workingHours;
+    }
+  }
+
+  for (const t of travelLogs) {
+    const m = metricsMap.get(t.employeeId);
+    if (!m) continue;
+    if (t.totalKm) {
+      m.totalKm += Number(t.totalKm);
+      m.tripsCount += 1;
+    }
+  }
+
+  for (const exp of expenseClaims) {
+    const m = metricsMap.get(exp.employeeId);
+    if (!m) continue;
+    const amt = Number(exp.approvedAmount ?? exp.totalAmount ?? 0);
+    m.totalExpenses += amt;
+    m.claimsCount += 1;
+  }
+
+  const leaderboard = employees.map(emp => {
+    const m = metricsMap.get(emp.id)!;
+    const totalPresent = m.presentDays + m.halfDays * 0.5;
+    const recordedDays = m.presentDays + m.halfDays;
+    const onTimePct = recordedDays > 0 ? Math.round((m.onTimeDays / recordedDays) * 100) : 0;
+    
+    // Performance score out of 100
+    const score = Math.min(100, Math.round(
+      (Math.min(totalPresent, 25) / 25) * 40 +
+      (onTimePct / 100) * 30 +
+      (Math.min(m.totalKm, 500) / 500) * 15 +
+      (Math.min(m.totalWorkingHours, 200) / 200) * 15
+    ));
+
+    return {
+      employeeId: emp.id,
+      name: `${emp.firstName} ${emp.lastName}`.trim(),
+      code: emp.employeeCode || 'N/A',
+      department: emp.department?.name || '-',
+      designation: emp.designation?.name || '-',
+      presentDays: totalPresent,
+      fullPresentDays: m.presentDays,
+      halfDays: m.halfDays,
+      lateDays: m.lateDays,
+      onTimeDays: m.onTimeDays,
+      onTimePercentage: onTimePct,
+      totalWorkingHours: Math.round(m.totalWorkingHours * 10) / 10,
+      totalKm: Math.round(m.totalKm * 10) / 10,
+      tripsCount: m.tripsCount,
+      totalExpenses: Math.round(m.totalExpenses),
+      claimsCount: m.claimsCount,
+      score,
+    };
+  });
+
+  const topPresents = [...leaderboard]
+    .filter(e => e.presentDays > 0)
+    .sort((a, b) => b.presentDays - a.presentDays || b.onTimeDays - a.onTimeDays)
+    .slice(0, 5);
+
+  const topKm = [...leaderboard]
+    .filter(e => e.totalKm > 0)
+    .sort((a, b) => b.totalKm - a.totalKm)
+    .slice(0, 5);
+
+  const mostExpenses = [...leaderboard]
+    .filter(e => e.totalExpenses > 0)
+    .sort((a, b) => b.totalExpenses - a.totalExpenses)
+    .slice(0, 5);
+
+  const topOnTime = [...leaderboard]
+    .filter(e => e.onTimeDays > 0)
+    .sort((a, b) => b.onTimeDays - a.onTimeDays || b.onTimePercentage - a.onTimePercentage)
+    .slice(0, 5);
+
+  leaderboard.sort((a, b) => b.score - a.score || b.presentDays - a.presentDays);
+  leaderboard.forEach((item, index) => { (item as any).rank = index + 1; });
+
+  sendSuccess(res, {
+    period,
+    year,
+    month: period === 'monthly' ? month : null,
+    quarter: period === 'quarterly' ? quarter : null,
+    periodLabel,
+    startDate: startDate.toISOString().split('T')[0],
+    endDate: endDate.toISOString().split('T')[0],
+    podium: {
+      topPresents,
+      topKm,
+      mostExpenses,
+      topOnTime,
+    },
+    leaderboard,
+  });
+});
+
 export default router;

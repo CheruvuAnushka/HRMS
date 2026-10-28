@@ -1149,12 +1149,46 @@ function AllRecordsTab() {
       baseRecords = [...baseRecords, ...syntheticRecords];
     }
 
-    return baseRecords.filter(r => {
+    const filtered = baseRecords.filter(r => {
       if (statusFilter === 'ALL') return true;
       if (statusFilter === 'LATE') return (r.lateMinutes || 0) > 0;
       if (statusFilter === 'ABSENT') return r.status === 'ABSENT';
       return r.status === statusFilter;
     });
+
+    if (view === 'list') {
+      return [...filtered].sort((a, b) => {
+        // Sorting Requirement:
+        // 1. Employees who checked in recently (most recent check-in first)
+        // 2. Employees on leave
+        // 3. Employees absent or not checked in
+        // 4. Any other
+        const getPriority = (rec: any) => {
+          if (rec.checkInTime || rec.status === 'PRESENT' || rec.status === 'HALF_DAY') return 1;
+          if (rec.status === 'ON_LEAVE' || rec.status === 'LEAVE') return 2;
+          if (rec.status === 'ABSENT' || rec.status === 'NOT_CHECKED_IN') return 3;
+          return 4;
+        };
+
+        const prioA = getPriority(a);
+        const prioB = getPriority(b);
+        if (prioA !== prioB) return prioA - prioB;
+
+        // Group 1: Most recently checked in first
+        if (prioA === 1) {
+          const timeA = a.checkInTime ? new Date(a.checkInTime).getTime() : 0;
+          const timeB = b.checkInTime ? new Date(b.checkInTime).getTime() : 0;
+          if (timeA !== timeB) return timeB - timeA;
+        }
+
+        // Fallback: Alphabetical by employee name
+        const nameA = `${a.employee?.firstName || ''} ${a.employee?.lastName || ''}`.trim().toLowerCase();
+        const nameB = `${b.employee?.firstName || ''} ${b.employee?.lastName || ''}`.trim().toLowerCase();
+        return nameA.localeCompare(nameB);
+      });
+    }
+
+    return filtered;
   })();
 
   const handleApproveRemote = async (id: string) => {

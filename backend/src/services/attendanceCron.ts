@@ -15,7 +15,12 @@ export const startAttendanceCron = () => {
       const employees = await prisma.employee.findMany({
         where: { isActive: true },
         include: {
-          shiftAssignments: { include: { shift: true } },
+          shiftAssignments: {
+            where: { endDate: null },
+            orderBy: { startDate: 'desc' },
+            take: 1,
+            include: { shift: true }
+          },
           attendances: { where: { date: today } },
           leaveApplications: {
             where: {
@@ -76,7 +81,12 @@ export const startAttendanceCron = () => {
         include: {
           employee: { 
             include: { 
-              shiftAssignments: { include: { shift: true } },
+              shiftAssignments: {
+            where: { endDate: null },
+            orderBy: { startDate: 'desc' },
+            take: 1,
+            include: { shift: true }
+          },
               tenant: { select: { settings: true } }
             } 
           }

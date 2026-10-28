@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
-import { Plus, Check, X, MapPin, Navigation, Download, Pencil, Trash2 } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { Plus, Check, X, MapPin, Navigation, Download, Pencil, Trash2, Calendar } from 'lucide-react';
 import api from "../../services/api";
 import { useAuthStore } from '../../stores/authStore';
 import { useFilterStore } from '../../stores/filterStore';
@@ -9,6 +10,12 @@ import SearchableEmployeeSelect from '../../components/common/SearchableEmployee
 type TabType = 'my' | 'team' | 'all';
 
 export default function TravelLogsPage() {
+  const [searchParams] = useSearchParams();
+  const initialEmployeeId = searchParams.get('employeeId') || '';
+  const initialStartDate = searchParams.get('startDate') || '';
+  const initialEndDate = searchParams.get('endDate') || '';
+  const initialStatus = searchParams.get('status') || '';
+
   const { user } = useAuthStore();
   const { companyId: globalCompany, officeId: globalOffice, customMonth: globalMonth, setGlobalFilters } = useFilterStore();
   const [logs, setLogs] = useState<any[]>([]);
@@ -35,13 +42,20 @@ export default function TravelLogsPage() {
 
   // Tab ordering: Super Admin/HR → 'All Logs' first, personal tab last
   const defaultTab: TabType = (isSuperAdmin || isHR) ? 'all' : isManager ? 'team' : 'my';
-  const [activeTab, setActiveTab] = useState<TabType>(defaultTab);
+  const [activeTab, setActiveTab] = useState<TabType>(
+    initialEmployeeId && (isSuperAdmin || isHR || isManager) ? (isSuperAdmin || isHR ? 'all' : 'team') : defaultTab
+  );
 
+  const [dateFilterType, setDateFilterType] = useState<'month' | 'range'>(
+    (initialStartDate || initialEndDate) ? 'range' : 'month'
+  );
   const [filterMonth, setFilterMonth] = useState(globalMonth);
+  const [filterStartDate, setFilterStartDate] = useState(initialStartDate);
+  const [filterEndDate, setFilterEndDate] = useState(initialEndDate);
   const [companyId, setCompanyId] = useState(globalCompany);
   const [officeId, setOfficeId] = useState(globalOffice);
-  const [filterEmployeeId, setFilterEmployeeId] = useState('');
-  const [filterStatus, setFilterStatus] = useState('');
+  const [filterEmployeeId, setFilterEmployeeId] = useState(initialEmployeeId);
+  const [filterStatus, setFilterStatus] = useState(initialStatus);
   const [employees, setEmployees] = useState<any[]>([]);
   const [companies, setCompanies] = useState<any[]>([]);
   const [offices, setOffices] = useState<any[]>([]);
@@ -79,7 +93,7 @@ export default function TravelLogsPage() {
 
   useEffect(() => {
     fetchLogs(activeTab);
-  }, [activeTab, filterMonth, companyId, officeId, filterEmployeeId, filterStatus]);
+  }, [activeTab, filterMonth, dateFilterType, filterStartDate, filterEndDate, companyId, officeId, filterEmployeeId, filterStatus]);
 
   const fetchLogs = async (tab: TabType) => {
     setLoading(true);
@@ -89,7 +103,10 @@ export default function TravelLogsPage() {
       if (tab === 'all') endpoint = '/travel-logs/all?pageSize=100';
       
       const params = new URLSearchParams();
-      if (filterMonth) {
+      if (dateFilterType === 'range') {
+        if (filterStartDate) params.append('startDate', filterStartDate);
+        if (filterEndDate) params.append('endDate', filterEndDate);
+      } else if (filterMonth) {
         const [y, m] = filterMonth.split('-');
         params.append('startDate', new Date(Date.UTC(Number(y), Number(m) - 1, 1)).toISOString().split('T')[0]);
         params.append('endDate', new Date(Date.UTC(Number(y), Number(m), 0)).toISOString().split('T')[0]);
@@ -152,7 +169,13 @@ export default function TravelLogsPage() {
 
     setExporting(true);
     try {
-      const params: any = { month: targetMonth };
+      const params: any = {};
+      if (dateFilterType === 'range' && (filterStartDate || filterEndDate)) {
+        if (filterStartDate) params.startDate = filterStartDate;
+        if (filterEndDate) params.endDate = filterEndDate;
+      } else {
+        params.month = targetMonth;
+      }
       if (filterEmployeeId && activeTab !== 'my') {
         params.employeeId = filterEmployeeId;
       }
@@ -162,7 +185,7 @@ export default function TravelLogsPage() {
         const summaryItems: any[] = res.data.data?.items || [];
 
         if (!summaryItems.length) {
-          alert(`No approved travel KM found for ${targetMonth}`);
+          alert(`No approved travel KM found for the selected period`);
           return;
         }
 
@@ -171,20 +194,24 @@ export default function TravelLogsPage() {
           'Employee Name': item.employeeName,
           'Department': item.department || '-',
           'Designation': item.designation || '-',
-          'Month': item.month,
+          'Period': dateFilterType === 'range' ? `${filterStartDate || 'Start'} to ${filterEndDate || 'End'}` : item.month,
           'Approved Trips': item.totalTrips,
           'Total Approved KM': item.totalKm,
           'Rate Per KM (₹)': item.perKmRate,
           'Total Amount (₹)': item.totalAmount,
         }));
 
-        exportToCSV(exportData, `travel_summary_${targetMonth}`);
+        const exportFileName = dateFilterType === 'range'
+          ? `travel_summary_${filterStartDate || 'start'}_to_${filterEndDate || 'end'}`
+          : `travel_summary_${targetMonth}`;
+
+        exportToCSV(exportData, exportFileName);
       } else {
         const res = await api.get('/travel-logs', { params: { ...params, limit: 1000 } });
         const logs: any[] = res.data.data || [];
         
         if (!logs.length) {
-          alert(`No travel logs found for selected employee in ${targetMonth}`);
+          alert(`No travel logs found for selected employee in the selected period`);
           return;
         }
 
@@ -201,7 +228,11 @@ export default function TravelLogsPage() {
           'Approver': item.approvedBy ? `${item.approvedBy.firstName} ${item.approvedBy.lastName || ''}` : '-'
         }));
         
-        exportToCSV(exportData, `travel_logs_${filterEmployeeId}_${targetMonth}`);
+        const exportFileName = dateFilterType === 'range'
+          ? `travel_logs_${filterEmployeeId}_${filterStartDate || 'start'}_to_${filterEndDate || 'end'}`
+          : `travel_logs_${filterEmployeeId}_${targetMonth}`;
+
+        exportToCSV(exportData, exportFileName);
       }
     } catch (err: any) {
       console.error('Failed to export travel summary:', err);
@@ -283,15 +314,72 @@ export default function TravelLogsPage() {
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-3">
-        <input 
-          type="month" 
-          value={filterMonth} 
-          onChange={e => {
-            setFilterMonth(e.target.value);
-            setGlobalFilters({ customMonth: e.target.value });
-          }} 
-          className="px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" 
-        />
+        {/* Date Filter: Month vs Date Range Toggle */}
+        <div className="flex items-center bg-surface border border-border rounded-lg p-0.5">
+          <button
+            type="button"
+            onClick={() => setDateFilterType('month')}
+            className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
+              dateFilterType === 'month'
+                ? 'bg-primary-600 text-white shadow-sm'
+                : 'text-text-secondary hover:text-text-primary'
+            }`}
+          >
+            Month
+          </button>
+          <button
+            type="button"
+            onClick={() => setDateFilterType('range')}
+            className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
+              dateFilterType === 'range'
+                ? 'bg-primary-600 text-white shadow-sm'
+                : 'text-text-secondary hover:text-text-primary'
+            }`}
+          >
+            Date Range
+          </button>
+        </div>
+
+        {dateFilterType === 'month' ? (
+          <input 
+            type="month" 
+            value={filterMonth} 
+            onChange={e => {
+              setFilterMonth(e.target.value);
+              setGlobalFilters({ customMonth: e.target.value });
+            }} 
+            className="px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none" 
+          />
+        ) : (
+          <div className="flex items-center gap-2 bg-surface border border-border rounded-lg px-2.5 py-1">
+            <Calendar size={14} className="text-text-muted" />
+            <input
+              type="date"
+              placeholder="From"
+              value={filterStartDate}
+              onChange={e => setFilterStartDate(e.target.value)}
+              className="bg-transparent text-sm text-text-primary focus:outline-none"
+            />
+            <span className="text-text-muted text-xs">to</span>
+            <input
+              type="date"
+              placeholder="To"
+              value={filterEndDate}
+              onChange={e => setFilterEndDate(e.target.value)}
+              className="bg-transparent text-sm text-text-primary focus:outline-none"
+            />
+            {(filterStartDate || filterEndDate) && (
+              <button
+                type="button"
+                onClick={() => { setFilterStartDate(''); setFilterEndDate(''); }}
+                className="text-text-muted hover:text-text-primary p-0.5 rounded"
+                title="Clear date range"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+        )}
 
         {(isHR || isSuperAdmin) && companies.length > 0 && (
           <select

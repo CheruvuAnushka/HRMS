@@ -7,9 +7,10 @@ export interface PaginationParams {
   take: number;
 }
 
-export function parsePagination(query: { page?: string; pageSize?: string }): PaginationParams {
+export function parsePagination(query: { page?: string; pageSize?: string; limit?: string }): PaginationParams {
   const page = Math.max(1, parseInt(query.page || '1', 10));
-  const pageSize = Math.min(5000, Math.max(1, parseInt(query.pageSize || String(DEFAULTS.PAGE_SIZE), 10)));
+  const rawSize = query.pageSize || query.limit || String(DEFAULTS.PAGE_SIZE);
+  const pageSize = Math.min(5000, Math.max(1, parseInt(rawSize, 10)));
   return {
     page,
     pageSize,

@@ -42,15 +42,17 @@ export default function SalaryAdvancePage() {
   });
 
   const roles = user?.roles || [];
-  const isSuperAdmin = roles.some((r: any) => r.name === 'Super Admin' || r.name === 'SuperAdmin');
-  const isHR = isSuperAdmin || roles.some((r: any) => r.isSuperHR || r.name === 'HR Manager');
+  const isSuperAdmin = roles.some((r: any) => r.name === 'Super Admin' || r.name === 'SuperAdmin' || r.scope === 'TENANT');
+  const isHR = isSuperAdmin || roles.some((r: any) => r.isSuperHR || /admin|hr|owner/i.test(r.name || ''));
   const isManager = roles.some((r: any) => r.name === 'Manager');
 
   const { data: employees = [] } = useQuery({
     queryKey: ['employees-for-advance'],
     queryFn: async () => {
-      const res = await api.get('/employees?limit=300');
-      return res.data?.data || res.data?.employees || [];
+      const res = await api.get('/employees', {
+        params: { pageSize: 2000, status: 'ACTIVE' }
+      });
+      return res.data?.data?.items || res.data?.data || [];
     },
     enabled: isSuperAdmin || isHR
   });

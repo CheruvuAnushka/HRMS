@@ -5,16 +5,17 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend, AreaChart, Area,
 } from 'recharts';
-import { Download, BarChart3, Users, CalendarDays, Clock, UserCheck, FileText } from 'lucide-react';
+import { Download, BarChart3, Users, CalendarDays, Clock, UserCheck, FileText, Award, Trophy, Navigation, IndianRupee, CheckCircle2, Search, ArrowUpDown } from 'lucide-react';
 
 const COLORS = ['#6366f1', '#22d3ee', '#f59e0b', '#ef4444', '#10b981', '#8b5cf6', '#f97316', '#ec4899'];
 
-type ReportTab = 'team-attendance' | 'team-leave' | 'attendance' | 'leave' | 'headcount';
+type ReportTab = 'scorecard' | 'team-attendance' | 'team-leave' | 'attendance' | 'leave' | 'headcount';
 
 export default function ReportsPage() {
-  const [tab, setTab] = useState<ReportTab>('team-attendance');
+  const [tab, setTab] = useState<ReportTab>('scorecard');
 
   const tabs = [
+    { key: 'scorecard' as const, label: 'Employee Scorecard', icon: Award },
     { key: 'team-attendance' as const, label: 'Team Attendance', icon: UserCheck },
     { key: 'team-leave' as const, label: 'Team Leave', icon: FileText },
     { key: 'attendance' as const, label: 'Attendance Summary', icon: Clock },
@@ -26,9 +27,9 @@ export default function ReportsPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-text-primary flex items-center gap-2">
-          <BarChart3 size={24} className="text-primary-400" /> Reports
+          <BarChart3 size={24} className="text-primary-400" /> Reports & Analytics
         </h1>
-        <p className="text-sm text-text-muted mt-1">Analytics and insights — see your reportees' data if you're a manager, or all employees if you're HR/Admin</p>
+        <p className="text-sm text-text-muted mt-1">Analytics, employee scorecards, and operational insights</p>
       </div>
 
       {/* Tabs */}
@@ -43,6 +44,7 @@ export default function ReportsPage() {
         ))}
       </div>
 
+      {tab === 'scorecard' && <ScorecardReport />}
       {tab === 'team-attendance' && <TeamAttendanceReport />}
       {tab === 'team-leave' && <TeamLeaveReport />}
       {tab === 'attendance' && <AttendanceReport />}
@@ -52,7 +54,488 @@ export default function ReportsPage() {
   );
 }
 
-// ─── TEAM ATTENDANCE REPORT (PER-EMPLOYEE) ──
+// ─── EMPLOYEE SCORECARD REPORT ──────────────
+
+function ScorecardReport() {
+  const now = new Date();
+  const [period, setPeriod] = useState<'monthly' | 'quarterly' | 'yearly'>('monthly');
+  const [year, setYear] = useState<number>(now.getFullYear());
+  const [month, setMonth] = useState<number>(now.getMonth() + 1);
+  const [quarter, setQuarter] = useState<number>(Math.floor(now.getMonth() / 3) + 1);
+  const [companyId, setCompanyId] = useState('');
+  const [officeId, setOfficeId] = useState('');
+  const [companies, setCompanies] = useState<any[]>([]);
+  const [offices, setOffices] = useState<any[]>([]);
+  const [data, setData] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [sortBy, setSortBy] = useState<'score' | 'presents' | 'km' | 'expenses' | 'ontime'>('score');
+
+  useEffect(() => {
+    api.get('/org/companies').then(r => setCompanies(r.data.data || [])).catch(() => {});
+    api.get('/org/offices').then(r => setOffices(r.data.data || [])).catch(() => {});
+  }, []);
+
+  const fetchScorecard = async () => {
+    setLoading(true);
+    try {
+      const params: any = { period, year };
+      if (period === 'monthly') params.month = month;
+      if (period === 'quarterly') params.quarter = quarter;
+      if (companyId) params.companyId = companyId;
+      if (officeId) params.officeId = officeId;
+
+      const res = await api.get('/reports/scorecard', { params });
+      setData(res.data.data);
+    } catch (err) {
+      console.error('Failed to load scorecard:', err);
+    }
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    fetchScorecard();
+  }, [period, year, month, quarter, companyId, officeId]);
+
+  const handleExport = () => {
+    if (!data?.leaderboard?.length) {
+      alert('No data available to export');
+      return;
+    }
+    const exportData = data.leaderboard.map((item: any) => ({
+      'Rank': item.rank,
+      'Performance Score': item.score,
+      'Employee Code': item.code,
+      'Employee Name': item.name,
+      'Department': item.department,
+      'Designation': item.designation,
+      'Present Days': item.presentDays,
+      'Full Days': item.fullPresentDays,
+      'Half Days': item.halfDays,
+      'Late Days': item.lateDays,
+      'On-Time Days': item.onTimeDays,
+      'On-Time %': `${item.onTimePercentage}%`,
+      'Working Hours': item.totalWorkingHours,
+      'Travel KM': item.totalKm,
+      'Trips Count': item.tripsCount,
+      'Total Expenses (₹)': item.totalExpenses,
+      'Expense Claims Count': item.claimsCount,
+    }));
+
+    exportToCSV(exportData, `employee_scorecard_${(data.periodLabel || 'report').replace(/\s+/g, '_')}`);
+  };
+
+  const filteredLeaderboard = (data?.leaderboard || []).filter((emp: any) => {
+    if (!searchTerm) return true;
+    const q = searchTerm.toLowerCase();
+    return (
+      emp.name.toLowerCase().includes(q) ||
+      emp.code.toLowerCase().includes(q) ||
+      emp.department.toLowerCase().includes(q)
+    );
+  }).sort((a: any, b: any) => {
+    if (sortBy === 'score') return b.score - a.score || b.presentDays - a.presentDays;
+    if (sortBy === 'presents') return b.presentDays - a.presentDays || b.onTimeDays - a.onTimeDays;
+    if (sortBy === 'km') return b.totalKm - a.totalKm;
+    if (sortBy === 'expenses') return b.totalExpenses - a.totalExpenses;
+    if (sortBy === 'ontime') return b.onTimeDays - a.onTimeDays || b.onTimePercentage - a.onTimePercentage;
+    return 0;
+  });
+
+  const monthsList = [
+    { value: 1, label: 'January' }, { value: 2, label: 'February' },
+    { value: 3, label: 'March' }, { value: 4, label: 'April' },
+    { value: 5, label: 'May' }, { value: 6, label: 'June' },
+    { value: 7, label: 'July' }, { value: 8, label: 'August' },
+    { value: 9, label: 'September' }, { value: 10, label: 'October' },
+    { value: 11, label: 'November' }, { value: 12, label: 'December' },
+  ];
+
+  const yearsList = [now.getFullYear() - 2, now.getFullYear() - 1, now.getFullYear(), now.getFullYear() + 1];
+
+  const getRankBadge = (rank: number) => {
+    if (rank === 1) return <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-amber-500 text-black font-extrabold text-xs shadow-md">🥇</span>;
+    if (rank === 2) return <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-slate-300 text-black font-extrabold text-xs shadow-md">🥈</span>;
+    if (rank === 3) return <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-amber-700 text-white font-extrabold text-xs shadow-md">🥉</span>;
+    return <span className="text-xs font-semibold text-text-muted w-6 text-center">#{rank}</span>;
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Period & Filter Controls */}
+      <div className="bg-surface-card border border-border rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-3">
+          {/* Period Selector Toggle */}
+          <div className="flex items-center bg-surface border border-border rounded-lg p-0.5">
+            <button
+              type="button"
+              onClick={() => setPeriod('monthly')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+                period === 'monthly' ? 'bg-primary-600 text-white shadow-sm' : 'text-text-secondary hover:text-text-primary'
+              }`}
+            >
+              Monthly
+            </button>
+            <button
+              type="button"
+              onClick={() => setPeriod('quarterly')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+                period === 'quarterly' ? 'bg-primary-600 text-white shadow-sm' : 'text-text-secondary hover:text-text-primary'
+              }`}
+            >
+              Quarterly
+            </button>
+            <button
+              type="button"
+              onClick={() => setPeriod('yearly')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+                period === 'yearly' ? 'bg-primary-600 text-white shadow-sm' : 'text-text-secondary hover:text-text-primary'
+              }`}
+            >
+              Yearly
+            </button>
+          </div>
+
+          {/* Period Specific Selectors */}
+          {period === 'monthly' && (
+            <div className="flex items-center gap-2">
+              <select
+                value={month}
+                onChange={e => setMonth(Number(e.target.value))}
+                className="px-3 py-1.5 bg-surface border border-border rounded-lg text-xs font-medium text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              >
+                {monthsList.map(m => (
+                  <option key={m.value} value={m.value}>{m.label}</option>
+                ))}
+              </select>
+              <select
+                value={year}
+                onChange={e => setYear(Number(e.target.value))}
+                className="px-3 py-1.5 bg-surface border border-border rounded-lg text-xs font-medium text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              >
+                {yearsList.map(y => (
+                  <option key={y} value={y}>{y}</option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {period === 'quarterly' && (
+            <div className="flex items-center gap-2">
+              <select
+                value={quarter}
+                onChange={e => setQuarter(Number(e.target.value))}
+                className="px-3 py-1.5 bg-surface border border-border rounded-lg text-xs font-medium text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              >
+                <option value={1}>Q1 (Jan - Mar)</option>
+                <option value={2}>Q2 (Apr - Jun)</option>
+                <option value={3}>Q3 (Jul - Sep)</option>
+                <option value={4}>Q4 (Oct - Dec)</option>
+              </select>
+              <select
+                value={year}
+                onChange={e => setYear(Number(e.target.value))}
+                className="px-3 py-1.5 bg-surface border border-border rounded-lg text-xs font-medium text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              >
+                {yearsList.map(y => (
+                  <option key={y} value={y}>{y}</option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {period === 'yearly' && (
+            <select
+              value={year}
+              onChange={e => setYear(Number(e.target.value))}
+              className="px-3 py-1.5 bg-surface border border-border rounded-lg text-xs font-medium text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+            >
+              {yearsList.map(y => (
+                <option key={y} value={y}>{y}</option>
+              ))}
+            </select>
+          )}
+
+          {/* Org Scopes */}
+          {companies.length > 0 && (
+            <select
+              value={companyId}
+              onChange={e => { setCompanyId(e.target.value); setOfficeId(''); }}
+              className="px-3 py-1.5 bg-surface border border-border rounded-lg text-xs font-medium text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none min-w-[130px]"
+            >
+              <option value="">All Companies</option>
+              {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          )}
+
+          {offices.filter(o => !companyId || o.companyId === companyId).length > 0 && (
+            <select
+              value={officeId}
+              onChange={e => setOfficeId(e.target.value)}
+              className="px-3 py-1.5 bg-surface border border-border rounded-lg text-xs font-medium text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none min-w-[130px]"
+            >
+              <option value="">All Offices</option>
+              {offices.filter(o => !companyId || o.companyId === companyId).map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+            </select>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={handleExport}
+          disabled={!data?.leaderboard?.length}
+          className="flex items-center gap-1.5 px-3 py-1.5 bg-primary-600 text-white rounded-lg text-xs font-medium hover:bg-primary-500 transition-colors disabled:opacity-50"
+        >
+          <Download size={14} />
+          Export Scorecard
+        </button>
+      </div>
+
+      {loading ? (
+        <LoadingSpinner />
+      ) : !data ? (
+        <EmptyState msg="Failed to load scorecard data" />
+      ) : (
+        <>
+          {/* 4 Podium Highlight Cards */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            {/* 1. Top Presents */}
+            <PodiumCard
+              title="Top Presents"
+              icon={<Award size={18} className="text-amber-400" />}
+              badgeColor="bg-amber-500/10 text-amber-400 border-amber-500/20"
+              leaders={data.podium?.topPresents || []}
+              formatMetric={(l: any) => `${l.presentDays} Days`}
+              secondaryMetric={(l: any) => `${l.fullPresentDays} full / ${l.halfDays} half`}
+            />
+
+            {/* 2. Top Travel KM */}
+            <PodiumCard
+              title="Top Travel KM"
+              icon={<Navigation size={18} className="text-emerald-400" />}
+              badgeColor="bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
+              leaders={data.podium?.topKm || []}
+              formatMetric={(l: any) => `${l.totalKm} KM`}
+              secondaryMetric={(l: any) => `${l.tripsCount} approved trips`}
+            />
+
+            {/* 3. Most Expenses */}
+            <PodiumCard
+              title="Most Expenses"
+              icon={<IndianRupee size={18} className="text-purple-400" />}
+              badgeColor="bg-purple-500/10 text-purple-400 border-purple-500/20"
+              leaders={data.podium?.mostExpenses || []}
+              formatMetric={(l: any) => `₹${Number(l.totalExpenses).toLocaleString('en-IN')}`}
+              secondaryMetric={(l: any) => `${l.claimsCount} claims submitted`}
+            />
+
+            {/* 4. Top On-Time */}
+            <PodiumCard
+              title="Top On-Time"
+              icon={<CheckCircle2 size={18} className="text-sky-400" />}
+              badgeColor="bg-sky-500/10 text-sky-400 border-sky-500/20"
+              leaders={data.podium?.topOnTime || []}
+              formatMetric={(l: any) => `${l.onTimeDays} Days`}
+              secondaryMetric={(l: any) => `${l.onTimePercentage}% punctuality rate`}
+            />
+          </div>
+
+          {/* Full Leaderboard Table Section */}
+          <div className="bg-surface-card border border-border rounded-xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-text-primary flex items-center gap-2">
+                  <Trophy size={18} className="text-primary-400" />
+                  Scorecard Leaderboard — {data.periodLabel}
+                </h3>
+                <p className="text-xs text-text-muted">
+                  Comprehensive performance, attendance, travel, and claim rankings ({filteredLeaderboard.length} employees)
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="relative">
+                  <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" />
+                  <input
+                    type="text"
+                    placeholder="Search employee / dept..."
+                    value={searchTerm}
+                    onChange={e => setSearchTerm(e.target.value)}
+                    className="pl-8 pr-3 py-1.5 bg-surface border border-border rounded-lg text-xs text-text-primary placeholder:text-text-muted focus:ring-2 focus:ring-primary-500 focus:outline-none w-48 sm:w-60"
+                  />
+                </div>
+
+                <div className="flex items-center gap-1.5 text-xs text-text-secondary">
+                  <ArrowUpDown size={14} className="text-text-muted" />
+                  <span>Sort By:</span>
+                  <select
+                    value={sortBy}
+                    onChange={e => setSortBy(e.target.value as any)}
+                    className="px-2.5 py-1.5 bg-surface border border-border rounded-lg text-xs font-medium text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+                  >
+                    <option value="score">Overall Score</option>
+                    <option value="presents">Present Days</option>
+                    <option value="ontime">On-Time Punctuality</option>
+                    <option value="km">Travel KM</option>
+                    <option value="expenses">Expenses (₹)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            {filteredLeaderboard.length === 0 ? (
+              <EmptyState msg="No employees match your search or filter" />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-surface-light border-y border-border text-text-secondary uppercase tracking-wider font-semibold">
+                    <tr>
+                      <th className="py-3 px-3 text-center w-12">Rank</th>
+                      <th className="py-3 px-3">Employee</th>
+                      <th className="py-3 px-3">Department</th>
+                      <th className="py-3 px-3 text-center">Present Days</th>
+                      <th className="py-3 px-3 text-center">On-Time</th>
+                      <th className="py-3 px-3 text-right">Travel KM</th>
+                      <th className="py-3 px-3 text-right">Expenses (₹)</th>
+                      <th className="py-3 px-3 text-center">Score</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {filteredLeaderboard.map((emp: any) => (
+                      <tr key={emp.employeeId} className="hover:bg-surface-hover/50 transition-colors">
+                        <td className="py-3 px-3 text-center">
+                          {getRankBadge(emp.rank)}
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="font-semibold text-text-primary">{emp.name}</div>
+                          <div className="text-[11px] text-text-muted">{emp.code} • {emp.designation}</div>
+                        </td>
+                        <td className="py-3 px-3 text-text-secondary">
+                          {emp.department}
+                        </td>
+                        <td className="py-3 px-3 text-center">
+                          <span className="font-bold text-text-primary">{emp.presentDays}</span>
+                          <div className="text-[10px] text-text-muted">{emp.fullPresentDays} full • {emp.halfDays} half</div>
+                        </td>
+                        <td className="py-3 px-3 text-center">
+                          <div className="font-semibold text-text-primary">{emp.onTimeDays} Days</div>
+                          <div className="flex items-center justify-center gap-1 mt-0.5">
+                            <div className="w-12 bg-surface border border-border h-1.5 rounded-full overflow-hidden">
+                              <div
+                                className={`h-full ${emp.onTimePercentage >= 80 ? 'bg-emerald-500' : emp.onTimePercentage >= 50 ? 'bg-amber-500' : 'bg-red-500'}`}
+                                style={{ width: `${emp.onTimePercentage}%` }}
+                              />
+                            </div>
+                            <span className="text-[10px] text-text-muted">{emp.onTimePercentage}%</span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 text-right">
+                          <span className="font-bold text-text-primary">{emp.totalKm.toLocaleString()} KM</span>
+                          {emp.tripsCount > 0 && (
+                            <div className="text-[10px] text-text-muted">{emp.tripsCount} trips</div>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 text-right">
+                          <span className="font-bold text-text-primary">₹{Number(emp.totalExpenses).toLocaleString('en-IN')}</span>
+                          {emp.claimsCount > 0 && (
+                            <div className="text-[10px] text-text-muted">{emp.claimsCount} claims</div>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 text-center">
+                          <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-extrabold ${
+                            emp.score >= 80 ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' :
+                            emp.score >= 60 ? 'bg-primary-500/20 text-primary-400 border border-primary-500/30' :
+                            emp.score >= 40 ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30' :
+                            'bg-red-500/20 text-red-400 border border-red-500/30'
+                          }`}>
+                            {emp.score}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function PodiumCard({
+  title,
+  icon,
+  badgeColor,
+  leaders = [],
+  formatMetric,
+  secondaryMetric,
+}: {
+  title: string;
+  icon: React.ReactNode;
+  badgeColor: string;
+  leaders: any[];
+  formatMetric: (item: any) => string;
+  secondaryMetric?: (item: any) => string;
+}) {
+  const winner = leaders[0];
+  const runnerUps = leaders.slice(1, 3);
+
+  return (
+    <div className="bg-surface-card border border-border rounded-xl p-4 flex flex-col justify-between hover:border-primary-500/30 transition-colors">
+      <div>
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-2">
+            <div className="p-1.5 rounded-lg bg-surface border border-border">
+              {icon}
+            </div>
+            <h4 className="text-sm font-bold text-text-primary">{title}</h4>
+          </div>
+          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${badgeColor}`}>
+            Top Ranked
+          </span>
+        </div>
+
+        {winner ? (
+          <div className="bg-surface/80 border border-border rounded-lg p-3 relative overflow-hidden">
+            <div className="flex items-start justify-between">
+              <div>
+                <span className="text-[10px] uppercase font-bold text-amber-400 tracking-wider flex items-center gap-1">
+                  🥇 1st Place
+                </span>
+                <p className="font-bold text-text-primary text-sm mt-0.5 leading-tight">{winner.name}</p>
+                <p className="text-[10px] text-text-muted">{winner.code} • {winner.department}</p>
+              </div>
+              <div className="text-right">
+                <p className="text-sm font-extrabold text-primary-400">{formatMetric(winner)}</p>
+                {secondaryMetric && (
+                  <p className="text-[10px] text-text-muted mt-0.5">{secondaryMetric(winner)}</p>
+                )}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-text-muted italic py-4 text-center">No activity recorded</p>
+        )}
+      </div>
+
+      {runnerUps.length > 0 && (
+        <div className="mt-3 pt-2.5 border-t border-border/60 space-y-1.5 text-xs">
+          {runnerUps.map((runner, idx) => (
+            <div key={runner.employeeId} className="flex items-center justify-between text-text-secondary">
+              <span className="flex items-center gap-1.5 truncate pr-2">
+                <span className="text-[11px] font-bold">{idx === 0 ? '🥈' : '🥉'}</span>
+                <span className="font-medium text-text-primary truncate">{runner.name}</span>
+              </span>
+              <span className="font-semibold text-text-primary shrink-0">{formatMetric(runner)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function TeamAttendanceReport() {
   const [data, setData] = useState<any>(null);

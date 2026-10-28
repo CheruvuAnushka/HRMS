@@ -534,78 +534,111 @@ export default function EmployeeDetailPage() {
               </div>
             ) : (
               <>
-                {/* Visual KPI Cards Grid */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                  {(() => {
-                    const isDailyView = timeFilter === 'custom_date';
-                    const isCurrentDay = isDailyView && attendanceDate === new Date().toISOString().split('T')[0];
-                    let selfStatus = isCurrentDay ? 'Not Checked In' : 'Absent';
-                    let selfColor = 'red';
-                    if (isDailyView) {
-                      if (stats?.attendance?.today?.present > 0) { selfStatus = 'Present'; selfColor = 'green'; }
-                      else if (stats?.attendance?.today?.late > 0) { selfStatus = 'Late'; selfColor = 'yellow'; }
-                      else if ((stats?.attendance?.today?.onLeave || 0) > 0) { selfStatus = 'On Leave'; selfColor = 'indigo'; }
-                    }
+                {/* Visual KPI Cards Grid - 5 Distinct Cards with Interactive Filter Navigation */}
+                {(() => {
+                  const isDailyView = timeFilter === 'custom_date';
+                  const dateParam = isDailyView
+                    ? `&startDate=${attendanceDate}&endDate=${attendanceDate}`
+                    : (() => {
+                        const { startDate, endDate } = getMonthDateRange(customMonth);
+                        return `&startDate=${startDate}&endDate=${endDate}`;
+                      })();
 
-                    return isDailyView ? (
+                  const isCurrentDay = isDailyView && attendanceDate === new Date().toISOString().split('T')[0];
+                  let selfStatus = isCurrentDay ? 'Not Checked In' : 'Absent';
+                  let selfColor = 'red';
+                  if (isDailyView) {
+                    if (stats?.attendance?.today?.present > 0) { selfStatus = 'Present'; selfColor = 'green'; }
+                    else if (stats?.attendance?.today?.late > 0) { selfStatus = 'Late'; selfColor = 'yellow'; }
+                    else if ((stats?.attendance?.today?.onLeave || 0) > 0) { selfStatus = 'On Leave'; selfColor = 'indigo'; }
+                  }
+
+                  return (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4 sm:gap-5">
+                      {/* 1. Attendance Card */}
+                      {isDailyView ? (
+                        <StatusCard
+                          title="Attendance"
+                          count={selfStatus}
+                          color={selfColor as any}
+                          icon={Clock}
+                          onClick={() => navigate(`/attendance?tab=all-records&employeeId=${id}${dateParam}`)}
+                        />
+                      ) : (
+                        <StatusCard
+                          title="Attendance"
+                          count={stats?.attendance?.present || 0}
+                          total={`${stats?.attendance?.total || 0} Days`}
+                          color="blue"
+                          icon={Clock}
+                          onClick={() => navigate(`/attendance?tab=all-records&employeeId=${id}${dateParam}`)}
+                          subLinks={[
+                            { label: "Present", count: stats?.attendance?.present || 0, color: "green", onClick: () => navigate(`/attendance?tab=all-records&employeeId=${id}&status=PRESENT${dateParam}`) },
+                            { label: "Absent", count: stats?.attendance?.absent || 0, color: "red", onClick: () => navigate(`/attendance?tab=all-records&employeeId=${id}&status=ABSENT${dateParam}`) },
+                            { label: "Late", count: stats?.attendance?.late || 0, color: "yellow", onClick: () => navigate(`/attendance?tab=all-records&employeeId=${id}&status=LATE${dateParam}`) },
+                          ]}
+                        />
+                      )}
+
+                      {/* 2. Leave Requests Card */}
                       <StatusCard
-                        title="Attendance"
-                        count={selfStatus}
-                        color={selfColor as any}
-                        icon={Clock}
-                      />
-                    ) : (
-                      <StatusCard
-                        title="Attendance"
-                        count={stats?.attendance?.present || 0}
-                        total={`${stats?.attendance?.total || 0} Days`}
-                        color="blue"
-                        icon={Clock}
-                        subLinks={[
-                          { label: "Absent", count: stats?.attendance?.absent || 0, color: "red" },
-                          { label: "Late", count: stats?.attendance?.late || 0, color: "yellow" },
+                        title="Leave Requests"
+                        count={isDailyView ? (stats?.attendance?.today?.onLeave || 0) : (stats?.leaves?.total || 0)}
+                        total={isDailyView ? "" : `${stats?.leaves?.total || 0} Requests`}
+                        color="yellow"
+                        icon={CalendarDays}
+                        onClick={() => navigate(`/leave?tab=all-applications&employeeId=${id}${dateParam}`)}
+                        subLinks={isDailyView ? undefined : [
+                          { label: "Pending", count: stats?.leaves?.pending || 0, color: "yellow", onClick: () => navigate(`/leave?tab=all-applications&employeeId=${id}&status=PENDING${dateParam}`) },
+                          { label: "Approved", count: stats?.leaves?.approved || 0, color: "green", onClick: () => navigate(`/leave?tab=all-applications&employeeId=${id}&status=APPROVED${dateParam}`) },
+                          { label: "Rejected", count: stats?.leaves?.rejected || 0, color: "red", onClick: () => navigate(`/leave?tab=all-applications&employeeId=${id}&status=REJECTED${dateParam}`) }
                         ]}
                       />
-                    );
-                  })()}
 
-                  <StatusCard
-                    title="Leave Requests"
-                    count={timeFilter === 'custom_date' ? (stats?.attendance?.today?.onLeave || 0) : (stats?.leaves?.total || 0)}
-                    total={timeFilter === 'custom_date' ? "" : (stats?.leaves?.total || 0)}
-                    color="yellow"
-                    icon={CalendarDays}
-                    subLinks={timeFilter === 'custom_date' ? undefined : [
-                      { label: "Pending", count: stats?.leaves?.pending || 0, color: "yellow" },
-                      { label: "Approved", count: stats?.leaves?.approved || 0, color: "green" },
-                      { label: "Rejected", count: stats?.leaves?.rejected || 0, color: "red" }
-                    ]}
-                  />
+                      {/* 3. Expense Claims Card */}
+                      <StatusCard
+                        title="Expense Claims"
+                        count={formatINR(stats?.expenses?.totalPayout || 0)}
+                        total={`${stats?.expenses?.total || 0} Claims`}
+                        color="purple"
+                        icon={CreditCard}
+                        onClick={() => navigate(`/expenses?tab=team-claims&employeeId=${id}${dateParam}`)}
+                        subLinks={isDailyView ? undefined : [
+                          { label: "Pending", count: `${formatINR(stats?.expenses?.pendingPayout || 0)} (${stats?.expenses?.pending || 0})`, color: "yellow", onClick: () => navigate(`/expenses?tab=team-claims&employeeId=${id}&status=PENDING${dateParam}`) },
+                          { label: "Approved", count: `${formatINR(stats?.expenses?.totalPayout || 0)} (${stats?.expenses?.approved || 0})`, color: "green", onClick: () => navigate(`/expenses?tab=team-claims&employeeId=${id}&status=HR_APPROVED${dateParam}`) }
+                        ]}
+                      />
 
-                  <StatusCard
-                    title="Expenses & Claims"
-                    count={formatINR(stats?.expenses?.totalPayout || 0)}
-                    total={`${stats?.expenses?.total || 0} Requests`}
-                    color="purple"
-                    icon={CreditCard}
-                    subLinks={timeFilter === 'custom_date' ? undefined : [
-                      { label: "Pending", count: `${formatINR(stats?.expenses?.pendingPayout || 0)} (${stats?.expenses?.pending || 0})`, color: "yellow" },
-                      { label: "Approved", count: `${formatINR(stats?.expenses?.totalPayout || 0)} (${stats?.expenses?.approved || 0})`, color: "green" }
-                    ]}
-                  />
+                      {/* 4. Travel Requests Card (Travel Expenses & Advances) */}
+                      <StatusCard
+                        title="Travel Requests"
+                        count={formatINR(stats?.travelRequests?.totalPayout || 0)}
+                        total={`${stats?.travelRequests?.total || 0} Requests`}
+                        color="yellow"
+                        icon={Briefcase}
+                        onClick={() => navigate(`/travel-expense?tab=team-applications&employeeId=${id}${dateParam}`)}
+                        subLinks={isDailyView ? undefined : [
+                          { label: "Pending", count: `${formatINR(stats?.travelRequests?.pendingPayout || 0)} (${stats?.travelRequests?.pending || 0})`, color: "yellow", onClick: () => navigate(`/travel-expense?tab=team-applications&employeeId=${id}&status=PENDING${dateParam}`) },
+                          { label: "Approved", count: `${formatINR(stats?.travelRequests?.approvedPayout || stats?.travelRequests?.totalPayout || 0)} (${stats?.travelRequests?.approved || 0})`, color: "green", onClick: () => navigate(`/travel-expense?tab=team-applications&employeeId=${id}&status=COMPLETED${dateParam}`) }
+                        ]}
+                      />
 
-                  <StatusCard
-                    title="Travel KM"
-                    count={formatINR(stats?.travelLogs?.totalCost || 0)}
-                    total={`${stats?.travelLogs?.totalKm || 0} km`}
-                    color="blue"
-                    icon={MapPin}
-                    subLinks={timeFilter === 'custom_date' ? undefined : [
-                      { label: "Pending", count: `${formatINR(stats?.travelLogs?.pendingCost || 0)} (${stats?.travelLogs?.pending || 0})`, color: "yellow" },
-                      { label: "Approved", count: `${formatINR(stats?.travelLogs?.approvedCost || 0)} (${stats?.travelLogs?.approved || 0})`, color: "green" }
-                    ]}
-                  />
-                </div>
+                      {/* 5. Travel KM Card */}
+                      <StatusCard
+                        title="Travel KM"
+                        count={formatINR(stats?.travelLogs?.totalCost || 0)}
+                        total={`${stats?.travelLogs?.totalKm || 0} km`}
+                        color="blue"
+                        icon={MapPin}
+                        onClick={() => navigate(`/travel-logs?tab=all&employeeId=${id}${dateParam}`)}
+                        subLinks={isDailyView ? undefined : [
+                          { label: "Pending", count: `${formatINR(stats?.travelLogs?.pendingCost || 0)} (${stats?.travelLogs?.pending || 0})`, color: "yellow", onClick: () => navigate(`/travel-logs?tab=all&employeeId=${id}&status=SUBMITTED${dateParam}`) },
+                          { label: "Approved", count: `${formatINR(stats?.travelLogs?.approvedCost || 0)} (${stats?.travelLogs?.approved || 0})`, color: "green", onClick: () => navigate(`/travel-logs?tab=all&employeeId=${id}&status=COMPLETED${dateParam}`) }
+                        ]}
+                      />
+                    </div>
+                  );
+                })()}
 
                 {/* Dashboard Core Layout */}
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

@@ -184,7 +184,16 @@ router.get('/stats', async (req, res) => {
         }
       }),
       prisma.employee.findMany({ where: { tenantId, isActive: true, ...empDirectFilter }, select: { id: true } }),
-      prisma.leaveApplication.findMany({ where: { tenantId, createdAt: { gte: startDate, lte: endDate }, ...empRelFilter } }),
+      prisma.leaveApplication.findMany({
+        where: {
+          tenantId,
+          ...empRelFilter,
+          OR: [
+            { createdAt: { gte: startDate, lte: endDate } },
+            { startDate: { lte: endDate }, endDate: { gte: startDate } }
+          ]
+        }
+      }),
       prisma.holiday.findMany({ 
         where: { 
           tenantId, 
@@ -197,7 +206,16 @@ router.get('/stats', async (req, res) => {
         orderBy: { date: 'asc' }, take: 3 
       }),
       prisma.expenseClaim.findMany({ where: { tenantId, createdAt: { gte: startDate, lte: endDate }, ...empRelFilter } }),
-      prisma.travelRequest.findMany({ where: { tenantId, createdAt: { gte: startDate, lte: endDate }, ...empRelFilter } }),
+      prisma.travelRequest.findMany({
+        where: {
+          tenantId,
+          ...empRelFilter,
+          OR: [
+            { createdAt: { gte: startDate, lte: endDate } },
+            { travelStartDate: { lte: endDate }, travelEndDate: { gte: startDate } }
+          ]
+        }
+      }),
       prisma.travelRequest.findMany({
         where: {
           tenantId,
@@ -324,9 +342,10 @@ router.get('/stats', async (req, res) => {
 
     // User Leave Balances
     let userLeaveBalances: any[] = [];
-    if (employee) {
+    const targetEmpId = reqEmployeeId || employee?.id;
+    if (targetEmpId) {
       userLeaveBalances = await prisma.leaveAllocation.findMany({
-        where: { employeeId: employee.id, year: currentYear },
+        where: { employeeId: targetEmpId, year: currentYear },
         include: { leaveType: { select: { name: true, code: true, isCompOff: true } } }
       });
     }

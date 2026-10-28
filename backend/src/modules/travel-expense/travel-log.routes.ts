@@ -83,18 +83,26 @@ router.get('/monthly-summary', async (req, res) => {
   const tenantId = req.user!.tenantId;
   const now = new Date();
   const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  const targetMonth = (req.query.month as string) || currentMonthStr;
+  const targetMonth = (req.query.month as string) || (req.query.startDate && req.query.endDate ? `${req.query.startDate} to ${req.query.endDate}` : currentMonthStr);
 
-  const [yearStr, monthStr] = targetMonth.split('-');
-  const year = parseInt(yearStr, 10);
-  const monthNum = parseInt(monthStr, 10);
+  let startDate: Date;
+  let endDate: Date;
 
-  if (isNaN(year) || isNaN(monthNum) || monthNum < 1 || monthNum > 12) {
-    return res.status(400).json({ success: false, message: 'Invalid month format. Use YYYY-MM' });
+  if (req.query.startDate && req.query.endDate) {
+    startDate = new Date(req.query.startDate as string);
+    endDate = new Date((req.query.endDate as string) + 'T23:59:59.999Z');
+  } else {
+    const [yearStr, monthStr] = targetMonth.split('-');
+    const year = parseInt(yearStr, 10);
+    const monthNum = parseInt(monthStr, 10);
+
+    if (isNaN(year) || isNaN(monthNum) || monthNum < 1 || monthNum > 12) {
+      return res.status(400).json({ success: false, message: 'Invalid month format. Use YYYY-MM' });
+    }
+
+    startDate = new Date(Date.UTC(year, monthNum - 1, 1, 0, 0, 0, 0));
+    endDate = new Date(Date.UTC(year, monthNum, 0, 23, 59, 59, 999));
   }
-
-  const startDate = new Date(Date.UTC(year, monthNum - 1, 1, 0, 0, 0, 0));
-  const endDate = new Date(Date.UTC(year, monthNum, 0, 23, 59, 59, 999));
 
   const perms = (req as any).permissions || {};
   const currentUserEmployee = await prisma.employee.findUnique({
@@ -288,6 +296,10 @@ router.get('/my', async (req, res) => {
       gte: new Date(req.query.startDate as string),
       lte: new Date((req.query.endDate as string) + 'T23:59:59.999Z')
     };
+  } else if (req.query.startDate) {
+    where.date = { gte: new Date(req.query.startDate as string) };
+  } else if (req.query.endDate) {
+    where.date = { lte: new Date((req.query.endDate as string) + 'T23:59:59.999Z') };
   } else if (req.query.date) {
     const queryDate = new Date(req.query.date as string);
     if (!isNaN(queryDate.getTime())) {
@@ -338,6 +350,10 @@ router.get('/team', async (req, res) => {
       gte: new Date(req.query.startDate as string),
       lte: new Date((req.query.endDate as string) + 'T23:59:59.999Z')
     };
+  } else if (req.query.startDate) {
+    where.date = { gte: new Date(req.query.startDate as string) };
+  } else if (req.query.endDate) {
+    where.date = { lte: new Date((req.query.endDate as string) + 'T23:59:59.999Z') };
   } else if (req.query.date) {
     const queryDate = new Date(req.query.date as string);
     if (!isNaN(queryDate.getTime())) {
@@ -440,6 +456,10 @@ router.get(['/all', '/logs', '/logs/all'], async (req, res) => {
       gte: new Date(req.query.startDate as string),
       lte: new Date((req.query.endDate as string) + 'T23:59:59.999Z')
     };
+  } else if (req.query.startDate) {
+    where.date = { gte: new Date(req.query.startDate as string) };
+  } else if (req.query.endDate) {
+    where.date = { lte: new Date((req.query.endDate as string) + 'T23:59:59.999Z') };
   } else if (req.query.date) {
     const queryDate = new Date(req.query.date as string);
     if (!isNaN(queryDate.getTime())) {
