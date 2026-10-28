@@ -612,10 +612,13 @@ router.get('/applications/team', async (req, res) => {
   const isHR = isSuperAdmin || userRoles.some(ur => ur.role.isSuperHR || ur.role.name.toLowerCase().includes('hr'));
 
   const where: any = { tenantId: req.user!.tenantId };
+  if (req.query.employeeId) {
+    where.employeeId = req.query.employeeId as string;
+  }
   if (employee && !isSuperAdmin) {
     if (!isHR) {
       where.employee = { reportingManagerId: employee.id, id: { not: employee.id } };
-    } else {
+    } else if (!req.query.employeeId) {
       where.employee = { id: { not: employee.id } };
     }
   }

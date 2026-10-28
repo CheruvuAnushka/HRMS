@@ -10,7 +10,7 @@ import SearchableEmployeeSelect from '../../components/common/SearchableEmployee
 type TabType = 'my' | 'team' | 'all';
 
 export default function TravelLogsPage() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const initialEmployeeId = searchParams.get('employeeId') || '';
   const initialStartDate = searchParams.get('startDate') || '';
   const initialEndDate = searchParams.get('endDate') || '';
@@ -40,10 +40,13 @@ export default function TravelLogsPage() {
     return name.includes('MANAGER') || name.includes('LEAD') || name.includes('SUPERVISOR');
   }) || Boolean(user?.permissions?.includes('travel:approve'));
 
-  // Tab ordering: Super Admin/HR → 'All Logs' first, personal tab last
+  // Tab ordering: Super Admin/HR → 'all' first, personal tab last
   const defaultTab: TabType = (isSuperAdmin || isHR) ? 'all' : isManager ? 'team' : 'my';
+  const requestedTab = searchParams.get('tab') as TabType;
   const [activeTab, setActiveTab] = useState<TabType>(
-    initialEmployeeId && (isSuperAdmin || isHR || isManager) ? (isSuperAdmin || isHR ? 'all' : 'team') : defaultTab
+    requestedTab && ['my', 'team', 'all'].includes(requestedTab) 
+      ? requestedTab 
+      : (initialEmployeeId && (isSuperAdmin || isHR || isManager) ? (isSuperAdmin || isHR ? 'all' : 'team') : defaultTab)
   );
 
   const [dateFilterType, setDateFilterType] = useState<'month' | 'range'>(
@@ -59,6 +62,28 @@ export default function TravelLogsPage() {
   const [employees, setEmployees] = useState<any[]>([]);
   const [companies, setCompanies] = useState<any[]>([]);
   const [offices, setOffices] = useState<any[]>([]);
+
+  useEffect(() => {
+    const empId = searchParams.get('employeeId');
+    if (empId !== null && empId !== filterEmployeeId) setFilterEmployeeId(empId);
+    const s = searchParams.get('startDate');
+    if (s && s !== filterStartDate) setFilterStartDate(s);
+    const e = searchParams.get('endDate');
+    if (e && e !== filterEndDate) setFilterEndDate(e);
+    if (s || e) setDateFilterType('range');
+    const st = searchParams.get('status');
+    if (st !== null && st !== filterStatus) setFilterStatus(st);
+    const tb = searchParams.get('tab') as TabType;
+    if (tb && ['my', 'team', 'all'].includes(tb) && tb !== activeTab) setActiveTab(tb);
+  }, [searchParams]);
+
+  const handleEmployeeChange = (empId: string) => {
+    setFilterEmployeeId(empId);
+    const params = new URLSearchParams(searchParams.toString());
+    if (empId) params.set('employeeId', empId);
+    else params.delete('employeeId');
+    setSearchParams(params, { replace: true });
+  };
 
   useEffect(() => {
     if (globalCompany !== undefined) setCompanyId(globalCompany);
@@ -419,7 +444,7 @@ export default function TravelLogsPage() {
             <SearchableEmployeeSelect
               employees={selectableEmployees}
               value={filterEmployeeId}
-              onChange={setFilterEmployeeId}
+              onChange={handleEmployeeChange}
               placeholder="All Employees"
             />
           </div>

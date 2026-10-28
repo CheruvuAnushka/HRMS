@@ -370,24 +370,70 @@ function TeamApplicationsTab({ isHR, setEditLeave }: { isHR: boolean; setEditLea
   const { companyId: globalCompany, officeId: globalOffice, customMonth: globalMonth, setGlobalFilters } = useFilterStore();
   const [companyId, setCompanyId] = useState(searchParams.get('companyId') || globalCompany);
   const [officeId, setOfficeId] = useState(searchParams.get('officeId') || globalOffice);
-  const [month, setMonth] = useState(globalMonth);
+  const [month, setMonth] = useState<string>(() => {
+    const s = searchParams.get('startDate');
+    if (s && s.includes('-')) {
+      const parts = s.split('T')[0].split('-');
+      if (parts.length >= 2) return `${parts[0]}-${parts[1]}`;
+    }
+    return searchParams.get('month') || globalMonth;
+  });
   const [companies, setCompanies] = useState<any[]>([]);
   const [offices, setOffices] = useState<any[]>([]);
   const [apps, setApps] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState(searchParams.get('status') || '');
-  const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>('');
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>(searchParams.get('employeeId') || '');
   const [employees, setEmployees] = useState<any[]>([]);
   const navigate = useNavigate();
   const isSuperAdmin = useAuthStore.getState().user?.roles?.some(r => r.name === 'Super Admin' || r.name === 'SuperAdmin');
 
   useEffect(() => {
+    const empId = searchParams.get('employeeId');
+    if (empId !== null && empId !== selectedEmployeeId) {
+      setSelectedEmployeeId(empId);
+    }
+    const s = searchParams.get('startDate');
+    if (s && s.includes('-')) {
+      const parts = s.split('T')[0].split('-');
+      if (parts.length >= 2) {
+        const derived = `${parts[0]}-${parts[1]}`;
+        if (derived !== month) setMonth(derived);
+      }
+    }
+    const st = searchParams.get('status');
+    if (st !== null && st !== filter) {
+      setFilter(st);
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
     if (isHR || isSuperAdmin) {
       api.get('/org/companies').then(res => setCompanies(res.data.data || [])).catch(() => {});
       api.get('/org/offices').then(res => setOffices(res.data.data || [])).catch(() => {});
-      api.get('/employees?pageSize=1000').then(res => setEmployees(res.data.data || [])).catch(() => {});
+      api.get('/employees?pageSize=1000').then(res => setEmployees(res.data.data?.items || res.data.data || [])).catch(() => {});
     }
   }, [isHR, isSuperAdmin]);
+
+  const handleEmployeeChange = (empId: string) => {
+    setSelectedEmployeeId(empId);
+    const params = new URLSearchParams(searchParams.toString());
+    if (empId) params.set('employeeId', empId);
+    else params.delete('employeeId');
+    navigate(`?${params.toString()}`, { replace: true });
+  };
+
+  const selectableEmployees = employees.filter((e: any) => {
+    if (selectedEmployeeId && e.id === selectedEmployeeId) return true;
+    if (officeId && e.officeId !== officeId && e.office?.id !== officeId) return false;
+    if (companyId && 
+      e.primaryCompanyId !== companyId &&
+      e.office?.companyId !== companyId &&
+      e.office?.company?.id !== companyId &&
+      !e.employeeCompanies?.some((ec: any) => ec.companyId === companyId || ec.company?.id === companyId)
+    ) return false;
+    return true;
+  });
 
   const handleDelete = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -529,9 +575,9 @@ function TeamApplicationsTab({ isHR, setEditLeave }: { isHR: boolean; setEditLea
           {(isHR || isSuperAdmin) && (
             <div className="w-48">
               <SearchableEmployeeSelect
-                employees={employees.map((u: any) => ({ ...u, employeeCode: u.employeeCode || u.email }))}
+                employees={selectableEmployees.map((u: any) => ({ ...u, employeeCode: u.employeeCode || u.email }))}
                 value={selectedEmployeeId}
-                onChange={setSelectedEmployeeId}
+                onChange={handleEmployeeChange}
                 placeholder="All Employees"
               />
             </div>

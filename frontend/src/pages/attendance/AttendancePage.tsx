@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
 import SearchableEmployeeSelect from '../../components/common/SearchableEmployeeSelect';
@@ -1005,9 +1005,14 @@ function AllRecordsTab() {
   const [offices, setOffices] = useState<any[]>([]);
   const [selectedCompanyId, setSelectedCompanyId] = useState<string>(searchParams.get('companyId') || globalCompany);
   const [selectedOfficeId, setSelectedOfficeId] = useState<string>(searchParams.get('officeId') || globalOffice);
-  const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>('');
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>(searchParams.get('employeeId') || '');
   const [loading, setLoading] = useState(true);
-  const [view, setView] = useState<'list' | 'week' | 'month'>('list');
+  const [view, setView] = useState<'list' | 'week' | 'month'>(() => {
+    const s = searchParams.get('startDate');
+    const e = searchParams.get('endDate');
+    if (s && e && s !== e) return 'month';
+    return 'list';
+  });
   const [statusFilter, setStatusFilter] = useState<string>(searchParams.get('status') || 'ALL');
   const [dateFilter, setDateFilter] = useState(() => {
     const s = searchParams.get('startDate');
@@ -1024,6 +1029,20 @@ function AllRecordsTab() {
     return globalMonth || `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
   });
   const navigate = useNavigate();
+  const initialCompanyRef = useRef(selectedCompanyId);
+  const initialOfficeRef = useRef(selectedOfficeId);
+
+  // Keep selectedEmployeeId and status in sync if searchParams change
+  useEffect(() => {
+    const empId = searchParams.get('employeeId');
+    if (empId !== null && empId !== selectedEmployeeId) {
+      setSelectedEmployeeId(empId);
+    }
+    const st = searchParams.get('status');
+    if (st !== null && st !== statusFilter) {
+      setStatusFilter(st);
+    }
+  }, [searchParams]);
 
   // Load company/office lists
   useEffect(() => {
@@ -1040,7 +1059,11 @@ function AllRecordsTab() {
   }, [globalOffice]);
 
   useEffect(() => {
-    setSelectedEmployeeId('');
+    if (initialCompanyRef.current !== selectedCompanyId || initialOfficeRef.current !== selectedOfficeId) {
+      initialCompanyRef.current = selectedCompanyId;
+      initialOfficeRef.current = selectedOfficeId;
+      setSelectedEmployeeId('');
+    }
   }, [selectedCompanyId, selectedOfficeId]);
 
   useEffect(() => {
@@ -1096,6 +1119,7 @@ function AllRecordsTab() {
   }, [month, selectedEmployeeId, selectedCompanyId, selectedOfficeId]);
 
   const selectableEmployees = employees.filter((e: any) => {
+    if (selectedEmployeeId && e.id === selectedEmployeeId) return true;
     if (selectedOfficeId && e.officeId !== selectedOfficeId && e.office?.id !== selectedOfficeId) return false;
     if (selectedCompanyId && 
       e.primaryCompanyId !== selectedCompanyId &&
@@ -1108,6 +1132,7 @@ function AllRecordsTab() {
 
   const filteredRecords = (() => {
     let baseRecords = records.filter(r => {
+      if (selectedEmployeeId && r.employeeId !== selectedEmployeeId) return false;
       if (view === 'list' && dateFilter && !r.date?.startsWith(dateFilter)) return false;
       if (selectedOfficeId && r.employee?.officeId && r.employee.officeId !== selectedOfficeId && r.employee?.office?.id !== selectedOfficeId) return false;
       if (selectedCompanyId) {
@@ -1210,6 +1235,17 @@ function AllRecordsTab() {
     } catch (e) {
       alert('Failed to reject');
     }
+  };
+
+  const handleEmployeeChange = (empId: string) => {
+    setSelectedEmployeeId(empId);
+    const params = new URLSearchParams(searchParams.toString());
+    if (empId) {
+      params.set('employeeId', empId);
+    } else {
+      params.delete('employeeId');
+    }
+    setSearchParams(params, { replace: true });
   };
 
   const handleExport = () => {
@@ -1323,7 +1359,7 @@ function AllRecordsTab() {
             <SearchableEmployeeSelect 
               employees={selectableEmployees} 
               value={selectedEmployeeId} 
-              onChange={setSelectedEmployeeId} 
+              onChange={handleEmployeeChange} 
               placeholder="All Employees" 
             />
           </div>

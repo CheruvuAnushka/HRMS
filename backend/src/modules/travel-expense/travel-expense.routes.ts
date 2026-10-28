@@ -133,11 +133,14 @@ router.get('/travel-requests/team', async (req, res) => {
   });
 
   const where: any = { tenantId: req.user!.tenantId };
+  if (req.query.employeeId) {
+    where.employeeId = req.query.employeeId as string;
+  }
   if (employee) {
     if (!isHR) {
       where.employee = { reportingManagerId: employee.id, id: { not: employee.id } };
     } else {
-      if (!req.query.includeSelf && req.query.teamOnly === 'true') {
+      if (!req.query.employeeId && !req.query.includeSelf && req.query.teamOnly === 'true') {
         where.employee = { id: { not: employee.id } };
       }
     }
@@ -150,7 +153,10 @@ router.get('/travel-requests/team', async (req, res) => {
     where.employee = where.employee || {};
     where.employee.officeId = req.query.officeId;
   }
-  if (req.query.month) {
+  if (req.query.startDate && req.query.endDate) {
+    where.travelStartDate = { lte: new Date((req.query.endDate as string) + 'T23:59:59.999Z') };
+    where.travelEndDate = { gte: new Date(req.query.startDate as string) };
+  } else if (req.query.month) {
     const [year, month] = (req.query.month as string).split('-');
     const startDate = new Date(Date.UTC(Number(year), Number(month) - 1, 1, 0, 0, 0, 0));
     const endDate = new Date(Date.UTC(Number(year), Number(month), 0, 23, 59, 59, 999));
@@ -401,7 +407,7 @@ router.get(['/expense-claims/team', '/expense-claims/all', '/claims', '/claims/a
        where.employeeId = 'NO_ACCESS';
     }
   } else if (currentUserEmployee) {
-    if (!req.query.includeSelf && req.query.teamOnly === 'true') {
+    if (!req.query.employeeId && !req.query.includeSelf && req.query.teamOnly === 'true') {
       where.employee = { id: { not: currentUserEmployee.id } };
     }
   }

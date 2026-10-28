@@ -169,20 +169,67 @@ function TeamApplicationsTab({ isHR }: { isHR: boolean }) {
   const [filter, setFilter] = useState(defaultFilter);
   const [selectedCompanyId, setSelectedCompanyId] = useState<string>(searchParams.get('companyId') || globalCompany);
   const [selectedOfficeId, setSelectedOfficeId] = useState<string>(searchParams.get('officeId') || globalOffice);
-  const [month, setMonth] = useState<string>(searchParams.get('month') || globalMonth);
+  const [month, setMonth] = useState<string>(() => {
+    const s = searchParams.get('startDate');
+    if (s && s.includes('-')) {
+      const parts = s.split('T')[0].split('-');
+      if (parts.length >= 2) return `${parts[0]}-${parts[1]}`;
+    }
+    return searchParams.get('month') || globalMonth;
+  });
   const [employees, setEmployees] = useState<any[]>([]);
-  const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>('');
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>(searchParams.get('employeeId') || '');
   const navigate = useNavigate();
   const isSuperAdmin = useAuthStore.getState().user?.roles?.some((r: any) => /admin/i.test(r.name));
 
   useEffect(() => {
+    const empId = searchParams.get('employeeId');
+    if (empId !== null && empId !== selectedEmployeeId) setSelectedEmployeeId(empId);
+    const s = searchParams.get('startDate');
+    if (s && s.includes('-')) {
+      const parts = s.split('T')[0].split('-');
+      if (parts.length >= 2) {
+        const derived = `${parts[0]}-${parts[1]}`;
+        if (derived !== month) setMonth(derived);
+      }
+    }
+    const st = searchParams.get('status');
+    if (st) {
+      if (st === 'PENDING') setFilter('SUBMITTED');
+      else if (st === 'APPROVED') setFilter('HR_APPROVED');
+      else if (st === 'REJECTED') setFilter('REJECTED');
+      else setFilter(st);
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
     if (isHR || isSuperAdmin) {
-      api.get('/employees?pageSize=1000').then(res => setEmployees(res.data.data || []));
+      api.get('/employees?pageSize=1000').then(res => setEmployees(res.data.data?.items || res.data.data || []));
     }
     // Fetch companies and all offices upfront
     api.get('/org/companies').then(res => setCompanies(res.data.data || [])).catch(() => {});
     api.get('/org/offices').then(res => setOffices(res.data.data || [])).catch(() => {});
   }, [isHR, isSuperAdmin]);
+
+  const handleEmployeeChange = (empId: string) => {
+    setSelectedEmployeeId(empId);
+    const params = new URLSearchParams(searchParams.toString());
+    if (empId) params.set('employeeId', empId);
+    else params.delete('employeeId');
+    navigate(`?${params.toString()}`, { replace: true });
+  };
+
+  const selectableEmployees = employees.filter((e: any) => {
+    if (selectedEmployeeId && e.id === selectedEmployeeId) return true;
+    if (selectedOfficeId && e.officeId !== selectedOfficeId && e.office?.id !== selectedOfficeId) return false;
+    if (selectedCompanyId && 
+      e.primaryCompanyId !== selectedCompanyId &&
+      e.office?.companyId !== selectedCompanyId &&
+      e.office?.company?.id !== selectedCompanyId &&
+      !e.employeeCompanies?.some((ec: any) => ec.companyId === selectedCompanyId || ec.company?.id === selectedCompanyId)
+    ) return false;
+    return true;
+  });
 
   const fetchApps = () => {
     setLoading(true);
@@ -195,6 +242,9 @@ function TeamApplicationsTab({ isHR }: { isHR: boolean }) {
       const [y, m] = month.split('-').map(Number);
       params.startDate = new Date(Date.UTC(y, m - 1, 1)).toISOString().split('T')[0];
       params.endDate = new Date(Date.UTC(y, m, 0)).toISOString().split('T')[0];
+    } else if (searchParams.get('startDate') && searchParams.get('endDate')) {
+      params.startDate = searchParams.get('startDate');
+      params.endDate = searchParams.get('endDate');
     }
     if (selectedEmployeeId) params.employeeId = selectedEmployeeId;
     api.get('/travel-expense/travel-requests/team', { params })
@@ -281,9 +331,9 @@ function TeamApplicationsTab({ isHR }: { isHR: boolean }) {
             <>
               <div className="w-full sm:w-64">
                 <SearchableEmployeeSelect
-                  employees={employees}
+                  employees={selectableEmployees}
                   value={selectedEmployeeId}
-                  onChange={setSelectedEmployeeId}
+                  onChange={handleEmployeeChange}
                   placeholder="All Employees"
                 />
               </div>
