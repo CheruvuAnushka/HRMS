@@ -8,6 +8,7 @@ import {
   Activity, ChevronRight, Eye, UserX, RefreshCw, Trash2, Download, Camera, Star
 } from 'lucide-react';
 import RatingDetailModal from '../../components/ratings/RatingDetailModal';
+import SalarySlipModal from '../../components/payroll/SalarySlipModal';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { useAuthStore } from '../../stores/authStore';
 import { useFilterStore } from '../../stores/filterStore';
@@ -908,7 +909,7 @@ export default function EmployeeDetailPage() {
                                       <td className="px-3 py-2 text-text-secondary font-semibold">₹{parseFloat(slip.netSalary).toLocaleString('en-IN')}</td>
                                       <td className="px-3 py-2 text-right">
                                         <button 
-                                          onClick={() => setSelectedSlip(slip)}
+                                          onClick={() => setSelectedSlip({ ...slip, employee: slip.employee || employee })}
                                           className="p-1 rounded bg-primary-500/10 text-primary-500 hover:bg-primary-500/20"
                                         >
                                           <Eye size={12} />
@@ -1805,64 +1806,6 @@ function SelectField({ label, value, onChange, options }: {
   );
 }
 
-// ─── SALARY SLIP DETAILS MODAL ───────────────
-
-function SalarySlipModal({ slip, onClose }: { slip: any, onClose: () => void }) {
-  return (
-    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-surface-light border border-border rounded-2xl w-full max-w-2xl p-8 shadow-2xl" onClick={e => e.stopPropagation()}>
-        <div className="flex justify-between items-center border-b border-border pb-4 mb-4">
-          <div>
-            <h2 className="text-xl font-bold text-text-primary">Salary Slip</h2>
-            <p className="text-sm text-text-muted">Month: {slip.month}</p>
-          </div>
-          <div className="text-right">
-            <h3 className="font-bold text-text-primary">{slip.employee?.firstName} {slip.employee?.lastName}</h3>
-            <p className="text-sm text-text-muted">ID: {slip.employee?.employeeCode}</p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-8">
-          <div>
-            <h4 className="font-semibold text-text-primary border-b border-border pb-2 mb-2">Earnings</h4>
-            {Object.entries(slip.earnings || {}).map(([key, val]: any) => (
-              <div key={key} className="flex justify-between text-sm py-1">
-                <span className="text-text-secondary">{key}</span>
-                <span className="font-medium">₹{val}</span>
-              </div>
-            ))}
-            <div className="flex justify-between text-sm py-2 mt-2 border-t border-border font-bold">
-              <span className="text-text-primary">Total Gross</span>
-              <span>₹{slip.grossSalary}</span>
-            </div>
-          </div>
-          <div>
-            <h4 className="font-semibold text-text-primary border-b border-border pb-2 mb-2">Deductions</h4>
-            {Object.entries(slip.deductions || {}).map(([key, val]: any) => (
-              <div key={key} className="flex justify-between text-sm py-1">
-                <span className="text-text-secondary">{key}</span>
-                <span className="text-red-400">₹{val}</span>
-              </div>
-            ))}
-            <div className="flex justify-between text-sm py-2 mt-2 border-t border-border font-bold">
-              <span className="text-text-primary">Total Deductions</span>
-              <span className="text-red-400">₹{slip.totalDeductions}</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="mt-8 bg-primary-500/10 border border-primary-500/20 rounded-xl p-4 flex justify-between items-center">
-          <span className="font-bold text-text-primary">Net Salary Payable</span>
-          <span className="text-2xl font-bold text-primary-500">₹{slip.netSalary}</span>
-        </div>
-
-        <div className="mt-6 text-center">
-          <button onClick={onClose} className="px-6 py-2 bg-surface border border-border text-text-secondary rounded-lg hover:bg-surface-hover font-medium">Close</button>
-        </div>
-      </div>
-    </div>
-  );
-}
 // ─── ASSIGN SALARY MODAL ──────────────────────
 
 function AssignSalaryModal({ employeeId, onClose, onSuccess }: { employeeId: string; onClose: () => void; onSuccess: () => void }) {

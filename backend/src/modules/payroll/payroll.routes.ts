@@ -251,17 +251,104 @@ router.get('/slips', async (req, res) => {
     myReporteeIds = me.directReports.map((r: any) => r.id);
   }
 
-  const [data, total] = await Promise.all([
+  const [data, total, tenantCompanies, tenantOffices] = await Promise.all([
     prisma.salarySlip.findMany({
       where,
       skip: pagination.skip,
       take: pagination.take,
       orderBy: [{ month: 'desc' }],
       include: {
-        employee: { select: { firstName: true, lastName: true, employeeCode: true, designation: { select: { name: true } }, joiningDate: true } }
-      }
+        employee: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            employeeCode: true,
+            joiningDate: true,
+            dateOfBirth: true,
+            gender: true,
+            panNumber: true,
+            aadharNumber: true,
+            bankName: true,
+            bankAccountNumber: true,
+            bankIfsc: true,
+            pfNumber: true,
+            esiNumber: true,
+            primaryCompanyId: true,
+            officeId: true,
+            designation: { select: { id: true, name: true } },
+            department: { select: { id: true, name: true } },
+            office: {
+              select: {
+                id: true,
+                name: true,
+                code: true,
+                address: true,
+                city: true,
+                state: true,
+                logoUrl: true,
+                gstin: true,
+                panNumber: true,
+                company: {
+                  select: {
+                    id: true,
+                    name: true,
+                    logoUrl: true,
+                    address: true,
+                    gstin: true,
+                    panNumber: true,
+                  },
+                },
+              },
+            },
+            employeeCompanies: {
+              select: {
+                isPrimary: true,
+                company: {
+                  select: {
+                    id: true,
+                    name: true,
+                    logoUrl: true,
+                    address: true,
+                    gstin: true,
+                    panNumber: true,
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
     }),
-    prisma.salarySlip.count({ where })
+    prisma.salarySlip.count({ where }),
+    prisma.company.findMany({
+      where: { tenantId: req.user!.tenantId },
+      select: {
+        id: true,
+        name: true,
+        logoUrl: true,
+        address: true,
+        gstin: true,
+        panNumber: true,
+      },
+      orderBy: { createdAt: 'asc' },
+    }),
+    prisma.office.findMany({
+      where: { isActive: true },
+      select: {
+        id: true,
+        companyId: true,
+        name: true,
+        code: true,
+        address: true,
+        city: true,
+        state: true,
+        logoUrl: true,
+        gstin: true,
+        panNumber: true,
+      },
+      orderBy: { createdAt: 'asc' },
+    }),
   ]);
 
   // Parse JSONs and Decrypt
@@ -314,6 +401,28 @@ router.get('/slips', async (req, res) => {
       grossSalary = Math.round(Number(grossSalary) || 0).toString();
       netSalary = Math.round(Number(netSalary) || 0).toString();
       totalDeductions = Math.round(Number(totalDeductions) || 0).toString();
+    }
+
+    const emp: any = s.employee;
+    if (emp) {
+      const empOffice =
+        emp.office ||
+        tenantOffices.find((o) => o.id === emp.officeId) ||
+        tenantOffices.find((o) => o.address) ||
+        tenantOffices[0] ||
+        null;
+
+      const empCompany =
+        emp.employeeCompanies?.find((ec: any) => ec.isPrimary)?.company ||
+        empOffice?.company ||
+        tenantCompanies.find((c) => c.id === emp.primaryCompanyId) ||
+        tenantCompanies.find((c) => c.id === empOffice?.companyId) ||
+        emp.employeeCompanies?.[0]?.company ||
+        tenantCompanies[0] ||
+        null;
+
+      emp.resolvedOffice = empOffice;
+      emp.resolvedCompany = empCompany;
     }
 
     return {
