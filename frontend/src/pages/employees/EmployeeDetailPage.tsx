@@ -5,8 +5,9 @@ import SearchableEmployeeSelect from '../../components/common/SearchableEmployee
 import { 
   ArrowLeft, Mail, Phone, Building2, MapPin, Users, Briefcase, Clock, 
   Shield, Edit3, Plus, CalendarDays, Wallet, CreditCard, Award, 
-  Activity, ChevronRight, Eye, UserX, RefreshCw, Trash2, Download, Camera
+  Activity, ChevronRight, Eye, UserX, RefreshCw, Trash2, Download, Camera, Star
 } from 'lucide-react';
+import RatingDetailModal from '../../components/ratings/RatingDetailModal';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { useAuthStore } from '../../stores/authStore';
 import { useFilterStore } from '../../stores/filterStore';
@@ -65,6 +66,8 @@ export default function EmployeeDetailPage() {
   const [salarySlips, setSalarySlips] = useState<any[]>([]);
   const [dashLoading, setDashLoading] = useState(true);
   const [stats, setStats] = useState<any>(null);
+  const [employeeRating, setEmployeeRating] = useState<any>(null);
+  const [showRatingDetails, setShowRatingDetails] = useState(false);
   const [selectedSlip, setSelectedSlip] = useState<any>(null);
   const [exporting, setExporting] = useState(false);
 
@@ -121,7 +124,8 @@ export default function EmployeeDetailPage() {
           api.get(`/performance/reviews?employeeId=${id}`).catch(() => ({ data: { data: [] } })),
           api.get(`/payroll/assignments?employeeId=${id}`).catch(() => ({ data: { data: [] } })),
           api.get(`/payroll/slips?employeeId=${id}&pageSize=10`).catch(() => ({ data: { data: [] } })),
-          api.get('/dashboard/stats', { params: { employeeId: id, timeFilter, customMonth, attendanceDate, isMonthView: timeFilter === 'custom_month' } }).catch(() => ({ data: { data: null } }))
+          api.get('/dashboard/stats', { params: { employeeId: id, timeFilter, customMonth, attendanceDate, isMonthView: timeFilter === 'custom_month' } }).catch(() => ({ data: { data: null } })),
+          api.get(`/ratings/employee/${id}`).catch(() => ({ data: { data: null } }))
         ]);
       const getVal = (res: any) => res.status === 'fulfilled' ? (res.value.data?.data || res.value.data || []) : [];
       
@@ -144,6 +148,9 @@ export default function EmployeeDetailPage() {
       
       const statsRes = results[9];
       setStats(statsRes.status === 'fulfilled' ? (statsRes.value.data?.data || statsRes.value.data) : null);
+
+      const ratingRes = results[10];
+      setEmployeeRating(ratingRes?.status === 'fulfilled' ? (ratingRes.value.data?.data || null) : null);
       
         setDashLoading(false);
       } catch (err) {
@@ -634,6 +641,19 @@ export default function EmployeeDetailPage() {
                         subLinks={isDailyView ? undefined : [
                           { label: "Pending", count: `${formatINR(stats?.travelLogs?.pendingCost || 0)} (${stats?.travelLogs?.pending || 0})`, color: "yellow", onClick: () => navigate(`/travel-logs?tab=all&employeeId=${id}&status=SUBMITTED${dateParam}`) },
                           { label: "Approved", count: `${formatINR(stats?.travelLogs?.approvedCost || 0)} (${stats?.travelLogs?.approved || 0})`, color: "green", onClick: () => navigate(`/travel-logs?tab=all&employeeId=${id}&status=COMPLETED${dateParam}`) }
+                        ]}
+                      />
+
+                      {/* 6. Performance Rating Card */}
+                      <StatusCard
+                        title="Performance Rating"
+                        count={employeeRating?.overallAverage ? `${employeeRating.overallAverage.toFixed(1)} / 10` : "—"}
+                        total={employeeRating?.monthsRated > 0 ? `${employeeRating.monthsRated} Review${employeeRating.monthsRated > 1 ? 's' : ''}` : "No Reviews"}
+                        color="yellow"
+                        icon={Star}
+                        onClick={() => setShowRatingDetails(true)}
+                        subLinks={[
+                          { label: "Details", count: "View Breakdown", color: "yellow", onClick: () => setShowRatingDetails(true) }
                         ]}
                       />
                     </div>
@@ -1139,6 +1159,13 @@ export default function EmployeeDetailPage() {
       {showLeave && <AssignLeaveModal employeeId={employee.id} onClose={() => setShowLeave(false)} onSuccess={() => { setShowLeave(false); fetchEmployee(); }} />}
       {showSalary && <AssignSalaryModal employeeId={employee.id} onClose={() => setShowSalary(false)} onSuccess={() => { setShowSalary(false); fetchEmployee(); }} />}
       {selectedSlip && <SalarySlipModal slip={selectedSlip} onClose={() => setSelectedSlip(null)} />}
+      {showRatingDetails && (
+        <RatingDetailModal
+          employeeId={employee.id}
+          employeeName={`${employee.firstName} ${employee.lastName}`}
+          onClose={() => setShowRatingDetails(false)}
+        />
+      )}
     </div>
   );
 }

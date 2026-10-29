@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
-import { Building2, MapPin, Users, Plus, Calendar, Clock, Trash2, Laptop, MoreVertical, Edit2, AlertTriangle, Upload, Image, Phone, Mail, FileText, Sparkles, Copy, Smartphone, Monitor, Car, CreditCard, RotateCcw, User } from 'lucide-react';
+import { Building2, MapPin, Users, Plus, Calendar, Clock, Trash2, Laptop, MoreVertical, Edit2, AlertTriangle, Upload, Image, Phone, Mail, FileText, Sparkles, Copy, Smartphone, Monitor, Car, CreditCard, RotateCcw, User, Star } from 'lucide-react';
 import { useToast } from '../../contexts/ToastContext';
 import LocationPickerMap from '../../components/common/LocationPickerMap';
 import { useAuthStore } from '../../stores/authStore';
 import SearchableEmployeeSelect from '../../components/common/SearchableEmployeeSelect';
+import OrganizationRatingSettingsPanel from '../../components/organization/OrganizationRatingSettingsPanel';
 
 interface Company { 
   id: string; 
@@ -87,6 +88,10 @@ export default function OrganizationPage() {
   const { hasPermission } = useAuthStore();
 
   const fetchData = async () => {
+    if (tab === 'rating-settings') {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       if (tab === 'companies') { 
@@ -136,6 +141,7 @@ export default function OrganizationPage() {
     { key: 'leave-types' as const, label: 'Leave Types', icon: Calendar },
     { key: 'expense-types' as const, label: 'Expense Types', icon: Calendar },
     { key: 'assets' as const, label: 'Assets', icon: Laptop },
+    { key: 'rating-settings' as const, label: 'Rating Window', icon: Star },
   ];
 
   return (
@@ -172,6 +178,8 @@ export default function OrganizationPage() {
 
       {loading ? (
         <div className="flex items-center justify-center py-20"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500" /></div>
+      ) : tab === 'rating-settings' ? (
+        <OrganizationRatingSettingsPanel />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {tab === 'companies' && companies.map((c) => (

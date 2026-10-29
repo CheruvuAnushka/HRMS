@@ -173,18 +173,38 @@ export const employeeService = {
       }
     }
 
+    const currentYear = new Date().getFullYear();
     const [data, total] = await Promise.all([
       prisma.employee.findMany({
         where,
         skip: pagination.skip,
         take: pagination.take,
         orderBy: { createdAt: 'desc' },
-        include: employeeIncludes,
+        include: {
+          ...employeeIncludes,
+          monthlyRatingsReceived: {
+            where: { year: currentYear },
+            select: { averageScore: true }
+          }
+        },
       }),
       prisma.employee.count({ where }),
     ]);
 
-    return { data, total };
+    const formattedData = data.map((emp: any) => {
+      const ratings = emp.monthlyRatingsReceived || [];
+      const avg =
+        ratings.length > 0
+          ? Math.round((ratings.reduce((sum: number, r: any) => sum + r.averageScore, 0) / ratings.length) * 10) / 10
+          : null;
+      return {
+        ...emp,
+        annualRating: avg,
+        monthsRated: ratings.length,
+      };
+    });
+
+    return { data: formattedData, total };
   },
 
   async getById(tenantId: string, id: string) {

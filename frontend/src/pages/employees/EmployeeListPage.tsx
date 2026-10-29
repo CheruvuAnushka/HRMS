@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../services/api';
-import { Plus, Search, ChevronLeft, ChevronRight, Download } from 'lucide-react';
+import { Plus, Search, ChevronLeft, ChevronRight, Download, Star } from 'lucide-react';
 import { exportToCSV } from '../../utils/export';
 import OnboardingWizardModal from '../../components/employees/OnboardingWizardModal';
 import { useToast } from '../../contexts/ToastContext';
@@ -21,6 +21,7 @@ interface Employee {
   office?: { id: string; name: string; company?: { id: string; name: string } };
   department?: { id: string; name: string };
   designation?: { id: string; name: string };
+  annualRating?: number | null;
 }
 
 export default function EmployeeListPage() {
@@ -169,7 +170,7 @@ export default function EmployeeListPage() {
           <table className="w-full">
             <thead>
               <tr className="border-b border-border">
-                {['Employee', 'Code', 'Department', 'Designation', 'Office', 'Status'].map((h) => (
+                {['Employee', 'Code', 'Department', 'Designation', 'Office', 'Rating', 'Status'].map((h) => (
                   <th key={h} className="text-left px-4 py-3 text-xs font-medium text-text-muted uppercase tracking-wider">{h}</th>
                 ))}
               </tr>
@@ -178,13 +179,13 @@ export default function EmployeeListPage() {
               {loading ? (
                 Array.from({ length: 5 }).map((_, i) => (
                   <tr key={i} className="border-b border-border">
-                    {Array.from({ length: 6 }).map((_, j) => (
+                    {Array.from({ length: 7 }).map((_, j) => (
                       <td key={j} className="px-4 py-3"><div className="h-4 bg-surface-lighter rounded animate-pulse w-24" /></td>
                     ))}
                   </tr>
                 ))
               ) : employees.length === 0 ? (
-                <tr><td colSpan={6} className="text-center py-12 text-text-muted">No employees found</td></tr>
+                <tr><td colSpan={7} className="text-center py-12 text-text-muted">No employees found</td></tr>
               ) : (
                 employees.map((emp) => (
                   <tr
@@ -218,6 +219,15 @@ export default function EmployeeListPage() {
                     <td className="px-4 py-3 text-sm text-text-secondary">{emp.department?.name || '-'}</td>
                     <td className="px-4 py-3 text-sm text-text-secondary">{emp.designation?.name || '-'}</td>
                     <td className="px-4 py-3 text-sm text-text-secondary">{emp.office?.name || '-'}</td>
+                    <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">
+                      {emp.annualRating ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-black bg-amber-400/15 border border-amber-400/30 text-amber-400">
+                          <Star size={11} className="fill-amber-400" /> {Number(emp.annualRating).toFixed(1)}
+                        </span>
+                      ) : (
+                        <span className="text-text-muted text-xs">—</span>
+                      )}
+                    </td>
                     <td className="px-4 py-3">
                       <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${statusColors[emp.status] || 'bg-text-muted/20 text-text-muted'}`}>
                         {emp.status}

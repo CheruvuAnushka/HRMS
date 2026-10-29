@@ -12,6 +12,7 @@ import {
   Wallet,
   Target,
   Truck,
+  Star,
 } from 'lucide-react';
 
 const navItems = [
@@ -37,7 +38,7 @@ const navItems = [
   { label: 'Expenses', path: '/expenses', icon: Wallet },
   { path: '/sales', label: 'Sales CRM', icon: Target },
   { path: '/dispatch', label: 'Dispatch', icon: Truck },
-  // { label: 'Performance', path: '/performance', icon: Target },
+  { label: 'Ratings', path: '/ratings', icon: Star },
   { label: 'Org Chart', path: '/organization-chart', icon: Users },
   { label: 'Settings', path: '/settings', icon: Settings },
 ];

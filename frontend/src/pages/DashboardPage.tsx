@@ -7,6 +7,7 @@ import { CalendarDays, TrendingUp, Download, Wallet, CreditCard, UserCheck, MapP
 import CheckInWidget from '../components/attendance/CheckInWidget';
 import PersonalStatsWidget from '../components/dashboard/PersonalStatsWidget';
 import StatusCard from '../components/dashboard/StatusCard';
+import RatingWindowBanner from '../components/ratings/RatingWindowBanner';
 import { useNavigate } from 'react-router-dom';
 import { getMonthDateRange, getLocalDateStr, formatDisplayTime } from '../utils/date';
 
@@ -355,6 +356,9 @@ export default function DashboardPage() {
   const qString = `?companyId=${companyId}&officeId=${officeId}&timeFilter=${effectiveTimeFilter}&customMonth=${customMonth}${attendanceViewMode === 'daily' ? `&attendanceDate=${attendanceDate}` : ''}`;
   return (
     <div className="space-y-5 sm:space-y-6">
+      {/* Monthly Performance Rating Window Banner with Live Countdown */}
+      <RatingWindowBanner />
+
       {/* Dynamic Scoped Header with Gradient */}
       <div className="relative overflow-hidden bg-gradient-to-r from-primary-600 via-primary-700 to-indigo-700 rounded-2xl p-5 sm:p-6 lg:p-7 text-white shadow-xl">
         {/* Background Pattern */}

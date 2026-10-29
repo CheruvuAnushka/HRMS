@@ -168,6 +168,8 @@ model Tenant {
   dispatchRoleDefinitions DispatchRoleDefinition[]
   dispatchOrders          DispatchOrder[]
   stockMovements          ItemStockMovement[]
+  monthlyRatings          MonthlyRating[]
+  ratingWindowExceptions  RatingWindowException[]
 
   @@map("tenants")
 }
@@ -477,6 +479,9 @@ model Employee {
   goals                Goal[]
   performanceReviews   PerformanceReview[]         @relation("ReviewEmployee")
   reviewsAsManager     PerformanceReview[]         @relation("ReviewManager")
+  monthlyRatingsReceived MonthlyRating[]           @relation("EmployeeMonthlyRatings")
+  monthlyRatingsGiven    MonthlyRating[]           @relation("RaterMonthlyRatings")
+  ratingExceptions       RatingWindowException[]
   notifications        Notification[]
   onboardings          Onboarding[]
   // Specific Demo Rules
@@ -1273,6 +1278,65 @@ model Goal {
   @@index([tenantId])
   @@index([employeeId])
   @@map("goals")
+}
+
+model MonthlyRating {
+  id                    String   @id @default(uuid())
+  tenantId              String
+  employeeId            String
+  raterId               String
+  month                 Int      // 1 - 12
+  year                  Int      // e.g. 2026
+
+  // 10 Evaluation Criteria (each 1 - 10)
+  timingScore           Float    // 1. Timing (according to shift)
+  presentScore          Float    // 2. Present (attendance)
+  dressingSenseScore    Float    // 3. Dressing Sense
+  behaviorScore         Float    // 4. Behavior
+  disciplineScore       Float    // 5. Discipline
+  workingScore          Float    // 6. Working (tasks on time & quality - manager judged)
+  reportingScore        Float    // 7. Reporting (proper reporting to manager)
+  leadershipScore       Float    // 8. Leadership qualities
+  salaryIncrementScore  Float    // 9. Salary Increment suggestion
+  initiativeScore       Float    // 10. New initiative / New ideas
+
+  totalScore            Float    // Sum of 10 criteria (max 100)
+  averageScore          Float    // Average score out of 10 (totalScore / 10)
+  feedback              String?
+  isUnlockedByAdmin     Boolean  @default(false)
+
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id])
+  employee Employee @relation("EmployeeMonthlyRatings", fields: [employeeId], references: [id])
+  rater    Employee @relation("RaterMonthlyRatings", fields: [raterId], references: [id])
+
+  @@unique([employeeId, month, year])
+  @@index([tenantId])
+  @@index([employeeId])
+  @@index([raterId])
+  @@index([month, year])
+  @@map("monthly_ratings")
+}
+
+model RatingWindowException {
+  id           String   @id @default(uuid())
+  tenantId     String
+  raterId      String   // Manager who is granted exception
+  month        Int      // 1 - 12
+  year         Int      // e.g. 2026
+  reason       String?
+  allowedUntil DateTime // Deadline until which rater can submit
+  grantedBy    String   // Admin user ID
+  createdAt    DateTime @default(now())
+
+  tenant Tenant   @relation(fields: [tenantId], references: [id])
+  rater  Employee @relation(fields: [raterId], references: [id])
+
+  @@unique([raterId, month, year])
+  @@index([tenantId])
+  @@map("rating_window_exceptions")
 }
 
 // ─── ASSETS ─────────────────────────────────────────────
