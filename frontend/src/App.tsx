@@ -41,6 +41,7 @@ const ReportsPage = lazy(() => import('./pages/reports/ReportsPage'));
 
 const SettingsPage = lazy(() => import('./pages/settings/SettingsPage'));
 const RatingEnginePage = lazy(() => import('./pages/ratings/RatingEnginePage'));
+const RatingDetailPage = lazy(() => import('./pages/ratings/RatingDetailPage'));
 
 const ExpensePage = lazy(() => import('./pages/expenses/ExpensePage'));
 const ExpenseDetailPage = lazy(() => import('./pages/expenses/ExpenseDetailPage'));
@@ -254,6 +255,14 @@ export default function App() {
                 <Route
                   path="/ratings"
                   element={<RatingEnginePage />}
+                />
+                <Route
+                  path="/ratings/details"
+                  element={<RatingDetailPage />}
+                />
+                <Route
+                  path="/ratings/details/:id"
+                  element={<RatingDetailPage />}
                 />
 
                 {/* Sales CRM Module */}

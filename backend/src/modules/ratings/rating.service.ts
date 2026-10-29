@@ -123,30 +123,18 @@ export const ratingService = {
       select: { id: true, firstName: true, lastName: true, employeeCode: true },
     });
 
-    let reportees: any[] = [];
+    let directReportees: any[] = [];
+    let indirectReportees: any[] = [];
+    let allOrgEmployees: any[] = [];
     let hasException = false;
     let exceptionAllowedUntil: Date | null = null;
     let exceptionReason: string | null = null;
 
     if (employee) {
-      // Find active direct reportees
-      reportees = await prisma.employee.findMany({
-        where: {
-          tenantId,
-          reportingManagerId: employee.id,
-          status: 'ACTIVE',
-        },
-        select: {
-          id: true,
-          firstName: true,
-          lastName: true,
-          employeeCode: true,
-          department: { select: { id: true, name: true } },
-          designation: { select: { id: true, name: true } },
-          primaryCompanyId: true,
-        },
-        orderBy: { firstName: 'asc' },
-      });
+      // Fetch direct and multi-level indirect reportees
+      const hierarchy = await this.getHierarchyReportees(tenantId, employee.id);
+      directReportees = hierarchy.direct;
+      indirectReportees = hierarchy.indirect;
 
       // Check for active unlock exception
       const activeException = await prisma.ratingWindowException.findFirst({
@@ -166,23 +154,59 @@ export const ratingService = {
       }
     }
 
-    // Check existing ratings for targetMonth & targetYear
-    const reporteeIds = reportees.map((r) => r.id);
+    if (isSuperAdminOrHR) {
+      // Super Admin can access all active employees in organization
+      allOrgEmployees = await prisma.employee.findMany({
+        where: { tenantId, status: 'ACTIVE' },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          employeeCode: true,
+          profileImageUrl: true,
+          reportingManagerId: true,
+          reportingManager: {
+            select: { id: true, firstName: true, lastName: true, employeeCode: true },
+          },
+          department: { select: { id: true, name: true } },
+          designation: { select: { id: true, name: true } },
+          primaryCompanyId: true,
+        },
+        orderBy: { firstName: 'asc' },
+      });
+    }
+
+    const canSubmitNow = isWindowOpen || hasException || isSuperAdminOrHR;
+
+    // Collect all unique employee IDs to fetch existing ratings in a single query
+    const allEmpMap = new Map<string, any>();
+    directReportees.forEach((r) => allEmpMap.set(r.id, r));
+    indirectReportees.forEach((r) => allEmpMap.set(r.id, r));
+    allOrgEmployees.forEach((r) => allEmpMap.set(r.id, r));
+    const allIds = Array.from(allEmpMap.keys());
+
     const existingRatings = await prisma.monthlyRating.findMany({
       where: {
         tenantId,
         month: targetMonth,
         year: targetYear,
-        employeeId: { in: reporteeIds },
+        employeeId: { in: allIds },
+      },
+      include: {
+        rater: {
+          select: { id: true, firstName: true, lastName: true, employeeCode: true },
+        },
       },
     });
 
     const ratingMap = new Map(existingRatings.map((r) => [r.employeeId, r]));
 
-    const reporteesWithStatus = reportees.map((r) => {
+    const formatReportee = (r: any, isDirect: boolean) => {
       const existing = ratingMap.get(r.id);
       return {
         ...r,
+        isDirectReportee: isDirect,
+        canRate: isSuperAdminOrHR ? true : (isDirect && canSubmitNow),
         isRated: !!existing,
         existingRating: existing
           ? {
@@ -201,31 +225,140 @@ export const ratingService = {
               initiativeScore: existing.initiativeScore,
               feedback: existing.feedback,
               updatedAt: existing.updatedAt,
+              rater: existing.rater,
             }
           : null,
       };
-    });
+    };
 
-    const pendingCount = reporteesWithStatus.filter((r) => !r.isRated).length;
-    const canSubmitNow = isWindowOpen || hasException || isSuperAdminOrHR;
+    const directWithStatus = directReportees.map((r) => formatReportee(r, true));
+    const indirectWithStatus = indirectReportees.map((r) => formatReportee(r, false));
+    const allOrgWithStatus = allOrgEmployees.map((r) =>
+      formatReportee(r, directReportees.some((d) => d.id === r.id))
+    );
+
+    const combinedHierarchy = [...directWithStatus, ...indirectWithStatus].sort((a, b) =>
+      a.firstName.localeCompare(b.firstName)
+    );
+
+    const pendingDirectCount = directWithStatus.filter((r) => !r.isRated).length;
+    const pendingIndirectCount = indirectWithStatus.filter((r) => !r.isRated).length;
 
     return {
       config,
       isWindowOpen,
       canSubmitNow,
+      isSuperAdminOrHR,
       targetMonth,
       targetYear,
       deadline: hasException && exceptionAllowedUntil ? exceptionAllowedUntil : deadlineDate,
       hasException,
       exceptionAllowedUntil,
       exceptionReason,
-      hasReportees: reportees.length > 0,
-      totalReportees: reportees.length,
-      pendingCount,
-      completedCount: reportees.length - pendingCount,
-      reportees: reporteesWithStatus,
-      shouldShowFlyer: (reportees.length > 0 && pendingCount > 0 && canSubmitNow) || hasException,
+      hasReportees: directReportees.length > 0 || indirectReportees.length > 0,
+      totalReportees: directReportees.length,
+      totalHierarchyCount: combinedHierarchy.length,
+      pendingCount: pendingDirectCount,
+      pendingDirectCount,
+      pendingIndirectCount,
+      completedCount: directReportees.length - pendingDirectCount,
+      directReportees: directWithStatus,
+      indirectReportees: indirectWithStatus,
+      reportees: combinedHierarchy,
+      allOrgEmployees: isSuperAdminOrHR ? allOrgWithStatus : [],
+      shouldShowFlyer:
+        (directReportees.length > 0 && pendingDirectCount > 0 && canSubmitNow) || hasException,
     };
+  },
+
+  /**
+   * Helper: Traverses the management hierarchy tree downwards to return
+   * direct reportees and all multi-level indirect reportees.
+   */
+  async getHierarchyReportees(tenantId: string, managerEmployeeId: string) {
+    const direct = await prisma.employee.findMany({
+      where: {
+        tenantId,
+        reportingManagerId: managerEmployeeId,
+        status: 'ACTIVE',
+      },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        employeeCode: true,
+        profileImageUrl: true,
+        reportingManagerId: true,
+        department: { select: { id: true, name: true } },
+        designation: { select: { id: true, name: true } },
+        primaryCompanyId: true,
+      },
+      orderBy: { firstName: 'asc' },
+    });
+
+    const indirect: any[] = [];
+    let parentIds = direct.map((d) => d.id);
+    const seenIds = new Set<string>(parentIds);
+
+    while (parentIds.length > 0) {
+      const nextLevel = await prisma.employee.findMany({
+        where: {
+          tenantId,
+          reportingManagerId: { in: parentIds },
+          status: 'ACTIVE',
+        },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          employeeCode: true,
+          profileImageUrl: true,
+          reportingManagerId: true,
+          reportingManager: {
+            select: { id: true, firstName: true, lastName: true, employeeCode: true },
+          },
+          department: { select: { id: true, name: true } },
+          designation: { select: { id: true, name: true } },
+          primaryCompanyId: true,
+        },
+        orderBy: { firstName: 'asc' },
+      });
+
+      if (nextLevel.length === 0) break;
+
+      const newParents: string[] = [];
+      for (const emp of nextLevel) {
+        if (!seenIds.has(emp.id)) {
+          seenIds.add(emp.id);
+          indirect.push(emp);
+          newParents.push(emp.id);
+        }
+      }
+      parentIds = newParents;
+    }
+
+    return { direct, indirect };
+  },
+
+  /**
+   * Helper: Checks whether targetId is a descendant in managerId's reporting tree
+   */
+  async isDescendant(tenantId: string, managerId: string, targetId: string): Promise<boolean> {
+    if (!managerId || !targetId || managerId === targetId) return false;
+    let currentId: string | null = targetId;
+    const visited = new Set<string>();
+
+    while (currentId && !visited.has(currentId)) {
+      visited.add(currentId);
+      const targetEmpRecord: { reportingManagerId: string | null } | null = await prisma.employee.findUnique({
+        where: { id: currentId },
+        select: { reportingManagerId: true },
+      });
+      if (!targetEmpRecord || !targetEmpRecord.reportingManagerId) return false;
+      if (targetEmpRecord.reportingManagerId === managerId) return true;
+      currentId = targetEmpRecord.reportingManagerId;
+    }
+    return false;
   },
 
   /**
@@ -582,7 +715,8 @@ export const ratingService = {
   /**
    * Retrieves ratings for an employee, strictly enforcing Privacy/RBAC:
    * - If viewed by the employee themselves: returns aggregated overall/monthly scores only (hiding 10 criteria details).
-   * - If viewed by Reporting Manager, Super Admin, or Super HR: returns full 10 criteria breakdown and manager notes.
+   * - If viewed by Reporting Manager (direct or higher hierarchy), Super Admin, or Super HR: returns full 10 criteria breakdown and manager notes.
+   * - Computes structured Monthly, Quarterly, and Half-Yearly summaries.
    */
   async getEmployeeRatings(
     tenantId: string,
@@ -591,6 +725,8 @@ export const ratingService = {
     isSuperAdminOrHR: boolean = false,
     year?: number
   ) {
+    const config = await this.getConfig(tenantId);
+
     const viewingEmp = await prisma.employee.findUnique({
       where: { userId: viewingUserId },
       select: { id: true },
@@ -598,13 +734,28 @@ export const ratingService = {
 
     const targetEmp = await prisma.employee.findUnique({
       where: { id: targetEmployeeId },
-      select: { id: true, reportingManagerId: true, firstName: true, lastName: true },
+      select: {
+        id: true,
+        reportingManagerId: true,
+        firstName: true,
+        lastName: true,
+        employeeCode: true,
+        profileImageUrl: true,
+        department: { select: { id: true, name: true } },
+        designation: { select: { id: true, name: true } },
+        reportingManager: {
+          select: { id: true, firstName: true, lastName: true, employeeCode: true },
+        },
+      },
     });
 
     if (!targetEmp) throw new NotFoundError('Employee not found');
 
     const isSelf = viewingEmp?.id === targetEmployeeId;
-    const isManager = viewingEmp && targetEmp.reportingManagerId === viewingEmp.id;
+    let isManager = Boolean(viewingEmp && targetEmp.reportingManagerId === viewingEmp.id);
+    if (!isManager && viewingEmp) {
+      isManager = await this.isDescendant(tenantId, viewingEmp.id, targetEmployeeId);
+    }
     const hasFullAccess = isSuperAdminOrHR || isManager;
 
     const currentYear = year || new Date().getFullYear();
@@ -635,34 +786,198 @@ export const ratingService = {
           ) / 100
         : 0;
 
-    if (!hasFullAccess) {
-      // Employee privacy view: Only overall monthly score out of 10, no granular criteria breakdown
-      const sanitizedMonthly = ratings.map((r) => ({
-        id: r.id,
-        month: r.month,
-        year: r.year,
-        averageScore: r.averageScore,
-        createdAt: r.createdAt,
-      }));
+    // Compute annual criteria averages across the 10 parameters
+    const criteriaAverages: Record<string, number> = {};
+    for (const c of RATING_CRITERIA) {
+      if (ratings.length > 0) {
+        const sum = ratings.reduce((acc, curr) => acc + ((curr as any)[c.key] || 0), 0);
+        criteriaAverages[c.key] = Math.round((sum / ratings.length) * 10) / 10;
+      } else {
+        criteriaAverages[c.key] = 0;
+      }
+    }
 
-      return {
-        employeeId: targetEmployeeId,
-        year: currentYear,
-        overallAverage,
-        monthsRated: ratings.length,
-        isDetailedView: false,
-        monthlyScores: sanitizedMonthly,
+    // Determine Best and Weakest criteria
+    let bestCriterion: any = null;
+    let weakestCriterion: any = null;
+    if (ratings.length > 0) {
+      const sortedCriteria = [...RATING_CRITERIA].sort(
+        (a, b) => criteriaAverages[b.key] - criteriaAverages[a.key]
+      );
+      bestCriterion = {
+        key: sortedCriteria[0].key,
+        label: sortedCriteria[0].label,
+        score: criteriaAverages[sortedCriteria[0].key],
+      };
+      const last = sortedCriteria[sortedCriteria.length - 1];
+      weakestCriterion = {
+        key: last.key,
+        label: last.label,
+        score: criteriaAverages[last.key],
       };
     }
 
-    // Manager / Admin full view: Detailed 10 criteria breakdown and feedback
+    const MONTH_NAMES = [
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December'
+    ];
+
+    // Build 12-month breakdown
+    const ratingByMonth = new Map(ratings.map((r) => [r.month, r]));
+    const monthly = [];
+    for (let m = 1; m <= 12; m++) {
+      const r = ratingByMonth.get(m);
+      if (r) {
+        monthly.push({
+          month: m,
+          monthName: MONTH_NAMES[m - 1],
+          isRated: true,
+          averageScore: r.averageScore,
+          totalScore: r.totalScore,
+          criteriaScores: hasFullAccess
+            ? {
+                timingScore: r.timingScore,
+                presentScore: r.presentScore,
+                dressingSenseScore: r.dressingSenseScore,
+                behaviorScore: r.behaviorScore,
+                disciplineScore: r.disciplineScore,
+                workingScore: r.workingScore,
+                reportingScore: r.reportingScore,
+                leadershipScore: r.leadershipScore,
+                salaryIncrementScore: r.salaryIncrementScore,
+                initiativeScore: r.initiativeScore,
+              }
+            : null,
+          feedback: hasFullAccess ? r.feedback : null,
+          rater: hasFullAccess ? r.rater : null,
+          updatedAt: r.updatedAt,
+        });
+      } else {
+        monthly.push({
+          month: m,
+          monthName: MONTH_NAMES[m - 1],
+          isRated: false,
+          averageScore: null,
+          totalScore: null,
+          criteriaScores: null,
+          feedback: null,
+          rater: null,
+          updatedAt: null,
+        });
+      }
+    }
+
+    // Helper to calculate criteria averages for a subset of ratings
+    const computeSubsetCriteria = (subsetRatings: any[]) => {
+      const avgs: Record<string, number> = {};
+      for (const c of RATING_CRITERIA) {
+        if (subsetRatings.length > 0) {
+          const sum = subsetRatings.reduce((acc, curr) => acc + ((curr as any)[c.key] || 0), 0);
+          avgs[c.key] = Math.round((sum / subsetRatings.length) * 10) / 10;
+        } else {
+          avgs[c.key] = 0;
+        }
+      }
+      return avgs;
+    };
+
+    // Build Quarterly Breakdowns (Q1, Q2, Q3, Q4)
+    const quarterDef =
+      config.cycleType === 'FISCAL'
+        ? [
+            { key: 'Q1', label: 'Q1 (Apr - Jun)', months: [4, 5, 6] },
+            { key: 'Q2', label: 'Q2 (Jul - Sep)', months: [7, 8, 9] },
+            { key: 'Q3', label: 'Q3 (Oct - Dec)', months: [10, 11, 12] },
+            { key: 'Q4', label: 'Q4 (Jan - Mar)', months: [1, 2, 3] },
+          ]
+        : [
+            { key: 'Q1', label: 'Q1 (Jan - Mar)', months: [1, 2, 3] },
+            { key: 'Q2', label: 'Q2 (Apr - Jun)', months: [4, 5, 6] },
+            { key: 'Q3', label: 'Q3 (Jul - Sep)', months: [7, 8, 9] },
+            { key: 'Q4', label: 'Q4 (Oct - Dec)', months: [10, 11, 12] },
+          ];
+
+    const quarterly = quarterDef.map((q) => {
+      const qRatings = ratings.filter((r) => q.months.includes(r.month));
+      const avg =
+        qRatings.length > 0
+          ? Math.round(
+              (qRatings.reduce((acc, curr) => acc + curr.averageScore, 0) / qRatings.length) * 100
+            ) / 100
+          : 0;
+      return {
+        quarter: q.key,
+        label: q.label,
+        months: q.months,
+        monthsRated: qRatings.length,
+        averageScore: avg,
+        criteriaAverages: hasFullAccess ? computeSubsetCriteria(qRatings) : null,
+        feedbacks: hasFullAccess
+          ? qRatings.map((r) => r.feedback).filter(Boolean)
+          : [],
+      };
+    });
+
+    // Build Half-Yearly Breakdowns (H1, H2)
+    const halfDef =
+      config.cycleType === 'FISCAL'
+        ? [
+            { key: 'H1', label: 'H1 (Apr - Sep)', months: [4, 5, 6, 7, 8, 9] },
+            { key: 'H2', label: 'H2 (Oct - Mar)', months: [10, 11, 12, 1, 2, 3] },
+          ]
+        : [
+            { key: 'H1', label: 'H1 (Jan - Jun)', months: [1, 2, 3, 4, 5, 6] },
+            { key: 'H2', label: 'H2 (Jul - Dec)', months: [7, 8, 9, 10, 11, 12] },
+          ];
+
+    const halfYearly = halfDef.map((h) => {
+      const hRatings = ratings.filter((r) => h.months.includes(r.month));
+      const avg =
+        hRatings.length > 0
+          ? Math.round(
+              (hRatings.reduce((acc, curr) => acc + curr.averageScore, 0) / hRatings.length) * 100
+            ) / 100
+          : 0;
+      return {
+        half: h.key,
+        label: h.label,
+        months: h.months,
+        monthsRated: hRatings.length,
+        averageScore: avg,
+        criteriaAverages: hasFullAccess ? computeSubsetCriteria(hRatings) : null,
+        feedbacks: hasFullAccess
+          ? hRatings.map((r) => r.feedback).filter(Boolean)
+          : [],
+      };
+    });
+
+    const canEdit =
+      isSuperAdminOrHR ||
+      Boolean(viewingEmp && targetEmp.reportingManagerId === viewingEmp.id);
+
     return {
-      employeeId: targetEmployeeId,
+      employee: targetEmp,
       year: currentYear,
+      cycleType: config.cycleType,
       overallAverage,
       monthsRated: ratings.length,
-      isDetailedView: true,
-      ratings,
+      isDetailedView: hasFullAccess,
+      canEdit,
+      criteriaAverages: hasFullAccess ? criteriaAverages : null,
+      bestCriterion: hasFullAccess ? bestCriterion : null,
+      weakestCriterion: hasFullAccess ? weakestCriterion : null,
+      monthly,
+      quarterly,
+      halfYearly,
+      ratings: hasFullAccess
+        ? ratings
+        : ratings.map((r) => ({
+            id: r.id,
+            month: r.month,
+            year: r.year,
+            averageScore: r.averageScore,
+            createdAt: r.createdAt,
+          })),
     };
   },
 

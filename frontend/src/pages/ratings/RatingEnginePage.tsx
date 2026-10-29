@@ -1,5 +1,5 @@
-import { useEffect, useState, useCallback } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import api from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
 import { useToast } from '../../contexts/ToastContext';
@@ -7,6 +7,7 @@ import RatingWindowBanner from '../../components/ratings/RatingWindowBanner';
 import SubmitRatingModal from '../../components/ratings/SubmitRatingModal';
 import RatingDetailModal from '../../components/ratings/RatingDetailModal';
 import GrantExceptionModal from '../../components/ratings/GrantExceptionModal';
+import SearchableEmployeeSelect from '../../components/common/SearchableEmployeeSelect';
 import {
   Star,
   Users,
@@ -18,6 +19,8 @@ import {
   Calendar,
   Plus,
   Trash2,
+  ChevronRight,
+  X,
 } from 'lucide-react';
 
 const MONTH_NAMES = [
@@ -41,10 +44,61 @@ export default function RatingEnginePage() {
   const activeTab = searchParams.get('tab') || 'team';
   const setTab = (t: string) => setSearchParams({ tab: t });
 
+  const navigate = useNavigate();
+
   // State for My Team Tab
   const [windowStatus, setWindowStatus] = useState<any>(null);
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [selectedReportee, setSelectedReportee] = useState<any>(null);
+  const [teamScope, setTeamScope] = useState<'direct' | 'hierarchy' | 'all'>('direct');
+
+  // Super Admin universal rate modal
+  const [showSuperAdminRateModal, setShowSuperAdminRateModal] = useState(false);
+  const [adminRateEmpId, setAdminRateEmpId] = useState('');
+  const [adminRateMonth, setAdminRateMonth] = useState(new Date().getMonth() + 1);
+  const [adminRateYear, setAdminRateYear] = useState(new Date().getFullYear());
+  const [allEmployeesList, setAllEmployeesList] = useState<any[]>([]);
+
+  useEffect(() => {
+    if (isSuperAdminOrHR) {
+      api.get('/employees?pageSize=300&status=ACTIVE')
+        .then((res) => {
+          setAllEmployeesList(res.data.data || []);
+        })
+        .catch((err) => console.error(err));
+    }
+  }, [isSuperAdminOrHR]);
+
+  const displayedTeam = useMemo(() => {
+    if (!windowStatus) return [];
+    if (teamScope === 'direct') {
+      return windowStatus.directReportees || windowStatus.reportees || [];
+    }
+    if (teamScope === 'hierarchy') {
+      const direct = windowStatus.directReportees || windowStatus.reportees || [];
+      const indirect = windowStatus.indirectReportees || [];
+      return [...direct, ...indirect];
+    }
+    if (teamScope === 'all' && isSuperAdminOrHR) {
+      return windowStatus.allOrgEmployees || [];
+    }
+    return windowStatus.directReportees || windowStatus.reportees || [];
+  }, [windowStatus, teamScope, isSuperAdminOrHR]);
+
+  const handleProceedAdminRate = () => {
+    if (!adminRateEmpId) return;
+    const chosenEmp = allEmployeesList.find((e) => e.id === adminRateEmpId);
+    if (!chosenEmp) {
+      addToast('error', 'Employee not found');
+      return;
+    }
+    setSelectedReportee({
+      ...chosenEmp,
+      overrideMonth: adminRateMonth,
+      overrideYear: adminRateYear,
+    });
+    setShowSuperAdminRateModal(false);
+  };
 
   // State for Scoreboard Tab
   const currentYear = new Date().getFullYear();
@@ -151,7 +205,13 @@ export default function RatingEnginePage() {
         </div>
 
         {isSuperAdminOrHR && (
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              onClick={() => setShowSuperAdminRateModal(true)}
+              className="flex items-center gap-2 px-4 py-2 bg-primary-600 hover:bg-primary-500 text-white rounded-xl text-sm font-bold shadow-md transition-all active:scale-95"
+            >
+              <Plus className="w-4 h-4" /> Rate Any Employee
+            </button>
             <button
               onClick={() => setShowGrantModal(true)}
               className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-orange-600 to-amber-600 text-white rounded-xl hover:from-orange-500 hover:to-amber-500 text-sm font-bold shadow-md transition-all active:scale-95"
@@ -276,70 +336,139 @@ export default function RatingEnginePage() {
                 </div>
               </div>
 
+              {/* Team Scope Filter Pills */}
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setTeamScope('direct')}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                    teamScope === 'direct'
+                      ? 'bg-primary-600 text-white shadow-sm'
+                      : 'bg-surface hover:bg-surface-hover text-text-secondary border border-border'
+                  }`}
+                >
+                  Direct Reportees ({windowStatus?.directReportees?.length || windowStatus?.reportees?.length || 0})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTeamScope('hierarchy')}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                    teamScope === 'hierarchy'
+                      ? 'bg-primary-600 text-white shadow-sm'
+                      : 'bg-surface hover:bg-surface-hover text-text-secondary border border-border'
+                  }`}
+                >
+                  Full Hierarchy Tree ({windowStatus?.totalHierarchyCount || ((windowStatus?.directReportees?.length || 0) + (windowStatus?.indirectReportees?.length || 0))})
+                </button>
+                {isSuperAdminOrHR && (
+                  <button
+                    type="button"
+                    onClick={() => setTeamScope('all')}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                      teamScope === 'all'
+                        ? 'bg-primary-600 text-white shadow-sm'
+                        : 'bg-surface hover:bg-surface-hover text-text-secondary border border-border'
+                    }`}
+                  >
+                    All Organization Employees ({windowStatus?.allOrgEmployees?.length || 0})
+                  </button>
+                )}
+              </div>
+
               {/* Team Members List */}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {windowStatus?.reportees?.map((emp: any) => {
-                  const isRated = emp.isRated;
-                  const rating = emp.existingRating;
-                  return (
-                    <div
-                      key={emp.id}
-                      className="p-5 rounded-2xl bg-surface border border-border hover:border-border-hover transition-all flex flex-col justify-between space-y-4"
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <h4 className="text-sm font-bold text-text-primary">
-                            {emp.firstName} {emp.lastName}
-                          </h4>
-                          <span className="text-xs text-text-muted block mt-0.5">
-                            {emp.employeeCode || 'Emp'} • {emp.designation?.name || 'Executive'}
-                          </span>
-                          <span className="text-xs text-text-muted/80 block">
-                            {emp.department?.name || 'Department'}
-                          </span>
+                {displayedTeam.length === 0 ? (
+                  <div className="col-span-full py-12 text-center text-text-muted text-xs bg-surface rounded-2xl border border-border">
+                    No employees found for this view scope.
+                  </div>
+                ) : (
+                  displayedTeam.map((emp: any) => {
+                    const isRated = emp.isRated;
+                    const rating = emp.existingRating;
+                    return (
+                      <div
+                        key={emp.id}
+                        className="p-5 rounded-2xl bg-surface border border-border hover:border-border-hover transition-all flex flex-col justify-between space-y-4"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h4 className="text-sm font-bold text-text-primary">
+                                {emp.firstName} {emp.lastName}
+                              </h4>
+                              {emp.isDirectReportee ? (
+                                <span className="px-2 py-0.5 rounded-md bg-blue-500/10 text-blue-400 border border-blue-500/20 text-[10px] font-bold">
+                                  Direct
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-md bg-purple-500/10 text-purple-400 border border-purple-500/20 text-[10px] font-bold">
+                                  Indirect
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-xs text-text-muted block mt-0.5">
+                              {emp.employeeCode || 'Emp'} • {emp.designation?.name || 'Executive'}
+                            </span>
+                            <span className="text-xs text-text-muted/80 block">
+                              {emp.department?.name || 'Department'}
+                            </span>
+                            {!emp.isDirectReportee && emp.managerName && (
+                              <span className="text-[11px] text-purple-400/90 font-medium block mt-1">
+                                Reports to: {emp.managerName}
+                              </span>
+                            )}
+                          </div>
+
+                          {isRated ? (
+                            <div className="px-2.5 py-1 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-black flex items-center gap-1 shrink-0">
+                              <Star className="w-3.5 h-3.5 fill-emerald-400" /> {rating.averageScore.toFixed(1)}
+                            </div>
+                          ) : (
+                            <span className="px-2.5 py-1 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 text-xs font-bold shrink-0">
+                              Pending
+                            </span>
+                          )}
                         </div>
 
-                        {isRated ? (
-                          <div className="px-2.5 py-1 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-black flex items-center gap-1 shrink-0">
-                            <Star className="w-3.5 h-3.5 fill-emerald-400" /> {rating.averageScore.toFixed(1)}
-                          </div>
-                        ) : (
-                          <span className="px-2.5 py-1 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 text-xs font-bold shrink-0">
-                            Pending
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="pt-2 border-t border-border flex items-center justify-between gap-2">
-                        {isRated ? (
-                          <>
-                            <button
-                              onClick={() => setInspectEmployee(emp)}
-                              className="text-xs font-bold text-text-secondary hover:text-text-primary transition-colors"
-                            >
-                              View Breakdown
-                            </button>
-                            <button
-                              onClick={() => setSelectedReportee(emp)}
-                              disabled={!windowStatus.canSubmitNow}
-                              className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-surface-hover hover:bg-slate-700 text-text-primary border border-border transition-colors disabled:opacity-40"
-                            >
-                              Edit Rating
-                            </button>
-                          </>
-                        ) : (
+                        <div className="pt-2 border-t border-border flex items-center justify-between gap-2 flex-wrap">
                           <button
-                            onClick={() => setSelectedReportee(emp)}
-                            disabled={!windowStatus.canSubmitNow}
-                            className="w-full py-2 rounded-xl text-xs font-bold bg-primary-600 hover:bg-primary-500 active:scale-95 text-white shadow-md transition-all flex items-center justify-center gap-1.5 disabled:opacity-40"
+                            type="button"
+                            onClick={() => navigate(`/ratings/details?employeeId=${emp.id}&year=${windowStatus?.targetYear || currentYear}`)}
+                            className="text-xs font-bold text-primary-400 hover:text-primary-300 transition-colors flex items-center gap-1"
                           >
-                            <Star className="w-3.5 h-3.5" /> Rate Performance Now
+                            View Details <ChevronRight className="w-3.5 h-3.5" />
                           </button>
-                        )}
+
+                          {emp.canRate ? (
+                            isRated ? (
+                              <button
+                                type="button"
+                                onClick={() => setSelectedReportee(emp)}
+                                disabled={!windowStatus.canSubmitNow && !isSuperAdminOrHR}
+                                className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-surface-hover hover:bg-slate-700 text-text-primary border border-border transition-colors disabled:opacity-40"
+                              >
+                                Edit Rating
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setSelectedReportee(emp)}
+                                disabled={!windowStatus.canSubmitNow && !isSuperAdminOrHR}
+                                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-primary-600 hover:bg-primary-500 active:scale-95 text-white shadow-md transition-all flex items-center gap-1.5 disabled:opacity-40"
+                              >
+                                <Star className="w-3.5 h-3.5" /> Rate
+                              </button>
+                            )
+                          ) : (
+                            <span className="text-[11px] text-text-muted italic px-2 py-1 rounded bg-surface-hover border border-border">
+                              Direct manager only
+                            </span>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })
+                )}
               </div>
             </>
           )}
@@ -532,10 +661,10 @@ export default function RatingEnginePage() {
                             </td>
                             <td className="px-4 py-3 text-center whitespace-nowrap">
                               <button
-                                onClick={() => setInspectEmployee(item.employee)}
-                                className="px-3 py-1 bg-surface-hover hover:bg-slate-700 text-text-primary rounded-lg text-xs font-bold border border-border transition-colors"
+                                onClick={() => navigate(`/ratings/details?employeeId=${item.employee.id}&year=${scoreboardYear}`)}
+                                className="px-3 py-1 bg-surface-hover hover:bg-slate-700 text-text-primary rounded-lg text-xs font-bold border border-border transition-colors flex items-center gap-1 mx-auto cursor-pointer"
                               >
-                                View Details
+                                View Details <ChevronRight className="w-3.5 h-3.5" />
                               </button>
                             </td>
                           </tr>
@@ -735,12 +864,106 @@ export default function RatingEnginePage() {
         </form>
       )}
 
+      {/* MODAL: Super Admin Rate Any Employee */}
+      {showSuperAdminRateModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fadeIn">
+          <div className="bg-surface-card border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-5">
+            <div className="flex items-center justify-between pb-3 border-b border-border">
+              <div className="flex items-center gap-2">
+                <div className="p-2 rounded-xl bg-primary-500/10 text-primary-500 border border-primary-500/20">
+                  <Star className="w-5 h-5 fill-primary-500" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-text-primary">Rate Any Employee</h3>
+                  <p className="text-xs text-text-muted">Super Admin universal rating & editing</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSuperAdminRateModal(false)}
+                className="p-1 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-hover transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-text-muted uppercase tracking-wider mb-1.5">
+                  Select Employee *
+                </label>
+                <SearchableEmployeeSelect
+                  employees={allEmployeesList}
+                  value={adminRateEmpId}
+                  onChange={setAdminRateEmpId}
+                  placeholder="Search & select employee..."
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-text-muted uppercase tracking-wider mb-1.5">
+                    Month
+                  </label>
+                  <select
+                    value={adminRateMonth}
+                    onChange={(e) => setAdminRateMonth(Number(e.target.value))}
+                    className="w-full px-3 py-2 bg-surface-hover border border-border rounded-xl text-xs font-bold text-text-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
+                  >
+                    {MONTH_NAMES.map((name, i) => (
+                      <option key={name} value={i + 1}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-text-muted uppercase tracking-wider mb-1.5">
+                    Year
+                  </label>
+                  <select
+                    value={adminRateYear}
+                    onChange={(e) => setAdminRateYear(Number(e.target.value))}
+                    className="w-full px-3 py-2 bg-surface-hover border border-border rounded-xl text-xs font-bold text-text-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
+                  >
+                    {[currentYear - 1, currentYear, currentYear + 1].map((y) => (
+                      <option key={y} value={y}>
+                        {y}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div className="pt-2 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowSuperAdminRateModal(false)}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-text-secondary hover:text-text-primary hover:bg-surface-hover transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleProceedAdminRate}
+                disabled={!adminRateEmpId}
+                className="px-5 py-2 bg-primary-600 hover:bg-primary-500 text-white rounded-xl text-xs font-bold shadow-md transition-all disabled:opacity-50"
+              >
+                Continue to Rating
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* MODAL: Submit Rating Modal */}
       {selectedReportee && (
         <SubmitRatingModal
           employee={selectedReportee}
-          month={windowStatus?.targetMonth || new Date().getMonth() + 1}
-          year={windowStatus?.targetYear || new Date().getFullYear()}
+          month={selectedReportee.overrideMonth || windowStatus?.targetMonth || new Date().getMonth() + 1}
+          year={selectedReportee.overrideYear || windowStatus?.targetYear || new Date().getFullYear()}
           onClose={() => setSelectedReportee(null)}
           onSuccess={() => {
             setSelectedReportee(null);

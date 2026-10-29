@@ -5,7 +5,7 @@ import { loadPermissions } from '../../middleware/rbac';
 import { sendSuccess, sendCreated } from '../../utils/response';
 import { ratingService } from './rating.service';
 import { RATING_CRITERIA } from './rating.types';
-import { ForbiddenError } from '../../utils/errors';
+import { ForbiddenError, BadRequestError } from '../../utils/errors';
 
 const router = Router();
 router.use(authenticate, loadPermissions);
@@ -91,6 +91,39 @@ router.get('/scoreboard', async (req, res) => {
   };
   const scoreboard = await ratingService.getScoreboard(req.user!.tenantId, query);
   sendSuccess(res, scoreboard);
+});
+
+// ─── SPECIFIC MONTH ENTRY FOR EDITING ─────────────────
+router.get('/entry', async (req, res) => {
+  const { employeeId, month, year } = req.query;
+  if (!employeeId || !month || !year) {
+    throw new BadRequestError('employeeId, month, and year are required');
+  }
+  const rating = await prisma.monthlyRating.findUnique({
+    where: {
+      employeeId_month_year: {
+        employeeId: String(employeeId),
+        month: Number(month),
+        year: Number(year),
+      },
+    },
+    include: {
+      employee: {
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          employeeCode: true,
+          department: { select: { name: true } },
+          designation: { select: { name: true } },
+        },
+      },
+      rater: {
+        select: { id: true, firstName: true, lastName: true, employeeCode: true },
+      },
+    },
+  });
+  sendSuccess(res, rating);
 });
 
 // ─── EMPLOYEE RATINGS (PRIVACY ENFORCED) ─────────────

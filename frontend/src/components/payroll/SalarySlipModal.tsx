@@ -1,4 +1,7 @@
-import { Printer, X, Building2, Scissors } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Printer, X, Building2, Scissors, Download, Loader2 } from 'lucide-react';
+import html2canvas from 'html2canvas';
+import jsPDF from 'jspdf';
 import { getImageUrl } from '../../utils/getImageUrl';
 
 interface SalarySlipModalProps {
@@ -109,8 +112,61 @@ export default function SalarySlipModal({ slip, onClose }: SalarySlipModalProps)
       : grossSalary;
   const lopDeductionAmount = Math.max(0, unproratedGross - grossSalary);
 
+  // Suggested PDF filename formatted with employee name and month
+  const employeeFullName = `${employee.firstName || ''} ${employee.lastName || ''}`.trim() || 'Employee';
+  const cleanEmpName = employeeFullName.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const empCode = employee.employeeCode ? `${employee.employeeCode}_` : '';
+  const monthClean = (slip.month || '').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const pdfFileName = `${cleanEmpName}_${empCode}Salary_Slip_${monthClean}`.replace(/_+/g, '_');
+
+  const printContainerRef = useRef<HTMLDivElement>(null);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+
+  // Set document.title while modal is open so browser's native print dialog automatically suggests employee name
+  useEffect(() => {
+    const originalTitle = document.title;
+    document.title = pdfFileName;
+    return () => {
+      document.title = originalTitle;
+    };
+  }, [pdfFileName]);
+
   const handlePrint = () => {
+    const originalTitle = document.title;
+    document.title = pdfFileName;
     window.print();
+    setTimeout(() => {
+      document.title = originalTitle;
+    }, 1500);
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!printContainerRef.current) return;
+    setDownloadingPdf(true);
+    try {
+      const element = printContainerRef.current;
+      const canvas = await html2canvas(element, {
+        scale: 2,
+        useCORS: true,
+        backgroundColor: '#ffffff',
+        logging: false,
+      });
+      const imgData = canvas.toDataURL('image/png');
+      const pdf = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a4',
+      });
+      const pdfWidth = pdf.internal.pageSize.getWidth();
+      const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
+      pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, Math.min(pdfHeight, pdf.internal.pageSize.getHeight()));
+      pdf.save(`${pdfFileName}.pdf`);
+    } catch (err) {
+      console.error('Direct PDF export error, falling back to print dialog:', err);
+      handlePrint();
+    } finally {
+      setDownloadingPdf(false);
+    }
   };
 
   return (
@@ -162,14 +218,23 @@ export default function SalarySlipModal({ slip, onClose }: SalarySlipModalProps)
           </div>
           <div className="flex items-center gap-2">
             <button
-              onClick={handlePrint}
-              className="flex items-center gap-1.5 px-4 py-2 bg-primary-600 hover:bg-primary-500 text-white rounded-lg font-semibold text-xs shadow-sm transition-colors cursor-pointer"
+              onClick={handleDownloadPdf}
+              disabled={downloadingPdf}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white rounded-lg font-semibold text-xs shadow-sm transition-colors cursor-pointer"
+              title="Download PDF directly with employee name"
             >
-              <Printer className="w-4 h-4" /> Print / Save as PDF
+              {downloadingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+              {downloadingPdf ? 'Exporting...' : 'Download PDF'}
+            </button>
+            <button
+              onClick={handlePrint}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-primary-600 hover:bg-primary-500 text-white rounded-lg font-semibold text-xs shadow-sm transition-colors cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" /> Print / Save as PDF
             </button>
             <button
               onClick={onClose}
-              className="p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+              className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
@@ -179,7 +244,7 @@ export default function SalarySlipModal({ slip, onClose }: SalarySlipModalProps)
         {/* ════════════════════════════════════════════════════════════════════════
             PRINTABLE 2-HALF A4 DOCUMENT (BORDER ENCLOSING BOTH HALVES)
            ════════════════════════════════════════════════════════════════════════ */}
-        <div className="border-[1.5px] border-black bg-white text-black page-break-avoid">
+        <div ref={printContainerRef} className="border-[1.5px] border-black bg-white text-black page-break-avoid">
           
           {/* ════════════════════════════════════════════════════════════════════
               PART 1: FORMAL SALARY SLIP (TOP HALF OF A4)
@@ -608,6 +673,14 @@ export default function SalarySlipModal({ slip, onClose }: SalarySlipModalProps)
             className="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
           >
             Close
+          </button>
+          <button
+            onClick={handleDownloadPdf}
+            disabled={downloadingPdf}
+            className="flex items-center gap-1.5 px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white rounded-lg text-xs font-semibold shadow-sm transition-colors cursor-pointer"
+          >
+            {downloadingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+            {downloadingPdf ? 'Exporting PDF...' : 'Download PDF'}
           </button>
           <button
             onClick={handlePrint}

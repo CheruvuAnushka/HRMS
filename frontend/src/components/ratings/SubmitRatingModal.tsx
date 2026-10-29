@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import api from '../../services/api';
 import { useToast } from '../../contexts/ToastContext';
 import {
@@ -117,6 +117,7 @@ export default function SubmitRatingModal({
 }: SubmitRatingModalProps) {
   const { addToast } = useToast();
   const existing = employee.existingRating;
+  const [existingRecord, setExistingRecord] = useState<any>(existing || null);
 
   const [scores, setScores] = useState<Record<string, number>>({
     timingScore: existing?.timingScore ?? 8,
@@ -133,6 +134,33 @@ export default function SubmitRatingModal({
 
   const [feedback, setFeedback] = useState(existing?.feedback || '');
   const [submitting, setSubmitting] = useState(false);
+
+  // If no existing rating was passed, check backend if a rating was already added by someone
+  useEffect(() => {
+    if (!existing && employee.id) {
+      api.get(`/ratings/entry?employeeId=${employee.id}&month=${month}&year=${year}`)
+        .then((res) => {
+          if (res.data?.data) {
+            const r = res.data.data;
+            setExistingRecord(r);
+            setScores({
+              timingScore: r.timingScore,
+              presentScore: r.presentScore,
+              dressingSenseScore: r.dressingSenseScore,
+              behaviorScore: r.behaviorScore,
+              disciplineScore: r.disciplineScore,
+              workingScore: r.workingScore,
+              reportingScore: r.reportingScore,
+              leadershipScore: r.leadershipScore,
+              salaryIncrementScore: r.salaryIncrementScore,
+              initiativeScore: r.initiativeScore,
+            });
+            if (r.feedback) setFeedback(r.feedback);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [employee.id, existing, month, year]);
 
   // Calculate live total and average
   const totalScore = Object.values(scores).reduce((sum, v) => sum + v, 0);
@@ -196,7 +224,7 @@ export default function SubmitRatingModal({
             </div>
             <div>
               <h2 className="text-lg font-bold text-text-primary">
-                Performance Rating Form
+                {existingRecord ? 'Edit / Update Performance Rating' : 'Performance Rating Form'}
               </h2>
               <p className="text-xs text-text-muted">
                 Rating for <strong className="text-text-primary">{employee.firstName} {employee.lastName}</strong> ({employee.employeeCode || 'Emp'}) • {MONTH_NAMES[(month - 1) % 12]} {year}
@@ -339,7 +367,7 @@ export default function SubmitRatingModal({
             disabled={submitting}
             className="flex items-center gap-2 px-6 py-2.5 bg-primary-600 hover:bg-primary-500 active:scale-95 text-white rounded-xl text-sm font-bold shadow-lg transition-all disabled:opacity-50"
           >
-            {submitting ? 'Submitting...' : existing ? 'Update Rating' : 'Submit Rating'}
+            {submitting ? 'Saving...' : existingRecord ? 'Update Rating' : 'Submit Rating'}
             <Check className="w-4 h-4" />
           </button>
         </div>
