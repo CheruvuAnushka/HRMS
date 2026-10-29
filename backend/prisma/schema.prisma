@@ -777,6 +777,8 @@ model Attendance {
 
   @@unique([employeeId, date])
   @@index([tenantId])
+  @@index([tenantId, date])
+  @@index([tenantId, status])
   @@index([employeeId, date])
   @@map("attendances")
 }
@@ -906,6 +908,8 @@ model LeaveApplication {
   leaveType LeaveType @relation(fields: [leaveTypeId], references: [id])
 
   @@index([tenantId])
+  @@index([tenantId, startDate, endDate])
+  @@index([tenantId, workflowStatus])
   @@index([employeeId])
   @@map("leave_applications")
 }
@@ -982,6 +986,8 @@ model TravelRequest {
   expenseClaims ExpenseClaim[]
 
   @@index([tenantId])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, workflowStatus])
   @@index([employeeId])
   @@map("travel_requests")
 }
@@ -1027,6 +1033,8 @@ model ExpenseClaim {
   items         ExpenseClaimItem[]
 
   @@index([tenantId])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, workflowStatus])
   @@index([employeeId])
   @@map("expense_claims")
 }
@@ -1463,6 +1471,8 @@ model TravelLog {
   employee Employee @relation(fields: [employeeId], references: [id])
 
   @@index([tenantId])
+  @@index([tenantId, date])
+  @@index([tenantId, workflowStatus])
   @@index([employeeId])
   @@index([tenantId, logStatus]) // Fast lookup for active trips
   @@map("travel_logs")

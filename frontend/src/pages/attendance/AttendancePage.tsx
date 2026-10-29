@@ -521,7 +521,7 @@ function RawPunchesTab({ isHR }: { isHR: boolean }) {
     const { startDate, endDate } = getMonthDateRange(month);
     
     const endpoint = isHR && selectedEmployeeId ? '/attendance' : '/attendance/my-attendance';
-    const params: any = { startDate, endDate, pageSize: 2000 };
+    const params: any = { startDate, endDate, pageSize: 100 };
     if (isHR && selectedEmployeeId) params.employeeId = selectedEmployeeId;
 
     api.get(endpoint, { params })

@@ -2,6 +2,7 @@ process.env.TZ = 'Asia/Kolkata';
 
 import 'express-async-errors';
 import express from 'express';
+import compression from 'compression';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
@@ -38,6 +39,7 @@ import dispatchRoutes from './modules/dispatch/dispatch.routes';
 const app = express();
 
 // Global middleware
+app.use(compression());
 app.use(helmet());
 app.use(cors({ 
   origin: env.CORS_ORIGIN.split(',').map(o => o.trim()), 

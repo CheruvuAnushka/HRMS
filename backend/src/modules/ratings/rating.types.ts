@@ -90,3 +90,4 @@ export interface SubmitRatingDTO {
   initiativeScore: number;
   feedback?: string;
 }
+

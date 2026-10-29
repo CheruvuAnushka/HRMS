@@ -20,15 +20,36 @@ export interface UserPermissions {
   }>;
 }
 
+// High-performance in-memory TTL cache for user permissions
+const PERM_CACHE_TTL_MS = 60 * 1000; // 60 seconds
+const permissionCache = new Map<string, { permissions: UserPermissions; expiresAt: number }>();
+
+export function invalidatePermissionCache(userId?: string) {
+  if (userId) {
+    permissionCache.delete(userId);
+  } else {
+    permissionCache.clear();
+  }
+}
+
 /**
- * Load user's roles and permissions from DB and attach to request.
+ * Load user's roles and permissions from DB (or in-memory cache) and attach to request.
  * Call after authenticate middleware.
  */
 export async function loadPermissions(req: Request, _res: Response, next: NextFunction) {
   if (!req.user) throw new UnauthorizedError();
 
+  const userId = req.user.userId;
+  const now = Date.now();
+
+  const cached = permissionCache.get(userId);
+  if (cached && now < cached.expiresAt) {
+    (req as any).permissions = cached.permissions;
+    return next();
+  }
+
   const userRoles = await prisma.userRole.findMany({
-    where: { userId: req.user.userId },
+    where: { userId },
     include: { role: true },
   });
 
@@ -68,6 +89,14 @@ export async function loadPermissions(req: Request, _res: Response, next: NextFu
   permissions.permissions = [...new Set(permissions.permissions)];
   permissions.companyIds = [...new Set(permissions.companyIds)];
   permissions.officeIds = [...new Set(permissions.officeIds)];
+
+  // Save to cache with LRU prune if map exceeds 2,000 entries
+  if (permissionCache.size > 2000) {
+    for (const [k, v] of permissionCache.entries()) {
+      if (now >= v.expiresAt) permissionCache.delete(k);
+    }
+  }
+  permissionCache.set(userId, { permissions, expiresAt: now + PERM_CACHE_TTL_MS });
 
   (req as any).permissions = permissions;
   next();

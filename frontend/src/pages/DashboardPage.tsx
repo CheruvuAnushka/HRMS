@@ -268,26 +268,27 @@ export default function DashboardPage() {
     }
   };
 
+  const [orgReady, setOrgReady] = useState(!isAdminLevel || !!globalCompanyId);
+
   useEffect(() => {
     if (isAdminLevel) {
-      api.get('/org/companies').then(res => {
-        const comps = res.data.data || [];
+      Promise.all([
+        api.get('/org/companies').then(res => res.data.data || []).catch(() => []),
+        api.get('/org/offices').then(res => res.data.data || []).catch(() => [])
+      ]).then(([comps, offs]) => {
         setCompanies(comps);
-        // Only auto-select if global store doesn't already have a company set
+        setOffices(offs);
         if (comps.length === 1 && !globalCompanyId) {
           setCompanyId(comps[0].id);
+          const avail = offs.filter((o: any) => o.companyId === comps[0].id);
+          if (avail.length === 1 && !globalOfficeId) {
+            setOfficeId(avail[0].id);
+          }
         }
-      }).catch(() => { });
-
-      api.get('/org/offices').then(res => {
-        const offs = res.data.data || [];
-        setOffices(offs);
-        if (offs.length === 1 && !globalOfficeId) {
-          setOfficeId(offs[0].id);
-        }
-      }).catch(() => { });
+        setOrgReady(true);
+      });
     }
-  }, [isAdminLevel]);
+  }, [isAdminLevel, globalCompanyId, globalOfficeId]);
 
   // Auto-select office if only 1 office is available for the selected company
   useEffect(() => {
@@ -321,12 +322,13 @@ export default function DashboardPage() {
   const effectiveTimeFilter = attendanceViewMode === 'daily' ? 'custom_date' : timeFilter;
 
   useEffect(() => {
+    if (!orgReady) return;
     setLoading(true);
     api.get(`/dashboard/stats?timeFilter=${effectiveTimeFilter}&attendanceDate=${attendanceDate}&customMonth=${customMonth}&companyId=${companyId}&officeId=${officeId}`)
       .then((res) => setStats(res.data.data))
       .catch(console.error)
       .finally(() => setLoading(false));
-  }, [effectiveTimeFilter, customMonth, companyId, officeId, attendanceDate]);
+  }, [orgReady, effectiveTimeFilter, customMonth, companyId, officeId, attendanceDate]);
 
   // Scoped Dashboard Title Logic
   let dashboardTitle = 'Dashboard';
@@ -837,7 +839,8 @@ function DashboardAttendanceModal({ title, date, status, onClose, navigate }: { 
 
   useEffect(() => {
     setLoading(true);
-    api.get('/attendance', { params: { date, status, pageSize: 2000 } })
+    const queryStatus = title.startsWith('Late') ? 'LATE' : status;
+    api.get('/attendance', { params: { date, status: queryStatus, pageSize: 100 } })
       .then(res => {
         let data = res.data.data || [];
         if (title.startsWith('Late')) {
@@ -897,7 +900,7 @@ function DashboardLeaveModal({ title, type, onClose, navigate }: { title: string
 
   useEffect(() => {
     setLoading(true);
-    api.get('/leave/applications', { params: { pageSize: 2000 } })
+    api.get('/leave/applications', { params: { pageSize: 100 } })
       .then(res => {
         let data = res.data.data || [];
         if (type === 'PENDING') {
@@ -963,7 +966,7 @@ function DashboardExpenseModal({ title, type, onClose, navigate }: { title: stri
 
   useEffect(() => {
     setLoading(true);
-    api.get('/travel-expense/expense-claims', { params: { pageSize: 2000 } })
+    api.get('/travel-expense/expense-claims', { params: { pageSize: 100 } })
       .then(res => {
         let data = res.data.data || [];
         if (type === 'PENDING') {

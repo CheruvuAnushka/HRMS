@@ -599,23 +599,20 @@ router.get('/', async (req, res) => {
     prisma.attendance.count({ where }),
   ]);
 
-  // Self-heal and synchronize lateMinutes for displayed records against their correct resolved shift
+  // In-memory zero-latency check of lateMinutes against pre-loaded shift, async-syncing if mismatched
   for (const record of data) {
     if (record.checkInTime && !record.isManual && record.employee) {
-      try {
-        const empShift = await resolveEmployeeShift(prisma, record.employee as any);
-        if (empShift) {
-          const expectedLate = calculateLateMinutes(record.checkInTime, empShift);
-          if (record.lateMinutes !== (expectedLate > 0 ? expectedLate : null)) {
-            record.lateMinutes = expectedLate > 0 ? expectedLate : null;
-            prisma.attendance.update({
-              where: { id: record.id },
-              data: { lateMinutes: expectedLate > 0 ? expectedLate : null }
-            }).catch(e => console.error('Failed to async-sync lateMinutes:', e));
-          }
+      const activeShift = record.employee.shiftAssignments?.[0]?.shift;
+      if (activeShift) {
+        const expectedLate = calculateLateMinutes(record.checkInTime, activeShift);
+        const resolvedLate = expectedLate > 0 ? expectedLate : null;
+        if (record.lateMinutes !== resolvedLate) {
+          record.lateMinutes = resolvedLate;
+          prisma.attendance.update({
+            where: { id: record.id },
+            data: { lateMinutes: resolvedLate }
+          }).catch(e => console.error('Failed to async-sync lateMinutes:', e));
         }
-      } catch (err) {
-        console.error('Error verifying record lateMinutes:', err);
       }
     }
   }
