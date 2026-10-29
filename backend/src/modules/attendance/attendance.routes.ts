@@ -8,6 +8,7 @@ import prisma from '../../config/database';
 import { z } from 'zod';
 import multer from 'multer';
 import { fileStorage } from '../../services/fileStorage';
+import { resolveEmployeeShift, calculateLateMinutes, calculateEarlyLeaveMinutes } from './shift.utils';
 
 /**
  * Returns midnight of today in IST (UTC+5:30) as a UTC Date.
@@ -132,7 +133,7 @@ router.post('/check-in', upload.single('selfie'), async (req, res) => {
     include: {
       shiftAssignments: {
         where: { endDate: null },
-        orderBy: { startDate: 'desc' },
+        orderBy: [{ startDate: 'desc' }, { createdAt: 'desc' }],
         take: 1,
         include: { shift: true }
       },
@@ -221,46 +222,10 @@ router.post('/check-in', upload.single('selfie'), async (req, res) => {
   let lateMinutes = 0;
   let initialStatus: 'PRESENT' | 'HALF_DAY' | 'ABSENT' = isPendingRemoteApproval ? 'ABSENT' : 'PRESENT';
 
-  // Resolve employee's active shift with dynamic fallback hierarchy
-  let shift: any = employee.shiftAssignments?.[0]?.shift;
-  if (!shift) {
-    // 1. Fall back to tenant default shift
-    shift = await prisma.shift.findFirst({
-      where: { tenantId: employee.tenantId, isActive: true, isDefault: true }
-    });
-  }
-  if (!shift && employee.officeId) {
-    // 2. Fall back to office shift
-    shift = await prisma.shift.findFirst({
-      where: { officeId: employee.officeId, isActive: true }
-    });
-  }
-  if (!shift) {
-    // 3. Fall back to any active shift in tenant
-    shift = await prisma.shift.findFirst({
-      where: { tenantId: employee.tenantId, isActive: true },
-      orderBy: { createdAt: 'asc' }
-    });
-  }
-
+  // Resolve employee's active shift using robust 5-tier fallback hierarchy
+  const shift = await resolveEmployeeShift(prisma, employee);
   if (shift) {
-    const [shiftHr, shiftMin] = shift.startTime.split(':').map(Number);
-    const shiftStartMinutes = shiftHr * 60 + shiftMin;
-    const lateThresholdMin = shift.lateThresholdMin || 0;
-
-    // Evaluate check-in time in IST (Asia/Kolkata)
-    const istTimeStr = new Intl.DateTimeFormat('en-GB', {
-      timeZone: 'Asia/Kolkata',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false
-    }).format(new Date());
-    const [nowHr, nowMin] = istTimeStr.split(':').map(Number);
-    const currentMinutes = nowHr * 60 + nowMin;
-
-    if (currentMinutes > shiftStartMinutes + lateThresholdMin) {
-      lateMinutes = currentMinutes - shiftStartMinutes;
-    }
+    lateMinutes = calculateLateMinutes(new Date(), shift);
   }
 
   let imagePath: string | undefined;
@@ -335,7 +300,7 @@ router.post('/check-out', upload.single('selfie'), async (req, res) => {
     include: {
       shiftAssignments: {
         where: { endDate: null },
-        orderBy: { startDate: 'desc' },
+        orderBy: [{ startDate: 'desc' }, { createdAt: 'desc' }],
         take: 1,
         include: { shift: true }
       }
@@ -428,38 +393,10 @@ router.post('/check-out', upload.single('selfie'), async (req, res) => {
   }
 
   // Record earlyLeaveMin if applicable based on the session's date
-  let earlyLeaveMin = existing.earlyLeaveMin || 0;
-  let shift: any = employee.shiftAssignments?.[0]?.shift;
-  if (!shift) {
-    shift = await prisma.shift.findFirst({
-      where: { tenantId: employee.tenantId, isActive: true, isDefault: true }
-    });
-  }
-  if (!shift && employee.officeId) {
-    shift = await prisma.shift.findFirst({
-      where: { officeId: employee.officeId, isActive: true }
-    });
-  }
-
+  let earlyLeaveMin = 0;
+  const shift = await resolveEmployeeShift(prisma, employee);
   if (shift) {
-    const [shiftHr, shiftMin] = shift.endTime.split(':').map(Number);
-    const shiftEndMinutes = shiftHr * 60 + shiftMin;
-    const earlyExitThresholdMin = shift.earlyExitThresholdMin || 0;
-
-    const istTimeStr = new Intl.DateTimeFormat('en-GB', {
-      timeZone: 'Asia/Kolkata',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false
-    }).format(checkOut);
-    const [nowHr, nowMin] = istTimeStr.split(':').map(Number);
-    const currentMinutes = nowHr * 60 + nowMin;
-
-    if (currentMinutes < shiftEndMinutes - earlyExitThresholdMin) {
-      earlyLeaveMin = shiftEndMinutes - currentMinutes;
-    } else {
-      earlyLeaveMin = 0; // Cleared if they eventually check out after shift ends
-    }
+    earlyLeaveMin = calculateEarlyLeaveMinutes(checkOut, shift);
   }
 
   // Close the open session
@@ -640,13 +577,20 @@ router.get('/', async (req, res) => {
         employee: {
           select: {
             id: true,
+            tenantId: true,
             firstName: true,
             lastName: true,
             employeeCode: true,
             primaryCompanyId: true,
             officeId: true,
             office: { select: { id: true, name: true, companyId: true, company: { select: { id: true, name: true } } } },
-            employeeCompanies: { select: { companyId: true } }
+            employeeCompanies: { select: { companyId: true } },
+            shiftAssignments: {
+              where: { endDate: null },
+              orderBy: [{ startDate: 'desc' }, { createdAt: 'desc' }],
+              take: 1,
+              include: { shift: true }
+            }
           }
         },
         sessions: true,
@@ -654,6 +598,28 @@ router.get('/', async (req, res) => {
     }),
     prisma.attendance.count({ where }),
   ]);
+
+  // Self-heal and synchronize lateMinutes for displayed records against their correct resolved shift
+  for (const record of data) {
+    if (record.checkInTime && !record.isManual && record.employee) {
+      try {
+        const empShift = await resolveEmployeeShift(prisma, record.employee as any);
+        if (empShift) {
+          const expectedLate = calculateLateMinutes(record.checkInTime, empShift);
+          if (record.lateMinutes !== (expectedLate > 0 ? expectedLate : null)) {
+            record.lateMinutes = expectedLate > 0 ? expectedLate : null;
+            prisma.attendance.update({
+              where: { id: record.id },
+              data: { lateMinutes: expectedLate > 0 ? expectedLate : null }
+            }).catch(e => console.error('Failed to async-sync lateMinutes:', e));
+          }
+        }
+      } catch (err) {
+        console.error('Error verifying record lateMinutes:', err);
+      }
+    }
+  }
+
   sendPaginated(res, data, total, pagination.page, pagination.pageSize);
 });
 
@@ -680,6 +646,76 @@ router.get('/my-attendance', async (req, res) => {
     include: { sessions: true },
   });
   sendSuccess(res, data);
+});
+
+// Recalculate attendance records (late minutes, early leave) for a date range or employee
+router.post('/recalculate', requirePermission('attendance:manage'), async (req, res) => {
+  const { date, startDate, endDate, employeeId } = req.body;
+  const where: any = { tenantId: req.user!.tenantId };
+  if (employeeId) where.employeeId = employeeId;
+
+  if (date) {
+    const dStr = (date as string).split('T')[0];
+    where.date = new Date(`${dStr}T00:00:00.000Z`);
+  } else if (startDate && endDate) {
+    const sStr = (startDate as string).split('T')[0];
+    const eStr = (endDate as string).split('T')[0];
+    where.date = {
+      gte: new Date(`${sStr}T00:00:00.000Z`),
+      lte: new Date(`${eStr}T00:00:00.000Z`),
+    };
+  } else {
+    where.date = getISTDateMidnight();
+  }
+
+  const records = await prisma.attendance.findMany({
+    where,
+    include: {
+      employee: {
+        select: {
+          id: true,
+          tenantId: true,
+          primaryCompanyId: true,
+          officeId: true,
+          shiftAssignments: {
+            where: { endDate: null },
+            orderBy: [{ startDate: 'desc' }, { createdAt: 'desc' }],
+            take: 1,
+            include: { shift: true }
+          }
+        }
+      }
+    }
+  });
+
+  let updatedCount = 0;
+  for (const record of records) {
+    if (!record.isManual && record.checkInTime && record.employee) {
+      const shift = await resolveEmployeeShift(prisma, record.employee as any);
+      if (shift) {
+        const lateMinutes = calculateLateMinutes(record.checkInTime, shift);
+        const earlyLeaveMin = record.checkOutTime
+          ? calculateEarlyLeaveMinutes(record.checkOutTime, shift)
+          : (record.earlyLeaveMin || 0);
+
+        const newLate = lateMinutes > 0 ? lateMinutes : null;
+        const newEarly = earlyLeaveMin > 0 ? earlyLeaveMin : null;
+
+        if (record.lateMinutes !== newLate || record.earlyLeaveMin !== newEarly) {
+          await prisma.attendance.update({
+            where: { id: record.id },
+            data: {
+              lateMinutes: newLate,
+              earlyLeaveMin: newEarly,
+            }
+          });
+          updatedCount++;
+        }
+      }
+    }
+  }
+
+  sendSuccess(res, { processed: records.length, updated: updatedCount }, 200, `Recalculated ${updatedCount} attendance records`);
 });
 
 // ─── ATTENDANCE REQUESTS ─────────────────────
@@ -860,55 +896,13 @@ router.put('/requests/:id/status', async (req, res) => {
             }
           }
         });
-        let shift: any = emp?.shiftAssignments?.[0]?.shift;
-        if (!shift) {
-          shift = await tx.shift.findFirst({
-            where: { tenantId: req.user!.tenantId, isActive: true, isDefault: true }
-          });
-        }
-        if (!shift && emp?.officeId) {
-          shift = await tx.shift.findFirst({
-            where: { officeId: emp.officeId, isActive: true }
-          });
-        }
-
+        const shift = await resolveEmployeeShift(tx, emp);
         if (shift) {
-          const [sHr, sMin] = shift.startTime.split(':').map(Number);
-          const shiftStartMinutes = sHr * 60 + sMin;
-          const lateThresholdMin = shift.lateThresholdMin || 0;
-
           if (checkIn) {
-            const checkInISTStr = new Intl.DateTimeFormat('en-GB', {
-              timeZone: 'Asia/Kolkata',
-              hour: '2-digit',
-              minute: '2-digit',
-              hour12: false
-            }).format(checkIn);
-            const [cHr, cMin] = checkInISTStr.split(':').map(Number);
-            const checkInMinutes = cHr * 60 + cMin;
-
-            if (checkInMinutes > shiftStartMinutes + lateThresholdMin) {
-              lateMinutes = checkInMinutes - shiftStartMinutes;
-            }
+            lateMinutes = calculateLateMinutes(checkIn, shift);
           }
-
           if (checkOut) {
-            const [eHr, eMin] = shift.endTime.split(':').map(Number);
-            const shiftEndMinutes = eHr * 60 + eMin;
-            const earlyExitThresholdMin = shift.earlyExitThresholdMin || 0;
-
-            const checkOutISTStr = new Intl.DateTimeFormat('en-GB', {
-              timeZone: 'Asia/Kolkata',
-              hour: '2-digit',
-              minute: '2-digit',
-              hour12: false
-            }).format(checkOut);
-            const [coHr, coMin] = checkOutISTStr.split(':').map(Number);
-            const checkOutMinutes = coHr * 60 + coMin;
-
-            if (checkOutMinutes < shiftEndMinutes - earlyExitThresholdMin) {
-              earlyLeaveMin = shiftEndMinutes - checkOutMinutes;
-            }
+            earlyLeaveMin = calculateEarlyLeaveMinutes(checkOut, shift);
           }
         }
       }

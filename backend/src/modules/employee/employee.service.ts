@@ -2,6 +2,7 @@ import prisma from '../../config/database';
 import { NotFoundError, ConflictError } from '../../utils/errors';
 import { PaginationParams } from '../../utils/pagination';
 import { EmployeeStatus } from '@prisma/client';
+import { getISTDateMidnight, calculateLateMinutes, calculateEarlyLeaveMinutes } from '../attendance/shift.utils';
 
 const employeeIncludes = {
   office: { select: { id: true, name: true, companyId: true, company: { select: { id: true, name: true } } } },
@@ -37,12 +38,37 @@ export const employeeService = {
       });
     }
 
-    // Assign shift if provided
-    if (shiftId) {
+    // Assign shift if provided, or fall back to company default/active shift
+    let effectiveShiftId = shiftId;
+    if (!effectiveShiftId && employeeData.primaryCompanyId) {
+      const companyDefaultShift = await prisma.shift.findFirst({
+        where: {
+          tenantId,
+          isActive: true,
+          companies: { some: { id: employeeData.primaryCompanyId } },
+          isDefault: true,
+        },
+      });
+      if (companyDefaultShift) {
+        effectiveShiftId = companyDefaultShift.id;
+      } else {
+        const anyCompanyShift = await prisma.shift.findFirst({
+          where: {
+            tenantId,
+            isActive: true,
+            companies: { some: { id: employeeData.primaryCompanyId } },
+          },
+          orderBy: { createdAt: 'asc' },
+        });
+        if (anyCompanyShift) effectiveShiftId = anyCompanyShift.id;
+      }
+    }
+
+    if (effectiveShiftId) {
        await prisma.shiftAssignment.create({
          data: {
            employeeId: employee.id,
-           shiftId,
+           shiftId: effectiveShiftId,
            startDate: new Date(),
          }
        });
@@ -240,20 +266,18 @@ export const employeeService = {
       // Find the current active shift assignment (no endDate = currently active)
       const currentShiftAssignment = await prisma.shiftAssignment.findFirst({
         where: { employeeId: id, endDate: null },
-        orderBy: { startDate: 'desc' },
+        orderBy: [{ startDate: 'desc' }, { createdAt: 'desc' }],
       });
 
       const currentShiftId = currentShiftAssignment?.shiftId;
 
       // Only update if the shift has actually changed
       if (currentShiftId !== shiftId) {
-        // End the current active shift assignment
-        if (currentShiftAssignment) {
-          await prisma.shiftAssignment.update({
-            where: { id: currentShiftAssignment.id },
-            data: { endDate: new Date() },
-          });
-        }
+        // End ALL previous active shift assignments for this employee
+        await prisma.shiftAssignment.updateMany({
+          where: { employeeId: id, endDate: null },
+          data: { endDate: new Date() },
+        });
 
         // Create the new shift assignment
         await prisma.shiftAssignment.create({
@@ -274,6 +298,34 @@ export const employeeService = {
             changedBy,
           },
         });
+      }
+
+      // Automatically recalculate today's attendance if employee checked in today
+      try {
+        const today = getISTDateMidnight();
+        const todayAtt = await prisma.attendance.findUnique({
+          where: { employeeId_date: { employeeId: id, date: today } },
+        });
+
+        if (todayAtt && todayAtt.checkInTime && !todayAtt.isManual) {
+          const newShift = await prisma.shift.findUnique({ where: { id: shiftId } });
+          if (newShift) {
+            const newLateMinutes = calculateLateMinutes(todayAtt.checkInTime, newShift);
+            const newEarlyLeaveMin = todayAtt.checkOutTime
+              ? calculateEarlyLeaveMinutes(todayAtt.checkOutTime, newShift)
+              : (todayAtt.earlyLeaveMin || 0);
+
+            await prisma.attendance.update({
+              where: { id: todayAtt.id },
+              data: {
+                lateMinutes: newLateMinutes,
+                earlyLeaveMin: newEarlyLeaveMin > 0 ? newEarlyLeaveMin : null,
+              },
+            });
+          }
+        }
+      } catch (attRecalcErr) {
+        console.error('Error auto-recalculating today attendance upon shift change:', attRecalcErr);
       }
     }
 
