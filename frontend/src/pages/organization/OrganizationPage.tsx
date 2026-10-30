@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
-import { Building2, MapPin, Users, Plus, Calendar, Clock, Trash2, Laptop, MoreVertical, Edit2, AlertTriangle, Upload, Image, Phone, Mail, FileText, Sparkles, Copy, Smartphone, Monitor, Car, CreditCard, RotateCcw, User } from 'lucide-react';
+import { Building2, MapPin, Users, Plus, Calendar, Clock, Trash2, Laptop, MoreVertical, Edit2, AlertTriangle, Upload, Image, Phone, Mail, FileText, Sparkles, Copy, Smartphone, Monitor, Car, CreditCard, RotateCcw, User, Star } from 'lucide-react';
 import { useToast } from '../../contexts/ToastContext';
 import LocationPickerMap from '../../components/common/LocationPickerMap';
 import { useAuthStore } from '../../stores/authStore';
@@ -86,8 +86,41 @@ export default function OrganizationPage() {
   const { addToast } = useToast();
   const { hasPermission } = useAuthStore();
 
+  // Rating Settings State (Card & Modal)
+  const [ratingConfig, setRatingConfig] = useState<any>({
+    targetMonth: 'LAST_MONTH',
+    windowStartDay: 1,
+    windowEndDay: 7,
+    cycleType: 'CALENDAR',
+  });
+  const [ratingStatus, setRatingStatus] = useState<any>(null);
+  const [showRatingEditModal, setShowRatingEditModal] = useState(false);
+  const [editRatingForm, setEditRatingForm] = useState<any>({
+    targetMonth: 'LAST_MONTH',
+    windowStartDay: 1,
+    windowEndDay: 7,
+    cycleType: 'CALENDAR',
+  });
+  const [savingRatingConfig, setSavingRatingConfig] = useState(false);
+
   const fetchData = async () => {
     if (tab === 'rating-settings') {
+      setLoading(true);
+      try {
+        const [cfgRes, statusRes] = await Promise.all([
+          api.get('/ratings/config'),
+          api.get('/ratings/status').catch(() => ({ data: { data: null } })),
+        ]);
+        if (cfgRes.data?.data) {
+          setRatingConfig(cfgRes.data.data);
+          setEditRatingForm(cfgRes.data.data);
+        }
+        if (statusRes.data?.data) {
+          setRatingStatus(statusRes.data.data);
+        }
+      } catch (err) {
+        console.error(err);
+      }
       setLoading(false);
       return;
     }
@@ -128,6 +161,22 @@ export default function OrganizationPage() {
     setLoading(false);
   };
 
+  const handleSaveRatingConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingRatingConfig(true);
+    try {
+      const res = await api.put('/ratings/config', editRatingForm);
+      setRatingConfig(res.data.data);
+      addToast('success', 'Rating configuration saved successfully');
+      setShowRatingEditModal(false);
+      api.get('/ratings/status').then((r) => setRatingStatus(r.data.data)).catch(() => {});
+    } catch (err: any) {
+      addToast('error', err.response?.data?.message || 'Failed to save configuration');
+    } finally {
+      setSavingRatingConfig(false);
+    }
+  };
+
   useEffect(() => { fetchData(); }, [tab]);
 
   const tabs = [
@@ -140,6 +189,7 @@ export default function OrganizationPage() {
     { key: 'leave-types' as const, label: 'Leave Types', icon: Calendar },
     { key: 'expense-types' as const, label: 'Expense Types', icon: Calendar },
     { key: 'assets' as const, label: 'Assets', icon: Laptop },
+    { key: 'rating-settings' as const, label: 'Rating Settings', icon: Star },
   ];
 
   return (
@@ -469,6 +519,64 @@ export default function OrganizationPage() {
               </div>
             );
           })}
+          {tab === 'rating-settings' && (
+            <div className="col-span-full max-w-xl">
+              <div className="bg-surface-card border border-border rounded-xl p-5 hover:border-primary-500/50 transition-colors space-y-4 shadow-sm">
+                <div className="flex items-start justify-between">
+                  <div className="flex items-start gap-3">
+                    <div className="p-2.5 rounded-lg bg-amber-500/10 text-amber-500 border border-amber-500/20">
+                      <Star size={22} className="fill-amber-400 text-amber-400" />
+                    </div>
+                    <div>
+                      <h3 className="font-bold text-base text-text-primary">Performance Rating Settings</h3>
+                      <p className="text-xs text-text-muted mt-0.5">Evaluation window and annual cycle configuration</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditRatingForm(ratingConfig);
+                      setShowRatingEditModal(true);
+                    }}
+                    className="px-3 py-1.5 bg-primary-600 hover:bg-primary-500 text-white rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  >
+                    <Edit2 size={13} /> Edit Settings
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4 pt-3 border-t border-border text-xs">
+                  <div>
+                    <span className="text-[10px] text-text-muted uppercase font-bold tracking-wider block">Target Review Period</span>
+                    <span className="font-bold text-text-primary mt-1 block">
+                      {ratingConfig.targetMonth === 'LAST_MONTH' ? 'Previous Month' : 'Current Month'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-text-muted uppercase font-bold tracking-wider block">Rating Cycle Alignment</span>
+                    <span className="font-bold text-text-primary mt-1 block">
+                      {ratingConfig.cycleType === 'FISCAL' ? 'Fiscal Year (Apr - Mar)' : 'Calendar Year (Jan - Dec)'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-text-muted uppercase font-bold tracking-wider block">Submission Window</span>
+                    <span className="font-bold text-text-primary mt-1 block">
+                      Day {ratingConfig.windowStartDay} to Day {ratingConfig.windowEndDay} of Month
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-text-muted uppercase font-bold tracking-wider block">Window Status</span>
+                    <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-bold mt-1 ${
+                      ratingStatus?.isOpen
+                        ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                        : 'bg-slate-500/15 text-slate-400 border border-slate-500/30'
+                    }`}>
+                      {ratingStatus?.isOpen ? '● Window Open' : '○ Window Closed'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
           {((tab === 'companies' && companies.length === 0) || (tab === 'offices' && offices.length === 0) ||
             (tab === 'departments' && departments.length === 0) || (tab === 'designations' && designations.length === 0) ||
             (tab === 'shifts' && shifts.length === 0) || (tab === 'holiday-lists' && holidayGroups.length === 0) ||
@@ -499,6 +607,100 @@ export default function OrganizationPage() {
       {editItem && tab === 'leave-types' && <CreateLeaveTypeModal companies={companies} initialData={editItem} onClose={() => setEditItem(null)} onSuccess={() => { setEditItem(null); fetchData(); addToast('success', 'Leave type updated successfully'); }} />}
       {editItem && tab === 'expense-types' && <CreateExpenseTypeModal initialData={editItem} onClose={() => setEditItem(null)} onSuccess={() => { setEditItem(null); fetchData(); addToast('success', 'Expense type updated successfully'); }} />}
       {editItem && tab === 'assets' && <CreateAssetModal initialData={editItem} onClose={() => setEditItem(null)} onSuccess={() => { setEditItem(null); fetchData(); addToast('success', 'Asset updated successfully'); }} />}
+
+      {showRatingEditModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="bg-surface-card border border-border rounded-xl w-full max-w-md p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-border">
+              <h3 className="text-base font-bold text-text-primary">Edit Rating Settings</h3>
+              <button
+                type="button"
+                onClick={() => setShowRatingEditModal(false)}
+                className="p-1 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-hover transition-colors"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveRatingConfig} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-1">
+                  Target Review Period
+                </label>
+                <select
+                  value={editRatingForm.targetMonth}
+                  onChange={(e) => setEditRatingForm({ ...editRatingForm, targetMonth: e.target.value })}
+                  className="w-full px-3 py-2 bg-surface-hover border border-border rounded-lg text-xs font-medium text-text-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
+                >
+                  <option value="LAST_MONTH">Previous Month</option>
+                  <option value="CURRENT_MONTH">Current Month</option>
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-1">
+                    Window Opens (Day)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={31}
+                    value={editRatingForm.windowStartDay}
+                    onChange={(e) => setEditRatingForm({ ...editRatingForm, windowStartDay: Number(e.target.value) })}
+                    className="w-full px-3 py-2 bg-surface-hover border border-border rounded-lg text-xs font-medium text-text-primary focus:outline-none focus:ring-2 focus:ring-primary-500 font-bold"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-1">
+                    Window Closes (Day)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={31}
+                    value={editRatingForm.windowEndDay}
+                    onChange={(e) => setEditRatingForm({ ...editRatingForm, windowEndDay: Number(e.target.value) })}
+                    className="w-full px-3 py-2 bg-surface-hover border border-border rounded-lg text-xs font-medium text-text-primary focus:outline-none focus:ring-2 focus:ring-primary-500 font-bold"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-1">
+                  Rating Cycle Alignment
+                </label>
+                <select
+                  value={editRatingForm.cycleType}
+                  onChange={(e) => setEditRatingForm({ ...editRatingForm, cycleType: e.target.value })}
+                  className="w-full px-3 py-2 bg-surface-hover border border-border rounded-lg text-xs font-medium text-text-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
+                >
+                  <option value="CALENDAR">Calendar Year (Jan - Dec)</option>
+                  <option value="FISCAL">Fiscal Year (Apr - Mar)</option>
+                </select>
+              </div>
+
+              <div className="pt-2 flex justify-end gap-2 border-t border-border">
+                <button
+                  type="button"
+                  onClick={() => setShowRatingEditModal(false)}
+                  className="px-4 py-2 rounded-lg text-xs font-medium text-text-secondary hover:bg-surface-hover transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingRatingConfig}
+                  className="px-5 py-2 bg-primary-600 hover:bg-primary-500 text-white rounded-lg text-xs font-bold transition-all disabled:opacity-50"
+                >
+                  {savingRatingConfig ? 'Saving...' : 'Save Settings'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {deleteItem && (
         <DeleteConfirmationModal 

@@ -86,6 +86,7 @@ router.get('/scoreboard', async (req, res) => {
   const query = {
     year: req.query.year ? Number(req.query.year) : undefined,
     month: req.query.month ? Number(req.query.month) : undefined,
+    quarter: req.query.quarter as string | undefined,
     companyId: req.query.companyId as string | undefined,
     departmentId: req.query.departmentId as string | undefined,
   };
@@ -138,6 +139,37 @@ router.get('/employee/:id', async (req, res) => {
     year
   );
   sendSuccess(res, result);
+});
+
+// ─── DELETE RATING (SUPER ADMIN ONLY) ──────────────────
+router.delete('/entry', async (req, res) => {
+  if (!isSuperAdminOrHR(req)) {
+    throw new ForbiddenError('Only Super Admins can delete performance ratings');
+  }
+  const { employeeId, month, year } = req.query;
+  if (!employeeId || !month || !year) {
+    throw new BadRequestError('employeeId, month, and year are required');
+  }
+  const result = await ratingService.deleteRatingEntry(
+    req.user!.tenantId,
+    String(employeeId),
+    Number(month),
+    Number(year)
+  );
+  sendSuccess(res, result, 200, 'Monthly rating deleted successfully');
+});
+
+router.delete('/employee/:id', async (req, res) => {
+  if (!isSuperAdminOrHR(req)) {
+    throw new ForbiddenError('Only Super Admins can delete performance ratings');
+  }
+  const year = req.query.year ? Number(req.query.year) : undefined;
+  const result = await ratingService.deleteEmployeeRatings(
+    req.user!.tenantId,
+    req.params.id,
+    year
+  );
+  sendSuccess(res, result, 200, 'Employee ratings deleted successfully');
 });
 
 // ─── EXCEPTIONS MANAGEMENT (SUPER ADMIN) ─────────────

@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import api from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
@@ -12,7 +12,6 @@ import {
   Star,
   Users,
   Trophy,
-  Sliders,
   Unlock,
   Search,
   Award,
@@ -50,7 +49,6 @@ export default function RatingEnginePage() {
   const [windowStatus, setWindowStatus] = useState<any>(null);
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [selectedReportee, setSelectedReportee] = useState<any>(null);
-  const [teamScope, setTeamScope] = useState<'direct' | 'hierarchy' | 'all'>('direct');
 
   // Super Admin universal rate modal
   const [showSuperAdminRateModal, setShowSuperAdminRateModal] = useState(false);
@@ -69,21 +67,7 @@ export default function RatingEnginePage() {
     }
   }, [isSuperAdminOrHR]);
 
-  const displayedTeam = useMemo(() => {
-    if (!windowStatus) return [];
-    if (teamScope === 'direct') {
-      return windowStatus.directReportees || windowStatus.reportees || [];
-    }
-    if (teamScope === 'hierarchy') {
-      const direct = windowStatus.directReportees || windowStatus.reportees || [];
-      const indirect = windowStatus.indirectReportees || [];
-      return [...direct, ...indirect];
-    }
-    if (teamScope === 'all' && isSuperAdminOrHR) {
-      return windowStatus.allOrgEmployees || [];
-    }
-    return windowStatus.directReportees || windowStatus.reportees || [];
-  }, [windowStatus, teamScope, isSuperAdminOrHR]);
+  const eligibleReportees = windowStatus?.directReportees || windowStatus?.reportees || [];
 
   const handleProceedAdminRate = () => {
     if (!adminRateEmpId) return;
@@ -103,7 +87,9 @@ export default function RatingEnginePage() {
   // State for Scoreboard Tab
   const currentYear = new Date().getFullYear();
   const [scoreboardYear, setScoreboardYear] = useState<number>(currentYear);
-  const [scoreboardMonth, setScoreboardMonth] = useState<string>('');
+  const [scoreboardFilterType, setScoreboardFilterType] = useState<'ALL' | 'QUARTERLY' | 'MONTHLY'>('ALL');
+  const [scoreboardQuarter, setScoreboardQuarter] = useState<'Q1' | 'Q2' | 'Q3' | 'Q4'>('Q1');
+  const [scoreboardMonth, setScoreboardMonth] = useState<string>('1');
   const [searchQuery, setSearchQuery] = useState('');
   const [scoreboard, setScoreboard] = useState<any>(null);
   const [loadingScoreboard, setLoadingScoreboard] = useState(false);
@@ -113,15 +99,6 @@ export default function RatingEnginePage() {
   const [exceptions, setExceptions] = useState<any[]>([]);
   const [loadingExceptions, setLoadingExceptions] = useState(false);
   const [showGrantModal, setShowGrantModal] = useState(false);
-
-  // State for Settings Tab
-  const [config, setConfig] = useState<any>({
-    windowStartDay: 1,
-    windowEndDay: 7,
-    targetMonth: 'LAST_MONTH',
-    cycleType: 'CALENDAR',
-  });
-  const [savingConfig, setSavingConfig] = useState(false);
 
   const fetchStatus = useCallback(() => {
     setLoadingStatus(true);
@@ -134,13 +111,17 @@ export default function RatingEnginePage() {
   const fetchScoreboard = useCallback(() => {
     setLoadingScoreboard(true);
     const params = new URLSearchParams({ year: String(scoreboardYear) });
-    if (scoreboardMonth) params.append('month', scoreboardMonth);
+    if (scoreboardFilterType === 'QUARTERLY') {
+      params.append('quarter', scoreboardQuarter);
+    } else if (scoreboardFilterType === 'MONTHLY' && scoreboardMonth) {
+      params.append('month', scoreboardMonth);
+    }
 
     api.get(`/ratings/scoreboard?${params.toString()}`)
       .then((res) => setScoreboard(res.data.data))
       .catch((err) => console.error(err))
       .finally(() => setLoadingScoreboard(false));
-  }, [scoreboardYear, scoreboardMonth]);
+  }, [scoreboardYear, scoreboardFilterType, scoreboardQuarter, scoreboardMonth]);
 
   const fetchExceptions = useCallback(() => {
     if (!isSuperAdminOrHR) return;
@@ -151,31 +132,33 @@ export default function RatingEnginePage() {
       .finally(() => setLoadingExceptions(false));
   }, [isSuperAdminOrHR]);
 
-  const fetchConfig = useCallback(() => {
-    if (!isSuperAdminOrHR) return;
-    api.get('/ratings/config')
-      .then((res) => setConfig(res.data.data))
-      .catch((err) => console.error(err));
-  }, [isSuperAdminOrHR]);
-
   useEffect(() => {
     fetchStatus();
     if (activeTab === 'scoreboard') fetchScoreboard();
     if (activeTab === 'exceptions') fetchExceptions();
-    if (activeTab === 'settings') fetchConfig();
-  }, [activeTab, fetchStatus, fetchScoreboard, fetchExceptions, fetchConfig]);
+  }, [activeTab, fetchStatus, fetchScoreboard, fetchExceptions]);
 
-  const handleSaveConfig = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavingConfig(true);
+  const handleDeleteMonthRating = async (employeeId: string, month: number, year: number, empName: string) => {
+    if (!confirm(`Are you sure you want to delete the rating for ${empName} (${MONTH_NAMES[(month - 1) % 12]} ${year})? This action cannot be undone.`)) return;
     try {
-      await api.put('/ratings/config', config);
-      addToast('success', 'Rating window configuration saved successfully!');
+      await api.delete(`/ratings/entry?employeeId=${employeeId}&month=${month}&year=${year}`);
+      addToast('success', 'Monthly rating deleted successfully');
       fetchStatus();
+      if (activeTab === 'scoreboard') fetchScoreboard();
     } catch (err: any) {
-      addToast('error', err.response?.data?.message || 'Failed to save configuration');
-    } finally {
-      setSavingConfig(false);
+      addToast('error', err.response?.data?.message || 'Failed to delete rating');
+    }
+  };
+
+  const handleDeleteAllRatings = async (employeeId: string, year: number, empName: string) => {
+    if (!confirm(`Are you sure you want to delete ALL ratings for ${empName} in ${year}? This action cannot be undone.`)) return;
+    try {
+      await api.delete(`/ratings/employee/${employeeId}?year=${year}`);
+      addToast('success', `All ratings for ${year} deleted successfully`);
+      fetchStatus();
+      if (activeTab === 'scoreboard') fetchScoreboard();
+    } catch (err: any) {
+      addToast('error', err.response?.data?.message || 'Failed to delete ratings');
     }
   };
 
@@ -211,12 +194,6 @@ export default function RatingEnginePage() {
               className="flex items-center gap-2 px-4 py-2 bg-primary-600 hover:bg-primary-500 text-white rounded-xl text-sm font-bold shadow-md transition-all active:scale-95"
             >
               <Plus className="w-4 h-4" /> Rate Any Employee
-            </button>
-            <button
-              onClick={() => setShowGrantModal(true)}
-              className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-orange-600 to-amber-600 text-white rounded-xl hover:from-orange-500 hover:to-amber-500 text-sm font-bold shadow-md transition-all active:scale-95"
-            >
-              <Unlock className="w-4 h-4" /> Unlock Late Rating
             </button>
           </div>
         )}
@@ -255,34 +232,21 @@ export default function RatingEnginePage() {
         </button>
 
         {isSuperAdminOrHR && (
-          <>
-            <button
-              onClick={() => setTab('exceptions')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all shrink-0 ${
-                activeTab === 'exceptions'
-                  ? 'bg-primary-600 text-white shadow-md'
-                  : 'text-text-secondary hover:text-text-primary hover:bg-surface-hover'
-              }`}
-            >
-              <Unlock className="w-4 h-4" /> Unlock Exceptions
-              {exceptions.length > 0 && (
-                <span className="px-1.5 py-0.5 text-xs font-black rounded-full bg-slate-700 text-slate-300 ml-1">
-                  {exceptions.length}
-                </span>
-              )}
-            </button>
-
-            <button
-              onClick={() => setTab('settings')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all shrink-0 ${
-                activeTab === 'settings'
-                  ? 'bg-primary-600 text-white shadow-md'
-                  : 'text-text-secondary hover:text-text-primary hover:bg-surface-hover'
-              }`}
-            >
-              <Sliders className="w-4 h-4" /> Window Settings
-            </button>
-          </>
+          <button
+            onClick={() => setTab('exceptions')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all shrink-0 ${
+              activeTab === 'exceptions'
+                ? 'bg-primary-600 text-white shadow-md'
+                : 'text-text-secondary hover:text-text-primary hover:bg-surface-hover'
+            }`}
+          >
+            <Unlock className="w-4 h-4" /> Unlock Exceptions
+            {exceptions.length > 0 && (
+              <span className="px-1.5 py-0.5 text-xs font-black rounded-full bg-slate-700 text-slate-300 ml-1">
+                {exceptions.length}
+              </span>
+            )}
+          </button>
         )}
       </div>
 
@@ -336,95 +300,40 @@ export default function RatingEnginePage() {
                 </div>
               </div>
 
-              {/* Team Scope Filter Pills */}
-              <div className="flex items-center gap-2 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => setTeamScope('direct')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                    teamScope === 'direct'
-                      ? 'bg-primary-600 text-white shadow-sm'
-                      : 'bg-surface hover:bg-surface-hover text-text-secondary border border-border'
-                  }`}
-                >
-                  Direct Reportees ({windowStatus?.directReportees?.length || windowStatus?.reportees?.length || 0})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTeamScope('hierarchy')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                    teamScope === 'hierarchy'
-                      ? 'bg-primary-600 text-white shadow-sm'
-                      : 'bg-surface hover:bg-surface-hover text-text-secondary border border-border'
-                  }`}
-                >
-                  Full Hierarchy Tree ({windowStatus?.totalHierarchyCount || ((windowStatus?.directReportees?.length || 0) + (windowStatus?.indirectReportees?.length || 0))})
-                </button>
-                {isSuperAdminOrHR && (
-                  <button
-                    type="button"
-                    onClick={() => setTeamScope('all')}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                      teamScope === 'all'
-                        ? 'bg-primary-600 text-white shadow-sm'
-                        : 'bg-surface hover:bg-surface-hover text-text-secondary border border-border'
-                    }`}
-                  >
-                    All Organization Employees ({windowStatus?.allOrgEmployees?.length || 0})
-                  </button>
-                )}
-              </div>
-
               {/* Team Members List */}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {displayedTeam.length === 0 ? (
+                {eligibleReportees.length === 0 ? (
                   <div className="col-span-full py-12 text-center text-text-muted text-xs bg-surface rounded-2xl border border-border">
-                    No employees found for this view scope.
+                    No eligible employees found for performance evaluation.
                   </div>
                 ) : (
-                  displayedTeam.map((emp: any) => {
+                  eligibleReportees.map((emp: any) => {
                     const isRated = emp.isRated;
                     const rating = emp.existingRating;
                     return (
                       <div
                         key={emp.id}
-                        className="p-5 rounded-2xl bg-surface border border-border hover:border-border-hover transition-all flex flex-col justify-between space-y-4"
+                        className="p-5 rounded-2xl bg-surface border border-border hover:border-border-hover transition-all flex flex-col justify-between space-y-4 shadow-2xs"
                       >
                         <div className="flex items-start justify-between gap-3">
                           <div>
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <h4 className="text-sm font-bold text-text-primary">
-                                {emp.firstName} {emp.lastName}
-                              </h4>
-                              {emp.isDirectReportee ? (
-                                <span className="px-2 py-0.5 rounded-md bg-blue-500/10 text-blue-400 border border-blue-500/20 text-[10px] font-bold">
-                                  Direct
-                                </span>
-                              ) : (
-                                <span className="px-2 py-0.5 rounded-md bg-purple-500/10 text-purple-400 border border-purple-500/20 text-[10px] font-bold">
-                                  Indirect
-                                </span>
-                              )}
-                            </div>
+                            <h4 className="text-sm font-bold text-text-primary">
+                              {emp.firstName} {emp.lastName}
+                            </h4>
                             <span className="text-xs text-text-muted block mt-0.5">
                               {emp.employeeCode || 'Emp'} • {emp.designation?.name || 'Executive'}
                             </span>
                             <span className="text-xs text-text-muted/80 block">
                               {emp.department?.name || 'Department'}
                             </span>
-                            {!emp.isDirectReportee && emp.managerName && (
-                              <span className="text-[11px] text-purple-400/90 font-medium block mt-1">
-                                Reports to: {emp.managerName}
-                              </span>
-                            )}
                           </div>
 
                           {isRated ? (
-                            <div className="px-2.5 py-1 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-black flex items-center gap-1 shrink-0">
-                              <Star className="w-3.5 h-3.5 fill-emerald-400" /> {rating.averageScore.toFixed(1)}
+                            <div className="px-2.5 py-1 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs font-black flex items-center gap-1 shrink-0">
+                              <Star className="w-3.5 h-3.5 fill-emerald-500 text-emerald-500" /> {rating.averageScore.toFixed(1)}
                             </div>
                           ) : (
-                            <span className="px-2.5 py-1 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 text-xs font-bold shrink-0">
+                            <span className="px-2.5 py-1 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-xs font-bold shrink-0">
                               Pending
                             </span>
                           )}
@@ -434,36 +343,44 @@ export default function RatingEnginePage() {
                           <button
                             type="button"
                             onClick={() => navigate(`/ratings/details?employeeId=${emp.id}&year=${windowStatus?.targetYear || currentYear}`)}
-                            className="text-xs font-bold text-primary-400 hover:text-primary-300 transition-colors flex items-center gap-1"
+                            className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-primary-600 dark:text-primary-400 bg-primary-50 hover:bg-primary-100 dark:bg-primary-950/40 dark:hover:bg-primary-900/60 border border-primary-200 dark:border-primary-800 transition-all flex items-center gap-1 cursor-pointer"
                           >
                             View Details <ChevronRight className="w-3.5 h-3.5" />
                           </button>
 
-                          {emp.canRate ? (
-                            isRated ? (
-                              <button
-                                type="button"
-                                onClick={() => setSelectedReportee(emp)}
-                                disabled={!windowStatus.canSubmitNow && !isSuperAdminOrHR}
-                                className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-surface-hover hover:bg-slate-700 text-text-primary border border-border transition-colors disabled:opacity-40"
-                              >
-                                Edit Rating
-                              </button>
+                          <div className="flex items-center gap-1.5">
+                            {isRated ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedReportee(emp)}
+                                  disabled={!windowStatus.canSubmitNow && !isSuperAdminOrHR}
+                                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-surface-hover hover:bg-surface text-text-primary border border-border transition-colors disabled:opacity-40 cursor-pointer"
+                                >
+                                  Edit Rating
+                                </button>
+                                {isSuperAdminOrHR && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteMonthRating(emp.id, windowStatus?.targetMonth, windowStatus?.targetYear, `${emp.firstName} ${emp.lastName}`)}
+                                    className="p-1.5 rounded-lg text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 border border-rose-500/20 transition-colors cursor-pointer"
+                                    title="Delete this month's rating"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                )}
+                              </>
                             ) : (
                               <button
                                 type="button"
                                 onClick={() => setSelectedReportee(emp)}
                                 disabled={!windowStatus.canSubmitNow && !isSuperAdminOrHR}
-                                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-primary-600 hover:bg-primary-500 active:scale-95 text-white shadow-md transition-all flex items-center gap-1.5 disabled:opacity-40"
+                                className="px-3 py-1.5 rounded-lg text-xs font-bold bg-primary-600 hover:bg-primary-500 active:scale-95 text-white shadow-xs transition-all flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
                               >
-                                <Star className="w-3.5 h-3.5" /> Rate
+                                <Star className="w-3.5 h-3.5" /> Rate Performance
                               </button>
-                            )
-                          ) : (
-                            <span className="text-[11px] text-text-muted italic px-2 py-1 rounded bg-surface-hover border border-border">
-                              Direct manager only
-                            </span>
-                          )}
+                            )}
+                          </div>
                         </div>
                       </div>
                     );
@@ -500,21 +417,55 @@ export default function RatingEnginePage() {
 
               <div>
                 <label className="text-[10px] text-text-muted uppercase font-bold tracking-wider block mb-1">
-                  Month
+                  Period Type
                 </label>
                 <select
-                  value={scoreboardMonth}
-                  onChange={(e) => setScoreboardMonth(e.target.value)}
+                  value={scoreboardFilterType}
+                  onChange={(e) => setScoreboardFilterType(e.target.value as any)}
                   className="px-3 py-1.5 bg-surface-hover border border-border rounded-xl text-xs font-bold text-text-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
                 >
-                  <option value="">All Months (Annual Summary)</option>
-                  {MONTH_NAMES.map((name, i) => (
-                    <option key={name} value={String(i + 1)}>
-                      {name}
-                    </option>
-                  ))}
+                  <option value="ALL">Annual (All Months)</option>
+                  <option value="QUARTERLY">Quarterly</option>
+                  <option value="MONTHLY">Monthly</option>
                 </select>
               </div>
+
+              {scoreboardFilterType === 'QUARTERLY' && (
+                <div>
+                  <label className="text-[10px] text-text-muted uppercase font-bold tracking-wider block mb-1">
+                    Quarter
+                  </label>
+                  <select
+                    value={scoreboardQuarter}
+                    onChange={(e) => setScoreboardQuarter(e.target.value as any)}
+                    className="px-3 py-1.5 bg-surface-hover border border-border rounded-xl text-xs font-bold text-text-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
+                  >
+                    <option value="Q1">Q1 (Quarter 1)</option>
+                    <option value="Q2">Q2 (Quarter 2)</option>
+                    <option value="Q3">Q3 (Quarter 3)</option>
+                    <option value="Q4">Q4 (Quarter 4)</option>
+                  </select>
+                </div>
+              )}
+
+              {scoreboardFilterType === 'MONTHLY' && (
+                <div>
+                  <label className="text-[10px] text-text-muted uppercase font-bold tracking-wider block mb-1">
+                    Month
+                  </label>
+                  <select
+                    value={scoreboardMonth}
+                    onChange={(e) => setScoreboardMonth(e.target.value)}
+                    className="px-3 py-1.5 bg-surface-hover border border-border rounded-xl text-xs font-bold text-text-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
+                  >
+                    {MONTH_NAMES.map((name, i) => (
+                      <option key={name} value={String(i + 1)}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
 
             <div className="relative min-w-[200px]">
@@ -660,12 +611,25 @@ export default function RatingEnginePage() {
                               </div>
                             </td>
                             <td className="px-4 py-3 text-center whitespace-nowrap">
-                              <button
-                                onClick={() => navigate(`/ratings/details?employeeId=${item.employee.id}&year=${scoreboardYear}`)}
-                                className="px-3 py-1 bg-surface-hover hover:bg-slate-700 text-text-primary rounded-lg text-xs font-bold border border-border transition-colors flex items-center gap-1 mx-auto cursor-pointer"
-                              >
-                                View Details <ChevronRight className="w-3.5 h-3.5" />
-                              </button>
+                              <div className="flex items-center justify-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => navigate(`/ratings/details?employeeId=${item.employee.id}&year=${scoreboardYear}`)}
+                                  className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-primary-600 dark:text-primary-400 bg-primary-50 hover:bg-primary-100 dark:bg-primary-950/40 dark:hover:bg-primary-900/60 border border-primary-200 dark:border-primary-800 transition-all flex items-center gap-1 cursor-pointer"
+                                >
+                                  View Details <ChevronRight className="w-3.5 h-3.5" />
+                                </button>
+                                {isSuperAdminOrHR && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteAllRatings(item.employee.id, scoreboardYear, `${item.employee.firstName} ${item.employee.lastName}`)}
+                                    className="p-1.5 rounded-lg text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 border border-rose-500/20 transition-colors cursor-pointer"
+                                    title={`Delete all ratings for ${item.employee.firstName} ${item.employee.lastName} in ${scoreboardYear}`}
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         );
@@ -776,92 +740,6 @@ export default function RatingEnginePage() {
             </div>
           </div>
         </div>
-      )}
-
-      {/* TAB 4: WINDOW SETTINGS (SUPER ADMIN ONLY) */}
-      {activeTab === 'settings' && isSuperAdminOrHR && (
-        <form onSubmit={handleSaveConfig} className="p-6 rounded-2xl bg-surface border border-border space-y-6 max-w-2xl">
-          <div>
-            <h3 className="text-base font-bold text-text-primary">
-              Rating Engine Schedule & Cycle Settings
-            </h3>
-            <p className="text-xs text-text-muted mt-0.5">
-              Configure the monthly submission window dates, financial cycle, and target review period
-            </p>
-          </div>
-
-          <div className="space-y-4">
-            <div>
-              <label className="block text-xs font-bold text-text-muted uppercase tracking-wider mb-1.5">
-                Target Review Period
-              </label>
-              <select
-                value={config.targetMonth}
-                onChange={(e) => setConfig({ ...config, targetMonth: e.target.value })}
-                className="w-full px-3.5 py-2.5 bg-surface-hover border border-border rounded-xl text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
-              >
-                <option value="LAST_MONTH">Previous Month (e.g., In early November, evaluate October performance)</option>
-                <option value="CURRENT_MONTH">Current Month (Evaluate ongoing month)</option>
-              </select>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-bold text-text-muted uppercase tracking-wider mb-1.5">
-                  Window Opens (Day of Month)
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={31}
-                  value={config.windowStartDay}
-                  onChange={(e) => setConfig({ ...config, windowStartDay: Number(e.target.value) })}
-                  className="w-full px-3.5 py-2.5 bg-surface-hover border border-border rounded-xl text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary-500 font-bold"
-                />
-                <span className="text-[11px] text-text-muted block mt-1">e.g. 1 (1st of month)</span>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-text-muted uppercase tracking-wider mb-1.5">
-                  Window Closes (Day of Month)
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={31}
-                  value={config.windowEndDay}
-                  onChange={(e) => setConfig({ ...config, windowEndDay: Number(e.target.value) })}
-                  className="w-full px-3.5 py-2.5 bg-surface-hover border border-border rounded-xl text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary-500 font-bold"
-                />
-                <span className="text-[11px] text-text-muted block mt-1">e.g. 7 (7th of month at 23:59:59)</span>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-text-muted uppercase tracking-wider mb-1.5">
-                Rating Cycle Year Alignment
-              </label>
-              <select
-                value={config.cycleType}
-                onChange={(e) => setConfig({ ...config, cycleType: e.target.value })}
-                className="w-full px-3.5 py-2.5 bg-surface-hover border border-border rounded-xl text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
-              >
-                <option value="CALENDAR">Calendar Year (January to December)</option>
-                <option value="FISCAL">Fiscal / Financial Year (April to March)</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="pt-2 flex justify-end">
-            <button
-              type="submit"
-              disabled={savingConfig}
-              className="px-6 py-2.5 bg-primary-600 hover:bg-primary-500 active:scale-95 text-white rounded-xl text-sm font-bold shadow-lg transition-all disabled:opacity-50"
-            >
-              {savingConfig ? 'Saving...' : 'Save Settings'}
-            </button>
-          </div>
-        </form>
       )}
 
       {/* MODAL: Super Admin Rate Any Employee */}

@@ -542,6 +542,7 @@ export const ratingService = {
     query: {
       year?: number;
       month?: number;
+      quarter?: string;
       companyId?: string;
       departmentId?: string;
     }
@@ -555,7 +556,25 @@ export const ratingService = {
       year: targetYear,
     };
 
-    if (query.month) {
+    if (query.quarter) {
+      const isFiscal = config?.cycleType === 'FISCAL';
+      let quarterMonths: number[] = [];
+      const q = query.quarter.toUpperCase();
+      if (!isFiscal) {
+        if (q === 'Q1') quarterMonths = [1, 2, 3];
+        else if (q === 'Q2') quarterMonths = [4, 5, 6];
+        else if (q === 'Q3') quarterMonths = [7, 8, 9];
+        else if (q === 'Q4') quarterMonths = [10, 11, 12];
+      } else {
+        if (q === 'Q1') quarterMonths = [4, 5, 6];
+        else if (q === 'Q2') quarterMonths = [7, 8, 9];
+        else if (q === 'Q3') quarterMonths = [10, 11, 12];
+        else if (q === 'Q4') quarterMonths = [1, 2, 3];
+      }
+      if (quarterMonths.length > 0) {
+        where.month = { in: quarterMonths };
+      }
+    } else if (query.month) {
       where.month = Number(query.month);
     }
 
@@ -1067,6 +1086,36 @@ export const ratingService = {
       where: { id: exceptionId },
     });
     return { success: true, message: 'Exception revoked successfully' };
+  },
+
+  /**
+   * Delete a single monthly rating entry (Super Admin only)
+   */
+  async deleteRatingEntry(tenantId: string, employeeId: string, month: number, year: number) {
+    const res = await prisma.monthlyRating.deleteMany({
+      where: {
+        tenantId,
+        employeeId,
+        month,
+        year,
+      },
+    });
+    return { success: true, count: res.count, message: 'Monthly rating entry deleted successfully' };
+  },
+
+  /**
+   * Delete all ratings for an employee (optionally for a specific year) (Super Admin only)
+   */
+  async deleteEmployeeRatings(tenantId: string, employeeId: string, year?: number) {
+    const where: any = {
+      tenantId,
+      employeeId,
+    };
+    if (year) {
+      where.year = Number(year);
+    }
+    const res = await prisma.monthlyRating.deleteMany({ where });
+    return { success: true, count: res.count, message: 'Employee ratings deleted successfully' };
   },
 };
 

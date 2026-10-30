@@ -24,6 +24,7 @@ import {
   Edit2,
   Plus,
   Printer,
+  Trash2,
   TrendingDown,
   Info,
 } from 'lucide-react';
@@ -169,6 +170,30 @@ export default function RatingDetailPage() {
     fetchRatingDetails();
   }, [fetchRatingDetails]);
 
+  const handleDeleteMonthRating = async (monthNum: number) => {
+    const empName = `${employee?.firstName || ''} ${employee?.lastName || ''}`.trim() || 'this employee';
+    if (!confirm(`Are you sure you want to delete the rating for ${empName} (${MONTH_NAMES[(monthNum - 1) % 12]} ${year})? This action cannot be undone.`)) return;
+    try {
+      await api.delete(`/ratings/entry?employeeId=${selectedEmployeeId}&month=${monthNum}&year=${year}`);
+      addToast('success', 'Monthly rating deleted successfully');
+      fetchRatingDetails();
+    } catch (err: any) {
+      addToast('error', err.response?.data?.message || 'Failed to delete rating');
+    }
+  };
+
+  const handleDeleteAllYearRatings = async () => {
+    const empName = `${employee?.firstName || ''} ${employee?.lastName || ''}`.trim() || 'this employee';
+    if (!confirm(`Are you sure you want to delete ALL performance ratings for ${empName} in ${year}? This action cannot be undone.`)) return;
+    try {
+      await api.delete(`/ratings/employee/${selectedEmployeeId}?year=${year}`);
+      addToast('success', `All ratings for ${year} deleted successfully`);
+      fetchRatingDetails();
+    } catch (err: any) {
+      addToast('error', err.response?.data?.message || 'Failed to delete ratings');
+    }
+  };
+
   // Update query params on change
   const handleSelectEmployee = (empId: string) => {
     setSearchParams({ employeeId: empId, year: String(year), period: periodType });
@@ -266,6 +291,16 @@ export default function RatingDetailPage() {
           >
             <Printer className="w-3.5 h-3.5 text-text-secondary" /> Print Report
           </button>
+
+          {isSuperAdminOrHR && ratingData?.monthly?.some((m: any) => m.isRated) && (
+            <button
+              onClick={handleDeleteAllYearRatings}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/30 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+              title={`Delete all ratings for ${year}`}
+            >
+              <Trash2 className="w-3.5 h-3.5" /> Delete All {year} Ratings
+            </button>
+          )}
         </div>
       </div>
 
@@ -524,9 +559,18 @@ export default function RatingDetailPage() {
                               year,
                             })
                           }
-                          className="px-3.5 py-2 rounded-xl bg-surface-hover hover:bg-slate-700 text-text-primary border border-border text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5"
+                          className="px-3.5 py-2 rounded-xl bg-surface-hover hover:bg-surface text-text-primary border border-border text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5"
                         >
                           <Edit2 className="w-3.5 h-3.5" /> Edit Rating
+                        </button>
+                      )}
+                      {isSuperAdminOrHR && (
+                        <button
+                          onClick={() => handleDeleteMonthRating(activeMonthData.month)}
+                          className="px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/30 text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5"
+                          title="Delete this month's rating"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Delete
                         </button>
                       )}
                     </div>
