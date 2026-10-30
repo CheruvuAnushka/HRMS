@@ -3,11 +3,49 @@ import { authenticate } from '../../middleware/auth';
 import { dispatchService } from './dispatch.service';
 import { getAssignableDispatchUsers } from './dispatch-hierarchy.helper';
 import { BadRequestError } from '../../utils/errors';
+import prisma from '../../config/database';
 
 const router = Router();
 
 // Protect all dispatch routes with authentication
 router.use(authenticate);
+
+// Normalize user context (JWT only gives userId, tenantId, email)
+router.use(async (req: any, _res, next) => {
+  if (req.user) {
+    req.user.id = req.user.userId || req.user.id;
+    try {
+      const dbUser = await prisma.user.findUnique({
+        where: { id: req.user.id },
+        select: {
+          dispatchRole: true,
+          crmRole: true,
+          canManageStock: true,
+          employee: {
+            select: { officeId: true },
+          },
+          userRoles: {
+            include: { role: true },
+          },
+        },
+      });
+      if (dbUser) {
+        req.user.roles = dbUser.userRoles.map((ur: any) => ({
+          id: ur.role.id,
+          name: ur.role.name,
+          isSuperHR: ur.role.isSuperHR,
+        }));
+        req.user.dispatchRole = dbUser.dispatchRole;
+        req.user.crmRole = dbUser.crmRole;
+        req.user.canManageStock = dbUser.canManageStock;
+        req.user.officeId = dbUser.employee?.officeId;
+      }
+    } catch (e) {
+      // ignore
+    }
+  }
+  next();
+});
 
 // =========================================================================
 // DASHBOARD
@@ -117,6 +155,20 @@ router.post('/orders/:id/payments', async (req: any, res) => {
   res.json(payment);
 });
 
+router.put('/orders/:id/transfer-office', async (req: any, res) => {
+  const { toOfficeId, assignedToId, coordinatorId, notes } = req.body;
+  if (!toOfficeId) throw new BadRequestError('toOfficeId is required');
+
+  const result = await dispatchService.transferOrderOffice(
+    req.user.tenantId,
+    req.params.id,
+    { toOfficeId, assignedToId, coordinatorId, notes },
+    req.user.id,
+    req.user.roles
+  );
+  res.json(result);
+});
+
 // =========================================================================
 // INVENTORY & STOCK
 // =========================================================================
@@ -126,7 +178,7 @@ router.get('/inventory', async (req: any, res) => {
 });
 
 router.post('/inventory/adjust', async (req: any, res) => {
-  const { productId, changeType, quantity, reason } = req.body;
+  const { productId, changeType, quantity, reason, officeId, referenceId } = req.body;
   if (!productId) throw new BadRequestError('productId is required');
   if (!changeType) throw new BadRequestError('changeType is required');
   if (!quantity) throw new BadRequestError('quantity is required');
@@ -134,11 +186,67 @@ router.post('/inventory/adjust', async (req: any, res) => {
   const result = await dispatchService.adjustStock(
     req.user.tenantId,
     productId,
-    { changeType, quantity, reason },
+    { changeType, quantity, reason, officeId, referenceId },
     req.user.id,
     req.user.roles
   );
   res.json(result);
+});
+
+router.post('/inventory/transfer', async (req: any, res) => {
+  const { productId, fromOfficeId, toOfficeId, quantity, reason } = req.body;
+  if (!productId || !fromOfficeId || !toOfficeId || !quantity) {
+    throw new BadRequestError('productId, fromOfficeId, toOfficeId, and quantity are required');
+  }
+
+  const result = await dispatchService.transferStock(
+    req.user.tenantId,
+    {
+      productId,
+      fromOfficeId,
+      toOfficeId,
+      quantity,
+      reason: reason || 'Inter-office stock transfer',
+    },
+    req.user.id,
+    req.user.roles
+  );
+  res.json(result);
+});
+
+router.get('/stock-permissions', async (req: any, res) => {
+  const permissions = await dispatchService.getStockPermissions(req.user.tenantId);
+  res.json(permissions);
+});
+
+router.post('/stock-permissions', async (req: any, res) => {
+  const { permissions } = req.body;
+  if (!Array.isArray(permissions)) throw new BadRequestError('permissions array is required');
+  const result = await dispatchService.saveStockPermissions(req.user.tenantId, permissions);
+  res.json(result);
+});
+
+router.get('/user-stock-access', async (req: any, res) => {
+  const access = await dispatchService.getUserStockAccess(req.user.tenantId, req.user.id);
+  res.json(access);
+});
+
+router.get('/offices', async (req: any, res) => {
+  const offices = await prisma.office.findMany({
+    where: { company: { tenantId: req.user.tenantId }, isActive: true },
+    select: {
+      id: true,
+      name: true,
+      code: true,
+      city: true,
+      state: true,
+      stateName: true,
+      address: true,
+      godownAddress: true,
+    },
+    orderBy: { name: 'asc' },
+  });
+  res.json(offices);
 });
 
 router.post('/inventory/products', async (req: any, res) => {

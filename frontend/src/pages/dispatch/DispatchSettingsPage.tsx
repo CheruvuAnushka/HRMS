@@ -14,11 +14,13 @@ import {
   UserPlus,
   Search,
   UserX,
-  CheckCircle2
+  CheckCircle2,
+  ShieldCheck,
+  Save
 } from 'lucide-react';
 import api from '../../services/api';
 
-type SettingsTab = 'roles' | 'users';
+type SettingsTab = 'roles' | 'users' | 'stock-permissions';
 
 interface DispatchRoleItem {
   id: string;
@@ -73,6 +75,11 @@ export default function DispatchSettingsPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Stock Permissions state
+  const [stockPermissions, setStockPermissions] = useState<Record<string, 'NONE' | 'VIEW' | 'UPDATE' | 'BOTH'>>({});
+  const [crmRolesList, setCrmRolesList] = useState<any[]>([]);
+  const [savingPermissions, setSavingPermissions] = useState(false);
+
   const unassignedPortalUsers = useMemo(() => {
     return allPortalUsers
       .filter((u) => !u.isDispatchUser && !team.some((t) => t.id === u.id))
@@ -95,7 +102,43 @@ export default function DispatchSettingsPage() {
   useEffect(() => {
     fetchRoles();
     fetchUsers();
+    fetchStockPermissions();
   }, []);
+
+  const fetchStockPermissions = async () => {
+    try {
+      const [permsRes, crmRes] = await Promise.all([
+        api.get('/dispatch/stock-permissions').catch(() => ({ data: [] })),
+        api.get('/sales/roles').catch(() => ({ data: [] })),
+      ]);
+      const permMap: Record<string, 'NONE' | 'VIEW' | 'UPDATE' | 'BOTH'> = {};
+      (permsRes.data || []).forEach((p: any) => {
+        permMap[p.roleCode.toUpperCase()] = p.accessType;
+      });
+      setStockPermissions(permMap);
+      setCrmRolesList(crmRes.data || []);
+    } catch (err) {
+      console.error('Failed to load stock permissions:', err);
+    }
+  };
+
+  const handleSaveStockPermissions = async () => {
+    try {
+      setSavingPermissions(true);
+      setError(null);
+      const payload = Object.entries(stockPermissions).map(([roleCode, accessType]) => ({
+        roleCode: roleCode.toUpperCase(),
+        accessType,
+        module: 'GLOBAL',
+      }));
+      await api.post('/dispatch/stock-permissions', { permissions: payload });
+      showToast('success', 'Stock role permissions updated successfully!');
+    } catch (err: any) {
+      setError(err.response?.data?.message || 'Failed to save stock permissions');
+    } finally {
+      setSavingPermissions(false);
+    }
+  };
 
   const fetchRoles = async () => {
     try {
@@ -328,6 +371,17 @@ export default function DispatchSettingsPage() {
           >
             <Users size={14} />
             Team Assignments ({team.length})
+          </button>
+          <button
+            onClick={() => setActiveTab('stock-permissions')}
+            className={`px-3.5 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 ${
+              activeTab === 'stock-permissions'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <ShieldCheck size={14} />
+            Stock Permissions
           </button>
         </div>
       </div>
@@ -632,7 +686,163 @@ export default function DispatchSettingsPage() {
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL: CREATE / EDIT ROLE */}
+      {/* TAB 3: STOCK ROLE PERMISSIONS */}
+      {/* ========================================================================= */}
+      {activeTab === 'stock-permissions' && (
+        <div className="space-y-4">
+          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div>
+              <h3 className="font-extrabold text-slate-900 text-sm flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-amber-600" />
+                Stock & Warehouse Inventory Role Permissions
+              </h3>
+              <p className="text-xs text-slate-500 mt-1 max-w-2xl leading-relaxed">
+                Configure role-based access for inventory. Roles with <b>VIEW</b> or <b>BOTH</b> automatically view the live stock of their assigned office in CRM and Dispatch. <b>UPDATE</b> rights allow inward, deduction, and adjustments from Dispatch.
+              </p>
+            </div>
+
+            <button
+              onClick={handleSaveStockPermissions}
+              disabled={savingPermissions}
+              className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-xl shadow-xs transition-all disabled:opacity-50"
+            >
+              <Save size={14} />
+              {savingPermissions ? 'Saving...' : 'Save All Permissions'}
+            </button>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-500 font-bold border-b border-slate-200">
+                  <tr>
+                    <th className="px-4 py-3.5">Role Name & System Code</th>
+                    <th className="px-4 py-3.5">Module Scope</th>
+                    <th className="px-4 py-3.5">Stock Access Authority</th>
+                    <th className="px-4 py-3.5">Behavior & Permissions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 font-medium">
+                  {/* System Super Admin Row */}
+                  <tr className="bg-amber-50/30">
+                    <td className="px-4 py-3.5">
+                      <div className="font-bold text-slate-900">Super Admin</div>
+                      <div className="text-[11px] text-slate-400 font-mono">SUPER ADMIN</div>
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-100 text-purple-800 border border-purple-200">
+                        System Global
+                      </span>
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <span className="px-2.5 py-1 rounded-full text-[11px] font-black bg-emerald-100 text-emerald-800 border border-emerald-300">
+                        BOTH (Full Authority)
+                      </span>
+                    </td>
+                    <td className="px-4 py-3.5 text-slate-500 text-[11px]">
+                      Permanent global authority across all branch offices, inter-office transfers, and order office routing.
+                    </td>
+                  </tr>
+
+                  {/* Dispatch Roles */}
+                  {roles.map((r) => {
+                    const code = r.code.toUpperCase();
+                    const currentAccess = stockPermissions[code] || (r.code === 'DISPATCH_COORDINATOR' || r.code === 'DISPATCH_MANAGER' || r.code === 'DISPATCH_HEAD' ? 'BOTH' : 'NONE');
+                    return (
+                      <tr key={r.id} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="px-4 py-3.5">
+                          <div className="font-bold text-slate-900">{r.name}</div>
+                          <div className="text-[11px] text-slate-400 font-mono">{r.code}</div>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                            Dispatch
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <div className="inline-flex p-1 bg-slate-100 rounded-xl gap-1 text-[11px]">
+                            {(['NONE', 'VIEW', 'UPDATE', 'BOTH'] as const).map((acc) => (
+                              <button
+                                key={acc}
+                                type="button"
+                                onClick={() => setStockPermissions((prev) => ({ ...prev, [code]: acc }))}
+                                className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
+                                  currentAccess === acc
+                                    ? acc === 'NONE'
+                                      ? 'bg-rose-100 text-rose-800 shadow-xs'
+                                      : acc === 'BOTH'
+                                      ? 'bg-emerald-600 text-white shadow-xs'
+                                      : 'bg-blue-600 text-white shadow-xs'
+                                    : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                              >
+                                {acc}
+                              </button>
+                            ))}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5 text-slate-500 text-[11px]">
+                          {currentAccess === 'NONE' && 'Cannot view or update warehouse stocks.'}
+                          {currentAccess === 'VIEW' && 'Can view live stocks of assigned office; cannot make adjustments.'}
+                          {currentAccess === 'UPDATE' && 'Can execute stock adjustments only.'}
+                          {currentAccess === 'BOTH' && 'Full visibility and adjustment authority for assigned office.'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+
+                  {/* CRM Roles */}
+                  {crmRolesList.map((cr: any) => {
+                    const code = (cr.code || cr.name).toUpperCase();
+                    const currentAccess = stockPermissions[code] || 'NONE';
+                    return (
+                      <tr key={cr.id || cr.code} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="px-4 py-3.5">
+                          <div className="font-bold text-slate-900">{cr.name}</div>
+                          <div className="text-[11px] text-slate-400 font-mono">{code}</div>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-800 border border-blue-200">
+                            Sales CRM
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <div className="inline-flex p-1 bg-slate-100 rounded-xl gap-1 text-[11px]">
+                            {(['NONE', 'VIEW', 'UPDATE', 'BOTH'] as const).map((acc) => (
+                              <button
+                                key={acc}
+                                type="button"
+                                onClick={() => setStockPermissions((prev) => ({ ...prev, [code]: acc }))}
+                                className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
+                                  currentAccess === acc
+                                    ? acc === 'NONE'
+                                      ? 'bg-rose-100 text-rose-800 shadow-xs'
+                                      : acc === 'BOTH'
+                                      ? 'bg-emerald-600 text-white shadow-xs'
+                                      : 'bg-blue-600 text-white shadow-xs'
+                                    : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                              >
+                                {acc}
+                              </button>
+                            ))}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5 text-slate-500 text-[11px]">
+                          {currentAccess === 'NONE' && 'No warehouse stock columns shown in CRM items.'}
+                          {currentAccess === 'VIEW' && 'Automatically displays live stock for assigned office in CRM.'}
+                          {currentAccess === 'UPDATE' && 'Authorized to adjust stock via dispatch.'}
+                          {currentAccess === 'BOTH' && 'Views assigned office stock in CRM & Dispatch, and can adjust.'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
       {/* ========================================================================= */}
       {roleModalOpen && (
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => setRoleModalOpen(false)}>

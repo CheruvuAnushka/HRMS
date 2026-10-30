@@ -169,6 +169,8 @@ model Tenant {
   dispatchRoleDefinitions DispatchRoleDefinition[]
   dispatchOrders          DispatchOrder[]
   stockMovements          ItemStockMovement[]
+  productOfficeStocks     ProductOfficeStock[]
+  stockRolePermissions    StockRolePermission[]
   monthlyRatings          MonthlyRating[]
   ratingWindowExceptions  RatingWindowException[]
 
@@ -257,6 +259,9 @@ model Office {
   holidays    Holiday[]
   shifts      Shift[]
   quotations  Quotation[]
+  productStocks   ProductOfficeStock[]
+  dispatchOrders  DispatchOrder[]
+  stockMovements  ItemStockMovement[]
 
   @@index([companyId])
   @@index([managerId])
@@ -1574,6 +1579,7 @@ enum StockChangeType {
   MANUAL_DEDUCT
   RETURN
   ADJUSTMENT
+  TRANSFER
 }
 
 enum DispatchOrderStatus {
@@ -1694,6 +1700,7 @@ model ProductCatalogItem {
   quotationItems     QuotationLineItem[]
   dispatchOrderItems DispatchOrderItem[]
   stockMovements     ItemStockMovement[]
+  officeStocks       ProductOfficeStock[]
 
   @@index([configId])
   @@index([category])
@@ -2237,12 +2244,14 @@ model DispatchOrder {
   eWayBillUrl           String?
   dispatchNotes         String?
   isStockDeducted       Boolean             @default(false)
+  officeId              String?
   createdAt             DateTime            @default(now())
   updatedAt             DateTime            @updatedAt
 
   tenant         Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   quotation      Quotation           @relation(fields: [quotationId], references: [id], onDelete: Cascade)
   dealer         Dealer?             @relation(fields: [dealerId], references: [id], onDelete: SetNull)
+  office         Office?             @relation(fields: [officeId], references: [id], onDelete: SetNull)
   assignedTo     User?               @relation("DispatchAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
   coordinator    User?               @relation("DispatchCoordinator", fields: [coordinatorId], references: [id], onDelete: SetNull)
   manager        User?               @relation("DispatchManager", fields: [managerId], references: [id], onDelete: SetNull)
@@ -2252,6 +2261,7 @@ model DispatchOrder {
 
   @@index([tenantId])
   @@index([status])
+  @@index([officeId])
   @@index([assignedToId])
   @@index([coordinatorId])
   @@index([managerId])
@@ -2287,6 +2297,8 @@ model ItemStockMovement {
   tenantId        String
   productId       String
   dispatchOrderId String?
+  officeId        String?
+  toOfficeId      String?
   changeType      StockChangeType
   quantity        Float
   previousStock   Float
@@ -2298,12 +2310,51 @@ model ItemStockMovement {
   tenant        Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   product       ProductCatalogItem @relation(fields: [productId], references: [id], onDelete: Cascade)
   dispatchOrder DispatchOrder?     @relation(fields: [dispatchOrderId], references: [id], onDelete: SetNull)
+  office        Office?            @relation(fields: [officeId], references: [id], onDelete: SetNull)
   createdBy     User               @relation("StockMovementCreator", fields: [createdById], references: [id])
 
   @@index([tenantId])
   @@index([productId])
   @@index([dispatchOrderId])
+  @@index([officeId])
   @@index([createdById])
   @@index([createdAt])
   @@map("item_stock_movements")
+}
+
+model ProductOfficeStock {
+  id            String   @id @default(uuid())
+  tenantId      String
+  productId     String
+  officeId      String
+  stockQuantity Float    @default(0)
+  minStockLevel Float?   @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant  Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  product ProductCatalogItem @relation(fields: [productId], references: [id], onDelete: Cascade)
+  office  Office             @relation(fields: [officeId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, officeId])
+  @@index([tenantId])
+  @@index([officeId])
+  @@index([productId])
+  @@map("product_office_stocks")
+}
+
+model StockRolePermission {
+  id         String   @id @default(uuid())
+  tenantId   String
+  roleCode   String
+  accessType String   @default("VIEW") // "NONE" | "VIEW" | "UPDATE" | "BOTH"
+  module     String   @default("GLOBAL") // "DISPATCH" | "CRM" | "GLOBAL"
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, roleCode, module])
+  @@index([tenantId])
+  @@map("stock_role_permissions")
 }

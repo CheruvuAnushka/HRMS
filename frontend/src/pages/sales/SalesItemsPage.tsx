@@ -25,6 +25,12 @@ interface ProductItem {
   unit: string;
   sellingRate: number;
   gstPercentage: number;
+  stockQuantity?: number;
+  officeStocks?: Array<{
+    officeId: string;
+    stockQuantity: number;
+    office?: { id: string; name: string; city: string; state: string };
+  }>;
   wattsPerPanel?: number;
   ratePerWatt?: number;
   isActive: boolean;
@@ -67,6 +73,7 @@ export default function SalesItemsPage() {
   const [editingItem, setEditingItem] = useState<ProductItem | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [stockAccess, setStockAccess] = useState<any | null>(null);
 
   // Custom entry toggles
   const [customCategoryInput, setCustomCategoryInput] = useState(false);
@@ -94,11 +101,15 @@ export default function SalesItemsPage() {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [itemsRes, configRes] = await Promise.all([
+      const [itemsRes, configRes, accessRes] = await Promise.all([
         api.get('/sales/products'),
-        api.get('/sales/config')
+        api.get('/sales/config'),
+        api.get('/dispatch/user-stock-access').catch(() => ({ data: null })),
       ]);
       setItems(itemsRes.data);
+      if (accessRes?.data) {
+        setStockAccess(accessRes.data);
+      }
 
       if (Array.isArray(configRes.data?.itemCategories) && configRes.data.itemCategories.length > 0) {
         setConfiguredCategories(configRes.data.itemCategories);
@@ -337,6 +348,9 @@ export default function SalesItemsPage() {
                   <th className="px-6 py-3">UOM</th>
                   <th className="px-6 py-3">Rate (excl. Tax)</th>
                   <th className="px-6 py-3">GST Rate</th>
+                  {(hasSuperAdmin || stockAccess?.canView) && (
+                    <th className="px-6 py-3">Warehouse Stock</th>
+                  )}
                   {hasSuperAdmin && <th className="px-6 py-3 text-right">Actions</th>}
                 </tr>
               </thead>
@@ -410,6 +424,43 @@ export default function SalesItemsPage() {
                         </span>
                       </div>
                     </td>
+                    {(hasSuperAdmin || stockAccess?.canView) && (
+                      <td className="px-6 py-4">
+                        {stockAccess?.assignedOffice ? (
+                          <div>
+                            <div className="font-extrabold text-gray-900 text-sm">
+                              {item.officeStocks?.find((os: any) => os.officeId === stockAccess.assignedOffice.id)?.stockQuantity ?? 0} {item.unit}
+                            </div>
+                            <div className="text-[10.5px] text-amber-700 font-bold mt-0.5 truncate max-w-[140px]">
+                              🏢 {stockAccess.assignedOffice.name}
+                            </div>
+                            {hasSuperAdmin && (
+                              <div className="text-[10px] text-gray-400 mt-0.5">
+                                Total: {item.stockQuantity || 0}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <div>
+                            <div className="font-extrabold text-gray-900 text-sm">
+                              {item.stockQuantity || 0} {item.unit}
+                            </div>
+                            {item.officeStocks && item.officeStocks.length > 0 && (
+                              <div className="flex flex-wrap gap-1 mt-1 max-w-[180px]">
+                                {item.officeStocks.map((os: any) => (
+                                  <span
+                                    key={os.officeId}
+                                    className="px-1.5 py-0.2 rounded text-[9.5px] font-medium bg-gray-100 text-gray-700 border border-gray-200"
+                                  >
+                                    {os.office?.name || 'Office'}: <b>{os.stockQuantity}</b>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                    )}
                     {hasSuperAdmin && (
                       <td className="px-6 py-4 text-right space-x-2">
                         <button

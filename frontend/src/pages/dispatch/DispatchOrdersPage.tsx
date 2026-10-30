@@ -1,12 +1,13 @@
 import { useState, useEffect, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, Link } from 'react-router-dom';
 import { 
   Truck, 
   Search, 
   FileText, 
   AlertCircle,
   X,
-  Printer
+  Printer,
+  Eye
 } from 'lucide-react';
 import api from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
@@ -387,7 +388,12 @@ export default function DispatchOrdersPage() {
                   <tr key={order.id} className="hover:bg-slate-50/80 transition-all">
                     {/* Order # */}
                     <td className="px-4 py-3.5">
-                      <div className="font-extrabold text-slate-900 text-[13px]">{order.orderNumber}</div>
+                      <Link
+                        to={`/dispatch/orders/${order.id}`}
+                        className="font-extrabold text-slate-900 text-[13px] hover:text-amber-600 hover:underline inline-flex items-center gap-1"
+                      >
+                        {order.orderNumber}
+                      </Link>
                       <div className="text-[11px] text-slate-400 mt-0.5">
                         Quote: <span className="font-semibold text-slate-700">{order.quotation?.quotationNumber || 'N/A'}</span>
                       </div>
@@ -487,6 +493,14 @@ export default function DispatchOrdersPage() {
 
                     {/* Actions */}
                     <td className="px-4 py-3.5 text-right space-x-1.5">
+                      <Link
+                        to={`/dispatch/orders/${order.id}`}
+                        title="View Full Order Details, Stock & Payment Proofs"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-all"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        Details
+                      </Link>
                       <button
                         onClick={() => handleOpenStatusModal(order)}
                         title="Update Logistics & Status"

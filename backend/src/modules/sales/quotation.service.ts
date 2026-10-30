@@ -510,13 +510,18 @@ export class QuotationService {
     });
   }
 
-  async updateQuotationStatus(id: string, status: any) {
+  async updateQuotationStatus(id: string, status: any, updatedById?: string) {
+    const data: any = { status };
+    if (updatedById) {
+      data.updatedById = updatedById;
+    }
     const updated = await prisma.quotation.update({
       where: { id },
-      data: { status },
+      data,
       include: {
         dealer: true,
         createdBy: true,
+        updatedBy: true,
       },
     });
 

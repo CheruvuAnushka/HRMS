@@ -8,25 +8,47 @@ import {
   History, 
   AlertTriangle, 
   X, 
-  ShieldAlert
+  ShieldAlert,
+  Building2,
+  ArrowRightLeft,
+  AlertCircle
 } from 'lucide-react';
 import api from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
 
 export default function DispatchInventoryPage() {
-  const { canManageInventory } = useAuthStore();
-  const hasStockPermission = typeof canManageInventory === 'function' ? canManageInventory() : false;
+  const { isSuperAdmin, canManageInventory } = useAuthStore();
+  const isSuper = isSuperAdmin();
 
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
+  const [selectedOfficeFilter, setSelectedOfficeFilter] = useState('ALL');
   const [lowStockOnly, setLowStockOnly] = useState(false);
+
+  // Access rights and tenant offices
+  const [stockAccess, setStockAccess] = useState<{
+    canView: boolean;
+    canUpdate: boolean;
+    isSuper: boolean;
+    assignedOffice: any | null;
+    offices: any[];
+  }>({
+    canView: true,
+    canUpdate: false,
+    isSuper: false,
+    assignedOffice: null,
+    offices: [],
+  });
+
+  const [offices, setOffices] = useState<any[]>([]);
 
   // Modals state
   const [adjustModalOpen, setAdjustModalOpen] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<any | null>(null);
   const [addItemModalOpen, setAddItemModalOpen] = useState(false);
+  const [transferModalOpen, setTransferModalOpen] = useState(false);
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
   const [stockHistory, setStockHistory] = useState<any[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -36,7 +58,17 @@ export default function DispatchInventoryPage() {
 
   // Adjust Form
   const [adjustForm, setAdjustForm] = useState({
-    changeType: 'MANUAL_ADD',
+    officeId: '',
+    changeType: 'MANUAL_ADD' as 'MANUAL_ADD' | 'MANUAL_DEDUCT',
+    quantity: '',
+    reason: '',
+  });
+
+  // Transfer Form (Super Admin)
+  const [transferForm, setTransferForm] = useState({
+    productId: '',
+    fromOfficeId: '',
+    toOfficeId: '',
     quantity: '',
     reason: '',
   });
@@ -76,13 +108,32 @@ export default function DispatchInventoryPage() {
   ];
 
   useEffect(() => {
+    fetchStockAccess();
     fetchInventory();
-  }, []);
+  }, [selectedOfficeFilter]);
+
+  const fetchStockAccess = async () => {
+    try {
+      const [accessRes, officesRes] = await Promise.all([
+        api.get('/dispatch/user-stock-access').catch(() => ({ data: null })),
+        api.get('/dispatch/offices').catch(() => ({ data: [] })),
+      ]);
+      if (accessRes.data) {
+        setStockAccess(accessRes.data);
+      }
+      setOffices(officesRes.data || []);
+    } catch (err) {
+      console.error('Failed to load stock access info:', err);
+    }
+  };
 
   const fetchInventory = async () => {
     try {
       setLoading(true);
-      const res = await api.get('/dispatch/inventory');
+      const url = selectedOfficeFilter !== 'ALL' 
+        ? `/dispatch/inventory?officeId=${selectedOfficeFilter}`
+        : '/dispatch/inventory';
+      const res = await api.get(url);
       setItems(res.data);
     } catch (err) {
       console.error('Failed to load inventory items:', err);
@@ -105,10 +156,17 @@ export default function DispatchInventoryPage() {
     }
   };
 
+  const canEditStock = isSuper || stockAccess.isSuper || stockAccess.canUpdate || (typeof canManageInventory === 'function' && canManageInventory());
+
   // Adjust Stock Handlers
   const handleOpenAdjustModal = (item: any, defaultType: 'MANUAL_ADD' | 'MANUAL_DEDUCT' = 'MANUAL_ADD') => {
     setSelectedProduct(item);
+    const defaultOfficeId = (selectedOfficeFilter !== 'ALL' && selectedOfficeFilter) 
+      ? selectedOfficeFilter 
+      : (stockAccess.assignedOffice?.id || offices[0]?.id || '');
+
     setAdjustForm({
+      officeId: defaultOfficeId,
       changeType: defaultType,
       quantity: '',
       reason: '',
@@ -128,12 +186,17 @@ export default function DispatchInventoryPage() {
       setModalError('A specific reason (min 3 characters) is mandatory for manual stock adjustments');
       return;
     }
+    if (!adjustForm.officeId) {
+      setModalError('Please select a target warehouse / office');
+      return;
+    }
 
     try {
       setSubmitting(true);
       setModalError(null);
       await api.post('/dispatch/inventory/adjust', {
         productId: selectedProduct.id,
+        officeId: adjustForm.officeId,
         changeType: adjustForm.changeType,
         quantity: Number(adjustForm.quantity),
         reason: adjustForm.reason.trim(),
@@ -142,6 +205,60 @@ export default function DispatchInventoryPage() {
       fetchInventory();
     } catch (err: any) {
       setModalError(err.response?.data?.message || 'Failed to adjust stock');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // Transfer Stock Handlers (Super Admin)
+  const handleOpenTransferModal = (product?: any) => {
+    const prodId = product?.id || (items[0]?.id || '');
+    const fromId = offices[0]?.id || '';
+    const toId = offices.length > 1 ? offices[1]?.id : '';
+    setTransferForm({
+      productId: prodId,
+      fromOfficeId: fromId,
+      toOfficeId: toId,
+      quantity: '',
+      reason: '',
+    });
+    setModalError(null);
+    setTransferModalOpen(true);
+  };
+
+  const handleSaveTransfer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!transferForm.productId) {
+      setModalError('Please select a product item');
+      return;
+    }
+    if (!transferForm.fromOfficeId || !transferForm.toOfficeId) {
+      setModalError('Please select both source and destination offices');
+      return;
+    }
+    if (transferForm.fromOfficeId === transferForm.toOfficeId) {
+      setModalError('Source and destination offices cannot be the same');
+      return;
+    }
+    if (!transferForm.quantity || Number(transferForm.quantity) <= 0) {
+      setModalError('Please enter a valid transfer quantity');
+      return;
+    }
+
+    try {
+      setSubmitting(true);
+      setModalError(null);
+      await api.post('/dispatch/inventory/transfer', {
+        productId: transferForm.productId,
+        fromOfficeId: transferForm.fromOfficeId,
+        toOfficeId: transferForm.toOfficeId,
+        quantity: Number(transferForm.quantity),
+        reason: transferForm.reason.trim() || 'Super Admin Inter-Office Stock Transfer',
+      });
+      setTransferModalOpen(false);
+      fetchInventory();
+    } catch (err: any) {
+      setModalError(err.response?.data?.message || 'Failed to transfer stock');
     } finally {
       setSubmitting(false);
     }
@@ -199,6 +316,15 @@ export default function DispatchInventoryPage() {
   const lowCount = items.filter(i => i.isLowStock).length;
   const outCount = items.filter(i => i.isOutOfStock).length;
 
+  // Selected office name
+  const selectedOfficeObj = offices.find(o => o.id === selectedOfficeFilter);
+
+  // Helper for transfer modal: compute available stock of chosen product at chosen source office
+  const transferProductObj = items.find(i => i.id === transferForm.productId);
+  const transferSourceStock = transferProductObj?.officeStocks?.find(
+    (os: any) => os.officeId === transferForm.fromOfficeId
+  )?.stockQuantity ?? 0;
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
       {/* Title & Actions */}
@@ -209,11 +335,11 @@ export default function DispatchInventoryPage() {
             Stock & Inventory Management
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Real-time warehouse stock tracking, auto-deduction upon dispatch, and auditable stock adjustment ledgers.
+            Office-wise warehouse tracking, auto-deduction upon dispatch, and transfer engine across branches.
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2 flex-wrap">
           <button
             onClick={() => fetchHistory()}
             className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-all"
@@ -222,7 +348,18 @@ export default function DispatchInventoryPage() {
             Movement Ledger
           </button>
 
-          {hasStockPermission ? (
+          {(isSuper || stockAccess.isSuper) && (
+            <button
+              onClick={() => handleOpenTransferModal()}
+              className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 rounded-xl shadow-xs transition-all"
+              title="Transfer stock of any item between branch offices"
+            >
+              <ArrowRightLeft size={14} />
+              Transfer Stock
+            </button>
+          )}
+
+          {canEditStock ? (
             <button
               onClick={() => {
                 setModalError(null);
@@ -251,9 +388,13 @@ export default function DispatchInventoryPage() {
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-          <span className="text-[11px] font-bold text-slate-500 uppercase">Total In-Stock Units</span>
+          <span className="text-[11px] font-bold text-slate-500 uppercase">
+            {selectedOfficeFilter === 'ALL' ? 'Total In-Stock Units' : `${selectedOfficeObj?.name || 'Office'} Stock`}
+          </span>
           <div className="text-2xl font-black text-indigo-600 mt-1">{totalUnits}</div>
-          <p className="text-[10px] text-slate-400 mt-0.5">All warehouse locations</p>
+          <p className="text-[10px] text-slate-400 mt-0.5">
+            {selectedOfficeFilter === 'ALL' ? 'Sum of all warehouse locations' : 'Available units in this godown'}
+          </p>
         </div>
 
         <div className={`p-4 rounded-2xl border shadow-xs transition-all ${
@@ -273,9 +414,9 @@ export default function DispatchInventoryPage() {
         </div>
       </div>
 
-      {/* Search & Filter Bar */}
+      {/* Search & Filter Bar with Office Selector */}
       <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col md:flex-row items-center justify-between gap-3">
-        <div className="relative w-full md:w-96">
+        <div className="relative w-full md:w-80">
           <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
@@ -286,7 +427,27 @@ export default function DispatchInventoryPage() {
           />
         </div>
 
-        <div className="flex items-center gap-3 w-full md:w-auto overflow-x-auto">
+        <div className="flex items-center gap-3 w-full md:w-auto overflow-x-auto flex-wrap">
+          {/* Warehouse / Office Filter */}
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs font-bold text-slate-500 flex items-center gap-1">
+              <Building2 size={13} className="text-amber-600" />
+              Office:
+            </span>
+            <select
+              value={selectedOfficeFilter}
+              onChange={(e) => setSelectedOfficeFilter(e.target.value)}
+              className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 font-bold"
+            >
+              <option value="ALL">All Warehouses & Offices</option>
+              {offices.map((off) => (
+                <option key={off.id} value={off.id}>
+                  {off.name} ({off.city})
+                </option>
+              ))}
+            </select>
+          </div>
+
           {/* Category Filter */}
           <div className="flex items-center gap-1.5">
             <span className="text-xs font-bold text-slate-500">Category:</span>
@@ -337,103 +498,135 @@ export default function DispatchInventoryPage() {
                 <tr>
                   <th className="px-4 py-3.5">Product Name & Code</th>
                   <th className="px-4 py-3.5">Category</th>
-                  <th className="px-4 py-3.5">Current Stock</th>
+                  <th className="px-4 py-3.5">
+                    {selectedOfficeFilter === 'ALL' ? 'Stock by Office / Total' : `${selectedOfficeObj?.name} Stock`}
+                  </th>
                   <th className="px-4 py-3.5">Min Threshold</th>
                   <th className="px-4 py-3.5">Selling Rate</th>
                   <th className="px-4 py-3.5 text-right">Stock Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredItems.map((item) => (
-                  <tr key={item.id} className="hover:bg-slate-50/80 transition-all">
-                    {/* Name & Code */}
-                    <td className="px-4 py-3.5">
-                      <div className="font-bold text-slate-900 text-[13px]">{item.name}</div>
-                      <div className="text-[11px] text-slate-400 mt-0.5">
-                        Code: <span className="font-mono font-semibold text-slate-700">{item.itemCode || 'N/A'}</span>
-                      </div>
-                      {item.description && (
-                        <div className="text-[10px] text-slate-400 truncate max-w-[260px] mt-0.5">
-                          {item.description}
+                {filteredItems.map((item) => {
+                  const displayOfficeStock = selectedOfficeFilter !== 'ALL'
+                    ? (item.officeStocks?.find((os: any) => os.officeId === selectedOfficeFilter)?.stockQuantity ?? 0)
+                    : item.stockQuantity;
+
+                  return (
+                    <tr key={item.id} className="hover:bg-slate-50/80 transition-all">
+                      {/* Name & Code */}
+                      <td className="px-4 py-3.5">
+                        <div className="font-bold text-slate-900 text-[13px]">{item.name}</div>
+                        <div className="text-[11px] text-slate-400 mt-0.5">
+                          Code: <span className="font-mono font-semibold text-slate-700">{item.itemCode || 'N/A'}</span>
                         </div>
-                      )}
-                    </td>
+                        {item.description && (
+                          <div className="text-[10px] text-slate-400 truncate max-w-[260px] mt-0.5">
+                            {item.description}
+                          </div>
+                        )}
+                      </td>
 
-                    {/* Category */}
-                    <td className="px-4 py-3.5">
-                      <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
-                        {item.category || 'General'}
-                      </span>
-                    </td>
-
-                    {/* Current Stock */}
-                    <td className="px-4 py-3.5">
-                      <div className="flex items-center gap-2">
-                        <span className={`text-base font-black ${
-                          item.stockQuantity <= 0 
-                            ? 'text-rose-600' 
-                            : item.isLowStock 
-                            ? 'text-amber-600' 
-                            : 'text-slate-900'
-                        }`}>
-                          {item.stockQuantity} {item.unit}
+                      {/* Category */}
+                      <td className="px-4 py-3.5">
+                        <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
+                          {item.category || 'General'}
                         </span>
+                      </td>
 
-                        {item.stockQuantity <= 0 ? (
-                          <span className="px-1.5 py-0.2 rounded text-[9px] font-black bg-rose-50 text-rose-700 border border-rose-200">
-                            OUT OF STOCK
+                      {/* Current Stock */}
+                      <td className="px-4 py-3.5">
+                        <div className="flex items-center gap-2">
+                          <span className={`text-base font-black ${
+                            displayOfficeStock <= 0 
+                              ? 'text-rose-600' 
+                              : item.isLowStock 
+                              ? 'text-amber-600' 
+                              : 'text-slate-900'
+                          }`}>
+                            {displayOfficeStock} {item.unit}
                           </span>
-                        ) : item.isLowStock ? (
-                          <span className="px-1.5 py-0.2 rounded text-[9px] font-black bg-amber-50 text-amber-700 border border-amber-200">
-                            LOW
-                          </span>
-                        ) : null}
-                      </div>
-                    </td>
 
-                    {/* Min Threshold */}
-                    <td className="px-4 py-3.5 font-medium text-slate-600">
-                      {item.minStockLevel || 0} {item.unit}
-                    </td>
+                          {displayOfficeStock <= 0 ? (
+                            <span className="px-1.5 py-0.2 rounded text-[9px] font-black bg-rose-50 text-rose-700 border border-rose-200">
+                              OUT OF STOCK
+                            </span>
+                          ) : item.isLowStock ? (
+                            <span className="px-1.5 py-0.2 rounded text-[9px] font-black bg-amber-50 text-amber-700 border border-amber-200">
+                              LOW
+                            </span>
+                          ) : null}
+                        </div>
 
-                    {/* Rate */}
-                    <td className="px-4 py-3.5 font-bold text-slate-800">
-                      ₹{item.sellingRate?.toLocaleString('en-IN') || 0}
-                      <span className="text-[10px] text-slate-400 font-normal ml-1">
-                        (+{item.gstPercentage}% GST)
-                      </span>
-                    </td>
+                        {/* Office Breakdown Pills if All Offices is selected */}
+                        {selectedOfficeFilter === 'ALL' && item.officeStocks && item.officeStocks.length > 0 && (
+                          <div className="flex flex-wrap gap-1 mt-1.5 max-w-[280px]">
+                            {item.officeStocks.map((os: any) => (
+                              <span
+                                key={os.officeId}
+                                className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200"
+                                title={`Office: ${os.office?.name || os.officeId}`}
+                              >
+                                {os.office?.name || 'Office'}: <b className="text-slate-800">{os.stockQuantity}</b>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </td>
 
-                    {/* Actions */}
-                    <td className="px-4 py-3.5 text-right space-x-1.5">
-                      {hasStockPermission && (
-                        <>
+                      {/* Min Threshold */}
+                      <td className="px-4 py-3.5 font-medium text-slate-600">
+                        {item.minStockLevel || 0} {item.unit}
+                      </td>
+
+                      {/* Rate */}
+                      <td className="px-4 py-3.5 font-bold text-slate-800">
+                        ₹{item.sellingRate?.toLocaleString('en-IN') || 0}
+                        <span className="text-[10px] text-slate-400 font-normal ml-1">
+                          (+{item.gstPercentage}% GST)
+                        </span>
+                      </td>
+
+                      {/* Actions */}
+                      <td className="px-4 py-3.5 text-right space-x-1.5">
+                        {canEditStock && (
+                          <>
+                            <button
+                              onClick={() => handleOpenAdjustModal(item, 'MANUAL_ADD')}
+                              title="Add Stock (Stock Inward)"
+                              className="px-2.5 py-1 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-all"
+                            >
+                              + Stock In
+                            </button>
+                            <button
+                              onClick={() => handleOpenAdjustModal(item, 'MANUAL_DEDUCT')}
+                              title="Deduct Stock (Damage / Outward)"
+                              className="px-2.5 py-1 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition-all"
+                            >
+                              - Stock Out
+                            </button>
+                          </>
+                        )}
+                        {(isSuper || stockAccess.isSuper) && (
                           <button
-                            onClick={() => handleOpenAdjustModal(item, 'MANUAL_ADD')}
-                            title="Add Stock (Stock Inward)"
-                            className="px-2.5 py-1 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-all"
+                            onClick={() => handleOpenTransferModal(item)}
+                            title="Transfer this product to another warehouse"
+                            className="px-2.5 py-1 text-xs font-semibold text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 rounded-lg transition-all"
                           >
-                            + Stock In
+                            Transfer
                           </button>
-                          <button
-                            onClick={() => handleOpenAdjustModal(item, 'MANUAL_DEDUCT')}
-                            title="Deduct Stock (Damage / Outward)"
-                            className="px-2.5 py-1 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition-all"
-                          >
-                            - Stock Out
-                          </button>
-                        </>
-                      )}
-                      <button
-                        onClick={() => fetchHistory(item.id)}
-                        title="View Stock Ledger History"
-                        className="px-2.5 py-1 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-all"
-                      >
-                        History
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                        )}
+                        <button
+                          onClick={() => fetchHistory(item.id)}
+                          title="View Stock Ledger History"
+                          className="px-2.5 py-1 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-all"
+                        >
+                          History
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -441,7 +634,7 @@ export default function DispatchInventoryPage() {
       </div>
 
       {/* ========================================================================= */}
-      {/* MODAL 1: ADJUST STOCK (STOCK IN / STOCK OUT WITH MANDATORY REASON) */}
+      {/* MODAL 1: ADJUST STOCK WITH OFFICE SELECTION */}
       {/* ========================================================================= */}
       {adjustModalOpen && selectedProduct && (
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => setAdjustModalOpen(false)}>
@@ -452,7 +645,7 @@ export default function DispatchInventoryPage() {
                   Manual Stock Adjustment
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Product: <b>{selectedProduct.name}</b> (Current: {selectedProduct.stockQuantity} {selectedProduct.unit})
+                  Product: <b>{selectedProduct.name}</b> (Total Stock: {selectedProduct.stockQuantity} {selectedProduct.unit})
                 </p>
               </div>
               <button onClick={() => setAdjustModalOpen(false)} className="text-slate-400 hover:text-slate-600">
@@ -461,12 +654,38 @@ export default function DispatchInventoryPage() {
             </div>
 
             {modalError && (
-              <div className="mt-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
-                {modalError}
+              <div className="mt-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                <span>{modalError}</span>
               </div>
             )}
 
             <form onSubmit={handleSaveAdjustment} className="mt-4 space-y-4">
+              {/* Target Warehouse / Office */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Target Warehouse / Office *
+                </label>
+                <select
+                  required
+                  value={adjustForm.officeId}
+                  onChange={(e) => setAdjustForm({ ...adjustForm, officeId: e.target.value })}
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900"
+                >
+                  <option value="">-- Select Target Office --</option>
+                  {offices.map((off) => {
+                    const currentOfficeStock = selectedProduct.officeStocks?.find(
+                      (os: any) => os.officeId === off.id
+                    )?.stockQuantity ?? 0;
+                    return (
+                      <option key={off.id} value={off.id}>
+                        {off.name} ({off.city}) — Current Stock: {currentOfficeStock} {selectedProduct.unit}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
               {/* Type Toggle */}
               <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl">
                 <button
@@ -570,7 +789,140 @@ export default function DispatchInventoryPage() {
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL 2: ADD NEW SKU / ITEM (VISIBLE IN DISPATCH & CRM) */}
+      {/* MODAL 2: TRANSFER STOCK BETWEEN OFFICES (SUPER ADMIN ONLY) */}
+      {/* ========================================================================= */}
+      {transferModalOpen && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => setTransferModalOpen(false)}>
+          <div className="bg-white rounded-2xl w-full max-w-md p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 flex items-center gap-1.5">
+                  <ArrowRightLeft className="w-4 h-4 text-purple-600" />
+                  Transfer Stock Between Offices
+                </h3>
+                <p className="text-xs text-slate-500">Super Admin Inter-Office Inventory Movement</p>
+              </div>
+              <button onClick={() => setTransferModalOpen(false)} className="text-slate-400 hover:text-slate-600">
+                <X size={18} />
+              </button>
+            </div>
+
+            {modalError && (
+              <div className="mt-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                <span>{modalError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSaveTransfer} className="mt-4 space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Product Item *</label>
+                <select
+                  required
+                  value={transferForm.productId}
+                  onChange={(e) => setTransferForm({ ...transferForm, productId: e.target.value })}
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl font-bold"
+                >
+                  <option value="">-- Select Product --</option>
+                  {items.map((it) => (
+                    <option key={it.id} value={it.id}>
+                      {it.name} ({it.unit})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">From Office *</label>
+                  <select
+                    required
+                    value={transferForm.fromOfficeId}
+                    onChange={(e) => setTransferForm({ ...transferForm, fromOfficeId: e.target.value })}
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl font-semibold"
+                  >
+                    <option value="">-- Source Office --</option>
+                    {offices.map((off) => (
+                      <option key={off.id} value={off.id}>
+                        {off.name}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="text-[10.5px] text-amber-700 font-bold mt-1">
+                    Available: {transferSourceStock} {transferProductObj?.unit || 'Nos'}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">To Office *</label>
+                  <select
+                    required
+                    value={transferForm.toOfficeId}
+                    onChange={(e) => setTransferForm({ ...transferForm, toOfficeId: e.target.value })}
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl font-semibold"
+                  >
+                    <option value="">-- Destination Office --</option>
+                    {offices.filter(off => off.id !== transferForm.fromOfficeId).map((off) => (
+                      <option key={off.id} value={off.id}>
+                        {off.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Transfer Quantity ({transferProductObj?.unit || 'Nos'}) *
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  required
+                  min="0.01"
+                  max={transferSourceStock > 0 ? transferSourceStock : undefined}
+                  placeholder={`Max ${transferSourceStock}`}
+                  value={transferForm.quantity}
+                  onChange={(e) => setTransferForm({ ...transferForm, quantity: e.target.value })}
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Transfer Reason / Audit Note *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Stock balancing for upcoming branch orders"
+                  value={transferForm.reason}
+                  onChange={(e) => setTransferForm({ ...transferForm, reason: e.target.value })}
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setTransferModalOpen(false)}
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="px-5 py-2 text-xs font-bold text-white bg-purple-600 hover:bg-purple-700 rounded-xl shadow-xs transition-all disabled:opacity-50"
+                >
+                  {submitting ? 'Transferring...' : 'Execute Transfer'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL 3: ADD NEW SKU / ITEM */}
       {/* ========================================================================= */}
       {addItemModalOpen && (
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => setAddItemModalOpen(false)}>
@@ -578,10 +930,10 @@ export default function DispatchInventoryPage() {
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
-                  Add New Product to Unified Catalog
+                  Add New Product Item
                 </h3>
                 <p className="text-xs text-slate-500">
-                  This item will be instantly available in both <b>Dispatch Stock</b> and <b>CRM Quotations</b>.
+                  Item will be shared across both Sales CRM and Dispatch Inventory
                 </p>
               </div>
               <button onClick={() => setAddItemModalOpen(false)} className="text-slate-400 hover:text-slate-600">
@@ -590,37 +942,34 @@ export default function DispatchInventoryPage() {
             </div>
 
             {modalError && (
-              <div className="mt-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
-                {modalError}
+              <div className="mt-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                <span>{modalError}</span>
               </div>
             )}
 
             <form onSubmit={handleSaveNewItem} className="mt-4 space-y-3.5">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Item Code / SKU</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Item Code (SKU)</label>
                   <input
                     type="text"
-                    placeholder="e.g. SP-550W-MONO"
+                    placeholder="e.g. SP-MONO-540W"
                     value={newItemForm.itemCode}
                     onChange={(e) => setNewItemForm({ ...newItemForm, itemCode: e.target.value })}
-                    className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Unit of Measure (UOM) *</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Category *</label>
                   <select
-                    value={newItemForm.unit}
-                    onChange={(e) => setNewItemForm({ ...newItemForm, unit: e.target.value })}
-                    className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                    value={newItemForm.category}
+                    onChange={(e) => setNewItemForm({ ...newItemForm, category: e.target.value })}
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl font-semibold"
                   >
-                    <option value="Nos">Nos (Pieces)</option>
-                    <option value="kW">kW (Kilowatt)</option>
-                    <option value="MW">MW (Megawatt)</option>
-                    <option value="Set">Set</option>
-                    <option value="Mtr">Mtr (Meters)</option>
-                    <option value="Box">Box</option>
-                    <option value="Kg">Kg</option>
+                    {categories.map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -630,57 +979,41 @@ export default function DispatchInventoryPage() {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. 550W Mono PERC Half-Cut Solar Panel"
+                  placeholder="e.g. 540W Mono PERC Solar Panel - Tier 1"
                   value={newItemForm.name}
                   onChange={(e) => setNewItemForm({ ...newItemForm, name: e.target.value })}
-                  className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-900 font-semibold"
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-900"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Category *</label>
-                  <select
-                    value={newItemForm.category}
-                    onChange={(e) => setNewItemForm({ ...newItemForm, category: e.target.value })}
-                    className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
-                  >
-                    {categories.map((c) => (
-                      <option key={c} value={c}>{c}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">HSN / SAC Code</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Unit of Measure</label>
                   <input
                     type="text"
-                    placeholder="e.g. 8541"
-                    value={newItemForm.hsnSacCode}
-                    onChange={(e) => setNewItemForm({ ...newItemForm, hsnSacCode: e.target.value })}
-                    className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                    value={newItemForm.unit}
+                    onChange={(e) => setNewItemForm({ ...newItemForm, unit: e.target.value })}
+                    placeholder="Nos, Set, kW"
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
                   />
                 </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Selling Rate (₹) *</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Selling Rate (₹)</label>
                   <input
                     type="number"
                     step="0.01"
-                    required
-                    placeholder="e.g. 15000"
+                    placeholder="Rate"
                     value={newItemForm.sellingRate}
                     onChange={(e) => setNewItemForm({ ...newItemForm, sellingRate: e.target.value })}
-                    className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">GST Rate (%) *</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">GST %</label>
                   <select
                     value={newItemForm.gstPercentage}
                     onChange={(e) => setNewItemForm({ ...newItemForm, gstPercentage: e.target.value })}
-                    className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl font-semibold"
                   >
                     <option value="0">0%</option>
                     <option value="5">5%</option>
@@ -691,30 +1024,31 @@ export default function DispatchInventoryPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 p-3 bg-amber-50/60 border border-amber-200/80 rounded-xl">
+              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-amber-900 mb-1">Initial Stock Units</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Initial Opening Stock</label>
                   <input
                     type="number"
-                    min="0"
+                    step="0.01"
+                    placeholder="0"
                     value={newItemForm.initialStock}
                     onChange={(e) => setNewItemForm({ ...newItemForm, initialStock: e.target.value })}
-                    className="w-full px-3 py-1.5 text-xs bg-white border border-amber-200 rounded-lg font-bold text-slate-900"
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl font-bold"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-amber-900 mb-1">Low Stock Threshold</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Low Stock Warning Threshold</label>
                   <input
                     type="number"
-                    min="0"
+                    placeholder="10"
                     value={newItemForm.minStockLevel}
                     onChange={(e) => setNewItemForm({ ...newItemForm, minStockLevel: e.target.value })}
-                    className="w-full px-3 py-1.5 text-xs bg-white border border-amber-200 rounded-lg font-bold text-slate-900"
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
                   />
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2.5 pt-2">
+              <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setAddItemModalOpen(false)}
@@ -736,100 +1070,73 @@ export default function DispatchInventoryPage() {
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL 3: STOCK MOVEMENT LEDGER / AUDIT HISTORY */}
+      {/* MODAL 4: STOCK MOVEMENT HISTORY LEDGER */}
       {/* ========================================================================= */}
       {historyModalOpen && (
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => setHistoryModalOpen(false)}>
-          <div className="bg-white rounded-2xl w-full max-w-3xl p-6 shadow-2xl max-h-[85vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+          <div className="bg-white rounded-2xl w-full max-w-2xl p-6 shadow-2xl max-h-[85vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div>
                 <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                  <History size={18} className="text-amber-600" />
-                  Stock Movement & Audit Ledger
+                  <History size={16} className="text-amber-600" />
+                  Stock Movement Audit Ledger
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Detailed timeline of inward restocking, outward dispatches, and manual adjustments.
-                </p>
+                <p className="text-xs text-slate-500">Every stock modification with user identity and mandatory reasons</p>
               </div>
               <button onClick={() => setHistoryModalOpen(false)} className="text-slate-400 hover:text-slate-600">
                 <X size={18} />
               </button>
             </div>
 
-            <div className="mt-4">
+            <div className="flex-1 overflow-y-auto mt-4 space-y-2.5 pr-1">
               {historyLoading ? (
-                <div className="p-8 text-center text-xs text-slate-500">
-                  <div className="w-6 h-6 border-2 border-amber-600 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
-                  Loading audit movements...
-                </div>
+                <div className="p-8 text-center text-xs text-slate-500">Loading history ledger...</div>
               ) : stockHistory.length === 0 ? (
-                <div className="p-8 text-center text-xs text-slate-400">
-                  No stock movements recorded yet.
-                </div>
+                <div className="p-8 text-center text-xs text-slate-400">No stock movement logs recorded yet.</div>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 text-slate-500 font-bold border-b border-slate-200">
-                      <tr>
-                        <th className="px-3 py-2.5">Date & Time</th>
-                        <th className="px-3 py-2.5">Product</th>
-                        <th className="px-3 py-2.5">Type</th>
-                        <th className="px-3 py-2.5">Change</th>
-                        <th className="px-3 py-2.5">Stock (Before → After)</th>
-                        <th className="px-3 py-2.5">Reason / Reference</th>
-                        <th className="px-3 py-2.5">Logged By</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {stockHistory.map((h) => (
-                        <tr key={h.id} className="hover:bg-slate-50/80">
-                          <td className="px-3 py-2 text-slate-500">
-                            {new Date(h.createdAt).toLocaleDateString('en-IN', {
-                              day: '2-digit',
-                              month: 'short',
-                              year: 'numeric',
-                              hour: '2-digit',
-                              minute: '2-digit'
-                            })}
-                          </td>
-                          <td className="px-3 py-2 font-bold text-slate-800">
-                            {h.product?.name || 'Item'}
-                          </td>
-                          <td className="px-3 py-2">
-                            <span className={`px-2 py-0.5 rounded text-[10px] font-black ${
-                              h.changeType === 'DISPATCH'
-                                ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
-                                : h.changeType === 'MANUAL_ADD' || h.changeType === 'RETURN'
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                : 'bg-rose-50 text-rose-700 border border-rose-200'
-                            }`}>
-                              {h.changeType}
+                stockHistory.map((log) => {
+                  const isPositive = log.quantity > 0;
+                  return (
+                    <div key={log.id} className="p-3 bg-slate-50 border border-slate-200/80 rounded-xl text-xs flex items-start justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-extrabold text-slate-900">{log.product?.name || 'Item'}</span>
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-black ${
+                            log.changeType === 'AUTO_DISPATCH' 
+                              ? 'bg-purple-100 text-purple-800'
+                              : log.changeType === 'TRANSFER'
+                              ? 'bg-blue-100 text-blue-800'
+                              : isPositive 
+                              ? 'bg-emerald-100 text-emerald-800' 
+                              : 'bg-rose-100 text-rose-800'
+                          }`}>
+                            {log.changeType}
+                          </span>
+                          {log.office && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                              🏢 {log.office.name}
                             </span>
-                          </td>
-                          <td className="px-3 py-2 font-extrabold text-sm">
-                            <span className={h.quantity > 0 ? 'text-emerald-600' : 'text-rose-600'}>
-                              {h.quantity > 0 ? `+${h.quantity}` : h.quantity}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2 text-slate-600 font-medium">
-                            {h.previousStock} → <b className="text-slate-900">{h.newStock}</b>
-                          </td>
-                          <td className="px-3 py-2 text-slate-700 max-w-[200px]">
-                            {h.reason || 'N/A'}
-                            {h.dispatchOrder && (
-                              <span className="block text-[10px] text-indigo-600 font-mono">
-                                Order: {h.dispatchOrder.orderNumber}
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-3 py-2 text-slate-600">
-                            {h.createdBy?.firstName} {h.createdBy?.lastName}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                          )}
+                        </div>
+                        <div className="text-slate-600 mt-1 font-medium">{log.reason || 'No description'}</div>
+                        <div className="text-[11px] text-slate-400 mt-1 flex items-center gap-2">
+                          <span>By: {log.createdBy ? `${log.createdBy.firstName} ${log.createdBy.lastName}` : 'System'}</span>
+                          <span>•</span>
+                          <span>{new Date(log.createdAt).toLocaleString('en-IN')}</span>
+                        </div>
+                      </div>
+
+                      <div className="text-right flex-shrink-0">
+                        <div className={`text-sm font-black ${isPositive ? 'text-emerald-600' : 'text-rose-600'}`}>
+                          {isPositive ? `+${log.quantity}` : log.quantity}
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          {log.previousStock} → {log.newStock}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
               )}
             </div>
           </div>

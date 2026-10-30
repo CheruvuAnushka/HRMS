@@ -79,27 +79,77 @@ export async function getDispatchSubordinateIds(managerId: string, tenantId: str
 }
 
 /**
- * Check if a user has stock management permissions (can add items, adjust stock)
+ * Check if a user has stock management permissions (can view or adjust stock)
  */
 export async function canUserManageStock(
   userId: string,
   userRoles: any[],
-  tenantId: string
+  tenantId: string,
+  requiredAccess: 'VIEW' | 'UPDATE' = 'UPDATE'
 ): Promise<boolean> {
-  const isSuper = userRoles?.some(r => r.name === 'Super Admin' || r.name === 'SuperAdmin' || r.isSuperHR);
+  if (!userId) return false;
+
+  // 1. Direct role check if passed in userRoles
+  const isSuper = userRoles?.some(r => 
+    r.name === 'Super Admin' || r.name === 'SuperAdmin' || r.roleName === 'Super Admin' || r.isSuperHR
+  );
   if (isSuper) return true;
 
+  // 2. Fetch user from DB with roles and flags
   const user = await prisma.user.findFirst({
     where: { id: userId, tenantId },
-    select: { canManageStock: true, dispatchRole: true },
+    select: { 
+      canManageStock: true, 
+      dispatchRole: true,
+      crmRole: true,
+      userRoles: {
+        include: { role: true },
+      },
+    },
   });
 
   if (!user) return false;
+
+  // Check if user has Super Admin or isSuperHR role
+  if (user.userRoles?.some((ur: any) => ur.role.name === 'Super Admin' || ur.role.name === 'SuperAdmin' || ur.role.isSuperHR)) {
+    return true;
+  }
+
+  // If user has direct canManageStock flag
   if (user.canManageStock) return true;
 
-  const roleCode = user.dispatchRole?.toUpperCase();
-  if (roleCode === 'DISPATCH_HEAD' || roleCode === 'DISPATCH_MANAGER' || roleCode === 'DISPATCH_COORDINATOR') {
+  // Check standard dispatch management roles
+  const dispatchCode = user.dispatchRole?.toUpperCase();
+  if (dispatchCode === 'DISPATCH_HEAD' || dispatchCode === 'DISPATCH_MANAGER' || dispatchCode === 'DISPATCH_COORDINATOR') {
     return true;
+  }
+
+  // Check custom StockRolePermission
+  const roleCodesToCheck = [
+    dispatchCode,
+    user.crmRole?.toUpperCase(),
+    ...user.userRoles.map((ur: any) => ur.role.name.toUpperCase()),
+  ].filter(Boolean) as string[];
+
+  if (roleCodesToCheck.length > 0) {
+    const permissions = await prisma.stockRolePermission.findMany({
+      where: {
+        tenantId,
+        roleCode: { in: roleCodesToCheck },
+      },
+    });
+
+    for (const perm of permissions) {
+      if (requiredAccess === 'VIEW') {
+        if (perm.accessType === 'VIEW' || perm.accessType === 'BOTH' || perm.accessType === 'UPDATE') {
+          return true;
+        }
+      } else {
+        if (perm.accessType === 'UPDATE' || perm.accessType === 'BOTH') {
+          return true;
+        }
+      }
+    }
   }
 
   return false;
@@ -113,7 +163,16 @@ export async function getAssignableDispatchUsers(
   currentUserRoles: any[],
   tenantId: string
 ) {
-  const isSuper = currentUserRoles?.some(r => r.name === 'Super Admin' || r.name === 'SuperAdmin' || r.isSuperHR);
+  let isSuper = currentUserRoles?.some((r: any) => r.name === 'Super Admin' || r.name === 'SuperAdmin' || r.isSuperHR);
+  if (!isSuper && currentUserId) {
+    const me = await prisma.user.findFirst({
+      where: { id: currentUserId, tenantId },
+      include: { userRoles: { include: { role: true } } },
+    });
+    if (me?.userRoles?.some((ur: any) => ur.role.name === 'Super Admin' || ur.role.name === 'SuperAdmin' || ur.role.isSuperHR)) {
+      isSuper = true;
+    }
+  }
 
   // Fetch all active users with a dispatchRole or isDispatchUser = true
   const users = await prisma.user.findMany({

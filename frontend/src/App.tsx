@@ -68,6 +68,7 @@ const SalesSettingsPage = lazy(() => import('./pages/sales/SalesSettingsPage'));
 const DispatchLayout = lazy(() => import('./pages/dispatch/DispatchLayout'));
 const DispatchDashboardPage = lazy(() => import('./pages/dispatch/DispatchDashboardPage'));
 const DispatchOrdersPage = lazy(() => import('./pages/dispatch/DispatchOrdersPage'));
+const DispatchOrderDetailPage = lazy(() => import('./pages/dispatch/DispatchOrderDetailPage'));
 const DispatchInventoryPage = lazy(() => import('./pages/dispatch/DispatchInventoryPage'));
 const DispatchTeamPage = lazy(() => import('./pages/dispatch/DispatchTeamPage'));
 const DispatchSettingsPage = lazy(() => import('./pages/dispatch/DispatchSettingsPage'));
@@ -292,6 +293,7 @@ export default function App() {
                   <Route index element={<Navigate to="dashboard" replace />} />
                   <Route path="dashboard" element={<DispatchDashboardPage />} />
                   <Route path="orders" element={<DispatchOrdersPage />} />
+                  <Route path="orders/:id" element={<DispatchOrderDetailPage />} />
                   <Route path="inventory" element={<DispatchInventoryPage />} />
                   <Route path="team" element={<DispatchTeamPage />} />
                   <Route path="settings" element={<DispatchSettingsPage />} />

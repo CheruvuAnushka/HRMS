@@ -809,7 +809,11 @@ router.put('/quotations/:id', async (req: any, res) => {
 
 router.put('/quotations/:id/status', async (req: any, res) => {
   try {
-    const quotation = await quotationService.updateQuotationStatus(req.params.id, req.body.status);
+    const quotation = await quotationService.updateQuotationStatus(
+      req.params.id,
+      req.body.status,
+      req.user.userId
+    );
     res.json(quotation);
   } catch (error: any) {
     res.status(500).json({ message: 'Failed to update quotation status', error: error.message });

@@ -1443,7 +1443,16 @@ export class SalesService {
     }
     return prisma.productCatalogItem.findMany({
       where,
-      orderBy: { name: 'asc' }
+      include: {
+        officeStocks: {
+          include: {
+            office: {
+              select: { id: true, name: true, city: true, state: true },
+            },
+          },
+        },
+      },
+      orderBy: { name: 'asc' },
     });
   }
 

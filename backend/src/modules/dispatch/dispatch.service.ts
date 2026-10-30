@@ -55,6 +55,7 @@ export class DispatchService {
     const fallbackPhone = '+91 141-2800000';
 
     const resolvedOffice = 
+      order.office ||
       order.quotation?.office || 
       order.quotation?.createdBy?.employee?.office || 
       order.assignedTo?.employee?.office || 
@@ -157,6 +158,7 @@ export class DispatchService {
         dealerId: quotation.dealerId,
         orderNumber,
         status: 'PENDING',
+        officeId: quotation.officeId || null,
         shippingAddress: quotation.consigneeAddress || quotation.buyerAddress,
         destination: quotation.destination,
         dispatchedThrough: quotation.dispatchedThrough,
@@ -378,6 +380,16 @@ export class DispatchService {
                 },
               },
             },
+            totalDiscount: true,
+            updatedBy: {
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                email: true,
+                crmRole: true,
+              },
+            },
             payments: {
               select: {
                 id: true,
@@ -385,8 +397,26 @@ export class DispatchService {
                 paymentDate: true,
                 paymentMode: true,
                 referenceNumber: true,
+                receiptUrl: true,
+                notes: true,
+                createdAt: true,
+                receivedBy: {
+                  select: { id: true, firstName: true, lastName: true },
+                },
               },
+              orderBy: { paymentDate: 'desc' },
             },
+          },
+        },
+        office: {
+          select: {
+            id: true,
+            name: true,
+            code: true,
+            city: true,
+            state: true,
+            address: true,
+            godownAddress: true,
           },
         },
         dealer: {
@@ -520,14 +550,57 @@ export class DispatchService {
                 },
               },
             },
+            updatedBy: {
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                email: true,
+                crmRole: true,
+                employee: {
+                  select: {
+                    employeeCode: true,
+                    designation: { select: { name: true } },
+                  },
+                },
+              },
+            },
+            lineItems: {
+              include: {
+                product: {
+                  select: {
+                    id: true,
+                    name: true,
+                    itemCode: true,
+                    stockQuantity: true,
+                    unit: true,
+                  },
+                },
+              },
+              orderBy: { order: 'asc' },
+            },
             payments: {
               include: {
                 receivedBy: {
-                  select: { id: true, firstName: true, lastName: true },
+                  select: { id: true, firstName: true, lastName: true, email: true },
                 },
               },
               orderBy: { paymentDate: 'desc' },
             },
+          },
+        },
+        office: {
+          select: {
+            id: true,
+            name: true,
+            code: true,
+            city: true,
+            state: true,
+            address: true,
+            godownAddress: true,
+            gstin: true,
+            phone: true,
+            email: true,
           },
         },
         dealer: true,
@@ -568,12 +641,21 @@ export class DispatchService {
                 stockQuantity: true,
                 minStockLevel: true,
                 unit: true,
+                officeStocks: {
+                  select: {
+                    officeId: true,
+                    stockQuantity: true,
+                  },
+                },
               },
             },
           },
         },
         stockMovements: {
           include: {
+            office: {
+              select: { id: true, name: true, city: true },
+            },
             createdBy: {
               select: { id: true, firstName: true, lastName: true },
             },
@@ -626,6 +708,19 @@ export class DispatchService {
     const balanceDue = Math.max(0, grandTotal - totalPaid);
     const dispatchOffice = this.formatDispatchOffice(order, jaipurOffice, salesConfig);
 
+    const currentFulfillmentOfficeId = order.officeId || order.quotation?.officeId || dispatchOffice?.id;
+    const enrichedItems = order.items.map((it: any) => {
+      const officeStock = it.product?.officeStocks?.find(
+        (os: any) => os.officeId === currentFulfillmentOfficeId
+      );
+      const availableAtOffice = officeStock ? officeStock.stockQuantity : (it.product?.stockQuantity || 0);
+      return {
+        ...it,
+        availableAtOffice,
+        hasSufficientStock: availableAtOffice >= it.dispatchedQuantity,
+      };
+    });
+
     return {
       ...order,
       grandTotal,
@@ -634,6 +729,9 @@ export class DispatchService {
       isFullyPaid: balanceDue <= 0.01,
       dispatchOffice,
       availableOffices: formattedOffices,
+      items: enrichedItems,
+      discountAcceptedBy: order.quotation.updatedBy || order.quotation.createdBy,
+      totalDiscount: order.quotation.totalDiscount || 0,
     };
   }
 
@@ -691,38 +789,95 @@ export class DispatchService {
 
     const shouldDeductStock = (newStatus === 'DISPATCHED' || newStatus === 'DELIVERED') && !order.isStockDeducted;
 
+    // Resolve which office this order is being fulfilled from
+    let fulfillmentOfficeId: string | null = order.officeId || order.quotation.officeId || null;
+    if (!fulfillmentOfficeId) {
+      const defaultOffice = await prisma.office.findFirst({
+        where: { company: { tenantId }, isActive: true },
+        orderBy: { createdAt: 'asc' },
+      });
+      fulfillmentOfficeId = defaultOffice?.id || null;
+    }
+
+    const office = fulfillmentOfficeId
+      ? await prisma.office.findUnique({ where: { id: fulfillmentOfficeId } })
+      : null;
+    const officeName = office?.name || 'Assigned Fulfillment Office';
+
     return prisma.$transaction(async (tx: any) => {
       // Deduct stock if transitioning to DISPATCHED or DELIVERED for the first time
-      if (shouldDeductStock) {
+      if (shouldDeductStock && fulfillmentOfficeId) {
+        // Pass 1: Pre-check stock availability across all ordered items
         for (const item of order.items) {
           if (item.productId && item.dispatchedQuantity > 0) {
-            const product = await tx.productCatalogItem.findUnique({
-              where: { id: item.productId },
+            const officeStock = await tx.productOfficeStock.findUnique({
+              where: {
+                productId_officeId: {
+                  productId: item.productId,
+                  officeId: fulfillmentOfficeId,
+                },
+              },
             });
 
-            if (product) {
-              const previousStock = product.stockQuantity || 0;
-              const newStock = previousStock - item.dispatchedQuantity;
-
-              await tx.productCatalogItem.update({
-                where: { id: product.id },
-                data: { stockQuantity: newStock },
-              });
-
-              await tx.itemStockMovement.create({
-                data: {
-                  tenantId,
-                  productId: product.id,
-                  dispatchOrderId: order.id,
-                  changeType: 'DISPATCH',
-                  quantity: -item.dispatchedQuantity,
-                  previousStock,
-                  newStock,
-                  reason: `Dispatched order #${order.orderNumber} to ${order.quotation.buyerName || 'Customer'}`,
-                  createdById: userId,
-                },
-              });
+            const available = officeStock ? officeStock.stockQuantity : 0;
+            if (available < item.dispatchedQuantity) {
+              throw new BadRequestError(
+                `Cannot dispatch: Insufficient stock at "${officeName}" for "${item.description}" (Required: ${item.dispatchedQuantity}, Available: ${available}). Please update stock manually or transfer stock from another office.`
+              );
             }
+          }
+        }
+
+        // Pass 2: Deduct stock from the office and log movement
+        for (const item of order.items) {
+          if (item.productId && item.dispatchedQuantity > 0) {
+            const officeStock = await tx.productOfficeStock.findUnique({
+              where: {
+                productId_officeId: {
+                  productId: item.productId,
+                  officeId: fulfillmentOfficeId,
+                },
+              },
+            });
+
+            const previousOfficeStock = officeStock ? officeStock.stockQuantity : 0;
+            const newOfficeStock = Math.max(0, previousOfficeStock - item.dispatchedQuantity);
+
+            await tx.productOfficeStock.update({
+              where: {
+                productId_officeId: {
+                  productId: item.productId,
+                  officeId: fulfillmentOfficeId,
+                },
+              },
+              data: { stockQuantity: newOfficeStock },
+            });
+
+            // Recalculate catalog item total stock
+            const allOfficeStocks = await tx.productOfficeStock.findMany({
+              where: { productId: item.productId },
+            });
+            const totalStock = allOfficeStocks.reduce((sum: number, os: any) => sum + os.stockQuantity, 0);
+
+            await tx.productCatalogItem.update({
+              where: { id: item.productId },
+              data: { stockQuantity: totalStock },
+            });
+
+            await tx.itemStockMovement.create({
+              data: {
+                tenantId,
+                productId: item.productId,
+                dispatchOrderId: order.id,
+                officeId: fulfillmentOfficeId,
+                changeType: 'DISPATCH',
+                quantity: -item.dispatchedQuantity,
+                previousStock: previousOfficeStock,
+                newStock: newOfficeStock,
+                reason: `Dispatched order #${order.orderNumber} to ${order.quotation.buyerName || 'Customer'} from ${officeName}`,
+                createdById: userId,
+              },
+            });
           }
         }
       }
@@ -806,6 +961,7 @@ export class DispatchService {
       paymentDate?: string;
       paymentMode?: string;
       referenceNumber?: string;
+      receiptUrl?: string;
       notes?: string;
     },
     userId: string
@@ -835,7 +991,8 @@ export class DispatchService {
         paymentDate: data.paymentDate ? new Date(data.paymentDate) : new Date(),
         paymentMode: mode,
         referenceNumber: data.referenceNumber?.trim() || null,
-        notes: data.notes?.trim() || null,
+        receiptUrl: data.receiptUrl?.trim() || null,
+        notes: data.notes?.trim() || `Recorded at Dispatch for Order #${order.orderNumber}`,
         receivedById: userId,
       },
       include: {
@@ -853,11 +1010,11 @@ export class DispatchService {
   // =========================================================================
 
   /**
-   * Get all products with live stock quantity and low stock indicators
+   * Get all products with live office-wise stock and low stock indicators
    */
   async getInventory(
     tenantId: string,
-    query?: { category?: string; search?: string; lowStockOnly?: boolean | string }
+    query?: { category?: string; search?: string; lowStockOnly?: boolean | string; officeId?: string }
   ) {
     const config = await this.getSalesConfig(tenantId);
     const where: any = { configId: config.id, isActive: true };
@@ -875,17 +1032,54 @@ export class DispatchService {
       ];
     }
 
-    const items = await prisma.productCatalogItem.findMany({
-      where,
-      orderBy: { name: 'asc' },
-    });
+    const [items, offices] = await Promise.all([
+      prisma.productCatalogItem.findMany({
+        where,
+        include: {
+          officeStocks: {
+            include: {
+              office: { select: { id: true, name: true, city: true, state: true } },
+            },
+          },
+        },
+        orderBy: { name: 'asc' },
+      }),
+      prisma.office.findMany({
+        where: { company: { tenantId }, isActive: true },
+        select: { id: true, name: true, city: true, state: true },
+        orderBy: { name: 'asc' },
+      }),
+    ]);
 
     const enriched = items.map((item: any) => {
       const min = item.minStockLevel || 0;
-      const isLowStock = item.stockQuantity <= min;
-      const isOutOfStock = item.stockQuantity <= 0;
+
+      // Map office-wise stocks
+      const officeBreakdown = offices.map((off: any) => {
+        const found = item.officeStocks?.find((os: any) => os.officeId === off.id);
+        return {
+          officeId: off.id,
+          officeName: off.name,
+          city: off.city,
+          state: off.state,
+          stockQuantity: found ? found.stockQuantity : 0,
+        };
+      });
+
+      // Selected office stock if filtered
+      let effectiveStock = item.stockQuantity;
+      if (query?.officeId && query.officeId !== 'ALL') {
+        const os = item.officeStocks?.find((o: any) => o.officeId === query.officeId);
+        effectiveStock = os ? os.stockQuantity : 0;
+      }
+
+      const isLowStock = effectiveStock <= min;
+      const isOutOfStock = effectiveStock <= 0;
+
       return {
         ...item,
+        officeBreakdown,
+        displayStock: effectiveStock,
         isLowStock,
         isOutOfStock,
       };
@@ -899,7 +1093,7 @@ export class DispatchService {
   }
 
   /**
-   * Adjust stock manually (Stock In / Stock Out) with MANDATORY REASON
+   * Adjust stock manually (Stock In / Stock Out) for a specific office with MANDATORY REASON
    */
   async adjustStock(
     tenantId: string,
@@ -908,12 +1102,13 @@ export class DispatchService {
       changeType: 'MANUAL_ADD' | 'MANUAL_DEDUCT' | 'RETURN' | 'ADJUSTMENT';
       quantity: number;
       reason: string;
+      officeId?: string;
       referenceId?: string;
     },
     userId: string,
     userRoles: any[]
   ) {
-    const allowed = await canUserManageStock(userId, userRoles, tenantId);
+    const allowed = await canUserManageStock(userId, userRoles, tenantId, 'UPDATE');
     if (!allowed) {
       throw new UnauthorizedError('You do not have permission to manage stock. Contact Dispatch Coordinator or Super Admin.');
     }
@@ -935,39 +1130,99 @@ export class DispatchService {
 
     if (!product) throw new NotFoundError('Product item not found in catalog');
 
+    // Resolve target office
+    let targetOffice: any = null;
+    if (data.officeId) {
+      targetOffice = await prisma.office.findFirst({
+        where: { id: data.officeId, company: { tenantId } },
+      });
+      if (!targetOffice) throw new NotFoundError('Selected office not found');
+    } else {
+      const user = await prisma.user.findFirst({
+        where: { id: userId, tenantId },
+        include: { employee: { include: { office: true } } },
+      });
+      targetOffice = user?.employee?.office || await prisma.office.findFirst({
+        where: { company: { tenantId }, isActive: true },
+        orderBy: { createdAt: 'asc' },
+      });
+    }
+
+    if (!targetOffice) {
+      throw new BadRequestError('No valid office configured for stock adjustment.');
+    }
+
     return prisma.$transaction(async (tx: any) => {
-      const previousStock = product.stockQuantity || 0;
-      let newStock = previousStock;
+      // Find or create office stock
+      const officeStock = await tx.productOfficeStock.findUnique({
+        where: {
+          productId_officeId: {
+            productId: product.id,
+            officeId: targetOffice.id,
+          },
+        },
+      });
+
+      const previousOfficeStock = officeStock ? officeStock.stockQuantity : 0;
+      let newOfficeStock = previousOfficeStock;
       let effectiveChange = qty;
 
       if (data.changeType === 'MANUAL_ADD' || data.changeType === 'RETURN') {
-        newStock = previousStock + qty;
+        newOfficeStock = previousOfficeStock + qty;
         effectiveChange = qty;
       } else if (data.changeType === 'MANUAL_DEDUCT') {
-        newStock = Math.max(0, previousStock - qty);
+        newOfficeStock = Math.max(0, previousOfficeStock - qty);
         effectiveChange = -qty;
       } else if (data.changeType === 'ADJUSTMENT') {
-        newStock = qty;
-        effectiveChange = qty - previousStock;
+        newOfficeStock = qty;
+        effectiveChange = qty - previousOfficeStock;
       }
+
+      const updatedOfficeStock = await tx.productOfficeStock.upsert({
+        where: {
+          productId_officeId: {
+            productId: product.id,
+            officeId: targetOffice.id,
+          },
+        },
+        create: {
+          tenantId,
+          productId: product.id,
+          officeId: targetOffice.id,
+          stockQuantity: newOfficeStock,
+        },
+        update: {
+          stockQuantity: newOfficeStock,
+        },
+      });
+
+      // Recalculate total stock for catalog item
+      const allOfficeStocks = await tx.productOfficeStock.findMany({
+        where: { productId: product.id },
+      });
+      const totalStock = allOfficeStocks.reduce((sum: number, os: any) => sum + os.stockQuantity, 0);
 
       const updatedProduct = await tx.productCatalogItem.update({
         where: { id: product.id },
-        data: { stockQuantity: newStock },
+        data: { stockQuantity: totalStock },
       });
 
       const movement = await tx.itemStockMovement.create({
         data: {
           tenantId,
           productId: product.id,
+          officeId: targetOffice.id,
           changeType: data.changeType,
           quantity: effectiveChange,
-          previousStock,
-          newStock,
-          reason,
+          previousStock: previousOfficeStock,
+          newStock: newOfficeStock,
+          reason: `[${targetOffice.name}] ${reason}`,
           createdById: userId,
         },
         include: {
+          office: {
+            select: { id: true, name: true, city: true, state: true },
+          },
           createdBy: {
             select: { id: true, firstName: true, lastName: true },
           },
@@ -976,9 +1231,355 @@ export class DispatchService {
 
       return {
         product: updatedProduct,
+        officeStock: updatedOfficeStock,
         movement,
       };
     });
+  }
+
+  /**
+   * Transfer stock of a product from one office to another (Super Admin only)
+   */
+  async transferStock(
+    tenantId: string,
+    data: {
+      productId: string;
+      fromOfficeId: string;
+      toOfficeId: string;
+      quantity: number;
+      reason: string;
+    },
+    userId: string,
+    userRoles: any[]
+  ) {
+    const isSuper = await this.checkSuperAdmin(userId, userRoles, tenantId);
+    if (!isSuper) {
+      throw new UnauthorizedError('Only Super Admin can transfer stock between offices.');
+    }
+
+    if (data.fromOfficeId === data.toOfficeId) {
+      throw new BadRequestError('Source office and destination office must be different.');
+    }
+
+    const qty = Math.abs(Number(data.quantity));
+    if (!qty || qty <= 0) {
+      throw new BadRequestError('Transfer quantity must be greater than zero.');
+    }
+
+    const [product, fromOffice, toOffice] = await Promise.all([
+      prisma.productCatalogItem.findFirst({ where: { id: data.productId } }),
+      prisma.office.findFirst({ where: { id: data.fromOfficeId, company: { tenantId } } }),
+      prisma.office.findFirst({ where: { id: data.toOfficeId, company: { tenantId } } }),
+    ]);
+
+    if (!product) throw new NotFoundError('Product not found');
+    if (!fromOffice) throw new NotFoundError('Source office not found');
+    if (!toOffice) throw new NotFoundError('Destination office not found');
+
+    return prisma.$transaction(async (tx: any) => {
+      const sourceStock = await tx.productOfficeStock.findUnique({
+        where: {
+          productId_officeId: {
+            productId: product.id,
+            officeId: fromOffice.id,
+          },
+        },
+      });
+
+      const available = sourceStock?.stockQuantity || 0;
+      if (available < qty) {
+        throw new BadRequestError(
+          `Insufficient stock at "${fromOffice.name}" (Available: ${available}, Transfer Request: ${qty}).`
+        );
+      }
+
+      // Deduct from source office
+      const newSourceStock = available - qty;
+      await tx.productOfficeStock.upsert({
+        where: {
+          productId_officeId: {
+            productId: product.id,
+            officeId: fromOffice.id,
+          },
+        },
+        create: {
+          tenantId,
+          productId: product.id,
+          officeId: fromOffice.id,
+          stockQuantity: newSourceStock,
+        },
+        update: {
+          stockQuantity: newSourceStock,
+        },
+      });
+
+      // Add to destination office
+      const destStock = await tx.productOfficeStock.findUnique({
+        where: {
+          productId_officeId: {
+            productId: product.id,
+            officeId: toOffice.id,
+          },
+        },
+      });
+      const destAvailable = destStock?.stockQuantity || 0;
+      const newDestStock = destAvailable + qty;
+      await tx.productOfficeStock.upsert({
+        where: {
+          productId_officeId: {
+            productId: product.id,
+            officeId: toOffice.id,
+          },
+        },
+        create: {
+          tenantId,
+          productId: product.id,
+          officeId: toOffice.id,
+          stockQuantity: newDestStock,
+        },
+        update: {
+          stockQuantity: newDestStock,
+        },
+      });
+
+      // Log movement for source deduction
+      await tx.itemStockMovement.create({
+        data: {
+          tenantId,
+          productId: product.id,
+          officeId: fromOffice.id,
+          toOfficeId: toOffice.id,
+          changeType: 'TRANSFER',
+          quantity: -qty,
+          previousStock: available,
+          newStock: newSourceStock,
+          reason: `Stock transfer to ${toOffice.name}: ${data.reason}`,
+          createdById: userId,
+        },
+      });
+
+      // Log movement for destination addition
+      await tx.itemStockMovement.create({
+        data: {
+          tenantId,
+          productId: product.id,
+          officeId: toOffice.id,
+          changeType: 'TRANSFER',
+          quantity: qty,
+          previousStock: destAvailable,
+          newStock: newDestStock,
+          reason: `Stock transfer from ${fromOffice.name}: ${data.reason}`,
+          createdById: userId,
+        },
+      });
+
+      return {
+        success: true,
+        fromOffice: fromOffice.name,
+        toOffice: toOffice.name,
+        transferredQty: qty,
+        newSourceStock,
+        newDestStock,
+      };
+    });
+  }
+
+  /**
+   * Transfer complete Dispatch Order from one office to another (Super Admin only)
+   */
+  async transferOrderOffice(
+    tenantId: string,
+    orderId: string,
+    data: {
+      toOfficeId: string;
+      assignedToId?: string;
+      coordinatorId?: string;
+      notes?: string;
+    },
+    userId: string,
+    userRoles: any[]
+  ) {
+    const isSuper = await this.checkSuperAdmin(userId, userRoles, tenantId);
+    if (!isSuper) {
+      throw new UnauthorizedError('Only Super Admin can transfer an order between offices.');
+    }
+
+    const order = await prisma.dispatchOrder.findFirst({
+      where: { id: orderId, tenantId },
+      include: { quotation: true },
+    });
+    if (!order) throw new NotFoundError('Dispatch order not found');
+
+    const toOffice = await prisma.office.findFirst({
+      where: { id: data.toOfficeId, company: { tenantId } },
+    });
+    if (!toOffice) throw new NotFoundError('Destination office not found');
+
+    const updateData: any = {
+      officeId: toOffice.id,
+    };
+
+    if (data.assignedToId !== undefined) {
+      updateData.assignedToId = data.assignedToId || null;
+    }
+    if (data.coordinatorId !== undefined) {
+      updateData.coordinatorId = data.coordinatorId || null;
+    }
+    if (data.notes) {
+      const prevNotes = order.dispatchNotes ? `${order.dispatchNotes}\n` : '';
+      updateData.dispatchNotes = `${prevNotes}[Office Transferred to ${toOffice.name} on ${new Date().toLocaleDateString('en-IN')}]: ${data.notes}`;
+    }
+
+    // Also update quotation.officeId
+    await prisma.quotation.update({
+      where: { id: order.quotationId },
+      data: { officeId: toOffice.id },
+    });
+
+    return prisma.dispatchOrder.update({
+      where: { id: order.id },
+      data: updateData,
+      include: {
+        office: true,
+        assignedTo: true,
+        coordinator: true,
+      },
+    });
+  }
+
+  /**
+   * Helper: Check if user is Super Admin
+   */
+  async checkSuperAdmin(userId: string, userRoles: any[], tenantId: string): Promise<boolean> {
+    if (userRoles?.some((r: any) => r.name === 'Super Admin' || r.name === 'SuperAdmin' || r.isSuperHR)) {
+      return true;
+    }
+    const user = await prisma.user.findFirst({
+      where: { id: userId, tenantId },
+      include: { userRoles: { include: { role: true } } },
+    });
+    return Boolean(
+      user?.userRoles?.some(
+        (ur) => ur.role.name === 'Super Admin' || ur.role.name === 'SuperAdmin' || ur.role.isSuperHR
+      )
+    );
+  }
+
+  /**
+   * Stock Permissions Configuration (Which roles can view/update stock)
+   */
+  async getStockPermissions(tenantId: string) {
+    return prisma.stockRolePermission.findMany({
+      where: { tenantId },
+      orderBy: { createdAt: 'asc' },
+    });
+  }
+
+  async saveStockPermissions(
+    tenantId: string,
+    permissions: Array<{ roleCode: string; accessType: 'NONE' | 'VIEW' | 'UPDATE' | 'BOTH'; module?: string }>
+  ) {
+    const results = [];
+    for (const p of permissions) {
+      const saved = await prisma.stockRolePermission.upsert({
+        where: {
+          tenantId_roleCode_module: {
+            tenantId,
+            roleCode: p.roleCode.toUpperCase(),
+            module: p.module || 'GLOBAL',
+          },
+        },
+        create: {
+          tenantId,
+          roleCode: p.roleCode.toUpperCase(),
+          accessType: p.accessType,
+          module: p.module || 'GLOBAL',
+        },
+        update: {
+          accessType: p.accessType,
+        },
+      });
+      results.push(saved);
+    }
+    return results;
+  }
+
+  /**
+   * Get Current User Stock Access & Assigned Office Context
+   */
+  async getUserStockAccess(tenantId: string, userId: string) {
+    const user = await prisma.user.findFirst({
+      where: { id: userId, tenantId },
+      include: {
+        userRoles: { include: { role: true } },
+        employee: {
+          include: {
+            office: true,
+          },
+        },
+      },
+    });
+
+    if (!user) return { canView: false, canUpdate: false, office: null, offices: [] };
+
+    const isSuper = user.userRoles.some(
+      (ur) => ur.role.name === 'Super Admin' || ur.role.name === 'SuperAdmin' || ur.role.isSuperHR
+    );
+
+    const offices = await prisma.office.findMany({
+      where: { company: { tenantId }, isActive: true },
+      select: { id: true, name: true, city: true, state: true },
+      orderBy: { name: 'asc' },
+    });
+
+    if (isSuper) {
+      return {
+        canView: true,
+        canUpdate: true,
+        isSuper: true,
+        assignedOffice: user.employee?.office || offices[0] || null,
+        offices,
+      };
+    }
+
+    const roleCodes = [
+      user.dispatchRole?.toUpperCase(),
+      user.crmRole?.toUpperCase(),
+      ...user.userRoles.map((ur) => ur.role.name.toUpperCase()),
+    ].filter(Boolean) as string[];
+
+    const permissions = await prisma.stockRolePermission.findMany({
+      where: {
+        tenantId,
+        roleCode: { in: roleCodes },
+      },
+    });
+
+    let canView = user.canManageStock || false;
+    let canUpdate = user.canManageStock || false;
+
+    for (const p of permissions) {
+      if (p.accessType === 'VIEW') canView = true;
+      if (p.accessType === 'UPDATE') canUpdate = true;
+      if (p.accessType === 'BOTH') {
+        canView = true;
+        canUpdate = true;
+      }
+    }
+
+    const dRole = user.dispatchRole?.toUpperCase();
+    if (dRole === 'DISPATCH_HEAD' || dRole === 'DISPATCH_MANAGER' || dRole === 'DISPATCH_COORDINATOR') {
+      canView = true;
+      canUpdate = true;
+    }
+
+    return {
+      canView,
+      canUpdate,
+      isSuper: false,
+      assignedOffice: user.employee?.office || offices[0] || null,
+      offices,
+    };
   }
 
   /**
