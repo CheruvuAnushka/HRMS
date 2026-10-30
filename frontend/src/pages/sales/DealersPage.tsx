@@ -190,7 +190,111 @@ export default function DealersPage() {
   const [isSelectingAllMatching, setIsSelectingAllMatching] = useState(false);
 
   const { user, isSuperAdmin } = useAuthStore();
-  const isAdmin = typeof isSuperAdmin === 'function' ? isSuperAdmin() : false;
+  const isAdmin = typeof isSuperAdmin === 'function' ? isSuperAdmin() : Boolean(isSuperAdmin);
+
+  // CRM Roles loaded dynamically from tenant configuration
+  const [crmRoles, setCrmRoles] = useState<any[]>([]);
+
+  useEffect(() => {
+    api.get('/sales/roles')
+      .then((res) => {
+        if (res.data?.crmRoles && Array.isArray(res.data.crmRoles)) {
+          setCrmRoles(res.data.crmRoles.filter((r: any) => r.isActive !== false));
+        }
+      })
+      .catch((err) => console.error('Failed to load CRM roles:', err));
+  }, []);
+
+  const effectiveRoles = useMemo(() => {
+    if (crmRoles && crmRoles.length > 0) {
+      return [...crmRoles].sort((a, b) => (a.level || 0) - (b.level || 0));
+    }
+    return [
+      { code: 'GM', name: 'General Manager', level: 1 },
+      { code: 'RM', name: 'Regional Manager', level: 2 },
+      { code: 'COORDINATOR', name: 'Sales Coordinator', level: 3 },
+      { code: 'SM', name: 'Sales Manager', level: 4 },
+      { code: 'ASM', name: 'Area Sales Manager', level: 5 },
+      { code: 'EXECUTIVE', name: 'Sales Executive', level: 6 }
+    ];
+  }, [crmRoles]);
+
+  const lowestLevel = useMemo(() => {
+    return effectiveRoles.length > 0 ? Math.max(...effectiveRoles.map((r) => r.level)) : 6;
+  }, [effectiveRoles]);
+
+  const viewerLevel = useMemo(() => {
+    if (isAdmin) return 0;
+    const roleCode = (user?.crmRole || '').toUpperCase();
+    const matched = effectiveRoles.find((r) => r.code.toUpperCase() === roleCode);
+    if (matched) return matched.level;
+    return lowestLevel;
+  }, [user, isAdmin, effectiveRoles, lowestLevel]);
+
+  const isLowestLevelUser = !isAdmin && viewerLevel >= lowestLevel;
+
+  const getDealerHierarchyPills = (d: Dealer) => {
+    if (isLowestLevelUser) return [];
+
+    const pills: Array<{
+      roleCode: string;
+      label: string;
+      fullName: string;
+      userName: string;
+      badgeClass: string;
+    }> = [];
+
+    for (const r of effectiveRoles) {
+      if (r.level <= viewerLevel) continue;
+
+      const code = r.code.toUpperCase();
+      let person: any = null;
+      let badgeClass = '';
+      let label = code;
+
+      if (code === 'GM' && d.gm) {
+        person = d.gm;
+        badgeClass = 'bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800';
+      } else if (code === 'RM' && d.rm) {
+        person = d.rm;
+        badgeClass = 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800';
+      } else if (code === 'COORDINATOR' && d.coordinator) {
+        person = d.coordinator;
+        label = 'Coord';
+        badgeClass = 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800';
+      } else if (code === 'SM' && d.sm) {
+        person = d.sm;
+        badgeClass = 'bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800';
+      } else if (code === 'ASM' && d.asm) {
+        person = d.asm;
+        badgeClass = 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800';
+      } else if (code === 'EXECUTIVE' && d.assignedTo) {
+        const isAlreadyShown =
+          (d.gm && d.assignedTo.id === d.gm.id) ||
+          (d.rm && d.assignedTo.id === d.rm.id) ||
+          (d.coordinator && d.assignedTo.id === d.coordinator.id) ||
+          (d.sm && d.assignedTo.id === d.sm.id) ||
+          (d.asm && d.assignedTo.id === d.asm.id);
+        if (!isAlreadyShown) {
+          person = d.assignedTo;
+          label = 'Rep';
+          badgeClass = 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800';
+        }
+      }
+
+      if (person) {
+        pills.push({
+          roleCode: code,
+          label,
+          fullName: r.name,
+          userName: `${person.firstName || ''} ${person.lastName || ''}`.trim(),
+          badgeClass
+        });
+      }
+    }
+
+    return pills;
+  };
 
   // Modals & Assignment State
   const [showAddModal, setShowAddModal] = useState(false);
@@ -911,67 +1015,33 @@ export default function DealersPage() {
                         )}
                       </div>
 
-                      {/* 5-Tier Sales Hierarchy Chain */}
-                      <div className="mt-1 flex items-center gap-1.5 flex-wrap text-xs">
-                        <span className="text-[11px] text-text-muted font-medium flex items-center gap-1">
-                          <UserCheck size={12} className="text-indigo-500" />
-                          <span>Hierarchy:</span>
-                        </span>
-                        {d.gm && (
-                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800 text-[11px] font-medium" title={`General Manager: ${d.gm.firstName} ${d.gm.lastName}`}>
-                            <span className="font-bold text-[9px] uppercase tracking-wider text-purple-600 dark:text-purple-400">GM</span>
-                            <span>{d.gm.firstName} {d.gm.lastName}</span>
+                      {/* Dynamic Sales Hierarchy Chain (Hidden for lowest level; top-to-bottom only for managers) */}
+                      {!isLowestLevelUser && (
+                        <div className="mt-1 flex items-center gap-1.5 flex-wrap text-xs">
+                          <span className="text-[11px] text-text-muted font-medium flex items-center gap-1">
+                            <UserCheck size={12} className="text-indigo-500" />
+                            <span>Hierarchy:</span>
                           </span>
-                        )}
-                        {d.rm && (
-                          <>
-                            <span className="text-slate-400 text-[10px]">→</span>
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[11px] font-medium" title={`Regional Manager: ${d.rm.firstName} ${d.rm.lastName}`}>
-                              <span className="font-bold text-[9px] uppercase tracking-wider text-blue-600 dark:text-blue-400">RM</span>
-                              <span>{d.rm.firstName} {d.rm.lastName}</span>
-                            </span>
-                          </>
-                        )}
-                        {d.sm && (
-                          <>
-                            <span className="text-slate-400 text-[10px]">→</span>
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 text-[11px] font-medium" title={`Sales Manager: ${d.sm.firstName} ${d.sm.lastName}`}>
-                              <span className="font-bold text-[9px] uppercase tracking-wider text-teal-600 dark:text-teal-400">SM</span>
-                              <span>{d.sm.firstName} {d.sm.lastName}</span>
-                            </span>
-                          </>
-                        )}
-                        {d.coordinator && (
-                          <>
-                            <span className="text-slate-400 text-[10px]">→</span>
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-[11px] font-medium" title={`Sales Coordinator: ${d.coordinator.firstName} ${d.coordinator.lastName}`}>
-                              <span className="font-bold text-[9px] uppercase tracking-wider text-amber-700 dark:text-amber-400">Coord</span>
-                              <span>{d.coordinator.firstName} {d.coordinator.lastName}</span>
-                            </span>
-                          </>
-                        )}
-                        {d.asm && (
-                          <>
-                            <span className="text-slate-400 text-[10px]">→</span>
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 text-[11px] font-medium" title={`Area Sales Manager: ${d.asm.firstName} ${d.asm.lastName}`}>
-                              <span className="font-bold text-[9px] uppercase tracking-wider text-sky-600 dark:text-sky-400">ASM</span>
-                              <span>{d.asm.firstName} {d.asm.lastName}</span>
-                            </span>
-                          </>
-                        )}
-                        {d.assignedTo && (!d.gm || d.assignedTo.id !== d.gm.id) && (!d.rm || d.assignedTo.id !== d.rm.id) && (!d.sm || d.assignedTo.id !== d.sm.id) && (!d.coordinator || d.assignedTo.id !== d.coordinator.id) && (!d.asm || d.assignedTo.id !== d.asm.id) && (
-                          <>
-                            {(d.gm || d.rm || d.sm || d.coordinator || d.asm) && <span className="text-slate-400 text-[10px]">→</span>}
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[11px] font-semibold" title={`Field Representative: ${d.assignedTo.firstName} ${d.assignedTo.lastName}`}>
-                              <span className="font-bold text-[9px] uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Rep</span>
-                              <span>{d.assignedTo.firstName} {d.assignedTo.lastName}</span>
-                            </span>
-                          </>
-                        )}
-                        {!d.gm && !d.rm && !d.sm && !d.coordinator && !d.asm && !d.assignedTo && (
-                          <span className="text-amber-600 dark:text-amber-400 text-[11px] font-medium italic">Unassigned</span>
-                        )}
-                      </div>
+                          {(() => {
+                            const pills = getDealerHierarchyPills(d);
+                            if (pills.length === 0) {
+                              return <span className="text-amber-600 dark:text-amber-400 text-[11px] font-medium italic">Unassigned</span>;
+                            }
+                            return pills.map((p, idx) => (
+                              <React.Fragment key={p.roleCode}>
+                                {idx > 0 && <span className="text-slate-400 text-[10px]">→</span>}
+                                <span
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[11px] font-medium ${p.badgeClass}`}
+                                  title={`${p.fullName}: ${p.userName}`}
+                                >
+                                  <span className="font-bold text-[9px] uppercase tracking-wider opacity-80">{p.label}</span>
+                                  <span>{p.userName}</span>
+                                </span>
+                              </React.Fragment>
+                            ));
+                          })()}
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -1152,6 +1222,7 @@ export default function DealersPage() {
           dealerIds={assigningDealerSingle ? [assigningDealerSingle.id] : Array.from(selectedDealerIds)}
           dealerName={assigningDealerSingle ? assigningDealerSingle.name : `${selectedDealerIds.size} Dealers`}
           singleDealer={assigningDealerSingle}
+          roles={effectiveRoles}
           onSuccess={() => {
             setSelectedDealerIds(new Set());
             setAssigningDealerSingle(null);
@@ -1235,6 +1306,7 @@ function AssignDealersModal({
   dealerIds,
   dealerName,
   singleDealer,
+  roles,
   onSuccess
 }: {
   isOpen: boolean;
@@ -1243,6 +1315,7 @@ function AssignDealersModal({
   dealerIds: string[];
   dealerName: string;
   singleDealer?: Dealer | null;
+  roles?: Array<{ code: string; name: string; level: number }>;
   onSuccess: () => void;
 }) {
   const [activeTab, setActiveTab] = useState<'assign' | 'unassign'>(initialTab);
@@ -1263,6 +1336,110 @@ function AssignDealersModal({
     asm?: { id: string; name: string; role: string } | null;
     assignedTo?: { id: string; name: string; role: string } | null;
   } | null>(null);
+
+  const effectiveRoles = useMemo(() => {
+    if (roles && roles.length > 0) {
+      return [...roles].sort((a, b) => (a.level || 0) - (b.level || 0));
+    }
+    return [
+      { code: 'GM', name: 'General Manager', level: 1 },
+      { code: 'RM', name: 'Regional Manager', level: 2 },
+      { code: 'COORDINATOR', name: 'Sales Coordinator', level: 3 },
+      { code: 'SM', name: 'Sales Manager', level: 4 },
+      { code: 'ASM', name: 'Area Sales Manager', level: 5 },
+      { code: 'EXECUTIVE', name: 'Sales Executive', level: 6 }
+    ];
+  }, [roles]);
+
+  const currentPills = useMemo(() => {
+    if (!singleDealer) return [];
+    const pills: Array<{ code: string; label: string; name: string; badgeClass: string }> = [];
+    for (const r of effectiveRoles) {
+      const code = r.code.toUpperCase();
+      let person: any = null;
+      let badgeClass = '';
+      let label = code;
+      if (code === 'GM' && singleDealer.gm) {
+        person = singleDealer.gm;
+        badgeClass = 'bg-purple-100 dark:bg-purple-900/40 text-purple-800 dark:text-purple-300';
+      } else if (code === 'RM' && singleDealer.rm) {
+        person = singleDealer.rm;
+        badgeClass = 'bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-300';
+      } else if (code === 'COORDINATOR' && singleDealer.coordinator) {
+        person = singleDealer.coordinator;
+        label = 'Coord';
+        badgeClass = 'bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300';
+      } else if (code === 'SM' && singleDealer.sm) {
+        person = singleDealer.sm;
+        badgeClass = 'bg-teal-100 dark:bg-teal-900/40 text-teal-800 dark:text-teal-300';
+      } else if (code === 'ASM' && singleDealer.asm) {
+        person = singleDealer.asm;
+        badgeClass = 'bg-sky-100 dark:bg-sky-900/40 text-sky-800 dark:text-sky-300';
+      } else if (code === 'EXECUTIVE' && singleDealer.assignedTo) {
+        const isAlreadyShown =
+          (singleDealer.gm && singleDealer.assignedTo.id === singleDealer.gm.id) ||
+          (singleDealer.rm && singleDealer.assignedTo.id === singleDealer.rm.id) ||
+          (singleDealer.coordinator && singleDealer.assignedTo.id === singleDealer.coordinator.id) ||
+          (singleDealer.sm && singleDealer.assignedTo.id === singleDealer.sm.id) ||
+          (singleDealer.asm && singleDealer.assignedTo.id === singleDealer.asm.id);
+        if (!isAlreadyShown) {
+          person = singleDealer.assignedTo;
+          label = 'Rep';
+          badgeClass = 'bg-indigo-100 dark:bg-indigo-900/40 text-indigo-800 dark:text-indigo-300 font-bold';
+        }
+      }
+      if (person) {
+        pills.push({
+          code,
+          label,
+          name: `${person.firstName || ''} ${person.lastName || ''}`.trim(),
+          badgeClass
+        });
+      }
+    }
+    return pills;
+  }, [singleDealer, effectiveRoles]);
+
+  const previewPills = useMemo(() => {
+    if (!hierarchyChain) return [];
+    const pills: Array<{ code: string; label: string; name: string; badgeClass: string }> = [];
+    for (const r of effectiveRoles) {
+      const code = r.code.toUpperCase();
+      let person: any = null;
+      let badgeClass = '';
+      let label = code;
+      if (code === 'GM' && hierarchyChain.gm) {
+        person = hierarchyChain.gm;
+        badgeClass = 'bg-purple-100 dark:bg-purple-900/40 text-purple-800 dark:text-purple-300';
+      } else if (code === 'RM' && hierarchyChain.rm) {
+        person = hierarchyChain.rm;
+        badgeClass = 'bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-300';
+      } else if (code === 'COORDINATOR' && hierarchyChain.coordinator) {
+        person = hierarchyChain.coordinator;
+        label = 'Coord';
+        badgeClass = 'bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300';
+      } else if (code === 'SM' && hierarchyChain.sm) {
+        person = hierarchyChain.sm;
+        badgeClass = 'bg-teal-100 dark:bg-teal-900/40 text-teal-800 dark:text-teal-300';
+      } else if (code === 'ASM' && hierarchyChain.asm) {
+        person = hierarchyChain.asm;
+        badgeClass = 'bg-sky-100 dark:bg-sky-900/40 text-sky-800 dark:text-sky-300';
+      } else if (code === 'EXECUTIVE' && hierarchyChain.assignedTo) {
+        person = hierarchyChain.assignedTo;
+        label = 'Rep';
+        badgeClass = 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-300 font-bold';
+      }
+      if (person) {
+        pills.push({
+          code,
+          label,
+          name: person.name,
+          badgeClass
+        });
+      }
+    }
+    return pills;
+  }, [hierarchyChain, effectiveRoles]);
 
   useEffect(() => {
     setActiveTab(initialTab);
@@ -1437,51 +1614,14 @@ function AssignDealersModal({
                   <span>Current Hierarchy Chain:</span>
                 </span>
                 <div className="flex flex-wrap items-center gap-1 text-[11px] pt-0.5">
-                  {singleDealer.gm && (
-                    <span className="px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-900/40 text-purple-800 dark:text-purple-300 font-medium">
-                      GM: {singleDealer.gm.firstName} {singleDealer.gm.lastName}
-                    </span>
-                  )}
-                  {singleDealer.rm && (
-                    <>
-                      <span className="text-slate-400">→</span>
-                      <span className="px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-300 font-medium">
-                        RM: {singleDealer.rm.firstName} {singleDealer.rm.lastName}
+                  {currentPills.map((p, idx) => (
+                    <React.Fragment key={p.code}>
+                      {idx > 0 && <span className="text-slate-400">→</span>}
+                      <span className={`px-1.5 py-0.5 rounded font-medium ${p.badgeClass}`}>
+                        {p.label}: {p.name}
                       </span>
-                    </>
-                  )}
-                  {singleDealer.sm && (
-                    <>
-                      <span className="text-slate-400">→</span>
-                      <span className="px-1.5 py-0.5 rounded bg-teal-100 dark:bg-teal-900/40 text-teal-800 dark:text-teal-300 font-medium">
-                        SM: {singleDealer.sm.firstName} {singleDealer.sm.lastName}
-                      </span>
-                    </>
-                  )}
-                  {singleDealer.coordinator && (
-                    <>
-                      <span className="text-slate-400">→</span>
-                      <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 font-medium">
-                        Coord: {singleDealer.coordinator.firstName} {singleDealer.coordinator.lastName}
-                      </span>
-                    </>
-                  )}
-                  {singleDealer.asm && (
-                    <>
-                      <span className="text-slate-400">→</span>
-                      <span className="px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-900/40 text-sky-800 dark:text-sky-300 font-medium">
-                        ASM: {singleDealer.asm.firstName} {singleDealer.asm.lastName}
-                      </span>
-                    </>
-                  )}
-                  {singleDealer.assignedTo && (!singleDealer.gm || singleDealer.assignedTo.id !== singleDealer.gm.id) && (!singleDealer.rm || singleDealer.assignedTo.id !== singleDealer.rm.id) && (!singleDealer.sm || singleDealer.assignedTo.id !== singleDealer.sm.id) && (!singleDealer.coordinator || singleDealer.assignedTo.id !== singleDealer.coordinator.id) && (!singleDealer.asm || singleDealer.assignedTo.id !== singleDealer.asm.id) && (
-                    <>
-                      <span className="text-slate-400">→</span>
-                      <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-900/40 text-indigo-800 dark:text-indigo-300 font-bold">
-                        Rep: {singleDealer.assignedTo.firstName} {singleDealer.assignedTo.lastName}
-                      </span>
-                    </>
-                  )}
+                    </React.Fragment>
+                  ))}
                 </div>
                 <p className="text-[10px] text-text-muted mt-1 leading-relaxed">
                   Choose a single role to remove or select cascade options to remove a manager and all subordinates.
@@ -1527,51 +1667,14 @@ function AssignDealersModal({
                       <span>Auto-Assigns Management Chain (from reporting hierarchy):</span>
                     </div>
                     <div className="flex flex-wrap items-center gap-1 pt-1 text-[11px]">
-                      {hierarchyChain.gm && (
-                        <span className="px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-900/40 text-purple-800 dark:text-purple-300 font-medium">
-                          GM: {hierarchyChain.gm.name}
-                        </span>
-                      )}
-                      {hierarchyChain.rm && (
-                        <>
-                          <span className="text-slate-400">→</span>
-                          <span className="px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-300 font-medium">
-                            RM: {hierarchyChain.rm.name}
+                      {previewPills.map((p, idx) => (
+                        <React.Fragment key={p.code}>
+                          {idx > 0 && <span className="text-slate-400">→</span>}
+                          <span className={`px-1.5 py-0.5 rounded font-medium ${p.badgeClass}`}>
+                            {p.label}: {p.name}
                           </span>
-                        </>
-                      )}
-                      {hierarchyChain.sm && (
-                        <>
-                          <span className="text-slate-400">→</span>
-                          <span className="px-1.5 py-0.5 rounded bg-teal-100 dark:bg-teal-900/40 text-teal-800 dark:text-teal-300 font-medium">
-                            SM: {hierarchyChain.sm.name}
-                          </span>
-                        </>
-                      )}
-                      {hierarchyChain.coordinator && (
-                        <>
-                          <span className="text-slate-400">→</span>
-                          <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 font-medium">
-                            Coord: {hierarchyChain.coordinator.name}
-                          </span>
-                        </>
-                      )}
-                      {hierarchyChain.asm && (
-                        <>
-                          <span className="text-slate-400">→</span>
-                          <span className="px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-900/40 text-sky-800 dark:text-sky-300 font-medium">
-                            ASM: {hierarchyChain.asm.name}
-                          </span>
-                        </>
-                      )}
-                      {hierarchyChain.assignedTo && (
-                        <>
-                          <span className="text-slate-400">→</span>
-                          <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-300 font-bold">
-                            Rep: {hierarchyChain.assignedTo.name} ({hierarchyChain.assignedTo.role || 'Executive'})
-                          </span>
-                        </>
-                      )}
+                        </React.Fragment>
+                      ))}
                     </div>
                   </div>
                 )}

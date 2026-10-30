@@ -953,11 +953,11 @@ class DealerService {
 
     // Update each dealer while auto-linking all levels of the sales hierarchy
     const updatePromises = existingDealers.map((d) => {
-      let finalGmId = hierarchy.gmId || d.gmId;
-      let finalRmId = hierarchy.rmId || d.rmId;
-      let finalSmId = hierarchy.smId || d.smId;
-      let finalCoordinatorId = hierarchy.coordinatorId || d.coordinatorId;
-      let finalAsmId = hierarchy.asmId || d.asmId;
+      let finalGmId = hierarchy.gmId;
+      let finalRmId = hierarchy.rmId;
+      let finalSmId = hierarchy.smId;
+      let finalCoordinatorId = hierarchy.coordinatorId;
+      let finalAsmId = hierarchy.asmId;
       const finalAssignedToId = hierarchy.assignedToId;
 
       // Territory fallbacks if GM or RM are not present in personal upline

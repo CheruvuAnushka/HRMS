@@ -493,44 +493,41 @@ function mapRoleToHierarchyTier(
   const roleCode = (rawRole || '').trim().toUpperCase();
   const desigName = (rawDesig || '').trim().toUpperCase();
 
-  // 1. Direct standard keywords matching
-  if (roleCode === 'GM' || desigName.includes('GENERAL MANAGER') || desigName.includes('STATE GM') || desigName.includes('STATE HEAD')) {
+  // 1. Direct standard role code matching
+  if (roleCode === 'GM') return 'GM';
+  if (roleCode === 'RM') return 'RM';
+  if (roleCode === 'COORDINATOR') return 'COORDINATOR';
+  if (roleCode === 'SM') return 'SM';
+  if (roleCode === 'ASM') return 'ASM';
+  if (roleCode === 'EXECUTIVE') return 'EXECUTIVE';
+
+  // 2. Direct standard designation keyword matching
+  if (desigName.includes('GENERAL MANAGER') || desigName.includes('STATE GM') || desigName.includes('STATE HEAD')) {
     return 'GM';
   }
-  if (roleCode === 'RM' || desigName.includes('REGIONAL MANAGER') || desigName.includes('REGIONAL HEAD') || desigName.includes('ZONAL')) {
+  if (desigName.includes('REGIONAL MANAGER') || desigName.includes('REGIONAL HEAD') || desigName.includes('ZONAL')) {
     return 'RM';
   }
-  if (roleCode === 'SM' || desigName.includes('SALES MANAGER') || desigName.includes('STATE MANAGER')) {
-    return 'SM';
-  }
-  if (roleCode === 'COORDINATOR' || desigName.includes('COORDINATOR') || desigName.includes('CO-ORDINATOR')) {
+  if (desigName.includes('COORDINATOR') || desigName.includes('CO-ORDINATOR')) {
     return 'COORDINATOR';
   }
-  if (roleCode === 'ASM' || desigName.includes('ASM') || desigName.includes('AREA SALES') || desigName.includes('AREA MANAGER')) {
+  if (desigName.includes('SALES MANAGER') || desigName.includes('STATE MANAGER')) {
+    return 'SM';
+  }
+  if (desigName.includes('ASM') || desigName.includes('AREA SALES') || desigName.includes('AREA MANAGER')) {
     return 'ASM';
   }
-  if (roleCode === 'EXECUTIVE' || desigName.includes('EXECUTIVE') || desigName.includes('REPRESENTATIVE')) {
+  if (desigName.includes('EXECUTIVE') || desigName.includes('REPRESENTATIVE')) {
     return 'EXECUTIVE';
   }
 
-  // 2. Dynamic position matching from tenant role definitions sorted by level asc
+  // 3. Dynamic position matching from tenant role definitions sorted by level asc
   if (roleCode && roleDefs.length > 0) {
-    const idx = roleDefs.findIndex((r) => r.code.toUpperCase() === roleCode);
-    if (idx !== -1) {
-      if (idx === 0) return 'GM';
-      if (idx === 1) return 'RM';
-      if (idx === 2) return 'SM';
-      if (roleDefs.length >= 6) {
-        if (idx === 3) return 'COORDINATOR';
-        if (idx === 4) return 'ASM';
-        return 'EXECUTIVE';
-      } else if (roleDefs.length === 5) {
-        // 5-tier dynamic hierarchy (Apex -> Region -> Sales Mgr -> Area Mgr -> Executive)
-        if (idx === 3) return 'ASM';
-        return 'EXECUTIVE';
-      } else {
-        if (idx === roleDefs.length - 1) return 'EXECUTIVE';
-        return 'ASM';
+    const matched = roleDefs.find((r) => r.code.toUpperCase() === roleCode);
+    if (matched) {
+      const code = matched.code.toUpperCase();
+      if (code === 'GM' || code === 'RM' || code === 'COORDINATOR' || code === 'SM' || code === 'ASM' || code === 'EXECUTIVE') {
+        return code as any;
       }
     }
   }
@@ -747,6 +744,14 @@ export async function resolveUserUplineChain(
       }
     }
   }
+
+  // Sort chain users strictly by role level (level: 'asc') from apex (Level 1) to ground rep
+  const getRoleLevel = (code: string) => {
+    const def = tenantRoleDefs.find((r) => r.code.toUpperCase() === code.toUpperCase());
+    if (def) return def.level;
+    return CRM_ROLE_LEVELS[code.toUpperCase()] ?? 99;
+  };
+  chainUsers.sort((a, b) => getRoleLevel(a.crmRole) - getRoleLevel(b.crmRole));
 
   // Construct structured chainMap for UI components
   const gmUser = gmId ? chainUsers.find((u) => u.id === gmId) : null;

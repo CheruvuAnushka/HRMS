@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -134,6 +134,52 @@ export default function DealerDetailPage() {
   const [previewImage, setPreviewImage] = useState<{ url: string; title: string } | null>(null);
   const [showEditModal, setShowEditModal] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [crmRoles, setCrmRoles] = useState<any[]>([]);
+
+  useEffect(() => {
+    api.get('/sales/roles')
+      .then((res) => {
+        if (res.data && Array.isArray(res.data)) {
+          setCrmRoles(res.data);
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to load CRM roles:', err);
+      });
+  }, []);
+
+  const effectiveRoles = useMemo(() => {
+    if (crmRoles && crmRoles.length > 0) {
+      return [...crmRoles].sort((a, b) => (a.level || 0) - (b.level || 0));
+    }
+    return [
+      { code: 'GM', name: 'General Manager', level: 1 },
+      { code: 'RM', name: 'Regional Manager', level: 2 },
+      { code: 'COORDINATOR', name: 'Sales Coordinator', level: 3 },
+      { code: 'SM', name: 'Sales Manager', level: 4 },
+      { code: 'ASM', name: 'Area Sales Manager', level: 5 },
+      { code: 'EXECUTIVE', name: 'Sales Executive', level: 6 }
+    ];
+  }, [crmRoles]);
+
+  const lowestLevel = useMemo(() => {
+    return effectiveRoles.length > 0 ? Math.max(...effectiveRoles.map((r) => r.level)) : 6;
+  }, [effectiveRoles]);
+
+  const viewerLevel = useMemo(() => {
+    if (isAdmin) return 0;
+    const roleCode = (user?.crmRole || '').toUpperCase();
+    const matched = effectiveRoles.find((r) => r.code.toUpperCase() === roleCode);
+    if (matched) return matched.level;
+    return lowestLevel;
+  }, [user, isAdmin, effectiveRoles, lowestLevel]);
+
+  const isLowestLevelUser = !isAdmin && viewerLevel >= lowestLevel;
+
+  const visibleHierarchyRoles = useMemo(() => {
+    if (isLowestLevelUser) return [];
+    return effectiveRoles.filter((r) => r.level > viewerLevel);
+  }, [isLowestLevelUser, effectiveRoles, viewerLevel]);
 
   const fetchDealer = async () => {
     if (!id) return;
@@ -446,7 +492,7 @@ export default function DealerDetailPage() {
               : 'border-transparent text-text-muted hover:text-text-primary'
           }`}
         >
-          Overview & Hierarchy
+          {isLowestLevelUser ? 'Overview' : 'Overview & Hierarchy'}
         </button>
         <button
           onClick={() => setActiveTab('meetings')}
@@ -653,91 +699,75 @@ export default function DealerDetailPage() {
                 </div>
               </div>
 
-              {/* 6-Tier Hierarchy Chain */}
-              <div className="bg-surface border border-border rounded-xl p-5 shadow-2xs space-y-4">
-                <h3 className="text-sm font-bold text-text-primary flex items-center gap-2 pb-3 border-b border-border">
-                  <UserCheck size={16} className="text-indigo-500" />
-                  <span>6-Tier Sales Hierarchy & Ownership</span>
-                </h3>
+              {/* Sales Hierarchy Chain (Hidden for lowest level; top-to-bottom only for managers) */}
+              {!isLowestLevelUser && visibleHierarchyRoles.length > 0 && (
+                <div className="bg-surface border border-border rounded-xl p-5 shadow-2xs space-y-4">
+                  <h3 className="text-sm font-bold text-text-primary flex items-center gap-2 pb-3 border-b border-border">
+                    <UserCheck size={16} className="text-indigo-500" />
+                    <span>Sales Hierarchy & Ownership</span>
+                  </h3>
 
-                <div className="space-y-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                    {/* GM */}
-                    <div className="p-3 rounded-xl border border-purple-200 bg-purple-50/50 dark:bg-purple-950/20">
-                      <span className="text-[10px] font-bold text-purple-700 dark:text-purple-300 uppercase tracking-wider block">
-                        General Manager (GM)
-                      </span>
-                      <div className="font-bold text-xs text-text-primary mt-1">
-                        {dealer.gm ? `${dealer.gm.firstName} ${dealer.gm.lastName}` : '—'}
-                      </div>
-                      {dealer.gm?.email && <div className="text-[10px] text-slate-500 truncate">{dealer.gm.email}</div>}
-                    </div>
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                      {visibleHierarchyRoles.map((r) => {
+                        const code = r.code.toUpperCase();
+                        let person: any = null;
+                        let borderClass = 'border-border bg-slate-50/50 dark:bg-slate-800/40 text-text-muted';
+                        let tagClass = 'text-text-muted';
+                        let label = r.name;
 
-                    {/* RM */}
-                    <div className="p-3 rounded-xl border border-blue-200 bg-blue-50/50 dark:bg-blue-950/20">
-                      <span className="text-[10px] font-bold text-blue-700 dark:text-blue-300 uppercase tracking-wider block">
-                        Regional Manager (RM)
-                      </span>
-                      <div className="font-bold text-xs text-text-primary mt-1">
-                        {dealer.rm ? `${dealer.rm.firstName} ${dealer.rm.lastName}` : '—'}
-                      </div>
-                      {dealer.rm?.email && <div className="text-[10px] text-slate-500 truncate">{dealer.rm.email}</div>}
-                    </div>
+                        if (code === 'GM') {
+                          person = dealer.gm;
+                          borderClass = 'border-purple-200 bg-purple-50/50 dark:bg-purple-950/20';
+                          tagClass = 'text-purple-700 dark:text-purple-300';
+                          label = `${r.name} (GM)`;
+                        } else if (code === 'RM') {
+                          person = dealer.rm;
+                          borderClass = 'border-blue-200 bg-blue-50/50 dark:bg-blue-950/20';
+                          tagClass = 'text-blue-700 dark:text-blue-300';
+                          label = `${r.name} (RM)`;
+                        } else if (code === 'COORDINATOR') {
+                          person = dealer.coordinator;
+                          borderClass = 'border-amber-200 bg-amber-50/50 dark:bg-amber-950/20';
+                          tagClass = 'text-amber-700 dark:text-amber-300';
+                          label = `${r.name} (Coordinator)`;
+                        } else if (code === 'SM') {
+                          person = dealer.sm;
+                          borderClass = 'border-teal-200 bg-teal-50/50 dark:bg-teal-950/20';
+                          tagClass = 'text-teal-700 dark:text-teal-300';
+                          label = `${r.name} (SM)`;
+                        } else if (code === 'ASM') {
+                          person = dealer.asm;
+                          borderClass = 'border-sky-200 bg-sky-50/50 dark:bg-sky-950/20';
+                          tagClass = 'text-sky-700 dark:text-sky-300';
+                          label = `${r.name} (ASM)`;
+                        } else if (code === 'EXECUTIVE') {
+                          person = dealer.assignedTo;
+                          borderClass = 'border-indigo-200 bg-indigo-50/50 dark:bg-indigo-950/20';
+                          tagClass = 'text-indigo-700 dark:text-indigo-300';
+                          label = `Assigned Representative (${r.name})`;
+                        } else {
+                          borderClass = 'border-slate-200 bg-slate-50/50 dark:bg-slate-800/30';
+                          tagClass = 'text-slate-700 dark:text-slate-300';
+                          label = r.name;
+                        }
 
-                    {/* SM */}
-                    <div className="p-3 rounded-xl border border-teal-200 bg-teal-50/50 dark:bg-teal-950/20">
-                      <span className="text-[10px] font-bold text-teal-700 dark:text-teal-300 uppercase tracking-wider block">
-                        Sales Manager (SM)
-                      </span>
-                      <div className="font-bold text-xs text-text-primary mt-1">
-                        {dealer.sm ? `${dealer.sm.firstName} ${dealer.sm.lastName}` : '—'}
-                      </div>
-                      {dealer.sm?.email && <div className="text-[10px] text-slate-500 truncate">{dealer.sm.email}</div>}
-                    </div>
-
-                    {/* Coordinator */}
-                    <div className="p-3 rounded-xl border border-amber-200 bg-amber-50/50 dark:bg-amber-950/20">
-                      <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300 uppercase tracking-wider block">
-                        Sales Coordinator
-                      </span>
-                      <div className="font-bold text-xs text-text-primary mt-1">
-                        {dealer.coordinator
-                          ? `${dealer.coordinator.firstName} ${dealer.coordinator.lastName}`
-                          : '—'}
-                      </div>
-                      {dealer.coordinator?.email && (
-                        <div className="text-[10px] text-slate-500 truncate">{dealer.coordinator.email}</div>
-                      )}
-                    </div>
-
-                    {/* ASM */}
-                    <div className="p-3 rounded-xl border border-sky-200 bg-sky-50/50 dark:bg-sky-950/20">
-                      <span className="text-[10px] font-bold text-sky-700 dark:text-sky-300 uppercase tracking-wider block">
-                        Area Sales Manager (ASM)
-                      </span>
-                      <div className="font-bold text-xs text-text-primary mt-1">
-                        {dealer.asm ? `${dealer.asm.firstName} ${dealer.asm.lastName}` : '—'}
-                      </div>
-                      {dealer.asm?.email && <div className="text-[10px] text-slate-500 truncate">{dealer.asm.email}</div>}
-                    </div>
-
-                    {/* Field Rep */}
-                    <div className="p-3 rounded-xl border border-indigo-200 bg-indigo-50/50 dark:bg-indigo-950/20">
-                      <span className="text-[10px] font-bold text-indigo-700 dark:text-indigo-300 uppercase tracking-wider block">
-                        Assigned Field Representative
-                      </span>
-                      <div className="font-bold text-xs text-text-primary mt-1">
-                        {dealer.assignedTo
-                          ? `${dealer.assignedTo.firstName} ${dealer.assignedTo.lastName}`
-                          : 'Unassigned'}
-                      </div>
-                      {dealer.assignedTo?.email && (
-                        <div className="text-[10px] text-slate-500 truncate">{dealer.assignedTo.email}</div>
-                      )}
+                        return (
+                          <div key={r.code} className={`p-3 rounded-xl border ${borderClass}`}>
+                            <span className={`text-[10px] font-bold ${tagClass} uppercase tracking-wider block`}>
+                              {label}
+                            </span>
+                            <div className="font-bold text-xs text-text-primary mt-1">
+                              {person ? `${person.firstName || ''} ${person.lastName || ''}`.trim() : (code === 'EXECUTIVE' ? 'Unassigned' : '—')}
+                            </div>
+                            {person?.email && <div className="text-[10px] text-slate-500 truncate">{person.email}</div>}
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>
-              </div>
+              )}
             </div>
 
             {/* Right Col: Media & Meta */}

@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { useNavigate, Link } from 'react-router-dom';
 import api from '../../services/api';
+import { useAuthStore } from '../../stores/authStore';
 import { getLocalDateStr } from '../../utils/date';
 import { INDIAN_STATES, getDistrictsForState } from '../../utils/indiaGeo';
 import SearchableDropdown from '../../components/common/SearchableDropdown';
@@ -502,6 +503,9 @@ export default function SalesDashboardPage() {
     }
   };
 
+  const { user, isSuperAdmin } = useAuthStore();
+  const isAdmin = typeof isSuperAdmin === 'function' ? isSuperAdmin() : Boolean(isSuperAdmin);
+
   // Resolved CRM Roles sorted strictly by hierarchy level asc
   const effectiveRoles = useMemo(() => {
     if (crmRoles && crmRoles.length > 0) {
@@ -510,12 +514,34 @@ export default function SalesDashboardPage() {
     return [
       { code: 'GM', name: 'General Manager', level: 1 },
       { code: 'RM', name: 'Regional Manager', level: 2 },
-      { code: 'SM', name: 'Sales Manager', level: 3 },
-      { code: 'COORDINATOR', name: 'Coordinator', level: 4 },
+      { code: 'COORDINATOR', name: 'Sales Coordinator', level: 3 },
+      { code: 'SM', name: 'Sales Manager', level: 4 },
       { code: 'ASM', name: 'Area Sales Manager', level: 5 },
       { code: 'EXECUTIVE', name: 'Sales Executive', level: 6 }
     ];
   }, [crmRoles]);
+
+  const lowestLevel = useMemo(() => {
+    return effectiveRoles.length > 0 ? Math.max(...effectiveRoles.map((r) => r.level)) : 6;
+  }, [effectiveRoles]);
+
+  const viewerLevel = useMemo(() => {
+    if (isAdmin) return 0;
+    const roleCode = (user?.crmRole || '').toUpperCase();
+    const matched = effectiveRoles.find((r) => r.code.toUpperCase() === roleCode);
+    if (matched) return matched.level;
+    return lowestLevel;
+  }, [user, isAdmin, effectiveRoles, lowestLevel]);
+
+  const isLowestLevelUser = !isAdmin && viewerLevel >= lowestLevel;
+
+  // Top-to-bottom visibility:
+  // Managers only see roles strictly BELOW them (level > viewerLevel).
+  // Lowest person (Executive) sees NO hierarchy breakdown columns in overview tables!
+  const visibleHierarchyRoles = useMemo(() => {
+    if (isLowestLevelUser) return [];
+    return effectiveRoles.filter((r) => r.level > viewerLevel);
+  }, [effectiveRoles, viewerLevel, isLowestLevelUser]);
 
   useEffect(() => {
     fetchDashboardStats();
@@ -1512,7 +1538,7 @@ export default function SalesDashboardPage() {
                 <th className="py-3 px-4">{table1StateFilter ? 'Zone / District' : 'State / Zone / District'}</th>
                 <th className="py-3 px-3 text-center">Total Network</th>
                 <th className="py-3 px-3 text-center">Added ({timeframeLabel})</th>
-                {effectiveRoles.map((role) => (
+                {visibleHierarchyRoles.map((role) => (
                   <th key={role.code} className="py-3 px-3">{role.name} ({role.code})</th>
                 ))}
                 <th className="py-3 px-3 text-center">Unassigned</th>
@@ -1530,14 +1556,14 @@ export default function SalesDashboardPage() {
                   if (districts.length === 0) {
                     return (
                       <tr>
-                        <td colSpan={effectiveRoles.length + 4} className="py-8 text-center text-slate-400 text-xs">
+                        <td colSpan={visibleHierarchyRoles.length + 4} className="py-8 text-center text-slate-400 text-xs">
                           No district records matching "{table1DistrictSearch}" in {table1StateFilter}.
                         </td>
                       </tr>
                     );
                   }
 
-                  const zoneGroups = groupDealerDistrictsByZones(table1StateFilter, districts, zones, effectiveRoles);
+                  const zoneGroups = groupDealerDistrictsByZones(table1StateFilter, districts, zones, visibleHierarchyRoles);
 
                   if (!zoneGroups) {
                     return districts.map((d: any) => (
@@ -1576,7 +1602,7 @@ export default function SalesDashboardPage() {
                             {d.periodDealersAdded > 0 ? `+${d.periodDealersAdded}` : '0'}
                           </span>
                         </td>
-                        {effectiveRoles.map((role, idx) => {
+                        {visibleHierarchyRoles.map((role, idx) => {
                           const roleData = d.roleBreakdowns?.[role.code] || (d as any)[role.code.toLowerCase()] || (d as any)[role.code];
                           const colors = getRoleColors(idx, role.code);
                           return (
@@ -1660,7 +1686,7 @@ export default function SalesDashboardPage() {
                               {grp.periodDealersAdded > 0 ? `+${grp.periodDealersAdded}` : '0'}
                             </span>
                           </td>
-                          {effectiveRoles.map((role, idx) => {
+                          {visibleHierarchyRoles.map((role, idx) => {
                             const roleData = grp.roleBreakdowns?.[role.code] || (grp as any)[role.code.toLowerCase()] || (grp as any)[role.code];
                             const colors = getRoleColors(idx, role.code);
                             return (
@@ -1728,7 +1754,7 @@ export default function SalesDashboardPage() {
                                 {d.periodDealersAdded > 0 ? `+${d.periodDealersAdded}` : '0'}
                               </span>
                             </td>
-                            {effectiveRoles.map((role, idx) => {
+                            {visibleHierarchyRoles.map((role, idx) => {
                               const roleData = d.roleBreakdowns?.[role.code] || (d as any)[role.code.toLowerCase()] || (d as any)[role.code];
                               const colors = getRoleColors(idx, role.code);
                               return (
@@ -1767,7 +1793,7 @@ export default function SalesDashboardPage() {
                 })()
               ) : stateWiseDealerTable.length === 0 ? (
                 <tr>
-                  <td colSpan={effectiveRoles.length + 4} className="py-8 text-center text-slate-400 text-xs">
+                  <td colSpan={visibleHierarchyRoles.length + 4} className="py-8 text-center text-slate-400 text-xs">
                     No dealer territory data matching selected filters.
                   </td>
                 </tr>
@@ -1839,7 +1865,7 @@ export default function SalesDashboardPage() {
                         </td>
 
                         {/* Dynamic CRM Hierarchy Role Partition Chips */}
-                        {effectiveRoles.map((role, idx) => {
+                        {visibleHierarchyRoles.map((role, idx) => {
                           const roleData = row.roleBreakdowns?.[role.code] || (row as any)[role.code.toLowerCase()] || (row as any)[role.code];
                           const colors = getRoleColors(idx, role.code);
                           return (
@@ -1877,7 +1903,7 @@ export default function SalesDashboardPage() {
 
                       {/* Inline Expanded Districts for this State (Grouped by CRM Zones if configured) */}
                       {isExpanded && row.districts && (() => {
-                        const zoneGroups = groupDealerDistrictsByZones(row.state, row.districts, zones, effectiveRoles);
+                        const zoneGroups = groupDealerDistrictsByZones(row.state, row.districts, zones, visibleHierarchyRoles);
                         if (!zoneGroups) {
                           return row.districts.map((d: any) => (
                             <tr key={`${row.state}-${d.district}`} className="bg-slate-50/50 hover:bg-slate-100/60 transition-colors">
@@ -1908,7 +1934,7 @@ export default function SalesDashboardPage() {
                               <td className="py-2.5 px-3 text-center text-[11px] text-slate-500 font-medium">
                                 {d.periodDealersAdded > 0 ? `+${d.periodDealersAdded}` : '0'}
                               </td>
-                              {effectiveRoles.map((role, idx) => {
+                              {visibleHierarchyRoles.map((role, idx) => {
                                 const roleData = d.roleBreakdowns?.[role.code] || (d as any)[role.code.toLowerCase()] || (d as any)[role.code];
                                 const colors = getRoleColors(idx, role.code);
                                 return (
@@ -1987,7 +2013,7 @@ export default function SalesDashboardPage() {
                                 <td className="py-2 px-3 text-center text-[11px] text-slate-500 font-medium">
                                   {grp.periodDealersAdded > 0 ? `+${grp.periodDealersAdded}` : '0'}
                                 </td>
-                                {effectiveRoles.map((role, idx) => {
+                                {visibleHierarchyRoles.map((role, idx) => {
                                   const roleData = grp.roleBreakdowns?.[role.code] || (grp as any)[role.code.toLowerCase()] || (grp as any)[role.code];
                                   const colors = getRoleColors(idx, role.code);
                                   return (
@@ -2050,7 +2076,7 @@ export default function SalesDashboardPage() {
                                   <td className="py-2.5 px-3 text-center text-[11px] text-slate-500 font-medium">
                                     {d.periodDealersAdded > 0 ? `+${d.periodDealersAdded}` : '0'}
                                   </td>
-                                  {effectiveRoles.map((role, idx) => {
+                                  {visibleHierarchyRoles.map((role, idx) => {
                                     const roleData = d.roleBreakdowns?.[role.code] || (d as any)[role.code.toLowerCase()] || (d as any)[role.code];
                                     const colors = getRoleColors(idx, role.code);
                                     return (
@@ -2128,7 +2154,7 @@ export default function SalesDashboardPage() {
                       ? (stateWiseDealerTable.find(s => s.state === table1StateFilter)?.periodDealersAdded || 0)
                       : (stateWiseDealerSummary.totalPeriodDealersAdded || 0)}
                   </td>
-                  {effectiveRoles.map((role) => {
+                  {visibleHierarchyRoles.map((role) => {
                     const count = table1StateFilter
                       ? (stateWiseDealerTable.find(s => s.state === table1StateFilter)?.roleBreakdowns?.[role.code]?.count ?? (stateWiseDealerTable.find(s => s.state === table1StateFilter) as any)?.[role.code.toLowerCase()]?.count ?? 0)
                       : (stateWiseDealerSummary?.roleTotals?.[role.code] ?? (stateWiseDealerSummary as any)?.[`total${role.code.charAt(0).toUpperCase()}${role.code.slice(1).toLowerCase()}`] ?? 0);
@@ -2286,7 +2312,7 @@ export default function SalesDashboardPage() {
                 <th className="py-3 px-3 text-center">Remaining</th>
                 <th className="py-3 px-3 text-center">Follow-ups Due</th>
                 <th className="py-3 px-4 text-center">Completion Rate (%)</th>
-                {effectiveRoles.map((role) => (
+                {visibleHierarchyRoles.map((role) => (
                   <th key={role.code} className="py-3 px-3">{role.name} ({role.code})</th>
                 ))}
               </tr>
@@ -2303,14 +2329,14 @@ export default function SalesDashboardPage() {
                   if (districts.length === 0) {
                     return (
                       <tr>
-                        <td colSpan={effectiveRoles.length + 6} className="py-8 text-center text-slate-400 text-xs">
+                        <td colSpan={visibleHierarchyRoles.length + 6} className="py-8 text-center text-slate-400 text-xs">
                           No visit records matching "{table2DistrictSearch}" in {table2StateFilter}.
                         </td>
                       </tr>
                     );
                   }
 
-                  const zoneGroups = groupVisitDistrictsByZones(table2StateFilter, districts, zones, effectiveRoles);
+                  const zoneGroups = groupVisitDistrictsByZones(table2StateFilter, districts, zones, visibleHierarchyRoles);
 
                   if (!zoneGroups) {
                     return districts.map((d: any) => {
@@ -2408,7 +2434,7 @@ export default function SalesDashboardPage() {
                               <span className="font-bold text-[11px] text-slate-700">{rate}%</span>
                             </div>
                           </td>
-                          {effectiveRoles.map((role, idx) => {
+                          {visibleHierarchyRoles.map((role, idx) => {
                             const roleData = d.roleBreakdowns?.[role.code] || (d as any)[role.code.toLowerCase()] || (d as any)[role.code];
                             const colors = getRoleColors(idx, role.code);
                             return (
@@ -2531,7 +2557,7 @@ export default function SalesDashboardPage() {
                               <span className="font-bold text-[10px] text-slate-700">{zRate}%</span>
                             </div>
                           </td>
-                          {effectiveRoles.map((role, idx) => {
+                          {visibleHierarchyRoles.map((role, idx) => {
                             const roleData = grp.roleBreakdowns?.[role.code] || (grp as any)[role.code.toLowerCase()] || (grp as any)[role.code];
                             const colors = getRoleColors(idx, role.code);
                             return (
@@ -2639,7 +2665,7 @@ export default function SalesDashboardPage() {
                                   <span className="font-bold text-[11px] text-slate-700">{rate}%</span>
                                 </div>
                               </td>
-                              {effectiveRoles.map((role, idx) => {
+                              {visibleHierarchyRoles.map((role, idx) => {
                                 const roleData = d.roleBreakdowns?.[role.code] || (d as any)[role.code.toLowerCase()] || (d as any)[role.code];
                                 const colors = getRoleColors(idx, role.code);
                                 return (
@@ -2657,7 +2683,7 @@ export default function SalesDashboardPage() {
                 })()
               ) : stateWiseVisitsTable.length === 0 ? (
                 <tr>
-                  <td colSpan={effectiveRoles.length + 6} className="py-8 text-center text-slate-400 text-xs">
+                  <td colSpan={visibleHierarchyRoles.length + 6} className="py-8 text-center text-slate-400 text-xs">
                     No field visit activity recorded for this period & filters.
                   </td>
                 </tr>
@@ -2780,7 +2806,7 @@ export default function SalesDashboardPage() {
                             <span className="font-bold text-[11px] text-slate-700">{rate}%</span>
                           </div>
                         </td>
-                        {effectiveRoles.map((role, idx) => {
+                        {visibleHierarchyRoles.map((role, idx) => {
                           const roleData = st.roleBreakdowns?.[role.code] || (st as any)[role.code.toLowerCase()] || (st as any)[role.code];
                           const colors = getRoleColors(idx, role.code);
                           return (
@@ -2793,7 +2819,7 @@ export default function SalesDashboardPage() {
 
                       {/* Inline Expanded Districts for Table 2 (Grouped by CRM Zones if configured) */}
                       {isExpanded && st.districts && (() => {
-                        const zoneGroups = groupVisitDistrictsByZones(st.state, st.districts, zones, effectiveRoles);
+                        const zoneGroups = groupVisitDistrictsByZones(st.state, st.districts, zones, visibleHierarchyRoles);
                         if (!zoneGroups) {
                           return st.districts.map((d: any) => {
                             const dRate = d.total > 0 ? Math.round((d.completed / d.total) * 100) : 0;
@@ -2890,7 +2916,7 @@ export default function SalesDashboardPage() {
                                     <span className="font-bold text-[10px] text-slate-700">{dRate}%</span>
                                   </div>
                                 </td>
-                                {effectiveRoles.map((role, idx) => {
+                                {visibleHierarchyRoles.map((role, idx) => {
                                   const roleData = d.roleBreakdowns?.[role.code] || (d as any)[role.code.toLowerCase()] || (d as any)[role.code];
                                   const colors = getRoleColors(idx, role.code);
                                   return (
@@ -3013,7 +3039,7 @@ export default function SalesDashboardPage() {
                                     <span className="font-bold text-[10px] text-slate-700">{zRate}%</span>
                                   </div>
                                 </td>
-                                {effectiveRoles.map((role, idx) => {
+                                {visibleHierarchyRoles.map((role, idx) => {
                                   const roleData = grp.roleBreakdowns?.[role.code] || (grp as any)[role.code.toLowerCase()] || (grp as any)[role.code];
                                   const colors = getRoleColors(idx, role.code);
                                   return (
@@ -3120,7 +3146,7 @@ export default function SalesDashboardPage() {
                                         <span className="font-bold text-[10px] text-slate-700">{dRate}%</span>
                                       </div>
                                     </td>
-                                    {effectiveRoles.map((role, idx) => {
+                                    {visibleHierarchyRoles.map((role, idx) => {
                                       const roleData = d.roleBreakdowns?.[role.code] || (d as any)[role.code.toLowerCase()] || (d as any)[role.code];
                                       const colors = getRoleColors(idx, role.code);
                                       return (
@@ -3251,7 +3277,7 @@ export default function SalesDashboardPage() {
                         ? Math.round((stateWiseVisitsSummary.completed / stateWiseVisitsSummary.total) * 100)
                         : 0)}%
                   </td>
-                  {effectiveRoles.map((role) => {
+                  {visibleHierarchyRoles.map((role) => {
                     const count = table2StateFilter
                       ? (stateWiseVisitsTable.find(s => s.state === table2StateFilter)?.roleBreakdowns?.[role.code]?.count ?? (stateWiseVisitsTable.find(s => s.state === table2StateFilter) as any)?.[role.code.toLowerCase()]?.count ?? 0)
                       : (stateWiseVisitsSummary?.roleTotals?.[role.code] ?? (stateWiseVisitsSummary as any)?.[`total${role.code.charAt(0).toUpperCase()}${role.code.slice(1).toLowerCase()}`] ?? 0);
@@ -3360,7 +3386,7 @@ export default function SalesDashboardPage() {
             >
               All Roles
             </button>
-            {effectiveRoles.map((r) => (
+            {visibleHierarchyRoles.map((r) => (
               <button
                 key={r.code}
                 type="button"
