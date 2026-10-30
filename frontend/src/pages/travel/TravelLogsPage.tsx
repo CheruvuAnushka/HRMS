@@ -194,19 +194,19 @@ export default function TravelLogsPage() {
 
     setExporting(true);
     try {
-      const params: any = {};
-      if (dateFilterType === 'range' && (filterStartDate || filterEndDate)) {
-        if (filterStartDate) params.startDate = filterStartDate;
-        if (filterEndDate) params.endDate = filterEndDate;
-      } else {
-        params.month = targetMonth;
-      }
-      if (filterEmployeeId && activeTab !== 'my') {
-        params.employeeId = filterEmployeeId;
-      }
+      if (!filterEmployeeId && activeTab !== 'my') {
+        // Multi-employee monthly summary export
+        const summaryParams: any = {};
+        if (companyId) summaryParams.companyId = companyId;
+        if (officeId) summaryParams.officeId = officeId;
+        if (dateFilterType === 'range' && (filterStartDate || filterEndDate)) {
+          if (filterStartDate) summaryParams.startDate = filterStartDate;
+          if (filterEndDate) summaryParams.endDate = filterEndDate;
+        } else {
+          summaryParams.month = targetMonth;
+        }
 
-      if (!filterEmployeeId || activeTab === 'my') {
-        const res = await api.get('/travel-logs/monthly-summary', { params });
+        const res = await api.get('/travel-logs/monthly-summary', { params: summaryParams });
         const summaryItems: any[] = res.data.data?.items || [];
 
         if (!summaryItems.length) {
@@ -232,31 +232,115 @@ export default function TravelLogsPage() {
 
         exportToCSV(exportData, exportFileName);
       } else {
-        const res = await api.get('/travel-logs', { params: { ...params, limit: 1000 } });
-        const logs: any[] = res.data.data || [];
+        // Single employee date-by-date trip export
+        const exportParams: any = {
+          pageSize: 5000,
+          limit: 5000,
+        };
+
+        if (filterEmployeeId) {
+          exportParams.employeeId = filterEmployeeId;
+        }
+        if (companyId && activeTab !== 'my') exportParams.companyId = companyId;
+        if (officeId && activeTab !== 'my') exportParams.officeId = officeId;
+
+        if (dateFilterType === 'range' && (filterStartDate || filterEndDate)) {
+          if (filterStartDate) exportParams.startDate = filterStartDate;
+          if (filterEndDate) exportParams.endDate = filterEndDate;
+        } else {
+          exportParams.month = targetMonth;
+          const [y, m] = targetMonth.split('-');
+          exportParams.startDate = new Date(Date.UTC(Number(y), Number(m) - 1, 1)).toISOString().split('T')[0];
+          exportParams.endDate = new Date(Date.UTC(Number(y), Number(m), 0)).toISOString().split('T')[0];
+        }
+
+        if (filterStatus) {
+          if (filterStatus === 'CHECKED_IN') {
+            exportParams.logStatus = filterStatus;
+          } else {
+            exportParams.status = filterStatus;
+          }
+        }
+
+        const endpoint = activeTab === 'team' ? '/travel-logs/team' : activeTab === 'my' ? '/travel-logs/my' : '/travel-logs/all';
+        const res = await api.get(endpoint, { params: exportParams });
+        const logs: any[] = Array.isArray(res.data.data) 
+          ? res.data.data 
+          : (res.data.data?.items || []);
         
         if (!logs.length) {
           alert(`No travel logs found for selected employee in the selected period`);
           return;
         }
 
-        const exportData = logs.map(item => ({
-          'Employee Name': item.employee?.firstName ? `${item.employee.firstName} ${item.employee.lastName || ''}` : 'N/A',
-          'Date': item.date ? new Date(item.date).toLocaleDateString() : 'N/A',
-          'Status': item.logStatus,
-          'From': item.fromLocation,
-          'To': item.toLocation,
-          'Start KM': item.startKm,
-          'End KM': item.endKm,
-          'Total KM': (item.endKm && item.startKm) ? (item.endKm - item.startKm).toFixed(2) : '0',
-          'Purpose': item.purpose || '-',
-          'Approver': item.approvedBy ? `${item.approvedBy.firstName} ${item.approvedBy.lastName || ''}` : '-'
-        }));
-        
-        const exportFileName = dateFilterType === 'range'
-          ? `travel_logs_${filterEmployeeId}_${filterStartDate || 'start'}_to_${filterEndDate || 'end'}`
-          : `travel_logs_${filterEmployeeId}_${targetMonth}`;
+        // Chronological order: earliest date to latest date, then time
+        const sortedLogs = [...logs].sort((a, b) => {
+          const dateDiff = new Date(a.date).getTime() - new Date(b.date).getTime();
+          if (dateDiff !== 0) return dateDiff;
+          const timeA = new Date(a.checkInTime || a.createdAt).getTime();
+          const timeB = new Date(b.checkInTime || b.createdAt).getTime();
+          return timeA - timeB;
+        });
 
+        const selectedEmp = employees.find((e: any) => e.id === filterEmployeeId);
+        const firstLogEmp = sortedLogs[0]?.employee;
+        const empName = selectedEmp 
+          ? `${selectedEmp.firstName} ${selectedEmp.lastName || ''}`.trim() 
+          : (firstLogEmp?.firstName ? `${firstLogEmp.firstName} ${firstLogEmp.lastName || ''}`.trim() : 'N/A');
+        const empCode = selectedEmp?.employeeCode || firstLogEmp?.employeeCode || 'N/A';
+        const defaultRate = Number(selectedEmp?.perKmRate || firstLogEmp?.perKmRate || 0);
+
+        const exportData = sortedLogs.map(item => {
+          const itemEmp = item.employee || selectedEmp;
+          const km = Number(item.totalKm ?? ((item.endKm !== null && item.endKm !== undefined && item.startKm !== null && item.startKm !== undefined) ? Math.max(0, item.endKm - item.startKm) : 0));
+          const roundedKm = Math.round(km * 100) / 100;
+          const rate = Number(itemEmp?.perKmRate ?? defaultRate);
+          const totalAmount = Math.round((roundedKm * rate) * 100) / 100;
+
+          let dateStr = 'N/A';
+          let dayOfWeek = '-';
+          if (item.date) {
+            const d = new Date(item.date);
+            dateStr = d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+            dayOfWeek = d.toLocaleDateString('en-IN', { weekday: 'short' });
+          }
+
+          const startTime = (item.checkInTime || item.createdAt)
+            ? new Date(item.checkInTime || item.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
+            : '-';
+          const endTime = item.checkOutTime
+            ? new Date(item.checkOutTime).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
+            : (item.logStatus === 'CHECKED_IN' ? 'In Progress' : '-');
+
+          return {
+            'Employee Code': itemEmp?.employeeCode || empCode,
+            'Employee Name': itemEmp?.firstName ? `${itemEmp.firstName} ${itemEmp.lastName || ''}`.trim() : empName,
+            'Department': itemEmp?.department?.name || itemEmp?.department || '-',
+            'Designation': itemEmp?.designation?.name || itemEmp?.designation || '-',
+            'Date': dateStr,
+            'Day': dayOfWeek,
+            'Start Time': startTime,
+            'End Time': endTime,
+            'From Location': item.fromLocation || '-',
+            'To Location': item.toLocation || '-',
+            'Start KM': item.startKm ?? '-',
+            'End KM': item.endKm ?? '-',
+            'Total KM': roundedKm,
+            'Rate Per KM (₹)': rate,
+            'Total Amount (₹)': totalAmount,
+            'Workflow Status': item.workflowStatus || '-',
+            'Trip Status': item.logStatus || '-',
+            'Purpose': item.purpose || '-'
+          };
+        });
+
+        const cleanEmpName = empName.replace(/[^a-zA-Z0-9_-]/g, '_');
+        const cleanEmpCode = empCode !== 'N/A' ? `_${empCode.replace(/[^a-zA-Z0-9_-]/g, '_')}` : '';
+        const periodSuffix = dateFilterType === 'range'
+          ? `${filterStartDate || 'start'}_to_${filterEndDate || 'end'}`
+          : targetMonth;
+
+        const exportFileName = `travel_logs_${cleanEmpName}${cleanEmpCode}_${periodSuffix}`;
         exportToCSV(exportData, exportFileName);
       }
     } catch (err: any) {

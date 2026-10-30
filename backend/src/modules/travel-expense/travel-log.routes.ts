@@ -296,6 +296,13 @@ router.get('/my', async (req, res) => {
       gte: new Date(req.query.startDate as string),
       lte: new Date((req.query.endDate as string) + 'T23:59:59.999Z')
     };
+  } else if (req.query.month && typeof req.query.month === 'string' && /^\d{4}-\d{2}$/.test(req.query.month)) {
+    const [yearStr, monthStr] = (req.query.month as string).split('-');
+    const year = parseInt(yearStr, 10);
+    const month = parseInt(monthStr, 10);
+    const startOfMonth = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0, 0));
+    const endOfMonth = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
+    where.date = { gte: startOfMonth, lte: endOfMonth };
   } else if (req.query.startDate) {
     where.date = { gte: new Date(req.query.startDate as string) };
   } else if (req.query.endDate) {
@@ -315,7 +322,19 @@ router.get('/my', async (req, res) => {
       skip: pagination.skip,
       take: pagination.take,
       orderBy: { date: 'desc' },
-      include: { employee: { select: { id: true, firstName: true, lastName: true, employeeCode: true, perKmRate: true } } }
+      include: {
+        employee: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            employeeCode: true,
+            perKmRate: true,
+            department: { select: { name: true } },
+            designation: { select: { name: true } }
+          }
+        }
+      }
     }),
     prisma.travelLog.count({ where })
   ]);
@@ -350,6 +369,13 @@ router.get('/team', async (req, res) => {
       gte: new Date(req.query.startDate as string),
       lte: new Date((req.query.endDate as string) + 'T23:59:59.999Z')
     };
+  } else if (req.query.month && typeof req.query.month === 'string' && /^\d{4}-\d{2}$/.test(req.query.month)) {
+    const [yearStr, monthStr] = (req.query.month as string).split('-');
+    const year = parseInt(yearStr, 10);
+    const month = parseInt(monthStr, 10);
+    const startOfMonth = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0, 0));
+    const endOfMonth = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
+    where.date = { gte: startOfMonth, lte: endOfMonth };
   } else if (req.query.startDate) {
     where.date = { gte: new Date(req.query.startDate as string) };
   } else if (req.query.endDate) {
@@ -406,6 +432,8 @@ router.get('/team', async (req, res) => {
             perKmRate: true,
             primaryCompanyId: true,
             officeId: true,
+            department: { select: { name: true } },
+            designation: { select: { name: true } },
             office: { select: { id: true, name: true, companyId: true } },
             employeeCompanies: { select: { companyId: true } }
           }
@@ -417,8 +445,8 @@ router.get('/team', async (req, res) => {
   sendPaginated(res, data, total, pagination.page, pagination.pageSize);
 });
 
-// ─── GET ALL TRAVEL LOGS (HR/Super Admin) ──────
-router.get(['/all', '/logs', '/logs/all'], async (req, res) => {
+// ─── GET ALL TRAVEL LOGS (HR/Super Admin/Managers) ──────
+router.get(['/', '/all', '/logs', '/logs/all'], async (req, res) => {
   const perms = (req as any).permissions || {};
   const isSuperAdmin = checkIsSuperAdmin(req);
   const isHR = Boolean(
@@ -426,12 +454,34 @@ router.get(['/all', '/logs', '/logs/all'], async (req, res) => {
     perms.tenantScoped ||
     perms.roles?.some((r: any) => r.isSuperHR || /hr|admin/i.test(r.roleName || ''))
   );
-  if (!perms.isSuperHR && !perms.tenantScoped && !isHR && !isSuperAdmin) {
-    return res.status(403).json({ success: false, message: 'Unauthorized. Only HR or Super Admin can view all logs.' });
-  }
 
   const pagination = parsePagination(req.query as any);
   const where: any = { tenantId: req.user!.tenantId };
+
+  if (!perms.isSuperHR && !perms.tenantScoped && !isHR && !isSuperAdmin) {
+    const currentUserEmployee = await prisma.employee.findUnique({
+      where: { userId: req.user!.userId },
+      select: { id: true }
+    });
+    const orConditions: any[] = [];
+    if (currentUserEmployee) {
+      orConditions.push({ reportingManagerId: currentUserEmployee.id });
+    }
+    if (perms.companyIds?.length) {
+      orConditions.push({ primaryCompanyId: { in: perms.companyIds } });
+      orConditions.push({ office: { companyId: { in: perms.companyIds } } });
+      orConditions.push({ employeeCompanies: { some: { companyId: { in: perms.companyIds } } } });
+    }
+    if (perms.officeIds?.length) {
+      orConditions.push({ officeId: { in: perms.officeIds } });
+    }
+    if (orConditions.length > 0) {
+      where.employee = { ...(where.employee || {}), OR: orConditions };
+    } else {
+      return res.status(403).json({ success: false, message: 'Unauthorized. Only HR, Super Admin, or Managers can view logs.' });
+    }
+  }
+
   if (req.query.employeeId) {
     where.employeeId = req.query.employeeId;
   } else {
@@ -456,6 +506,13 @@ router.get(['/all', '/logs', '/logs/all'], async (req, res) => {
       gte: new Date(req.query.startDate as string),
       lte: new Date((req.query.endDate as string) + 'T23:59:59.999Z')
     };
+  } else if (req.query.month && typeof req.query.month === 'string' && /^\d{4}-\d{2}$/.test(req.query.month)) {
+    const [yearStr, monthStr] = (req.query.month as string).split('-');
+    const year = parseInt(yearStr, 10);
+    const month = parseInt(monthStr, 10);
+    const startOfMonth = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0, 0));
+    const endOfMonth = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
+    where.date = { gte: startOfMonth, lte: endOfMonth };
   } else if (req.query.startDate) {
     where.date = { gte: new Date(req.query.startDate as string) };
   } else if (req.query.endDate) {
@@ -485,6 +542,8 @@ router.get(['/all', '/logs', '/logs/all'], async (req, res) => {
             perKmRate: true,
             primaryCompanyId: true,
             officeId: true,
+            department: { select: { name: true } },
+            designation: { select: { name: true } },
             office: { select: { id: true, name: true, companyId: true } },
             employeeCompanies: { select: { companyId: true } }
           }
