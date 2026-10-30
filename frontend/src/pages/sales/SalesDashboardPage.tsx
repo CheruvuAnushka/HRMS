@@ -31,8 +31,31 @@ import { getLocalDateStr } from '../../utils/date';
 import { INDIAN_STATES, getDistrictsForState } from '../../utils/indiaGeo';
 import SearchableDropdown from '../../components/common/SearchableDropdown';
 
+// Color palette helper for dynamic CRM roles in hierarchy
+const ROLE_COLOR_PALETTES = [
+  { bg: 'bg-indigo-50', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200/80', pillText: 'text-indigo-900' },
+  { bg: 'bg-purple-50', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200/80', pillText: 'text-purple-900' },
+  { bg: 'bg-teal-50', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200/80', pillText: 'text-teal-900' },
+  { bg: 'bg-amber-50', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200/80', pillText: 'text-amber-900' },
+  { bg: 'bg-sky-50', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200/80', pillText: 'text-sky-900' },
+  { bg: 'bg-slate-100', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800' },
+  { bg: 'bg-rose-50', text: 'text-rose-700', border: 'border border-rose-200', pillBg: 'bg-rose-200/80', pillText: 'text-rose-900' },
+  { bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border border-emerald-200', pillBg: 'bg-emerald-200/80', pillText: 'text-emerald-900' }
+];
+
+const getRoleColors = (index: number, code?: string) => {
+  const upper = (code || '').toUpperCase();
+  if (upper === 'GM') return ROLE_COLOR_PALETTES[0];
+  if (upper === 'RM') return ROLE_COLOR_PALETTES[1];
+  if (upper === 'SM') return ROLE_COLOR_PALETTES[2];
+  if (upper === 'COORDINATOR') return ROLE_COLOR_PALETTES[3];
+  if (upper === 'ASM') return ROLE_COLOR_PALETTES[4];
+  if (upper === 'EXECUTIVE') return ROLE_COLOR_PALETTES[5];
+  return ROLE_COLOR_PALETTES[index % ROLE_COLOR_PALETTES.length];
+};
+
 // Helper to group Table 1 dealer districts by configured CRM Zones
-function groupDealerDistrictsByZones(state: string, districts: any[], zonesList: any[]) {
+function groupDealerDistrictsByZones(state: string, districts: any[], zonesList: any[], crmRoles: any[] = []) {
   const stateZones = (zonesList || []).filter(
     (z) => z.state.toLowerCase() === state.toLowerCase() && z.isActive !== false
   );
@@ -52,6 +75,7 @@ function groupDealerDistrictsByZones(state: string, districts: any[], zonesList:
     unassigned: number;
     allDealers: any[];
     unassignedDealers: any[];
+    roleBreakdowns: Record<string, { count: number; names: string[]; breakdown: any[] }>;
     gm: { count: number; names: string[]; breakdown: any[] };
     rm: { count: number; names: string[]; breakdown: any[] };
     sm: { count: number; names: string[]; breakdown: any[] };
@@ -66,10 +90,10 @@ function groupDealerDistrictsByZones(state: string, districts: any[], zonesList:
     );
     zoneDistricts.forEach((d) => assignedDistrictNames.add((d.district || '').toLowerCase()));
 
-    const mergeDealerRoles = (key: string) => {
+    const mergeDealerRoles = (roleKey: string) => {
       const personMap = new Map<string, { userId?: string; name: string; count: number; dealers: any[] }>();
       for (const d of zoneDistricts) {
-        const roleObj = d[key];
+        const roleObj = d.roleBreakdowns?.[roleKey] || d[roleKey.toLowerCase()] || d[roleKey];
         if (roleObj && Array.isArray(roleObj.breakdown)) {
           for (const item of roleObj.breakdown) {
             const id = item.userId || item.name;
@@ -93,6 +117,11 @@ function groupDealerDistrictsByZones(state: string, districts: any[], zonesList:
       const count = breakdown.reduce((sum, p) => sum + p.count, 0);
       return { count, names, breakdown };
     };
+
+    const roleBreakdowns: Record<string, { count: number; names: string[]; breakdown: any[] }> = {};
+    for (const r of crmRoles) {
+      roleBreakdowns[r.code] = mergeDealerRoles(r.code);
+    }
 
     groups.push({
       zoneId: zone.id,
@@ -104,22 +133,23 @@ function groupDealerDistrictsByZones(state: string, districts: any[], zonesList:
       unassigned: zoneDistricts.reduce((sum, d) => sum + (d.unassigned || 0), 0),
       allDealers: zoneDistricts.flatMap((d) => d.allDealers || []),
       unassignedDealers: zoneDistricts.flatMap((d) => d.unassignedDealers || []),
-      gm: mergeDealerRoles('gm'),
-      rm: mergeDealerRoles('rm'),
-      sm: mergeDealerRoles('sm'),
-      coordinator: mergeDealerRoles('coordinator'),
-      asm: mergeDealerRoles('asm'),
-      executive: mergeDealerRoles('executive')
+      roleBreakdowns,
+      gm: roleBreakdowns['GM'] || mergeDealerRoles('gm'),
+      rm: roleBreakdowns['RM'] || mergeDealerRoles('rm'),
+      sm: roleBreakdowns['SM'] || mergeDealerRoles('sm'),
+      coordinator: roleBreakdowns['COORDINATOR'] || mergeDealerRoles('coordinator'),
+      asm: roleBreakdowns['ASM'] || mergeDealerRoles('asm'),
+      executive: roleBreakdowns['EXECUTIVE'] || mergeDealerRoles('executive')
     });
   }
 
   // Any districts in this state not assigned to a zone
   const unzoned = districts.filter((d) => !assignedDistrictNames.has((d.district || '').toLowerCase()));
   if (unzoned.length > 0) {
-    const mergeDealerRoles = (key: string) => {
+    const mergeDealerRoles = (roleKey: string) => {
       const personMap = new Map<string, { userId?: string; name: string; count: number; dealers: any[] }>();
       for (const d of unzoned) {
-        const roleObj = d[key];
+        const roleObj = d.roleBreakdowns?.[roleKey] || d[roleKey.toLowerCase()] || d[roleKey];
         if (roleObj && Array.isArray(roleObj.breakdown)) {
           for (const item of roleObj.breakdown) {
             const id = item.userId || item.name;
@@ -144,6 +174,11 @@ function groupDealerDistrictsByZones(state: string, districts: any[], zonesList:
       return { count, names, breakdown };
     };
 
+    const roleBreakdowns: Record<string, { count: number; names: string[]; breakdown: any[] }> = {};
+    for (const r of crmRoles) {
+      roleBreakdowns[r.code] = mergeDealerRoles(r.code);
+    }
+
     groups.push({
       zoneId: `unzoned-${state}`,
       zoneName: 'Other / General Districts',
@@ -154,12 +189,13 @@ function groupDealerDistrictsByZones(state: string, districts: any[], zonesList:
       unassigned: unzoned.reduce((sum, d) => sum + (d.unassigned || 0), 0),
       allDealers: unzoned.flatMap((d) => d.allDealers || []),
       unassignedDealers: unzoned.flatMap((d) => d.unassignedDealers || []),
-      gm: mergeDealerRoles('gm'),
-      rm: mergeDealerRoles('rm'),
-      sm: mergeDealerRoles('sm'),
-      coordinator: mergeDealerRoles('coordinator'),
-      asm: mergeDealerRoles('asm'),
-      executive: mergeDealerRoles('executive')
+      roleBreakdowns,
+      gm: roleBreakdowns['GM'] || mergeDealerRoles('gm'),
+      rm: roleBreakdowns['RM'] || mergeDealerRoles('rm'),
+      sm: roleBreakdowns['SM'] || mergeDealerRoles('sm'),
+      coordinator: roleBreakdowns['COORDINATOR'] || mergeDealerRoles('coordinator'),
+      asm: roleBreakdowns['ASM'] || mergeDealerRoles('asm'),
+      executive: roleBreakdowns['EXECUTIVE'] || mergeDealerRoles('executive')
     });
   }
 
@@ -167,7 +203,7 @@ function groupDealerDistrictsByZones(state: string, districts: any[], zonesList:
 }
 
 // Helper to group Table 2 visits districts by configured CRM Zones
-function groupVisitDistrictsByZones(state: string, districts: any[], zonesList: any[]) {
+function groupVisitDistrictsByZones(state: string, districts: any[], zonesList: any[], crmRoles: any[] = []) {
   const stateZones = (zonesList || []).filter(
     (z) => z.state.toLowerCase() === state.toLowerCase() && z.isActive !== false
   );
@@ -190,6 +226,7 @@ function groupVisitDistrictsByZones(state: string, districts: any[], zonesList: 
     completedVisits: any[];
     scheduledVisits: any[];
     followUpVisits: any[];
+    roleBreakdowns: Record<string, { count: number; names: string[]; breakdown: any[] }>;
     gm: { count: number; names: string[]; breakdown: any[] };
     rm: { count: number; names: string[]; breakdown: any[] };
     sm: { count: number; names: string[]; breakdown: any[] };
@@ -204,10 +241,10 @@ function groupVisitDistrictsByZones(state: string, districts: any[], zonesList: 
     );
     zoneDistricts.forEach((d) => assignedDistrictNames.add((d.district || '').toLowerCase()));
 
-    const mergeVisitRoles = (key: string) => {
+    const mergeVisitRoles = (roleKey: string) => {
       const personMap = new Map<string, { userId?: string; name: string; count: number; completedCount: number; visits: any[] }>();
       for (const d of zoneDistricts) {
-        const roleObj = d[key];
+        const roleObj = d.roleBreakdowns?.[roleKey] || d[roleKey.toLowerCase()] || d[roleKey];
         if (roleObj && Array.isArray(roleObj.breakdown)) {
           for (const item of roleObj.breakdown) {
             const id = item.userId || item.name;
@@ -239,6 +276,11 @@ function groupVisitDistrictsByZones(state: string, districts: any[], zonesList: 
     const scheduled = zoneDistricts.reduce((sum, d) => sum + (d.scheduled || 0), 0);
     const followUps = zoneDistricts.reduce((sum, d) => sum + (d.followUps || 0), 0);
 
+    const roleBreakdowns: Record<string, { count: number; names: string[]; breakdown: any[] }> = {};
+    for (const r of crmRoles) {
+      roleBreakdowns[r.code] = mergeVisitRoles(r.code);
+    }
+
     groups.push({
       zoneId: zone.id,
       zoneName: zone.name,
@@ -252,21 +294,22 @@ function groupVisitDistrictsByZones(state: string, districts: any[], zonesList: 
       completedVisits: zoneDistricts.flatMap((d) => d.completedVisits || []),
       scheduledVisits: zoneDistricts.flatMap((d) => d.scheduledVisits || []),
       followUpVisits: zoneDistricts.flatMap((d) => d.followUpVisits || []),
-      gm: mergeVisitRoles('gm'),
-      rm: mergeVisitRoles('rm'),
-      sm: mergeVisitRoles('sm'),
-      coordinator: mergeVisitRoles('coordinator'),
-      asm: mergeVisitRoles('asm'),
-      executive: mergeVisitRoles('executive')
+      roleBreakdowns,
+      gm: roleBreakdowns['GM'] || mergeVisitRoles('gm'),
+      rm: roleBreakdowns['RM'] || mergeVisitRoles('rm'),
+      sm: roleBreakdowns['SM'] || mergeVisitRoles('sm'),
+      coordinator: roleBreakdowns['COORDINATOR'] || mergeVisitRoles('coordinator'),
+      asm: roleBreakdowns['ASM'] || mergeVisitRoles('asm'),
+      executive: roleBreakdowns['EXECUTIVE'] || mergeVisitRoles('executive')
     });
   }
 
   const unzoned = districts.filter((d) => !assignedDistrictNames.has((d.district || '').toLowerCase()));
   if (unzoned.length > 0) {
-    const mergeVisitRoles = (key: string) => {
+    const mergeVisitRoles = (roleKey: string) => {
       const personMap = new Map<string, { userId?: string; name: string; count: number; completedCount: number; visits: any[] }>();
       for (const d of unzoned) {
-        const roleObj = d[key];
+        const roleObj = d.roleBreakdowns?.[roleKey] || d[roleKey.toLowerCase()] || d[roleKey];
         if (roleObj && Array.isArray(roleObj.breakdown)) {
           for (const item of roleObj.breakdown) {
             const id = item.userId || item.name;
@@ -298,6 +341,11 @@ function groupVisitDistrictsByZones(state: string, districts: any[], zonesList: 
     const scheduled = unzoned.reduce((sum, d) => sum + (d.scheduled || 0), 0);
     const followUps = unzoned.reduce((sum, d) => sum + (d.followUps || 0), 0);
 
+    const roleBreakdowns: Record<string, { count: number; names: string[]; breakdown: any[] }> = {};
+    for (const r of crmRoles) {
+      roleBreakdowns[r.code] = mergeVisitRoles(r.code);
+    }
+
     groups.push({
       zoneId: `unzoned-${state}`,
       zoneName: 'Other / General Districts',
@@ -311,12 +359,13 @@ function groupVisitDistrictsByZones(state: string, districts: any[], zonesList: 
       completedVisits: unzoned.flatMap((d) => d.completedVisits || []),
       scheduledVisits: unzoned.flatMap((d) => d.scheduledVisits || []),
       followUpVisits: unzoned.flatMap((d) => d.followUpVisits || []),
-      gm: mergeVisitRoles('gm'),
-      rm: mergeVisitRoles('rm'),
-      sm: mergeVisitRoles('sm'),
-      coordinator: mergeVisitRoles('coordinator'),
-      asm: mergeVisitRoles('asm'),
-      executive: mergeVisitRoles('executive')
+      roleBreakdowns,
+      gm: roleBreakdowns['GM'] || mergeVisitRoles('gm'),
+      rm: roleBreakdowns['RM'] || mergeVisitRoles('rm'),
+      sm: roleBreakdowns['SM'] || mergeVisitRoles('sm'),
+      coordinator: roleBreakdowns['COORDINATOR'] || mergeVisitRoles('coordinator'),
+      asm: roleBreakdowns['ASM'] || mergeVisitRoles('asm'),
+      executive: roleBreakdowns['EXECUTIVE'] || mergeVisitRoles('executive')
     });
   }
 
@@ -383,9 +432,24 @@ export default function SalesDashboardPage() {
   // Team users for dropdown
   const [teamUsers, setTeamUsers] = useState<any[]>([]);
 
+  // Dynamic CRM Roles loaded from tenant database hierarchy
+  const [crmRoles, setCrmRoles] = useState<any[]>([]);
+
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [data, setData] = useState<any>(null);
+
+  // Fetch CRM Roles on mount
+  useEffect(() => {
+    api.get('/sales/roles')
+      .then(res => {
+        const list = Array.isArray(res.data) ? res.data : [];
+        if (list.length > 0) {
+          setCrmRoles(list.filter((r: any) => r.isActive !== false));
+        }
+      })
+      .catch(err => console.error('Failed to load CRM roles:', err));
+  }, []);
 
   // Fetch sales team users for drilldown dropdown
   useEffect(() => {
@@ -427,6 +491,9 @@ export default function SalesDashboardPage() {
 
       const res = await api.get('/sales/dashboard/dealer-stats', { params });
       setData(res.data);
+      if (res.data?.crmRoles && Array.isArray(res.data.crmRoles) && res.data.crmRoles.length > 0) {
+        setCrmRoles(res.data.crmRoles.filter((r: any) => r.isActive !== false));
+      }
     } catch (err) {
       console.error('Failed to load dealer CRM dashboard stats:', err);
     } finally {
@@ -434,6 +501,21 @@ export default function SalesDashboardPage() {
       setRefreshing(false);
     }
   };
+
+  // Resolved CRM Roles sorted strictly by hierarchy level asc
+  const effectiveRoles = useMemo(() => {
+    if (crmRoles && crmRoles.length > 0) {
+      return [...crmRoles].sort((a, b) => (a.level || 0) - (b.level || 0));
+    }
+    return [
+      { code: 'GM', name: 'General Manager', level: 1 },
+      { code: 'RM', name: 'Regional Manager', level: 2 },
+      { code: 'SM', name: 'Sales Manager', level: 3 },
+      { code: 'COORDINATOR', name: 'Coordinator', level: 4 },
+      { code: 'ASM', name: 'Area Sales Manager', level: 5 },
+      { code: 'EXECUTIVE', name: 'Sales Executive', level: 6 }
+    ];
+  }, [crmRoles]);
 
   useEffect(() => {
     fetchDashboardStats();
@@ -1430,12 +1512,9 @@ export default function SalesDashboardPage() {
                 <th className="py-3 px-4">{table1StateFilter ? 'Zone / District' : 'State / Zone / District'}</th>
                 <th className="py-3 px-3 text-center">Total Network</th>
                 <th className="py-3 px-3 text-center">Added ({timeframeLabel})</th>
-                <th className="py-3 px-3">State GM (Partition)</th>
-                <th className="py-3 px-3">Regional RM (Partition)</th>
-                <th className="py-3 px-3">Sales SM (Partition)</th>
-                <th className="py-3 px-3">Coordinator (Partition)</th>
-                <th className="py-3 px-3">ASM (Partition)</th>
-                <th className="py-3 px-3">Executive (Partition)</th>
+                {effectiveRoles.map((role) => (
+                  <th key={role.code} className="py-3 px-3">{role.name} ({role.code})</th>
+                ))}
                 <th className="py-3 px-3 text-center">Unassigned</th>
               </tr>
             </thead>
@@ -1451,14 +1530,14 @@ export default function SalesDashboardPage() {
                   if (districts.length === 0) {
                     return (
                       <tr>
-                        <td colSpan={10} className="py-8 text-center text-slate-400 text-xs">
+                        <td colSpan={effectiveRoles.length + 4} className="py-8 text-center text-slate-400 text-xs">
                           No district records matching "{table1DistrictSearch}" in {table1StateFilter}.
                         </td>
                       </tr>
                     );
                   }
 
-                  const zoneGroups = groupDealerDistrictsByZones(table1StateFilter, districts, zones);
+                  const zoneGroups = groupDealerDistrictsByZones(table1StateFilter, districts, zones, effectiveRoles);
 
                   if (!zoneGroups) {
                     return districts.map((d: any) => (
@@ -1497,36 +1576,15 @@ export default function SalesDashboardPage() {
                             {d.periodDealersAdded > 0 ? `+${d.periodDealersAdded}` : '0'}
                           </span>
                         </td>
-                        <td className="py-3 px-3">
-                          {renderDealerRoleChips(d.gm, 'GM', `${d.district}, ${table1StateFilter}`, {
-                            bg: 'bg-indigo-50', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200/80', pillText: 'text-indigo-900'
-                          })}
-                        </td>
-                        <td className="py-3 px-3">
-                          {renderDealerRoleChips(d.rm, 'RM', `${d.district}, ${table1StateFilter}`, {
-                            bg: 'bg-purple-50', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200/80', pillText: 'text-purple-900'
-                          })}
-                        </td>
-                        <td className="py-3 px-3">
-                          {renderDealerRoleChips(d.sm, 'SM', `${d.district}, ${table1StateFilter}`, {
-                            bg: 'bg-teal-50', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200/80', pillText: 'text-teal-900'
-                          })}
-                        </td>
-                        <td className="py-3 px-3">
-                          {renderDealerRoleChips(d.coordinator, 'Coordinator', `${d.district}, ${table1StateFilter}`, {
-                            bg: 'bg-amber-50', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200/80', pillText: 'text-amber-900'
-                          })}
-                        </td>
-                        <td className="py-3 px-3">
-                          {renderDealerRoleChips(d.asm, 'ASM', `${d.district}, ${table1StateFilter}`, {
-                            bg: 'bg-sky-50', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200/80', pillText: 'text-sky-900'
-                          })}
-                        </td>
-                        <td className="py-3 px-3">
-                          {renderDealerRoleChips(d.executive, 'Executive', `${d.district}, ${table1StateFilter}`, {
-                            bg: 'bg-slate-100', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800'
-                          })}
-                        </td>
+                        {effectiveRoles.map((role, idx) => {
+                          const roleData = d.roleBreakdowns?.[role.code] || (d as any)[role.code.toLowerCase()] || (d as any)[role.code];
+                          const colors = getRoleColors(idx, role.code);
+                          return (
+                            <td key={role.code} className="py-3 px-3">
+                              {renderDealerRoleChips(roleData, role.code, `${d.district}, ${table1StateFilter}`, colors)}
+                            </td>
+                          );
+                        })}
                         <td className="py-3 px-3 text-center">
                           {d.unassigned > 0 ? (
                             <button
@@ -1602,36 +1660,15 @@ export default function SalesDashboardPage() {
                               {grp.periodDealersAdded > 0 ? `+${grp.periodDealersAdded}` : '0'}
                             </span>
                           </td>
-                          <td className="py-2.5 px-3">
-                            {renderDealerRoleChips(grp.gm, 'GM', `${grp.zoneName}, ${table1StateFilter}`, {
-                              bg: 'bg-indigo-50', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200/80', pillText: 'text-indigo-900'
-                            })}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            {renderDealerRoleChips(grp.rm, 'RM', `${grp.zoneName}, ${table1StateFilter}`, {
-                              bg: 'bg-purple-50', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200/80', pillText: 'text-purple-900'
-                            })}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            {renderDealerRoleChips(grp.sm, 'SM', `${grp.zoneName}, ${table1StateFilter}`, {
-                              bg: 'bg-teal-50', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200/80', pillText: 'text-teal-900'
-                            })}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            {renderDealerRoleChips(grp.coordinator, 'Coordinator', `${grp.zoneName}, ${table1StateFilter}`, {
-                              bg: 'bg-amber-50', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200/80', pillText: 'text-amber-900'
-                            })}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            {renderDealerRoleChips(grp.asm, 'ASM', `${grp.zoneName}, ${table1StateFilter}`, {
-                              bg: 'bg-sky-50', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200/80', pillText: 'text-sky-900'
-                            })}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            {renderDealerRoleChips(grp.executive, 'Executive', `${grp.zoneName}, ${table1StateFilter}`, {
-                              bg: 'bg-slate-100', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800'
-                            })}
-                          </td>
+                          {effectiveRoles.map((role, idx) => {
+                            const roleData = grp.roleBreakdowns?.[role.code] || (grp as any)[role.code.toLowerCase()] || (grp as any)[role.code];
+                            const colors = getRoleColors(idx, role.code);
+                            return (
+                              <td key={role.code} className="py-2.5 px-3">
+                                {renderDealerRoleChips(roleData, role.code, `${grp.zoneName}, ${table1StateFilter}`, colors)}
+                              </td>
+                            );
+                          })}
                           <td className="py-2.5 px-3 text-center">
                             {grp.unassigned > 0 ? (
                               <button
@@ -1691,36 +1728,15 @@ export default function SalesDashboardPage() {
                                 {d.periodDealersAdded > 0 ? `+${d.periodDealersAdded}` : '0'}
                               </span>
                             </td>
-                            <td className="py-2.5 px-3">
-                              {renderDealerRoleChips(d.gm, 'GM', `${d.district}, ${table1StateFilter}`, {
-                                bg: 'bg-indigo-50', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200/80', pillText: 'text-indigo-900'
-                              })}
-                            </td>
-                            <td className="py-2.5 px-3">
-                              {renderDealerRoleChips(d.rm, 'RM', `${d.district}, ${table1StateFilter}`, {
-                                bg: 'bg-purple-50', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200/80', pillText: 'text-purple-900'
-                              })}
-                            </td>
-                            <td className="py-2.5 px-3">
-                              {renderDealerRoleChips(d.sm, 'SM', `${d.district}, ${table1StateFilter}`, {
-                                bg: 'bg-teal-50', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200/80', pillText: 'text-teal-900'
-                              })}
-                            </td>
-                            <td className="py-2.5 px-3">
-                              {renderDealerRoleChips(d.coordinator, 'Coordinator', `${d.district}, ${table1StateFilter}`, {
-                                bg: 'bg-amber-50', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200/80', pillText: 'text-amber-900'
-                              })}
-                            </td>
-                            <td className="py-2.5 px-3">
-                              {renderDealerRoleChips(d.asm, 'ASM', `${d.district}, ${table1StateFilter}`, {
-                                bg: 'bg-sky-50', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200/80', pillText: 'text-sky-900'
-                              })}
-                            </td>
-                            <td className="py-2.5 px-3">
-                              {renderDealerRoleChips(d.executive, 'Executive', `${d.district}, ${table1StateFilter}`, {
-                                bg: 'bg-slate-100', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800'
-                              })}
-                            </td>
+                            {effectiveRoles.map((role, idx) => {
+                              const roleData = d.roleBreakdowns?.[role.code] || (d as any)[role.code.toLowerCase()] || (d as any)[role.code];
+                              const colors = getRoleColors(idx, role.code);
+                              return (
+                                <td key={role.code} className="py-2.5 px-3">
+                                  {renderDealerRoleChips(roleData, role.code, `${d.district}, ${table1StateFilter}`, colors)}
+                                </td>
+                              );
+                            })}
                             <td className="py-2.5 px-3 text-center">
                               {d.unassigned > 0 ? (
                                 <button
@@ -1751,7 +1767,7 @@ export default function SalesDashboardPage() {
                 })()
               ) : stateWiseDealerTable.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="py-8 text-center text-slate-400 text-xs">
+                  <td colSpan={effectiveRoles.length + 4} className="py-8 text-center text-slate-400 text-xs">
                     No dealer territory data matching selected filters.
                   </td>
                 </tr>
@@ -1822,47 +1838,16 @@ export default function SalesDashboardPage() {
                           </span>
                         </td>
 
-                        {/* GM Partition Chips */}
-                        <td className="py-3 px-3">
-                          {renderDealerRoleChips(row.gm, 'GM', row.state, {
-                            bg: 'bg-indigo-50', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200/80', pillText: 'text-indigo-900'
-                          })}
-                        </td>
-
-                        {/* RM Partition Chips */}
-                        <td className="py-3 px-3">
-                          {renderDealerRoleChips(row.rm, 'RM', row.state, {
-                            bg: 'bg-purple-50', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200/80', pillText: 'text-purple-900'
-                          })}
-                        </td>
-
-                        {/* SM Partition Chips */}
-                        <td className="py-3 px-3">
-                          {renderDealerRoleChips(row.sm, 'SM', row.state, {
-                            bg: 'bg-teal-50', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200/80', pillText: 'text-teal-900'
-                          })}
-                        </td>
-
-                        {/* Coordinator Partition Chips */}
-                        <td className="py-3 px-3">
-                          {renderDealerRoleChips(row.coordinator, 'Coordinator', row.state, {
-                            bg: 'bg-amber-50', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200/80', pillText: 'text-amber-900'
-                          })}
-                        </td>
-
-                        {/* ASM Partition Chips */}
-                        <td className="py-3 px-3">
-                          {renderDealerRoleChips(row.asm, 'ASM', row.state, {
-                            bg: 'bg-sky-50', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200/80', pillText: 'text-sky-900'
-                          })}
-                        </td>
-
-                        {/* Executive Partition Chips */}
-                        <td className="py-3 px-3">
-                          {renderDealerRoleChips(row.executive, 'Executive', row.state, {
-                            bg: 'bg-slate-100', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800'
-                          })}
-                        </td>
+                        {/* Dynamic CRM Hierarchy Role Partition Chips */}
+                        {effectiveRoles.map((role, idx) => {
+                          const roleData = row.roleBreakdowns?.[role.code] || (row as any)[role.code.toLowerCase()] || (row as any)[role.code];
+                          const colors = getRoleColors(idx, role.code);
+                          return (
+                            <td key={role.code} className="py-3 px-3">
+                              {renderDealerRoleChips(roleData, role.code, row.state, colors)}
+                            </td>
+                          );
+                        })}
 
                         {/* Unassigned Dealers (Clickable to drawer) */}
                         <td className="py-3 px-3 text-center">
@@ -1892,7 +1877,7 @@ export default function SalesDashboardPage() {
 
                       {/* Inline Expanded Districts for this State (Grouped by CRM Zones if configured) */}
                       {isExpanded && row.districts && (() => {
-                        const zoneGroups = groupDealerDistrictsByZones(row.state, row.districts, zones);
+                        const zoneGroups = groupDealerDistrictsByZones(row.state, row.districts, zones, effectiveRoles);
                         if (!zoneGroups) {
                           return row.districts.map((d: any) => (
                             <tr key={`${row.state}-${d.district}`} className="bg-slate-50/50 hover:bg-slate-100/60 transition-colors">
@@ -1923,36 +1908,15 @@ export default function SalesDashboardPage() {
                               <td className="py-2.5 px-3 text-center text-[11px] text-slate-500 font-medium">
                                 {d.periodDealersAdded > 0 ? `+${d.periodDealersAdded}` : '0'}
                               </td>
-                              <td className="py-2.5 px-3">
-                                {renderDealerRoleChips(d.gm, 'GM', `${d.district}, ${row.state}`, {
-                                  bg: 'bg-indigo-50/80', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200', pillText: 'text-indigo-900'
-                                })}
-                              </td>
-                              <td className="py-2.5 px-3">
-                                {renderDealerRoleChips(d.rm, 'RM', `${d.district}, ${row.state}`, {
-                                  bg: 'bg-purple-50/80', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200', pillText: 'text-purple-900'
-                                })}
-                              </td>
-                              <td className="py-2.5 px-3">
-                                {renderDealerRoleChips(d.sm, 'SM', `${d.district}, ${row.state}`, {
-                                  bg: 'bg-teal-50/80', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200', pillText: 'text-teal-900'
-                                })}
-                              </td>
-                              <td className="py-2.5 px-3">
-                                {renderDealerRoleChips(d.coordinator, 'Coordinator', `${d.district}, ${row.state}`, {
-                                  bg: 'bg-amber-50/80', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200', pillText: 'text-amber-900'
-                                })}
-                              </td>
-                              <td className="py-2.5 px-3">
-                                {renderDealerRoleChips(d.asm, 'ASM', `${d.district}, ${row.state}`, {
-                                  bg: 'bg-sky-50/80', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200', pillText: 'text-sky-900'
-                                })}
-                              </td>
-                              <td className="py-2.5 px-3">
-                                {renderDealerRoleChips(d.executive, 'Executive', `${d.district}, ${row.state}`, {
-                                  bg: 'bg-slate-100/80', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800'
-                                })}
-                              </td>
+                              {effectiveRoles.map((role, idx) => {
+                                const roleData = d.roleBreakdowns?.[role.code] || (d as any)[role.code.toLowerCase()] || (d as any)[role.code];
+                                const colors = getRoleColors(idx, role.code);
+                                return (
+                                  <td key={role.code} className="py-2.5 px-3">
+                                    {renderDealerRoleChips(roleData, role.code, `${d.district}, ${row.state}`, colors)}
+                                  </td>
+                                );
+                              })}
                               <td className="py-2.5 px-3 text-center">
                                 {d.unassigned > 0 ? (
                                   <button
@@ -2023,36 +1987,15 @@ export default function SalesDashboardPage() {
                                 <td className="py-2 px-3 text-center text-[11px] text-slate-500 font-medium">
                                   {grp.periodDealersAdded > 0 ? `+${grp.periodDealersAdded}` : '0'}
                                 </td>
-                                <td className="py-2 px-3">
-                                  {renderDealerRoleChips(grp.gm, 'GM', `${grp.zoneName}, ${row.state}`, {
-                                    bg: 'bg-indigo-50/80', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200', pillText: 'text-indigo-900'
-                                  })}
-                                </td>
-                                <td className="py-2 px-3">
-                                  {renderDealerRoleChips(grp.rm, 'RM', `${grp.zoneName}, ${row.state}`, {
-                                    bg: 'bg-purple-50/80', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200', pillText: 'text-purple-900'
-                                  })}
-                                </td>
-                                <td className="py-2 px-3">
-                                  {renderDealerRoleChips(grp.sm, 'SM', `${grp.zoneName}, ${row.state}`, {
-                                    bg: 'bg-teal-50/80', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200', pillText: 'text-teal-900'
-                                  })}
-                                </td>
-                                <td className="py-2 px-3">
-                                  {renderDealerRoleChips(grp.coordinator, 'Coordinator', `${grp.zoneName}, ${row.state}`, {
-                                    bg: 'bg-amber-50/80', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200', pillText: 'text-amber-900'
-                                  })}
-                                </td>
-                                <td className="py-2 px-3">
-                                  {renderDealerRoleChips(grp.asm, 'ASM', `${grp.zoneName}, ${row.state}`, {
-                                    bg: 'bg-sky-50/80', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200', pillText: 'text-sky-900'
-                                  })}
-                                </td>
-                                <td className="py-2 px-3">
-                                  {renderDealerRoleChips(grp.executive, 'Executive', `${grp.zoneName}, ${row.state}`, {
-                                    bg: 'bg-slate-100/80', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800'
-                                  })}
-                                </td>
+                                {effectiveRoles.map((role, idx) => {
+                                  const roleData = grp.roleBreakdowns?.[role.code] || (grp as any)[role.code.toLowerCase()] || (grp as any)[role.code];
+                                  const colors = getRoleColors(idx, role.code);
+                                  return (
+                                    <td key={role.code} className="py-2 px-3">
+                                      {renderDealerRoleChips(roleData, role.code, `${grp.zoneName}, ${row.state}`, colors)}
+                                    </td>
+                                  );
+                                })}
                                 <td className="py-2 px-3 text-center">
                                   {grp.unassigned > 0 ? (
                                     <button
@@ -2107,36 +2050,15 @@ export default function SalesDashboardPage() {
                                   <td className="py-2.5 px-3 text-center text-[11px] text-slate-500 font-medium">
                                     {d.periodDealersAdded > 0 ? `+${d.periodDealersAdded}` : '0'}
                                   </td>
-                                  <td className="py-2 px-3">
-                                    {renderDealerRoleChips(d.gm, 'GM', `${d.district}, ${row.state}`, {
-                                      bg: 'bg-indigo-50/80', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200', pillText: 'text-indigo-900'
-                                    })}
-                                  </td>
-                                  <td className="py-2 px-3">
-                                    {renderDealerRoleChips(d.rm, 'RM', `${d.district}, ${row.state}`, {
-                                      bg: 'bg-purple-50/80', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200', pillText: 'text-purple-900'
-                                    })}
-                                  </td>
-                                  <td className="py-2 px-3">
-                                    {renderDealerRoleChips(d.sm, 'SM', `${d.district}, ${row.state}`, {
-                                      bg: 'bg-teal-50/80', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200', pillText: 'text-teal-900'
-                                    })}
-                                  </td>
-                                  <td className="py-2 px-3">
-                                    {renderDealerRoleChips(d.coordinator, 'Coordinator', `${d.district}, ${row.state}`, {
-                                      bg: 'bg-amber-50/80', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200', pillText: 'text-amber-900'
-                                    })}
-                                  </td>
-                                  <td className="py-2 px-3">
-                                    {renderDealerRoleChips(d.asm, 'ASM', `${d.district}, ${row.state}`, {
-                                      bg: 'bg-sky-50/80', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200', pillText: 'text-sky-900'
-                                    })}
-                                  </td>
-                                  <td className="py-2 px-3">
-                                    {renderDealerRoleChips(d.executive, 'Executive', `${d.district}, ${row.state}`, {
-                                      bg: 'bg-slate-100/80', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800'
-                                    })}
-                                  </td>
+                                  {effectiveRoles.map((role, idx) => {
+                                    const roleData = d.roleBreakdowns?.[role.code] || (d as any)[role.code.toLowerCase()] || (d as any)[role.code];
+                                    const colors = getRoleColors(idx, role.code);
+                                    return (
+                                      <td key={role.code} className="py-2 px-3">
+                                        {renderDealerRoleChips(roleData, role.code, `${d.district}, ${row.state}`, colors)}
+                                      </td>
+                                    );
+                                  })}
                                   <td className="py-2 px-3 text-center">
                                     {d.unassigned > 0 ? (
                                       <button
@@ -2206,48 +2128,18 @@ export default function SalesDashboardPage() {
                       ? (stateWiseDealerTable.find(s => s.state === table1StateFilter)?.periodDealersAdded || 0)
                       : (stateWiseDealerSummary.totalPeriodDealersAdded || 0)}
                   </td>
-                  <td className="py-3 px-3">
-                    <span className="text-indigo-900 font-extrabold">
-                      {table1StateFilter
-                        ? `${stateWiseDealerTable.find(s => s.state === table1StateFilter)?.gm?.count || 0} GM`
-                        : `${stateWiseDealerSummary.totalGm} GM Total`}
-                    </span>
-                  </td>
-                  <td className="py-3 px-3">
-                    <span className="text-purple-900 font-extrabold">
-                      {table1StateFilter
-                        ? `${stateWiseDealerTable.find(s => s.state === table1StateFilter)?.rm?.count || 0} RM`
-                        : `${stateWiseDealerSummary.totalRm} RM Total`}
-                    </span>
-                  </td>
-                  <td className="py-3 px-3">
-                    <span className="text-teal-900 font-extrabold">
-                      {table1StateFilter
-                        ? `${stateWiseDealerTable.find(s => s.state === table1StateFilter)?.sm?.count || 0} SM`
-                        : `${stateWiseDealerSummary.totalSm} SM Total`}
-                    </span>
-                  </td>
-                  <td className="py-3 px-3">
-                    <span className="text-amber-900 font-extrabold">
-                      {table1StateFilter
-                        ? `${stateWiseDealerTable.find(s => s.state === table1StateFilter)?.coordinator?.count || 0} Coord`
-                        : `${stateWiseDealerSummary.totalCoordinator || 0} Coord Total`}
-                    </span>
-                  </td>
-                  <td className="py-3 px-3 text-center">
-                    <span className="text-sky-900 font-extrabold">
-                      {table1StateFilter
-                        ? `${stateWiseDealerTable.find(s => s.state === table1StateFilter)?.asm?.count || 0} ASM`
-                        : stateWiseDealerSummary.totalAsm}
-                    </span>
-                  </td>
-                  <td className="py-3 px-3 text-center">
-                    <span className="text-slate-900 font-extrabold">
-                      {table1StateFilter
-                        ? `${stateWiseDealerTable.find(s => s.state === table1StateFilter)?.executive?.count || 0} Exec`
-                        : stateWiseDealerSummary.totalExecutive}
-                    </span>
-                  </td>
+                  {effectiveRoles.map((role) => {
+                    const count = table1StateFilter
+                      ? (stateWiseDealerTable.find(s => s.state === table1StateFilter)?.roleBreakdowns?.[role.code]?.count ?? (stateWiseDealerTable.find(s => s.state === table1StateFilter) as any)?.[role.code.toLowerCase()]?.count ?? 0)
+                      : (stateWiseDealerSummary?.roleTotals?.[role.code] ?? (stateWiseDealerSummary as any)?.[`total${role.code.charAt(0).toUpperCase()}${role.code.slice(1).toLowerCase()}`] ?? 0);
+                    return (
+                      <td key={role.code} className="py-3 px-3 text-center">
+                        <span className="font-extrabold text-slate-800">
+                          {count} {role.code}
+                        </span>
+                      </td>
+                    );
+                  })}
                   <td className="py-3 px-3 text-center">
                     <button
                       type="button"
@@ -2394,12 +2286,9 @@ export default function SalesDashboardPage() {
                 <th className="py-3 px-3 text-center">Remaining</th>
                 <th className="py-3 px-3 text-center">Follow-ups Due</th>
                 <th className="py-3 px-4 text-center">Completion Rate (%)</th>
-                <th className="py-3 px-3">State GM</th>
-                <th className="py-3 px-3">Regional RM</th>
-                <th className="py-3 px-3">Sales SM</th>
-                <th className="py-3 px-3">Coordinator</th>
-                <th className="py-3 px-3">ASM</th>
-                <th className="py-3 px-3">Executive</th>
+                {effectiveRoles.map((role) => (
+                  <th key={role.code} className="py-3 px-3">{role.name} ({role.code})</th>
+                ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -2414,14 +2303,14 @@ export default function SalesDashboardPage() {
                   if (districts.length === 0) {
                     return (
                       <tr>
-                        <td colSpan={12} className="py-8 text-center text-slate-400 text-xs">
+                        <td colSpan={effectiveRoles.length + 6} className="py-8 text-center text-slate-400 text-xs">
                           No visit records matching "{table2DistrictSearch}" in {table2StateFilter}.
                         </td>
                       </tr>
                     );
                   }
 
-                  const zoneGroups = groupVisitDistrictsByZones(table2StateFilter, districts, zones);
+                  const zoneGroups = groupVisitDistrictsByZones(table2StateFilter, districts, zones, effectiveRoles);
 
                   if (!zoneGroups) {
                     return districts.map((d: any) => {
@@ -2519,36 +2408,15 @@ export default function SalesDashboardPage() {
                               <span className="font-bold text-[11px] text-slate-700">{rate}%</span>
                             </div>
                           </td>
-                          <td className="py-3 px-3">
-                            {renderVisitRoleChips(d.gm, 'GM', `${d.district}, ${table2StateFilter}`, {
-                              bg: 'bg-indigo-50', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200/80', pillText: 'text-indigo-900'
-                            })}
-                          </td>
-                          <td className="py-3 px-3">
-                            {renderVisitRoleChips(d.rm, 'RM', `${d.district}, ${table2StateFilter}`, {
-                              bg: 'bg-purple-50', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200/80', pillText: 'text-purple-900'
-                            })}
-                          </td>
-                          <td className="py-3 px-3">
-                            {renderVisitRoleChips(d.sm, 'SM', `${d.district}, ${table2StateFilter}`, {
-                              bg: 'bg-teal-50', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200/80', pillText: 'text-teal-900'
-                            })}
-                          </td>
-                          <td className="py-3 px-3">
-                            {renderVisitRoleChips(d.coordinator, 'Coordinator', `${d.district}, ${table2StateFilter}`, {
-                              bg: 'bg-amber-50', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200/80', pillText: 'text-amber-900'
-                            })}
-                          </td>
-                          <td className="py-3 px-3">
-                            {renderVisitRoleChips(d.asm, 'ASM', `${d.district}, ${table2StateFilter}`, {
-                              bg: 'bg-sky-50', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200/80', pillText: 'text-sky-900'
-                            })}
-                          </td>
-                          <td className="py-3 px-3">
-                            {renderVisitRoleChips(d.executive, 'Executive', `${d.district}, ${table2StateFilter}`, {
-                              bg: 'bg-slate-100', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800'
-                            })}
-                          </td>
+                          {effectiveRoles.map((role, idx) => {
+                            const roleData = d.roleBreakdowns?.[role.code] || (d as any)[role.code.toLowerCase()] || (d as any)[role.code];
+                            const colors = getRoleColors(idx, role.code);
+                            return (
+                              <td key={role.code} className="py-3 px-3">
+                                {renderVisitRoleChips(roleData, role.code, `${d.district}, ${table2StateFilter}`, colors)}
+                              </td>
+                            );
+                          })}
                         </tr>
                       );
                     });
@@ -2663,36 +2531,15 @@ export default function SalesDashboardPage() {
                               <span className="font-bold text-[10px] text-slate-700">{zRate}%</span>
                             </div>
                           </td>
-                          <td className="py-2.5 px-3">
-                            {renderVisitRoleChips(grp.gm, 'GM', `${grp.zoneName}, ${table2StateFilter}`, {
-                              bg: 'bg-indigo-50', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200/80', pillText: 'text-indigo-900'
-                            })}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            {renderVisitRoleChips(grp.rm, 'RM', `${grp.zoneName}, ${table2StateFilter}`, {
-                              bg: 'bg-purple-50', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200/80', pillText: 'text-purple-900'
-                            })}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            {renderVisitRoleChips(grp.sm, 'SM', `${grp.zoneName}, ${table2StateFilter}`, {
-                              bg: 'bg-teal-50', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200/80', pillText: 'text-teal-900'
-                            })}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            {renderVisitRoleChips(grp.coordinator, 'Coordinator', `${grp.zoneName}, ${table2StateFilter}`, {
-                              bg: 'bg-amber-50', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200/80', pillText: 'text-amber-900'
-                            })}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            {renderVisitRoleChips(grp.asm, 'ASM', `${grp.zoneName}, ${table2StateFilter}`, {
-                              bg: 'bg-sky-50', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200/80', pillText: 'text-sky-900'
-                            })}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            {renderVisitRoleChips(grp.executive, 'Executive', `${grp.zoneName}, ${table2StateFilter}`, {
-                              bg: 'bg-slate-100', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800'
-                            })}
-                          </td>
+                          {effectiveRoles.map((role, idx) => {
+                            const roleData = grp.roleBreakdowns?.[role.code] || (grp as any)[role.code.toLowerCase()] || (grp as any)[role.code];
+                            const colors = getRoleColors(idx, role.code);
+                            return (
+                              <td key={role.code} className="py-2.5 px-3">
+                                {renderVisitRoleChips(roleData, role.code, `${grp.zoneName}, ${table2StateFilter}`, colors)}
+                              </td>
+                            );
+                          })}
                         </tr>
 
                         {/* Indented Districts under Zone */}
@@ -2792,36 +2639,15 @@ export default function SalesDashboardPage() {
                                   <span className="font-bold text-[11px] text-slate-700">{rate}%</span>
                                 </div>
                               </td>
-                              <td className="py-2.5 px-3">
-                                {renderVisitRoleChips(d.gm, 'GM', `${d.district}, ${table2StateFilter}`, {
-                                  bg: 'bg-indigo-50', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200/80', pillText: 'text-indigo-900'
-                                })}
-                              </td>
-                              <td className="py-2.5 px-3">
-                                {renderVisitRoleChips(d.rm, 'RM', `${d.district}, ${table2StateFilter}`, {
-                                  bg: 'bg-purple-50', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200/80', pillText: 'text-purple-900'
-                                })}
-                              </td>
-                              <td className="py-2.5 px-3">
-                                {renderVisitRoleChips(d.sm, 'SM', `${d.district}, ${table2StateFilter}`, {
-                                  bg: 'bg-teal-50', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200/80', pillText: 'text-teal-900'
-                                })}
-                              </td>
-                              <td className="py-2.5 px-3">
-                                {renderVisitRoleChips(d.coordinator, 'Coordinator', `${d.district}, ${table2StateFilter}`, {
-                                  bg: 'bg-amber-50', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200/80', pillText: 'text-amber-900'
-                                })}
-                              </td>
-                              <td className="py-2.5 px-3">
-                                {renderVisitRoleChips(d.asm, 'ASM', `${d.district}, ${table2StateFilter}`, {
-                                  bg: 'bg-sky-50', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200/80', pillText: 'text-sky-900'
-                                })}
-                              </td>
-                              <td className="py-2.5 px-3">
-                                {renderVisitRoleChips(d.executive, 'Executive', `${d.district}, ${table2StateFilter}`, {
-                                  bg: 'bg-slate-100', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800'
-                                })}
-                              </td>
+                              {effectiveRoles.map((role, idx) => {
+                                const roleData = d.roleBreakdowns?.[role.code] || (d as any)[role.code.toLowerCase()] || (d as any)[role.code];
+                                const colors = getRoleColors(idx, role.code);
+                                return (
+                                  <td key={role.code} className="py-2.5 px-3">
+                                    {renderVisitRoleChips(roleData, role.code, `${d.district}, ${table2StateFilter}`, colors)}
+                                  </td>
+                                );
+                              })}
                             </tr>
                           );
                         })}
@@ -2831,7 +2657,7 @@ export default function SalesDashboardPage() {
                 })()
               ) : stateWiseVisitsTable.length === 0 ? (
                 <tr>
-                  <td colSpan={12} className="py-8 text-center text-slate-400 text-xs">
+                  <td colSpan={effectiveRoles.length + 6} className="py-8 text-center text-slate-400 text-xs">
                     No field visit activity recorded for this period & filters.
                   </td>
                 </tr>
@@ -2954,41 +2780,20 @@ export default function SalesDashboardPage() {
                             <span className="font-bold text-[11px] text-slate-700">{rate}%</span>
                           </div>
                         </td>
-                        <td className="py-3 px-3">
-                          {renderVisitRoleChips(st.gm, 'GM', st.state, {
-                            bg: 'bg-indigo-50', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200/80', pillText: 'text-indigo-900'
-                          })}
-                        </td>
-                        <td className="py-3 px-3">
-                          {renderVisitRoleChips(st.rm, 'RM', st.state, {
-                            bg: 'bg-purple-50', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200/80', pillText: 'text-purple-900'
-                          })}
-                        </td>
-                        <td className="py-3 px-3">
-                          {renderVisitRoleChips(st.sm, 'SM', st.state, {
-                            bg: 'bg-teal-50', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200/80', pillText: 'text-teal-900'
-                          })}
-                        </td>
-                        <td className="py-3 px-3">
-                          {renderVisitRoleChips(st.coordinator, 'Coordinator', st.state, {
-                            bg: 'bg-amber-50', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200/80', pillText: 'text-amber-900'
-                          })}
-                        </td>
-                        <td className="py-3 px-3">
-                          {renderVisitRoleChips(st.asm, 'ASM', st.state, {
-                            bg: 'bg-sky-50', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200/80', pillText: 'text-sky-900'
-                          })}
-                        </td>
-                        <td className="py-3 px-3">
-                          {renderVisitRoleChips(st.executive, 'Executive', st.state, {
-                            bg: 'bg-slate-100', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800'
-                          })}
-                        </td>
+                        {effectiveRoles.map((role, idx) => {
+                          const roleData = st.roleBreakdowns?.[role.code] || (st as any)[role.code.toLowerCase()] || (st as any)[role.code];
+                          const colors = getRoleColors(idx, role.code);
+                          return (
+                            <td key={role.code} className="py-3 px-3">
+                              {renderVisitRoleChips(roleData, role.code, st.state, colors)}
+                            </td>
+                          );
+                        })}
                       </tr>
 
                       {/* Inline Expanded Districts for Table 2 (Grouped by CRM Zones if configured) */}
                       {isExpanded && st.districts && (() => {
-                        const zoneGroups = groupVisitDistrictsByZones(st.state, st.districts, zones);
+                        const zoneGroups = groupVisitDistrictsByZones(st.state, st.districts, zones, effectiveRoles);
                         if (!zoneGroups) {
                           return st.districts.map((d: any) => {
                             const dRate = d.total > 0 ? Math.round((d.completed / d.total) * 100) : 0;
@@ -3085,36 +2890,15 @@ export default function SalesDashboardPage() {
                                     <span className="font-bold text-[10px] text-slate-700">{dRate}%</span>
                                   </div>
                                 </td>
-                                <td className="py-2.5 px-3">
-                                  {renderVisitRoleChips(d.gm, 'GM', `${d.district}, ${st.state}`, {
-                                    bg: 'bg-indigo-50/80', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200', pillText: 'text-indigo-900'
-                                  })}
-                                </td>
-                                <td className="py-2.5 px-3">
-                                  {renderVisitRoleChips(d.rm, 'RM', `${d.district}, ${st.state}`, {
-                                    bg: 'bg-purple-50/80', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200', pillText: 'text-purple-900'
-                                  })}
-                                </td>
-                                <td className="py-2.5 px-3">
-                                  {renderVisitRoleChips(d.sm, 'SM', `${d.district}, ${st.state}`, {
-                                    bg: 'bg-teal-50/80', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200', pillText: 'text-teal-900'
-                                  })}
-                                </td>
-                                <td className="py-2.5 px-3">
-                                  {renderVisitRoleChips(d.coordinator, 'Coordinator', `${d.district}, ${st.state}`, {
-                                    bg: 'bg-amber-50/80', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200', pillText: 'text-amber-900'
-                                  })}
-                                </td>
-                                <td className="py-2.5 px-3">
-                                  {renderVisitRoleChips(d.asm, 'ASM', `${d.district}, ${st.state}`, {
-                                    bg: 'bg-sky-50/80', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200', pillText: 'text-sky-900'
-                                  })}
-                                </td>
-                                <td className="py-2.5 px-3">
-                                  {renderVisitRoleChips(d.executive, 'Executive', `${d.district}, ${st.state}`, {
-                                    bg: 'bg-slate-100/80', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800'
-                                  })}
-                                </td>
+                                {effectiveRoles.map((role, idx) => {
+                                  const roleData = d.roleBreakdowns?.[role.code] || (d as any)[role.code.toLowerCase()] || (d as any)[role.code];
+                                  const colors = getRoleColors(idx, role.code);
+                                  return (
+                                    <td key={role.code} className="py-2.5 px-3">
+                                      {renderVisitRoleChips(roleData, role.code, `${d.district}, ${st.state}`, colors)}
+                                    </td>
+                                  );
+                                })}
                               </tr>
                             );
                           });
@@ -3229,36 +3013,15 @@ export default function SalesDashboardPage() {
                                     <span className="font-bold text-[10px] text-slate-700">{zRate}%</span>
                                   </div>
                                 </td>
-                                <td className="py-2 px-3">
-                                  {renderVisitRoleChips(grp.gm, 'GM', `${grp.zoneName}, ${st.state}`, {
-                                    bg: 'bg-indigo-50/80', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200', pillText: 'text-indigo-900'
-                                  })}
-                                </td>
-                                <td className="py-2 px-3">
-                                  {renderVisitRoleChips(grp.rm, 'RM', `${grp.zoneName}, ${st.state}`, {
-                                    bg: 'bg-purple-50/80', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200', pillText: 'text-purple-900'
-                                  })}
-                                </td>
-                                <td className="py-2 px-3">
-                                  {renderVisitRoleChips(grp.sm, 'SM', `${grp.zoneName}, ${st.state}`, {
-                                    bg: 'bg-teal-50/80', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200', pillText: 'text-teal-900'
-                                  })}
-                                </td>
-                                <td className="py-2 px-3">
-                                  {renderVisitRoleChips(grp.coordinator, 'Coordinator', `${grp.zoneName}, ${st.state}`, {
-                                    bg: 'bg-amber-50/80', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200', pillText: 'text-amber-900'
-                                  })}
-                                </td>
-                                <td className="py-2 px-3">
-                                  {renderVisitRoleChips(grp.asm, 'ASM', `${grp.zoneName}, ${st.state}`, {
-                                    bg: 'bg-sky-50/80', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200', pillText: 'text-sky-900'
-                                  })}
-                                </td>
-                                <td className="py-2 px-3">
-                                  {renderVisitRoleChips(grp.executive, 'Executive', `${grp.zoneName}, ${st.state}`, {
-                                    bg: 'bg-slate-100/80', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800'
-                                  })}
-                                </td>
+                                {effectiveRoles.map((role, idx) => {
+                                  const roleData = grp.roleBreakdowns?.[role.code] || (grp as any)[role.code.toLowerCase()] || (grp as any)[role.code];
+                                  const colors = getRoleColors(idx, role.code);
+                                  return (
+                                    <td key={role.code} className="py-2 px-3">
+                                      {renderVisitRoleChips(roleData, role.code, `${grp.zoneName}, ${st.state}`, colors)}
+                                    </td>
+                                  );
+                                })}
                               </tr>
 
                               {/* Nested District Rows under Zone */}
@@ -3357,36 +3120,15 @@ export default function SalesDashboardPage() {
                                         <span className="font-bold text-[10px] text-slate-700">{dRate}%</span>
                                       </div>
                                     </td>
-                                    <td className="py-2 px-3">
-                                      {renderVisitRoleChips(d.gm, 'GM', `${d.district}, ${st.state}`, {
-                                        bg: 'bg-indigo-50/80', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200', pillText: 'text-indigo-900'
-                                      })}
-                                    </td>
-                                    <td className="py-2 px-3">
-                                      {renderVisitRoleChips(d.rm, 'RM', `${d.district}, ${st.state}`, {
-                                        bg: 'bg-purple-50/80', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200', pillText: 'text-purple-900'
-                                      })}
-                                    </td>
-                                    <td className="py-2 px-3">
-                                      {renderVisitRoleChips(d.sm, 'SM', `${d.district}, ${st.state}`, {
-                                        bg: 'bg-teal-50/80', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200', pillText: 'text-teal-900'
-                                      })}
-                                    </td>
-                                    <td className="py-2 px-3">
-                                      {renderVisitRoleChips(d.coordinator, 'Coordinator', `${d.district}, ${st.state}`, {
-                                        bg: 'bg-amber-50/80', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200', pillText: 'text-amber-900'
-                                      })}
-                                    </td>
-                                    <td className="py-2 px-3">
-                                      {renderVisitRoleChips(d.asm, 'ASM', `${d.district}, ${st.state}`, {
-                                        bg: 'bg-sky-50/80', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200', pillText: 'text-sky-900'
-                                      })}
-                                    </td>
-                                    <td className="py-2 px-3">
-                                      {renderVisitRoleChips(d.executive, 'Executive', `${d.district}, ${st.state}`, {
-                                        bg: 'bg-slate-100/80', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800'
-                                      })}
-                                    </td>
+                                    {effectiveRoles.map((role, idx) => {
+                                      const roleData = d.roleBreakdowns?.[role.code] || (d as any)[role.code.toLowerCase()] || (d as any)[role.code];
+                                      const colors = getRoleColors(idx, role.code);
+                                      return (
+                                        <td key={role.code} className="py-2 px-3">
+                                          {renderVisitRoleChips(roleData, role.code, `${d.district}, ${st.state}`, colors)}
+                                        </td>
+                                      );
+                                    })}
                                   </tr>
                                 );
                               })}
@@ -3509,9 +3251,18 @@ export default function SalesDashboardPage() {
                         ? Math.round((stateWiseVisitsSummary.completed / stateWiseVisitsSummary.total) * 100)
                         : 0)}%
                   </td>
-                  <td colSpan={6} className="py-3 px-3 text-right text-slate-400 font-normal italic">
-                    Click any staff chip above to view individual visits
-                  </td>
+                  {effectiveRoles.map((role) => {
+                    const count = table2StateFilter
+                      ? (stateWiseVisitsTable.find(s => s.state === table2StateFilter)?.roleBreakdowns?.[role.code]?.count ?? (stateWiseVisitsTable.find(s => s.state === table2StateFilter) as any)?.[role.code.toLowerCase()]?.count ?? 0)
+                      : (stateWiseVisitsSummary?.roleTotals?.[role.code] ?? (stateWiseVisitsSummary as any)?.[`total${role.code.charAt(0).toUpperCase()}${role.code.slice(1).toLowerCase()}`] ?? 0);
+                    return (
+                      <td key={role.code} className="py-3 px-3 text-center">
+                        <span className="font-extrabold text-slate-800">
+                          {count} {role.code}
+                        </span>
+                      </td>
+                    );
+                  })}
                 </tr>
               </tfoot>
             )}
@@ -3598,18 +3349,29 @@ export default function SalesDashboardPage() {
             <span className="text-[11px] font-bold text-slate-500 mr-1 flex items-center gap-1">
               <Filter className="w-3 h-3" /> Role:
             </span>
-            {['ALL', 'GM', 'RM', 'SM', 'COORDINATOR', 'ASM', 'EXECUTIVE'].map((r) => (
+            <button
+              type="button"
+              onClick={() => setScoreboardRoleFilter('ALL')}
+              className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                scoreboardRoleFilter === 'ALL'
+                  ? 'bg-slate-900 text-white shadow-2xs'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              All Roles
+            </button>
+            {effectiveRoles.map((r) => (
               <button
-                key={r}
+                key={r.code}
                 type="button"
-                onClick={() => setScoreboardRoleFilter(r)}
+                onClick={() => setScoreboardRoleFilter(r.code)}
                 className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
-                  scoreboardRoleFilter === r
+                  scoreboardRoleFilter === r.code
                     ? 'bg-slate-900 text-white shadow-2xs'
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
               >
-                {r === 'ALL' ? 'All Roles' : r}
+                {r.name} ({r.code})
               </button>
             ))}
           </div>

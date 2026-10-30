@@ -15,7 +15,11 @@ import {
   X,
   Edit2,
   Trash2,
-  Lock
+  Lock,
+  Paperclip,
+  Upload,
+  ExternalLink,
+  Eye
 } from 'lucide-react';
 import api from '../../services/api';
 import { exportToCSV } from '../../utils/export';
@@ -70,11 +74,14 @@ export default function QuotationDetailPage() {
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [editingPayment, setEditingPayment] = useState<any | null>(null);
   const [recordingPayment, setRecordingPayment] = useState(false);
+  const [uploadingReceipt, setUploadingReceipt] = useState(false);
+  const [previewReceipt, setPreviewReceipt] = useState<{ url: string; title: string } | null>(null);
   const [paymentForm, setPaymentForm] = useState({
     amount: '',
     paymentDate: getLocalDateStr(),
     paymentMode: 'UPI',
     referenceNo: '',
+    receiptUrl: '',
     notes: ''
   });
 
@@ -95,6 +102,35 @@ export default function QuotationDetailPage() {
     }
   };
 
+  const handleReceiptFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (file.size > 25 * 1024 * 1024) {
+      alert('File size exceeds 25MB limit. Please choose a smaller file.');
+      return;
+    }
+
+    setUploadingReceipt(true);
+    const formData = new FormData();
+    formData.append('file', file);
+
+    try {
+      const res = await api.post('/sales/quotations/payments/upload-receipt', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+      });
+      if (res.data?.url) {
+        setPaymentForm(prev => ({ ...prev, receiptUrl: res.data.url }));
+      }
+    } catch (err: any) {
+      console.error('Failed to upload receipt:', err);
+      alert(err.response?.data?.message || 'Failed to upload receipt proof');
+    } finally {
+      setUploadingReceipt(false);
+      e.target.value = '';
+    }
+  };
+
   const handleOpenAddPayment = () => {
     setEditingPayment(null);
     setPaymentForm({
@@ -102,6 +138,7 @@ export default function QuotationDetailPage() {
       paymentDate: getLocalDateStr(),
       paymentMode: 'UPI',
       referenceNo: '',
+      receiptUrl: '',
       notes: ''
     });
     setShowPaymentModal(true);
@@ -114,6 +151,7 @@ export default function QuotationDetailPage() {
       paymentDate: p.paymentDate ? p.paymentDate.split('T')[0] : getLocalDateStr(),
       paymentMode: p.paymentMode || 'UPI',
       referenceNo: p.referenceNumber || p.referenceNo || '',
+      receiptUrl: p.receiptUrl || '',
       notes: p.notes || ''
     });
     setShowPaymentModal(true);
@@ -143,6 +181,7 @@ export default function QuotationDetailPage() {
         paymentMode: paymentForm.paymentMode,
         referenceNumber: paymentForm.referenceNo,
         referenceNo: paymentForm.referenceNo,
+        receiptUrl: paymentForm.receiptUrl || null,
         notes: paymentForm.notes
       };
 
@@ -159,6 +198,7 @@ export default function QuotationDetailPage() {
         paymentDate: getLocalDateStr(),
         paymentMode: 'UPI',
         referenceNo: '',
+        receiptUrl: '',
         notes: ''
       });
       fetchData();
@@ -442,6 +482,7 @@ export default function QuotationDetailPage() {
                     <th className="py-2.5 px-3">Date</th>
                     <th className="py-2.5 px-3">Mode</th>
                     <th className="py-2.5 px-3">Reference / UTR</th>
+                    <th className="py-2.5 px-3">Receipt / Proof</th>
                     <th className="py-2.5 px-3">Remarks / Notes</th>
                     <th className="py-2.5 px-3">Received By</th>
                     <th className="py-2.5 px-3 text-right">Amount (₹)</th>
@@ -461,6 +502,24 @@ export default function QuotationDetailPage() {
                       </td>
                       <td className="py-2.5 px-3 font-mono text-[11px] text-slate-600">
                         {p.referenceNumber || p.referenceNo || '—'}
+                      </td>
+                      <td className="py-2.5 px-3">
+                        {p.receiptUrl ? (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewReceipt({
+                              url: p.receiptUrl,
+                              title: `Receipt Proof — ₹${Number(p.amount).toLocaleString('en-IN')} (${p.paymentMode})`
+                            })}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 transition-colors cursor-pointer"
+                            title="Click to view payment receipt / proof"
+                          >
+                            <Paperclip className="w-3 h-3 text-emerald-600" />
+                            <span>View Proof</span>
+                          </button>
+                        ) : (
+                          <span className="text-slate-300 text-[11px] font-medium">—</span>
+                        )}
                       </td>
                       <td className="py-2.5 px-3 text-slate-600">
                         {p.notes || '—'}
@@ -595,6 +654,62 @@ export default function QuotationDetailPage() {
                 />
               </div>
 
+              {/* Payment Proof / Receipt Attachment */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Receipt / Payment Proof (Image or PDF)
+                </label>
+                {paymentForm.receiptUrl ? (
+                  <div className="flex items-center justify-between p-2.5 bg-emerald-50/70 border border-emerald-200 rounded-xl">
+                    <div className="flex items-center gap-2 overflow-hidden">
+                      <Paperclip className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                      <div className="truncate">
+                        <span className="text-xs font-bold text-emerald-900 block truncate">
+                          Proof Attached
+                        </span>
+                        <a
+                          href={paymentForm.receiptUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[11px] text-emerald-700 hover:underline flex items-center gap-1 font-medium"
+                        >
+                          <Eye className="w-3 h-3" />
+                          <span>View uploaded file</span>
+                        </a>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPaymentForm(prev => ({ ...prev, receiptUrl: '' }))}
+                      className="text-xs font-semibold text-rose-600 hover:text-rose-800 bg-white hover:bg-rose-50 px-2 py-1 rounded-lg border border-rose-200 transition-colors ml-2 flex-shrink-0 cursor-pointer"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ) : (
+                  <label className="border-2 border-dashed border-slate-300 hover:border-emerald-500 rounded-xl p-3 flex flex-col items-center justify-center cursor-pointer bg-slate-50 hover:bg-emerald-50/30 transition-colors">
+                    <input
+                      type="file"
+                      accept="image/*,application/pdf"
+                      onChange={handleReceiptFileChange}
+                      className="hidden"
+                      disabled={uploadingReceipt}
+                    />
+                    {uploadingReceipt ? (
+                      <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700 py-1">
+                        <div className="w-4 h-4 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin" />
+                        <span>Uploading receipt proof...</span>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2 text-xs text-slate-600 font-medium py-1">
+                        <Upload className="w-4 h-4 text-emerald-600" />
+                        <span>Upload receipt, cheque photo or bank transfer screenshot</span>
+                      </div>
+                    )}
+                  </label>
+                )}
+              </div>
+
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Notes / Remarks
@@ -618,13 +733,60 @@ export default function QuotationDetailPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={recordingPayment}
+                  disabled={recordingPayment || uploadingReceipt}
                   className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg text-xs font-bold transition-colors shadow-xs"
                 >
                   {recordingPayment ? (editingPayment ? 'Updating...' : 'Recording...') : (editingPayment ? 'Update Payment' : 'Confirm Payment')}
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Receipt Proof Preview Modal */}
+      {previewReceipt && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 print:hidden">
+          <div className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between p-4 border-b border-slate-100 bg-slate-50">
+              <div className="flex items-center gap-2">
+                <Paperclip className="w-4 h-4 text-emerald-600" />
+                <h3 className="font-bold text-slate-900 text-sm">{previewReceipt.title}</h3>
+              </div>
+              <div className="flex items-center gap-2">
+                <a
+                  href={previewReceipt.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 flex items-center gap-1 px-2.5 py-1 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Open Full</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreviewReceipt(null)}
+                  className="text-slate-400 hover:text-slate-600 p-1 rounded-lg"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="p-4 flex items-center justify-center bg-slate-100 max-h-[75vh] overflow-auto">
+              {previewReceipt.url.toLowerCase().endsWith('.pdf') ? (
+                <iframe
+                  src={previewReceipt.url}
+                  title="Payment Receipt PDF"
+                  className="w-full h-[60vh] rounded-lg border border-slate-200"
+                />
+              ) : (
+                <img
+                  src={previewReceipt.url}
+                  alt="Payment Receipt"
+                  className="max-h-[65vh] max-w-full rounded-lg shadow-sm object-contain"
+                />
+              )}
+            </div>
           </div>
         </div>
       )}

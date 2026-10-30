@@ -2071,6 +2071,7 @@ model QuotationPayment {
   paymentDate     DateTime    @default(now())
   paymentMode     PaymentMode @default(UPI)
   referenceNumber String? // UTR, Cheque No, Transaction ID
+  receiptUrl      String? // Receipt or payment proof attachment URL
   notes           String?
   receivedById    String // User ID who recorded the payment
 

@@ -215,8 +215,8 @@ export default function TravelLogsPage() {
         }
 
         const exportData = summaryItems.map(item => ({
-          'Employee Code': item.employeeCode || 'N/A',
-          'Employee Name': item.employeeName,
+          'Employee Code': String(item.employeeCode || 'N/A'),
+          'Employee Name': String(item.employeeName || 'N/A'),
           'Department': item.department || '-',
           'Designation': item.designation || '-',
           'Period': dateFilterType === 'range' ? `${filterStartDate || 'Start'} to ${filterEndDate || 'End'}` : item.month,
@@ -233,60 +233,77 @@ export default function TravelLogsPage() {
         exportToCSV(exportData, exportFileName);
       } else {
         // Single employee date-by-date trip export
-        const exportParams: any = {
-          pageSize: 5000,
-          limit: 5000,
-        };
+        const params = new URLSearchParams();
+        params.append('pageSize', '5000');
+        params.append('limit', '5000');
 
         if (filterEmployeeId) {
-          exportParams.employeeId = filterEmployeeId;
+          params.append('employeeId', filterEmployeeId);
         }
-        if (companyId && activeTab !== 'my') exportParams.companyId = companyId;
-        if (officeId && activeTab !== 'my') exportParams.officeId = officeId;
+        if (companyId && activeTab !== 'my') params.append('companyId', companyId);
+        if (officeId && activeTab !== 'my') params.append('officeId', officeId);
 
         if (dateFilterType === 'range' && (filterStartDate || filterEndDate)) {
-          if (filterStartDate) exportParams.startDate = filterStartDate;
-          if (filterEndDate) exportParams.endDate = filterEndDate;
+          if (filterStartDate) params.append('startDate', filterStartDate);
+          if (filterEndDate) params.append('endDate', filterEndDate);
         } else {
-          exportParams.month = targetMonth;
           const [y, m] = targetMonth.split('-');
-          exportParams.startDate = new Date(Date.UTC(Number(y), Number(m) - 1, 1)).toISOString().split('T')[0];
-          exportParams.endDate = new Date(Date.UTC(Number(y), Number(m), 0)).toISOString().split('T')[0];
+          params.append('startDate', new Date(Date.UTC(Number(y), Number(m) - 1, 1)).toISOString().split('T')[0]);
+          params.append('endDate', new Date(Date.UTC(Number(y), Number(m), 0)).toISOString().split('T')[0]);
         }
 
         if (filterStatus) {
           if (filterStatus === 'CHECKED_IN') {
-            exportParams.logStatus = filterStatus;
+            params.append('logStatus', filterStatus);
           } else {
-            exportParams.status = filterStatus;
+            params.append('status', filterStatus);
           }
         }
 
-        const endpoint = activeTab === 'team' ? '/travel-logs/team' : activeTab === 'my' ? '/travel-logs/my' : '/travel-logs/all';
-        const res = await api.get(endpoint, { params: exportParams });
-        const logs: any[] = Array.isArray(res.data.data) 
-          ? res.data.data 
-          : (res.data.data?.items || []);
-        
-        if (!logs.length) {
+        let endpoint = '/travel-logs/all';
+        if (activeTab === 'team') endpoint = '/travel-logs/team';
+        if (activeTab === 'my') endpoint = '/travel-logs/my';
+
+        let targetLogs: any[] = [];
+        try {
+          const url = `${endpoint}${endpoint.includes('?') ? '&' : '?'}${params.toString()}`;
+          const res = await api.get(url);
+          targetLogs = Array.isArray(res.data?.data) 
+            ? res.data.data 
+            : (res.data?.data?.items || []);
+        } catch (fetchErr) {
+          console.warn('API query for export failed, falling back to loaded page logs:', fetchErr);
+          if (logs && logs.length > 0) {
+            targetLogs = logs;
+          } else {
+            throw fetchErr;
+          }
+        }
+
+        // Fallback to loaded logs if server returned empty due to scope filtering but logs are present on page
+        if (!targetLogs.length && logs && logs.length > 0) {
+          targetLogs = logs;
+        }
+
+        if (!targetLogs.length) {
           alert(`No travel logs found for selected employee in the selected period`);
           return;
         }
 
         // Chronological order: earliest date to latest date, then time
-        const sortedLogs = [...logs].sort((a, b) => {
+        const sortedLogs = [...targetLogs].sort((a, b) => {
           const dateDiff = new Date(a.date).getTime() - new Date(b.date).getTime();
           if (dateDiff !== 0) return dateDiff;
           const timeA = new Date(a.checkInTime || a.createdAt).getTime();
           const timeB = new Date(b.checkInTime || b.createdAt).getTime();
-          return timeA - timeB;
+          return (isNaN(timeA) ? 0 : timeA) - (isNaN(timeB) ? 0 : timeB);
         });
 
         const selectedEmp = employees.find((e: any) => e.id === filterEmployeeId);
         const firstLogEmp = sortedLogs[0]?.employee;
         const empName = selectedEmp 
-          ? `${selectedEmp.firstName} ${selectedEmp.lastName || ''}`.trim() 
-          : (firstLogEmp?.firstName ? `${firstLogEmp.firstName} ${firstLogEmp.lastName || ''}`.trim() : 'N/A');
+          ? `${selectedEmp.firstName || ''} ${selectedEmp.lastName || ''}`.trim() 
+          : (firstLogEmp?.firstName ? `${firstLogEmp.firstName || ''} ${firstLogEmp.lastName || ''}`.trim() : 'Employee');
         const empCode = selectedEmp?.employeeCode || firstLogEmp?.employeeCode || 'N/A';
         const defaultRate = Number(selectedEmp?.perKmRate || firstLogEmp?.perKmRate || 0);
 
@@ -300,23 +317,55 @@ export default function TravelLogsPage() {
           let dateStr = 'N/A';
           let dayOfWeek = '-';
           if (item.date) {
-            const d = new Date(item.date);
-            dateStr = d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
-            dayOfWeek = d.toLocaleDateString('en-IN', { weekday: 'short' });
+            try {
+              const d = new Date(item.date);
+              if (!isNaN(d.getTime())) {
+                dateStr = d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+                dayOfWeek = d.toLocaleDateString('en-IN', { weekday: 'short' });
+              }
+            } catch {}
           }
 
-          const startTime = (item.checkInTime || item.createdAt)
-            ? new Date(item.checkInTime || item.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
-            : '-';
-          const endTime = item.checkOutTime
-            ? new Date(item.checkOutTime).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
-            : (item.logStatus === 'CHECKED_IN' ? 'In Progress' : '-');
+          let startTime = '-';
+          if (item.checkInTime || item.createdAt) {
+            try {
+              const d = new Date(item.checkInTime || item.createdAt);
+              if (!isNaN(d.getTime())) {
+                startTime = d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+              }
+            } catch {}
+          }
+
+          let endTime = (item.logStatus === 'CHECKED_IN' ? 'In Progress' : '-');
+          if (item.checkOutTime) {
+            try {
+              const d = new Date(item.checkOutTime);
+              if (!isNaN(d.getTime())) {
+                endTime = d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+              }
+            } catch {}
+          }
+
+          const rawEmpCode = String(itemEmp?.employeeCode || empCode || 'N/A');
+          const rawEmpName = String(
+            itemEmp?.firstName
+              ? `${itemEmp.firstName || ''} ${itemEmp.lastName || ''}`.trim()
+              : (empName || 'Employee')
+          );
+
+          const deptName = typeof itemEmp?.department === 'object' && itemEmp?.department?.name
+            ? itemEmp.department.name
+            : (typeof itemEmp?.department === 'string' ? itemEmp.department : '-');
+
+          const desigName = typeof itemEmp?.designation === 'object' && itemEmp?.designation?.name
+            ? itemEmp.designation.name
+            : (typeof itemEmp?.designation === 'string' ? itemEmp.designation : '-');
 
           return {
-            'Employee Code': itemEmp?.employeeCode || empCode,
-            'Employee Name': itemEmp?.firstName ? `${itemEmp.firstName} ${itemEmp.lastName || ''}`.trim() : empName,
-            'Department': itemEmp?.department?.name || itemEmp?.department || '-',
-            'Designation': itemEmp?.designation?.name || itemEmp?.designation || '-',
+            'Employee Code': rawEmpCode,
+            'Employee Name': rawEmpName,
+            'Department': deptName,
+            'Designation': desigName,
             'Date': dateStr,
             'Day': dayOfWeek,
             'Start Time': startTime,
@@ -334,8 +383,8 @@ export default function TravelLogsPage() {
           };
         });
 
-        const cleanEmpName = empName.replace(/[^a-zA-Z0-9_-]/g, '_');
-        const cleanEmpCode = empCode !== 'N/A' ? `_${empCode.replace(/[^a-zA-Z0-9_-]/g, '_')}` : '';
+        const cleanEmpName = String(empName || 'Employee').replace(/[^a-zA-Z0-9_-]/g, '_');
+        const cleanEmpCode = empCode && String(empCode) !== 'N/A' ? `_${String(empCode).replace(/[^a-zA-Z0-9_-]/g, '_')}` : '';
         const periodSuffix = dateFilterType === 'range'
           ? `${filterStartDate || 'start'}_to_${filterEndDate || 'end'}`
           : targetMonth;
@@ -345,7 +394,7 @@ export default function TravelLogsPage() {
       }
     } catch (err: any) {
       console.error('Failed to export travel summary:', err);
-      alert(err.response?.data?.message || 'Failed to export travel summary. Please try again.');
+      alert(err.response?.data?.message || err.message || 'Failed to export travel summary. Please try again.');
     } finally {
       setExporting(false);
     }
@@ -364,10 +413,10 @@ export default function TravelLogsPage() {
               onClick={handleExportSummary} 
               disabled={exporting}
               className="flex items-center gap-2 px-3 py-2 bg-surface border border-border rounded-lg text-sm font-medium text-text-secondary hover:text-text-primary hover:bg-surface-hover transition-colors disabled:opacity-50"
-              title={`Export monthly summary for ${filterMonth || 'current month'}`}
+              title={filterEmployeeId ? `Export date-by-date travel logs for ${filterMonth || 'current period'}` : `Export monthly summary for ${filterMonth || 'current month'}`}
             >
               <Download size={16} />
-              <span>{exporting ? 'Exporting...' : 'Export Summary'}</span>
+              <span>{exporting ? 'Exporting...' : (filterEmployeeId ? 'Export Travel Logs' : 'Export Summary')}</span>
             </button>
           )}
           <button onClick={() => setShowAddModal(true)} className="px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-500 flex items-center gap-2 text-sm font-medium">

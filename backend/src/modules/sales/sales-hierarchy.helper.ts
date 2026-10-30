@@ -21,22 +21,18 @@ export const DEFAULT_SYSTEM_CRM_ROLES = [
 ];
 
 /**
- * Ensures standard 6-tier system CRM roles exist for a tenant.
+ * Ensures standard system CRM roles exist for a tenant ONLY if no roles have been defined yet.
+ * If the tenant already has CRM roles configured, preserves their exact hierarchy.
  */
 export async function ensureDefaultCrmRoles(tenantId: string): Promise<void> {
   try {
+    const existingCount = await prisma.crmRoleDefinition.count({ where: { tenantId } });
+    if (existingCount > 0) {
+      return;
+    }
     for (const d of DEFAULT_SYSTEM_CRM_ROLES) {
-      await prisma.crmRoleDefinition.upsert({
-        where: {
-          tenantId_code: {
-            tenantId,
-            code: d.code
-          }
-        },
-        update: {
-          isSystem: true
-        },
-        create: {
+      await prisma.crmRoleDefinition.create({
+        data: {
           tenantId,
           code: d.code,
           name: d.name,
@@ -524,9 +520,18 @@ function mapRoleToHierarchyTier(
       if (idx === 0) return 'GM';
       if (idx === 1) return 'RM';
       if (idx === 2) return 'SM';
-      if (idx === 3) return 'COORDINATOR';
-      if (idx === 4) return 'ASM';
-      return 'EXECUTIVE';
+      if (roleDefs.length >= 6) {
+        if (idx === 3) return 'COORDINATOR';
+        if (idx === 4) return 'ASM';
+        return 'EXECUTIVE';
+      } else if (roleDefs.length === 5) {
+        // 5-tier dynamic hierarchy (Apex -> Region -> Sales Mgr -> Area Mgr -> Executive)
+        if (idx === 3) return 'ASM';
+        return 'EXECUTIVE';
+      } else {
+        if (idx === roleDefs.length - 1) return 'EXECUTIVE';
+        return 'ASM';
+      }
     }
   }
 

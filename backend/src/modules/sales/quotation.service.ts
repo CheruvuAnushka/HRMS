@@ -838,6 +838,7 @@ export class QuotationService {
       paymentMode?: string;
       referenceNumber?: string;
       referenceNo?: string;
+      receiptUrl?: string;
       notes?: string;
     }
   ) {
@@ -862,6 +863,7 @@ export class QuotationService {
         paymentDate: data.paymentDate ? new Date(data.paymentDate) : new Date(),
         paymentMode: (data.paymentMode as any) || 'UPI',
         referenceNumber: refNo,
+        receiptUrl: data.receiptUrl?.trim() || null,
         notes: data.notes?.trim() || null,
         receivedById: userId
       },
@@ -885,6 +887,7 @@ export class QuotationService {
       paymentMode?: string;
       referenceNumber?: string;
       referenceNo?: string;
+      receiptUrl?: string;
       notes?: string;
     }
   ) {
@@ -914,6 +917,9 @@ export class QuotationService {
     }
     if (data.notes !== undefined) {
       updateData.notes = data.notes?.trim() || null;
+    }
+    if (data.receiptUrl !== undefined) {
+      updateData.receiptUrl = data.receiptUrl?.trim() || null;
     }
 
     const updated = await prisma.quotationPayment.update({

@@ -19,6 +19,29 @@ import api from '../../services/api';
 import { getLocalDateStr } from '../../utils/date';
 import { INDIAN_STATES, getDistrictsForState } from '../../utils/indiaGeo';
 
+// Color palette helper for dynamic CRM roles in hierarchy
+const ROLE_COLOR_PALETTES = [
+  { bg: 'bg-indigo-50', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200/80', pillText: 'text-indigo-900' },
+  { bg: 'bg-purple-50', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200/80', pillText: 'text-purple-900' },
+  { bg: 'bg-teal-50', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200/80', pillText: 'text-teal-900' },
+  { bg: 'bg-amber-50', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200/80', pillText: 'text-amber-900' },
+  { bg: 'bg-sky-50', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200/80', pillText: 'text-sky-900' },
+  { bg: 'bg-slate-100', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800' },
+  { bg: 'bg-rose-50', text: 'text-rose-700', border: 'border border-rose-200', pillBg: 'bg-rose-200/80', pillText: 'text-rose-900' },
+  { bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border border-emerald-200', pillBg: 'bg-emerald-200/80', pillText: 'text-emerald-900' }
+];
+
+const getRoleColors = (index: number, code?: string) => {
+  const upper = (code || '').toUpperCase();
+  if (upper === 'GM') return ROLE_COLOR_PALETTES[0];
+  if (upper === 'RM') return ROLE_COLOR_PALETTES[1];
+  if (upper === 'SM') return ROLE_COLOR_PALETTES[2];
+  if (upper === 'COORDINATOR') return ROLE_COLOR_PALETTES[3];
+  if (upper === 'ASM') return ROLE_COLOR_PALETTES[4];
+  if (upper === 'EXECUTIVE') return ROLE_COLOR_PALETTES[5];
+  return ROLE_COLOR_PALETTES[index % ROLE_COLOR_PALETTES.length];
+};
+
 type ReportTab = 'person' | 'state' | 'district' | 'pincode';
 
 export default function SalesReportsPage() {
@@ -41,6 +64,36 @@ export default function SalesReportsPage() {
   const [pincode, setPincode] = useState<string>('');
   const [selectedRole, setSelectedRole] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
+
+  // Dynamic CRM Roles loaded from tenant database hierarchy
+  const [crmRoles, setCrmRoles] = useState<any[]>([]);
+
+  // Fetch CRM Roles on mount
+  useEffect(() => {
+    api.get('/sales/roles')
+      .then(res => {
+        const list = Array.isArray(res.data) ? res.data : [];
+        if (list.length > 0) {
+          setCrmRoles(list.filter((r: any) => r.isActive !== false));
+        }
+      })
+      .catch(err => console.error('Failed to load CRM roles in reports:', err));
+  }, []);
+
+  // Resolved CRM Roles sorted strictly by hierarchy level asc
+  const effectiveRoles = useMemo(() => {
+    if (crmRoles && crmRoles.length > 0) {
+      return [...crmRoles].sort((a, b) => (a.level || 0) - (b.level || 0));
+    }
+    return [
+      { code: 'GM', name: 'General Manager', level: 1 },
+      { code: 'RM', name: 'Regional Manager', level: 2 },
+      { code: 'SM', name: 'Sales Manager', level: 3 },
+      { code: 'COORDINATOR', name: 'Coordinator', level: 4 },
+      { code: 'ASM', name: 'Area Sales Manager', level: 5 },
+      { code: 'EXECUTIVE', name: 'Sales Executive', level: 6 }
+    ];
+  }, [crmRoles]);
 
   // Data state
   const [loading, setLoading] = useState<boolean>(true);
@@ -74,6 +127,9 @@ export default function SalesReportsPage() {
 
       const res = await api.get('/sales/reports', { params });
       setReportData(res.data);
+      if (res.data?.crmRoles && Array.isArray(res.data.crmRoles) && res.data.crmRoles.length > 0) {
+        setCrmRoles(res.data.crmRoles.filter((r: any) => r.isActive !== false));
+      }
     } catch (err) {
       console.error('Failed to fetch sales CRM reports:', err);
     } finally {
@@ -223,9 +279,7 @@ export default function SalesReportsPage() {
         'Conversion %',
         'Payments Collected (₹)',
         'Pending Balance (₹)',
-        'Assigned GMs',
-        'Assigned RMs',
-        'Assigned ASMs'
+        ...effectiveRoles.map((r) => `Assigned ${r.name} (${r.code})`)
       ];
       rows = filteredStateList.map((s) => [
         `"${s.state}"`,
@@ -241,9 +295,10 @@ export default function SalesReportsPage() {
         `${s.quotationsConversionRate || 0}%`,
         s.paymentsCollected || 0,
         s.pendingBalance || 0,
-        `"${(s.assignedGms || []).join(', ')}"`,
-        `"${(s.assignedRms || []).join(', ')}"`,
-        `"${(s.assignedAsms || []).join(', ')}"`
+        ...effectiveRoles.map((r) => {
+          const list = s.assignedLeadersByRole?.[r.code] || (r.code === 'GM' ? s.assignedGms : r.code === 'RM' ? s.assignedRms : r.code === 'ASM' ? s.assignedAsms : []);
+          return `"${(list || []).join(', ')}"`;
+        })
       ]);
     } else if (activeTab === 'district') {
       headers = [
@@ -587,7 +642,7 @@ export default function SalesReportsPage() {
             }`}
           >
             <Users className="w-4 h-4" />
-            Person-Wise Report (GM, RM, ASM, Executive)
+            Person-Wise Hierarchy Report
             <span className={`px-1.5 py-0.2 rounded-md text-[10px] ${activeTab === 'person' ? 'bg-indigo-700 text-white' : 'bg-slate-200 text-slate-700'}`}>
               {filteredPersonList.length}
             </span>
@@ -646,18 +701,29 @@ export default function SalesReportsPage() {
         {activeTab === 'person' && (
           <div className="flex items-center gap-1">
             <span className="text-[11px] font-bold text-slate-400 mr-1">Hierarchy:</span>
-            {['ALL', 'GM', 'RM', 'SM', 'ASM', 'EXECUTIVE'].map((r) => (
+            <button
+              type="button"
+              onClick={() => setSelectedRole('ALL')}
+              className={`px-2 py-0.5 rounded text-[11px] font-bold transition-colors cursor-pointer ${
+                selectedRole === 'ALL'
+                  ? 'bg-slate-900 text-white'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              All Roles
+            </button>
+            {effectiveRoles.map((r) => (
               <button
-                key={r}
+                key={r.code}
                 type="button"
-                onClick={() => setSelectedRole(r)}
+                onClick={() => setSelectedRole(r.code)}
                 className={`px-2 py-0.5 rounded text-[11px] font-bold transition-colors cursor-pointer ${
-                  selectedRole === r
+                  selectedRole === r.code
                     ? 'bg-slate-900 text-white'
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
               >
-                {r === 'ALL' ? 'All Roles' : `${r} Wise`}
+                {r.name} ({r.code})
               </button>
             ))}
           </div>
@@ -715,21 +781,17 @@ export default function SalesReportsPage() {
                           <span className="text-[10px] text-slate-400">{person.email}</span>
                         </td>
                         <td className="py-3 px-3 text-center">
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold border inline-block ${
-                              person.crmRole === 'GM'
-                                ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                                : person.crmRole === 'RM'
-                                ? 'bg-purple-50 text-purple-700 border-purple-200'
-                                : person.crmRole === 'SM'
-                                ? 'bg-teal-50 text-teal-700 border-teal-200'
-                                : person.crmRole === 'ASM'
-                                ? 'bg-blue-50 text-blue-700 border-blue-200'
-                                : 'bg-slate-100 text-slate-700 border-slate-200'
-                            }`}
-                          >
-                            {person.crmRole || 'EXECUTIVE'}
-                          </span>
+                          {(() => {
+                            const rIdx = effectiveRoles.findIndex(r => r.code === person.crmRole);
+                            const palette = getRoleColors(rIdx >= 0 ? rIdx : 5, person.crmRole);
+                            return (
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold border inline-block ${palette.bg} ${palette.text} ${palette.border}`}
+                              >
+                                {person.crmRole || 'EXECUTIVE'}
+                              </span>
+                            );
+                          })()}
                         </td>
                         <td className="py-3 px-3">
                           {person.reportingToName ? (
@@ -824,7 +886,7 @@ export default function SalesReportsPage() {
                   <tr>
                     <th className="py-3 px-3 text-center">#</th>
                     <th className="py-3 px-4">State</th>
-                    <th className="py-3 px-3">State GM & RMs</th>
+                    <th className="py-3 px-3">State Leadership</th>
                     <th className="py-3 px-3 text-center">Total Network Dealers</th>
                     <th className="py-3 px-3 text-center bg-blue-50/70 text-blue-800">Dealers Added (Period)</th>
                     <th className="py-3 px-3 text-center bg-emerald-50/70 text-emerald-800">Visits (Done / Sched)</th>
@@ -858,20 +920,22 @@ export default function SalesReportsPage() {
                           </Link>
                         </td>
                         <td className="py-3 px-3">
-                          <div className="space-y-0.5">
-                            {state.assignedGms && state.assignedGms.length > 0 ? (
-                              <div className="text-[11px] font-bold text-indigo-700">
-                                GM: {state.assignedGms.join(', ')}
-                              </div>
-                            ) : null}
-                            {state.assignedRms && state.assignedRms.length > 0 ? (
-                              <div className="text-[10px] font-semibold text-purple-700">
-                                RM: {state.assignedRms.join(', ')}
-                              </div>
-                            ) : null}
-                            {(!state.assignedGms || state.assignedGms.length === 0) &&
+                          <div className="space-y-1">
+                            {effectiveRoles.slice(0, 3).map((r, rIdx) => {
+                              const leaders = state.assignedLeadersByRole?.[r.code] || (r.code === 'GM' ? state.assignedGms : r.code === 'RM' ? state.assignedRms : r.code === 'ASM' ? state.assignedAsms : []);
+                              if (!leaders || leaders.length === 0) return null;
+                              const colors = getRoleColors(rIdx, r.code);
+                              return (
+                                <div key={r.code} className={`text-[10px] font-bold ${colors.text}`}>
+                                  <span className="font-semibold text-slate-500 mr-1">{r.code}:</span>
+                                  {leaders.join(', ')}
+                                </div>
+                              );
+                            })}
+                            {!Object.values(state.assignedLeadersByRole || {}).some((l: any) => l && l.length > 0) &&
+                              (!state.assignedGms || state.assignedGms.length === 0) &&
                               (!state.assignedRms || state.assignedRms.length === 0) && (
-                                <span className="text-[10px] text-slate-400 italic">Unassigned GM</span>
+                                <span className="text-[10px] text-slate-400 italic">Unassigned Leadership</span>
                               )}
                           </div>
                         </td>

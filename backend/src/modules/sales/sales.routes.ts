@@ -862,6 +862,34 @@ router.delete('/quotations/payments/:paymentId', async (req: any, res) => {
   }
 });
 
+// Upload quotation payment receipt / proof
+const paymentReceiptUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 50 * 1024 * 1024 } // 50MB limit
+});
+
+router.post('/quotations/payments/upload-receipt', paymentReceiptUpload.single('file'), async (req: any, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: 'No file uploaded' });
+    }
+    const tenantId = req.user.tenantId;
+    const dir = path.resolve(__dirname, `../../../uploads/${tenantId}/payment-receipts`);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+
+    const ext = path.extname(req.file.originalname) || '.jpg';
+    const filename = `${uuidv4()}${ext}`;
+    fs.writeFileSync(path.join(dir, filename), req.file.buffer);
+
+    const url = `/uploads/${tenantId}/payment-receipts/${filename}`;
+    res.json({ success: true, url, filename: req.file.originalname });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: 'Failed to upload payment receipt', error: error.message });
+  }
+});
+
 // -----------------------------------------------------
 // Dealers Management & Geographic Registry
 // -----------------------------------------------------
