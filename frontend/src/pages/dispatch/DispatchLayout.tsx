@@ -9,6 +9,7 @@ import {
   ShieldAlert
 } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
+import DispatchLowStockAlert from '../../components/dispatch/DispatchLowStockAlert';
 
 const dispatchNavItems = [
   { path: '/dispatch/dashboard', label: 'Overview', shortLabel: 'Overview', desc: 'Dispatch volume, timelines & stock health', icon: LayoutDashboard },
@@ -82,12 +83,15 @@ export default function DispatchLayout() {
           </nav>
         </div>
 
-        {user?.dispatchRole && (
-          <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 bg-amber-50 border border-amber-200 rounded-lg text-[11px] font-bold text-amber-900">
-            <ShieldAlert size={12} className="text-amber-600" />
-            <span>Role: {user.dispatchRole}</span>
-          </div>
-        )}
+        <div className="flex items-center gap-2">
+          <DispatchLowStockAlert />
+          {user?.dispatchRole && (
+            <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 bg-amber-50 border border-amber-200 rounded-lg text-[11px] font-bold text-amber-900">
+              <ShieldAlert size={12} className="text-amber-600" />
+              <span>Role: {user.dispatchRole}</span>
+            </div>
+          )}
+        </div>
       </header>
 
       {/* Main Body Area */}

@@ -177,6 +177,15 @@ router.get('/inventory', async (req: any, res) => {
   res.json(items);
 });
 
+router.get('/inventory/low-stock-alerts', async (req: any, res) => {
+  const result = await dispatchService.checkLowStockAlerts(
+    req.user.tenantId,
+    req.user.id,
+    req.user.roles
+  );
+  res.json(result);
+});
+
 router.post('/inventory/adjust', async (req: any, res) => {
   const { productId, changeType, quantity, reason, officeId, referenceId } = req.body;
   if (!productId) throw new BadRequestError('productId is required');

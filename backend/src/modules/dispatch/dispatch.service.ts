@@ -1093,6 +1093,183 @@ export class DispatchService {
   }
 
   /**
+   * Check Low Stock Alerts for Inventory Editable Users (upon visit / login)
+   */
+  async checkLowStockAlerts(tenantId: string, userId: string, userRoles: any[]) {
+    // 1. Verify eligibility: user must have stock UPDATE authority
+    const canEdit = await canUserManageStock(userId, userRoles, tenantId, 'UPDATE');
+    if (!canEdit) {
+      return {
+        eligible: false,
+        hasLowStock: false,
+        totalLowStock: 0,
+        outOfStockCount: 0,
+        officeName: null,
+        alerts: [],
+      };
+    }
+
+    // 2. Fetch user context & office assignment
+    const user = await prisma.user.findFirst({
+      where: { id: userId, tenantId },
+      include: {
+        employee: {
+          include: {
+            office: true,
+          },
+        },
+      },
+    });
+
+    const isSuper = await this.checkSuperAdmin(userId, userRoles, tenantId);
+    const assignedOffice = user?.employee?.office || null;
+
+    // 3. Fetch active catalog items with office stocks
+    const config = await this.getSalesConfig(tenantId);
+    const items = await prisma.productCatalogItem.findMany({
+      where: { configId: config.id, isActive: true },
+      include: {
+        officeStocks: {
+          include: {
+            office: { select: { id: true, name: true, city: true, state: true } },
+          },
+        },
+      },
+      orderBy: { name: 'asc' },
+    });
+
+    // 4. Identify low stock items based on user scope
+    const alerts: any[] = [];
+    let outOfStockCount = 0;
+
+    for (const item of items) {
+      const minThreshold = item.minStockLevel || 0;
+
+      if (!isSuper && assignedOffice) {
+        // Scoped to assigned office
+        const os = item.officeStocks?.find((o: any) => o.officeId === assignedOffice.id);
+        const currentQty = os ? os.stockQuantity : 0;
+        if (currentQty <= minThreshold) {
+          const isZero = currentQty <= 0;
+          if (isZero) outOfStockCount++;
+          alerts.push({
+            id: item.id,
+            name: item.name,
+            itemCode: item.itemCode || 'N/A',
+            category: item.category,
+            unit: item.unit || 'Nos',
+            currentStock: currentQty,
+            minStockLevel: minThreshold,
+            isOutOfStock: isZero,
+            officeId: assignedOffice.id,
+            officeName: assignedOffice.name,
+            deficit: Math.max(1, minThreshold - currentQty),
+          });
+        }
+      } else {
+        // Super Admin or unassigned: check total stock or office breakdown
+        const isZeroOverall = item.stockQuantity <= 0;
+        const isLowOverall = item.stockQuantity <= minThreshold;
+
+        if (isZeroOverall) {
+          outOfStockCount++;
+          alerts.push({
+            id: item.id,
+            name: item.name,
+            itemCode: item.itemCode || 'N/A',
+            category: item.category,
+            unit: item.unit || 'Nos',
+            currentStock: item.stockQuantity,
+            minStockLevel: minThreshold,
+            isOutOfStock: true,
+            officeId: null,
+            officeName: 'All Warehouses (Global Zero)',
+            deficit: Math.max(1, minThreshold - item.stockQuantity),
+          });
+        } else if (isLowOverall) {
+          alerts.push({
+            id: item.id,
+            name: item.name,
+            itemCode: item.itemCode || 'N/A',
+            category: item.category,
+            unit: item.unit || 'Nos',
+            currentStock: item.stockQuantity,
+            minStockLevel: minThreshold,
+            isOutOfStock: false,
+            officeId: null,
+            officeName: 'All Warehouses (Global Low)',
+            deficit: Math.max(1, minThreshold - item.stockQuantity),
+          });
+        } else if (item.officeStocks && item.officeStocks.length > 0) {
+          // Check if specific branch offices have run dry
+          for (const os of item.officeStocks) {
+            if (os.stockQuantity <= minThreshold) {
+              alerts.push({
+                id: item.id,
+                name: item.name,
+                itemCode: item.itemCode || 'N/A',
+                category: item.category,
+                unit: item.unit || 'Nos',
+                currentStock: os.stockQuantity,
+                minStockLevel: minThreshold,
+                isOutOfStock: os.stockQuantity <= 0,
+                officeId: os.officeId,
+                officeName: os.office?.name || 'Branch Warehouse',
+                deficit: Math.max(1, minThreshold - os.stockQuantity),
+              });
+            }
+          }
+        }
+      }
+    }
+
+    // 5. In-App Notification Record creation (debounced)
+    if (alerts.length > 0) {
+      try {
+        const fourHoursAgo = new Date(Date.now() - 4 * 60 * 60 * 1000);
+        const existingNotif = await prisma.notification.findFirst({
+          where: {
+            tenantId,
+            userId,
+            isRead: false,
+            title: { contains: 'Low Stock Alert' },
+            createdAt: { gte: fourHoursAgo },
+          },
+        });
+
+        if (!existingNotif) {
+          const officeLabel = (!isSuper && assignedOffice) ? assignedOffice.name : 'Warehouses';
+          const sampleNames = alerts.slice(0, 3).map((a: any) => a.name).join(', ');
+          const moreSuffix = alerts.length > 3 ? ` and ${alerts.length - 3} more` : '';
+
+          await prisma.notification.create({
+            data: {
+              tenantId,
+              userId,
+              employeeId: user?.employee?.id || null,
+              type: 'WARNING',
+              title: `Low Stock Alert (${alerts.length} SKU${alerts.length > 1 ? 's' : ''})`,
+              message: `Inventory Alert in ${officeLabel}: ${sampleNames}${moreSuffix} are below the minimum threshold. Please inward stock.`,
+              link: '/dispatch/inventory?lowStockOnly=true',
+            },
+          });
+        }
+      } catch (notifErr) {
+        console.error('Failed to log low-stock notification record:', notifErr);
+      }
+    }
+
+    return {
+      eligible: true,
+      hasLowStock: alerts.length > 0,
+      totalLowStock: alerts.length,
+      outOfStockCount,
+      officeName: (!isSuper && assignedOffice) ? assignedOffice.name : 'All Warehouses',
+      alerts,
+    };
+  }
+
+  /**
    * Adjust stock manually (Stock In / Stock Out) for a specific office with MANDATORY REASON
    */
   async adjustStock(
