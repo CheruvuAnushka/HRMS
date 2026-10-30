@@ -1289,6 +1289,137 @@ export class SalesService {
   }
 
   // -----------------------------------------------------
+  // CRM Zones Management
+  // -----------------------------------------------------
+  async getCrmZones(tenantId: string, state?: string) {
+    const where: any = { tenantId, isActive: true };
+    if (state && state.trim()) {
+      where.state = { equals: state.trim(), mode: 'insensitive' };
+    }
+    return prisma.crmZone.findMany({
+      where,
+      orderBy: [{ state: 'asc' }, { name: 'asc' }]
+    });
+  }
+
+  async createCrmZone(tenantId: string, data: { name: string; state: string; districts: string[] }) {
+    if (!data.name || !data.name.trim()) {
+      throw new Error('Zone name is required.');
+    }
+    if (!data.state || !data.state.trim()) {
+      throw new Error('State is required.');
+    }
+    if (!data.districts || !Array.isArray(data.districts) || data.districts.length === 0) {
+      throw new Error('Please select at least one district for this zone.');
+    }
+
+    const cleanName = data.name.trim();
+    const normState = normalizeStateName(data.state);
+    const finalState = normState ? normState.name : data.state.trim();
+    const cleanDistricts = Array.from(
+      new Set(
+        data.districts
+          .map((d) => String(d || '').trim())
+          .filter((d) => d.length > 0)
+      )
+    ).sort();
+
+    if (cleanDistricts.length === 0) {
+      throw new Error('Please specify at least one valid district.');
+    }
+
+    const existing = await prisma.crmZone.findFirst({
+      where: {
+        tenantId,
+        state: { equals: finalState, mode: 'insensitive' },
+        name: { equals: cleanName, mode: 'insensitive' }
+      }
+    });
+
+    if (existing) {
+      throw new Error(`A zone named "${cleanName}" already exists for ${finalState}.`);
+    }
+
+    return prisma.crmZone.create({
+      data: {
+        tenantId,
+        name: cleanName,
+        state: finalState,
+        districts: cleanDistricts,
+        isActive: true
+      }
+    });
+  }
+
+  async updateCrmZone(tenantId: string, zoneId: string, data: { name?: string; state?: string; districts?: string[]; isActive?: boolean }) {
+    const existing = await prisma.crmZone.findFirst({
+      where: { id: zoneId, tenantId }
+    });
+    if (!existing) {
+      throw new Error('Zone not found.');
+    }
+
+    const updates: any = {};
+    if (data.name !== undefined) {
+      if (!data.name.trim()) throw new Error('Zone name cannot be empty.');
+      updates.name = data.name.trim();
+    }
+    if (data.state !== undefined) {
+      if (!data.state.trim()) throw new Error('State cannot be empty.');
+      const normState = normalizeStateName(data.state);
+      updates.state = normState ? normState.name : data.state.trim();
+    }
+    if (data.districts !== undefined) {
+      if (!Array.isArray(data.districts) || data.districts.length === 0) {
+        throw new Error('Please select at least one district for this zone.');
+      }
+      updates.districts = Array.from(
+        new Set(
+          data.districts
+            .map((d) => String(d || '').trim())
+            .filter((d) => d.length > 0)
+        )
+      ).sort();
+    }
+    if (data.isActive !== undefined) {
+      updates.isActive = Boolean(data.isActive);
+    }
+
+    const checkState = updates.state || existing.state;
+    const checkName = updates.name || existing.name;
+    if (checkName !== existing.name || checkState !== existing.state) {
+      const conflict = await prisma.crmZone.findFirst({
+        where: {
+          tenantId,
+          id: { not: zoneId },
+          state: { equals: checkState, mode: 'insensitive' },
+          name: { equals: checkName, mode: 'insensitive' }
+        }
+      });
+      if (conflict) {
+        throw new Error(`A zone named "${checkName}" already exists for ${checkState}.`);
+      }
+    }
+
+    return prisma.crmZone.update({
+      where: { id: zoneId },
+      data: updates
+    });
+  }
+
+  async deleteCrmZone(tenantId: string, zoneId: string) {
+    const existing = await prisma.crmZone.findFirst({
+      where: { id: zoneId, tenantId }
+    });
+    if (!existing) {
+      throw new Error('Zone not found.');
+    }
+    return prisma.crmZone.delete({
+      where: { id: zoneId }
+    });
+  }
+
+  // -----------------------------------------------------
   // Product Catalog / Items
   // -----------------------------------------------------
   private async getConfig(tenantId: string) {
@@ -1383,6 +1514,7 @@ export class SalesService {
       endDate?: string;
       employeeId?: string;
       state?: string;
+      zoneId?: string;
       district?: string;
       pincode?: string;
     },
@@ -1493,6 +1625,21 @@ export class SalesService {
           { buyerState: { equals: s, mode: 'insensitive' } }
         ]
       });
+    }
+    if (query.zoneId && query.zoneId.trim() !== '') {
+      const zone = await prisma.crmZone.findFirst({
+        where: { id: query.zoneId.trim(), tenantId, isActive: true }
+      });
+      if (zone && zone.districts && zone.districts.length > 0) {
+        dealerWhere.district = { in: zone.districts, mode: 'insensitive' };
+        meetingWhereAllTime.dealer = { ...(meetingWhereAllTime.dealer || {}), district: { in: zone.districts, mode: 'insensitive' } };
+        quoteWhereAllTime.AND.push({
+          OR: [
+            { dealer: { district: { in: zone.districts, mode: 'insensitive' } } },
+            { lead: { district: { in: zone.districts, mode: 'insensitive' } } }
+          ]
+        });
+      }
     }
     if (query.district && query.district.trim() !== '') {
       const d = query.district.trim();
@@ -2545,6 +2692,7 @@ export class SalesService {
       date?: string;
       month?: string;
       state?: string;
+      zoneId?: string;
       district?: string;
       pincode?: string;
       role?: string;
@@ -2650,6 +2798,21 @@ export class SalesService {
       });
     }
 
+    if (query.zoneId && query.zoneId.trim() !== '') {
+      const zone = await prisma.crmZone.findFirst({
+        where: { id: query.zoneId.trim(), tenantId, isActive: true }
+      });
+      if (zone && zone.districts && zone.districts.length > 0) {
+        dealerWhere.district = { in: zone.districts, mode: 'insensitive' };
+        meetingWhere.dealer = { ...(meetingWhere.dealer || {}), district: { in: zone.districts, mode: 'insensitive' } };
+        quoteWhere.AND.push({
+          OR: [
+            { dealer: { district: { in: zone.districts, mode: 'insensitive' } } },
+            { lead: { district: { in: zone.districts, mode: 'insensitive' } } }
+          ]
+        });
+      }
+    }
     if (query.district && query.district.trim() !== '') {
       const d = query.district.trim();
       dealerWhere.district = { equals: d, mode: 'insensitive' };

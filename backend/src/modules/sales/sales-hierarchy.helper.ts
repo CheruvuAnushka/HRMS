@@ -474,6 +474,63 @@ export interface ResolvedHierarchyChain {
     crmRole: string;
     designation?: string;
   }>;
+  chainMap?: {
+    gm?: { id: string; name: string; role: string; email?: string } | null;
+    rm?: { id: string; name: string; role: string; email?: string } | null;
+    sm?: { id: string; name: string; role: string; email?: string } | null;
+    coordinator?: { id: string; name: string; role: string; email?: string } | null;
+    asm?: { id: string; name: string; role: string; email?: string } | null;
+    assignedTo?: { id: string; name: string; role: string; email?: string } | null;
+  };
+}
+
+/**
+ * Maps a role code or designation to one of the 5 standard management tiers:
+ * GM > RM > SM > COORDINATOR > ASM (or EXECUTIVE for field staff).
+ * Dynamically factors in tenant's custom CrmRoleDefinition order.
+ */
+function mapRoleToHierarchyTier(
+  rawRole: string | null | undefined,
+  rawDesig: string | null | undefined,
+  roleDefs: Array<{ code: string; name: string; level: number }>
+): 'ASM' | 'COORDINATOR' | 'SM' | 'RM' | 'GM' | 'EXECUTIVE' | null {
+  const roleCode = (rawRole || '').trim().toUpperCase();
+  const desigName = (rawDesig || '').trim().toUpperCase();
+
+  // 1. Direct standard keywords matching
+  if (roleCode === 'GM' || desigName.includes('GENERAL MANAGER') || desigName.includes('STATE GM') || desigName.includes('STATE HEAD')) {
+    return 'GM';
+  }
+  if (roleCode === 'RM' || desigName.includes('REGIONAL MANAGER') || desigName.includes('REGIONAL HEAD') || desigName.includes('ZONAL')) {
+    return 'RM';
+  }
+  if (roleCode === 'SM' || desigName.includes('SALES MANAGER') || desigName.includes('STATE MANAGER')) {
+    return 'SM';
+  }
+  if (roleCode === 'COORDINATOR' || desigName.includes('COORDINATOR') || desigName.includes('CO-ORDINATOR')) {
+    return 'COORDINATOR';
+  }
+  if (roleCode === 'ASM' || desigName.includes('ASM') || desigName.includes('AREA SALES') || desigName.includes('AREA MANAGER')) {
+    return 'ASM';
+  }
+  if (roleCode === 'EXECUTIVE' || desigName.includes('EXECUTIVE') || desigName.includes('REPRESENTATIVE')) {
+    return 'EXECUTIVE';
+  }
+
+  // 2. Dynamic position matching from tenant role definitions sorted by level asc
+  if (roleCode && roleDefs.length > 0) {
+    const idx = roleDefs.findIndex((r) => r.code.toUpperCase() === roleCode);
+    if (idx !== -1) {
+      if (idx === 0) return 'GM';
+      if (idx === 1) return 'RM';
+      if (idx === 2) return 'SM';
+      if (idx === 3) return 'COORDINATOR';
+      if (idx === 4) return 'ASM';
+      return 'EXECUTIVE';
+    }
+  }
+
+  return null;
 }
 
 /**
@@ -485,35 +542,47 @@ export async function resolveUserUplineChain(
   targetUserId: string,
   territoryHint?: { state?: string; district?: string }
 ): Promise<ResolvedHierarchyChain> {
-  const targetUser = await prisma.user.findFirst({
-    where: { id: targetUserId, tenantId, isActive: true },
-    select: {
-      id: true,
-      firstName: true,
-      lastName: true,
-      email: true,
-      crmRole: true,
-      crmReportsToId: true,
-      employee: {
-        select: {
-          employeeCode: true,
-          reportingManagerId: true,
-          designation: { select: { name: true } },
-          reportingManager: {
-            select: {
-              userId: true
+  const [targetUser, tenantRoleDefs] = await Promise.all([
+    prisma.user.findFirst({
+      where: { id: targetUserId, tenantId, isActive: true },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        email: true,
+        crmRole: true,
+        crmReportsToId: true,
+        employee: {
+          select: {
+            employeeCode: true,
+            reportingManagerId: true,
+            designation: { select: { name: true } },
+            reportingManager: {
+              select: {
+                userId: true
+              }
             }
           }
         }
       }
-    }
-  });
+    }),
+    prisma.crmRoleDefinition.findMany({
+      where: { tenantId, isActive: true },
+      orderBy: { level: 'asc' },
+      select: { code: true, name: true, level: true }
+    })
+  ]);
 
   if (!targetUser) {
     throw new Error('Target sales representative could not be found or is inactive.');
   }
 
-  const effectiveRole = targetUser.crmRole || 'EXECUTIVE';
+  const effectiveTier = mapRoleToHierarchyTier(
+    targetUser.crmRole,
+    targetUser.employee?.designation?.name,
+    tenantRoleDefs
+  ) || 'EXECUTIVE';
+
   let gmId: string | null = null;
   let rmId: string | null = null;
   let smId: string | null = null;
@@ -521,11 +590,11 @@ export async function resolveUserUplineChain(
   let asmId: string | null = null;
   const assignedToId: string = targetUser.id;
 
-  if (effectiveRole === 'GM') gmId = targetUser.id;
-  else if (effectiveRole === 'RM') rmId = targetUser.id;
-  else if (effectiveRole === 'SM') smId = targetUser.id;
-  else if (effectiveRole === 'COORDINATOR') coordinatorId = targetUser.id;
-  else if (effectiveRole === 'ASM') asmId = targetUser.id;
+  if (effectiveTier === 'GM') gmId = targetUser.id;
+  else if (effectiveTier === 'RM') rmId = targetUser.id;
+  else if (effectiveTier === 'SM') smId = targetUser.id;
+  else if (effectiveTier === 'COORDINATOR') coordinatorId = targetUser.id;
+  else if (effectiveTier === 'ASM') asmId = targetUser.id;
 
   const chainUsers: Array<{
     id: string;
@@ -539,7 +608,7 @@ export async function resolveUserUplineChain(
     id: targetUser.id,
     name: `${targetUser.firstName} ${targetUser.lastName}`.trim(),
     email: targetUser.email,
-    crmRole: effectiveRole,
+    crmRole: effectiveTier,
     designation: targetUser.employee?.designation?.name
   });
 
@@ -550,7 +619,7 @@ export async function resolveUserUplineChain(
   const visited = new Set<string>([targetUser.id]);
   let depth = 0;
 
-  while (walkerUserId && !visited.has(walkerUserId) && depth < 8) {
+  while (walkerUserId && !visited.has(walkerUserId) && depth < 10) {
     visited.add(walkerUserId);
     depth++;
 
@@ -582,39 +651,26 @@ export async function resolveUserUplineChain(
       continue;
     }
 
-    const mgrRole = mgr.crmRole || '';
-    const desigName = (mgr.employee?.designation?.name || '').toUpperCase();
+    const mappedRole = mapRoleToHierarchyTier(
+      mgr.crmRole,
+      mgr.employee?.designation?.name,
+      tenantRoleDefs
+    );
 
-    let mappedRole: 'ASM' | 'COORDINATOR' | 'SM' | 'RM' | 'GM' | null = null;
-
-    if (mgrRole === 'GM' || desigName.includes('GENERAL MANAGER')) {
-      mappedRole = 'GM';
-    } else if (mgrRole === 'RM' || desigName.includes('REGIONAL MANAGER')) {
-      mappedRole = 'RM';
-    } else if (mgrRole === 'SM' || desigName.includes('SALES MANAGER') || desigName.includes('STATE MANAGER')) {
-      mappedRole = 'SM';
-    } else if (mgrRole === 'COORDINATOR' || desigName.includes('COORDINATOR')) {
-      mappedRole = 'COORDINATOR';
-    } else if (mgrRole === 'ASM' || desigName.includes('ASM') || desigName.includes('AREA SALES')) {
-      mappedRole = 'ASM';
-    }
-
-    // Strictly enforce 6-tier sales hierarchy order:
-    // GM > RM > SM > COORDINATOR > ASM > EXECUTIVE.
-    // Never assign a lower tier if an upper tier has already been reached.
-    if (mappedRole === 'ASM' && !asmId && !coordinatorId && !smId && !rmId && !gmId) {
+    // Populate each corresponding tier slot if not yet filled
+    if (mappedRole === 'ASM' && !asmId) {
       asmId = mgr.id;
-    } else if (mappedRole === 'COORDINATOR' && !coordinatorId && !smId && !rmId && !gmId) {
+    } else if (mappedRole === 'COORDINATOR' && !coordinatorId) {
       coordinatorId = mgr.id;
-    } else if (mappedRole === 'SM' && !smId && !rmId && !gmId) {
+    } else if (mappedRole === 'SM' && !smId) {
       smId = mgr.id;
-    } else if (mappedRole === 'RM' && !rmId && !gmId) {
+    } else if (mappedRole === 'RM' && !rmId) {
       rmId = mgr.id;
     } else if (mappedRole === 'GM' && !gmId) {
       gmId = mgr.id;
     }
 
-    if (mappedRole) {
+    if (mappedRole && !chainUsers.some((u) => u.id === mgr.id)) {
       chainUsers.push({
         id: mgr.id,
         name: `${mgr.firstName} ${mgr.lastName}`.trim(),
@@ -687,6 +743,27 @@ export async function resolveUserUplineChain(
     }
   }
 
+  // Construct structured chainMap for UI components
+  const gmUser = gmId ? chainUsers.find((u) => u.id === gmId) : null;
+  const rmUser = rmId ? chainUsers.find((u) => u.id === rmId) : null;
+  const smUser = smId ? chainUsers.find((u) => u.id === smId) : null;
+  const coordUser = coordinatorId ? chainUsers.find((u) => u.id === coordinatorId) : null;
+  const asmUser = asmId ? chainUsers.find((u) => u.id === asmId) : null;
+
+  const chainMap = {
+    gm: gmUser ? { id: gmUser.id, name: gmUser.name, role: 'GM', email: gmUser.email } : null,
+    rm: rmUser ? { id: rmUser.id, name: rmUser.name, role: 'RM', email: rmUser.email } : null,
+    sm: smUser ? { id: smUser.id, name: smUser.name, role: 'SM', email: smUser.email } : null,
+    coordinator: coordUser ? { id: coordUser.id, name: coordUser.name, role: 'COORDINATOR', email: coordUser.email } : null,
+    asm: asmUser ? { id: asmUser.id, name: asmUser.name, role: 'ASM', email: asmUser.email } : null,
+    assignedTo: {
+      id: targetUser.id,
+      name: `${targetUser.firstName} ${targetUser.lastName}`.trim(),
+      role: effectiveTier,
+      email: targetUser.email
+    }
+  };
+
   return {
     assignedToId,
     asmId,
@@ -694,7 +771,8 @@ export async function resolveUserUplineChain(
     smId,
     rmId,
     gmId,
-    chain: chainUsers
+    chain: chainUsers,
+    chainMap
   };
 }
 

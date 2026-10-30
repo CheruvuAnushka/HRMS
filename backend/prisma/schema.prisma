@@ -165,6 +165,7 @@ model Tenant {
   SupplierCatalog         SupplierCatalog[]
   crmTerritoryAssignments CrmTerritoryAssignment[]
   crmRoleDefinitions      CrmRoleDefinition[]
+  crmZones                CrmZone[]
   dispatchRoleDefinitions DispatchRoleDefinition[]
   dispatchOrders          DispatchOrder[]
   stockMovements          ItemStockMovement[]
@@ -2165,6 +2166,23 @@ model CrmRoleDefinition {
   @@unique([tenantId, code])
   @@index([tenantId, level])
   @@map("crm_role_definitions")
+}
+
+model CrmZone {
+  id        String   @id @default(uuid())
+  tenantId  String
+  name      String   // Zone Name (e.g. "Jaipur Metro Zone")
+  state     String   // e.g. "Rajasthan"
+  districts String[] // District names grouped in this zone
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, state, name])
+  @@index([tenantId, state])
+  @@map("crm_zones")
 }
 
 model DispatchRoleDefinition {

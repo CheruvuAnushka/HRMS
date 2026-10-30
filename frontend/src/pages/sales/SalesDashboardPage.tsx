@@ -22,13 +22,306 @@ import {
   ChevronDown,
   ExternalLink,
   Phone,
-  ArrowLeft
+  ArrowLeft,
+  Layers
 } from 'lucide-react';
 import { useNavigate, Link } from 'react-router-dom';
 import api from '../../services/api';
 import { getLocalDateStr } from '../../utils/date';
 import { INDIAN_STATES, getDistrictsForState } from '../../utils/indiaGeo';
 import SearchableDropdown from '../../components/common/SearchableDropdown';
+
+// Helper to group Table 1 dealer districts by configured CRM Zones
+function groupDealerDistrictsByZones(state: string, districts: any[], zonesList: any[]) {
+  const stateZones = (zonesList || []).filter(
+    (z) => z.state.toLowerCase() === state.toLowerCase() && z.isActive !== false
+  );
+
+  if (stateZones.length === 0) {
+    return null; // Fallback to flat district rows
+  }
+
+  const assignedDistrictNames = new Set<string>();
+  const groups: Array<{
+    zoneId: string;
+    zoneName: string;
+    isCustomZone: boolean;
+    districts: any[];
+    totalDealers: number;
+    periodDealersAdded: number;
+    unassigned: number;
+    allDealers: any[];
+    unassignedDealers: any[];
+    gm: { count: number; names: string[]; breakdown: any[] };
+    rm: { count: number; names: string[]; breakdown: any[] };
+    sm: { count: number; names: string[]; breakdown: any[] };
+    coordinator: { count: number; names: string[]; breakdown: any[] };
+    asm: { count: number; names: string[]; breakdown: any[] };
+    executive: { count: number; names: string[]; breakdown: any[] };
+  }> = [];
+
+  for (const zone of stateZones) {
+    const zoneDistricts = districts.filter((d) =>
+      (zone.districts || []).some((zd: string) => zd.toLowerCase() === (d.district || '').toLowerCase())
+    );
+    zoneDistricts.forEach((d) => assignedDistrictNames.add((d.district || '').toLowerCase()));
+
+    const mergeDealerRoles = (key: string) => {
+      const personMap = new Map<string, { userId?: string; name: string; count: number; dealers: any[] }>();
+      for (const d of zoneDistricts) {
+        const roleObj = d[key];
+        if (roleObj && Array.isArray(roleObj.breakdown)) {
+          for (const item of roleObj.breakdown) {
+            const id = item.userId || item.name;
+            const existing = personMap.get(id);
+            if (existing) {
+              existing.count += (item.count || 0);
+              existing.dealers = existing.dealers.concat(item.dealers || []);
+            } else {
+              personMap.set(id, {
+                userId: item.userId,
+                name: item.name,
+                count: item.count || 0,
+                dealers: [...(item.dealers || [])]
+              });
+            }
+          }
+        }
+      }
+      const breakdown = Array.from(personMap.values());
+      const names = breakdown.map((p) => p.name);
+      const count = breakdown.reduce((sum, p) => sum + p.count, 0);
+      return { count, names, breakdown };
+    };
+
+    groups.push({
+      zoneId: zone.id,
+      zoneName: zone.name,
+      isCustomZone: true,
+      districts: zoneDistricts,
+      totalDealers: zoneDistricts.reduce((sum, d) => sum + (d.totalDealers || 0), 0),
+      periodDealersAdded: zoneDistricts.reduce((sum, d) => sum + (d.periodDealersAdded || 0), 0),
+      unassigned: zoneDistricts.reduce((sum, d) => sum + (d.unassigned || 0), 0),
+      allDealers: zoneDistricts.flatMap((d) => d.allDealers || []),
+      unassignedDealers: zoneDistricts.flatMap((d) => d.unassignedDealers || []),
+      gm: mergeDealerRoles('gm'),
+      rm: mergeDealerRoles('rm'),
+      sm: mergeDealerRoles('sm'),
+      coordinator: mergeDealerRoles('coordinator'),
+      asm: mergeDealerRoles('asm'),
+      executive: mergeDealerRoles('executive')
+    });
+  }
+
+  // Any districts in this state not assigned to a zone
+  const unzoned = districts.filter((d) => !assignedDistrictNames.has((d.district || '').toLowerCase()));
+  if (unzoned.length > 0) {
+    const mergeDealerRoles = (key: string) => {
+      const personMap = new Map<string, { userId?: string; name: string; count: number; dealers: any[] }>();
+      for (const d of unzoned) {
+        const roleObj = d[key];
+        if (roleObj && Array.isArray(roleObj.breakdown)) {
+          for (const item of roleObj.breakdown) {
+            const id = item.userId || item.name;
+            const existing = personMap.get(id);
+            if (existing) {
+              existing.count += (item.count || 0);
+              existing.dealers = existing.dealers.concat(item.dealers || []);
+            } else {
+              personMap.set(id, {
+                userId: item.userId,
+                name: item.name,
+                count: item.count || 0,
+                dealers: [...(item.dealers || [])]
+              });
+            }
+          }
+        }
+      }
+      const breakdown = Array.from(personMap.values());
+      const names = breakdown.map((p) => p.name);
+      const count = breakdown.reduce((sum, p) => sum + p.count, 0);
+      return { count, names, breakdown };
+    };
+
+    groups.push({
+      zoneId: `unzoned-${state}`,
+      zoneName: 'Other / General Districts',
+      isCustomZone: false,
+      districts: unzoned,
+      totalDealers: unzoned.reduce((sum, d) => sum + (d.totalDealers || 0), 0),
+      periodDealersAdded: unzoned.reduce((sum, d) => sum + (d.periodDealersAdded || 0), 0),
+      unassigned: unzoned.reduce((sum, d) => sum + (d.unassigned || 0), 0),
+      allDealers: unzoned.flatMap((d) => d.allDealers || []),
+      unassignedDealers: unzoned.flatMap((d) => d.unassignedDealers || []),
+      gm: mergeDealerRoles('gm'),
+      rm: mergeDealerRoles('rm'),
+      sm: mergeDealerRoles('sm'),
+      coordinator: mergeDealerRoles('coordinator'),
+      asm: mergeDealerRoles('asm'),
+      executive: mergeDealerRoles('executive')
+    });
+  }
+
+  return groups;
+}
+
+// Helper to group Table 2 visits districts by configured CRM Zones
+function groupVisitDistrictsByZones(state: string, districts: any[], zonesList: any[]) {
+  const stateZones = (zonesList || []).filter(
+    (z) => z.state.toLowerCase() === state.toLowerCase() && z.isActive !== false
+  );
+
+  if (stateZones.length === 0) {
+    return null; // Fallback to flat district rows
+  }
+
+  const assignedDistrictNames = new Set<string>();
+  const groups: Array<{
+    zoneId: string;
+    zoneName: string;
+    isCustomZone: boolean;
+    districts: any[];
+    total: number;
+    completed: number;
+    scheduled: number;
+    followUps: number;
+    allVisits: any[];
+    completedVisits: any[];
+    scheduledVisits: any[];
+    followUpVisits: any[];
+    gm: { count: number; names: string[]; breakdown: any[] };
+    rm: { count: number; names: string[]; breakdown: any[] };
+    sm: { count: number; names: string[]; breakdown: any[] };
+    coordinator: { count: number; names: string[]; breakdown: any[] };
+    asm: { count: number; names: string[]; breakdown: any[] };
+    executive: { count: number; names: string[]; breakdown: any[] };
+  }> = [];
+
+  for (const zone of stateZones) {
+    const zoneDistricts = districts.filter((d) =>
+      (zone.districts || []).some((zd: string) => zd.toLowerCase() === (d.district || '').toLowerCase())
+    );
+    zoneDistricts.forEach((d) => assignedDistrictNames.add((d.district || '').toLowerCase()));
+
+    const mergeVisitRoles = (key: string) => {
+      const personMap = new Map<string, { userId?: string; name: string; count: number; completedCount: number; visits: any[] }>();
+      for (const d of zoneDistricts) {
+        const roleObj = d[key];
+        if (roleObj && Array.isArray(roleObj.breakdown)) {
+          for (const item of roleObj.breakdown) {
+            const id = item.userId || item.name;
+            const existing = personMap.get(id);
+            if (existing) {
+              existing.count += (item.count || 0);
+              existing.completedCount += (item.completedCount || 0);
+              existing.visits = existing.visits.concat(item.visits || []);
+            } else {
+              personMap.set(id, {
+                userId: item.userId,
+                name: item.name,
+                count: item.count || 0,
+                completedCount: item.completedCount || 0,
+                visits: [...(item.visits || [])]
+              });
+            }
+          }
+        }
+      }
+      const breakdown = Array.from(personMap.values());
+      const names = breakdown.map((p) => p.name);
+      const count = breakdown.reduce((sum, p) => sum + p.count, 0);
+      return { count, names, breakdown };
+    };
+
+    const total = zoneDistricts.reduce((sum, d) => sum + (d.total || 0), 0);
+    const completed = zoneDistricts.reduce((sum, d) => sum + (d.completed || 0), 0);
+    const scheduled = zoneDistricts.reduce((sum, d) => sum + (d.scheduled || 0), 0);
+    const followUps = zoneDistricts.reduce((sum, d) => sum + (d.followUps || 0), 0);
+
+    groups.push({
+      zoneId: zone.id,
+      zoneName: zone.name,
+      isCustomZone: true,
+      districts: zoneDistricts,
+      total,
+      completed,
+      scheduled,
+      followUps,
+      allVisits: zoneDistricts.flatMap((d) => d.allVisits || []),
+      completedVisits: zoneDistricts.flatMap((d) => d.completedVisits || []),
+      scheduledVisits: zoneDistricts.flatMap((d) => d.scheduledVisits || []),
+      followUpVisits: zoneDistricts.flatMap((d) => d.followUpVisits || []),
+      gm: mergeVisitRoles('gm'),
+      rm: mergeVisitRoles('rm'),
+      sm: mergeVisitRoles('sm'),
+      coordinator: mergeVisitRoles('coordinator'),
+      asm: mergeVisitRoles('asm'),
+      executive: mergeVisitRoles('executive')
+    });
+  }
+
+  const unzoned = districts.filter((d) => !assignedDistrictNames.has((d.district || '').toLowerCase()));
+  if (unzoned.length > 0) {
+    const mergeVisitRoles = (key: string) => {
+      const personMap = new Map<string, { userId?: string; name: string; count: number; completedCount: number; visits: any[] }>();
+      for (const d of unzoned) {
+        const roleObj = d[key];
+        if (roleObj && Array.isArray(roleObj.breakdown)) {
+          for (const item of roleObj.breakdown) {
+            const id = item.userId || item.name;
+            const existing = personMap.get(id);
+            if (existing) {
+              existing.count += (item.count || 0);
+              existing.completedCount += (item.completedCount || 0);
+              existing.visits = existing.visits.concat(item.visits || []);
+            } else {
+              personMap.set(id, {
+                userId: item.userId,
+                name: item.name,
+                count: item.count || 0,
+                completedCount: item.completedCount || 0,
+                visits: [...(item.visits || [])]
+              });
+            }
+          }
+        }
+      }
+      const breakdown = Array.from(personMap.values());
+      const names = breakdown.map((p) => p.name);
+      const count = breakdown.reduce((sum, p) => sum + p.count, 0);
+      return { count, names, breakdown };
+    };
+
+    const total = unzoned.reduce((sum, d) => sum + (d.total || 0), 0);
+    const completed = unzoned.reduce((sum, d) => sum + (d.completed || 0), 0);
+    const scheduled = unzoned.reduce((sum, d) => sum + (d.scheduled || 0), 0);
+    const followUps = unzoned.reduce((sum, d) => sum + (d.followUps || 0), 0);
+
+    groups.push({
+      zoneId: `unzoned-${state}`,
+      zoneName: 'Other / General Districts',
+      isCustomZone: false,
+      districts: unzoned,
+      total,
+      completed,
+      scheduled,
+      followUps,
+      allVisits: unzoned.flatMap((d) => d.allVisits || []),
+      completedVisits: unzoned.flatMap((d) => d.completedVisits || []),
+      scheduledVisits: unzoned.flatMap((d) => d.scheduledVisits || []),
+      followUpVisits: unzoned.flatMap((d) => d.followUpVisits || []),
+      gm: mergeVisitRoles('gm'),
+      rm: mergeVisitRoles('rm'),
+      sm: mergeVisitRoles('sm'),
+      coordinator: mergeVisitRoles('coordinator'),
+      asm: mergeVisitRoles('asm'),
+      executive: mergeVisitRoles('executive')
+    });
+  }
+
+  return groups;
+}
 
 export default function SalesDashboardPage() {
   const navigate = useNavigate();
@@ -47,8 +340,14 @@ export default function SalesDashboardPage() {
   // Drilldown Filter state
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>('');
   const [selectedState, setSelectedState] = useState<string>('');
+  const [selectedZone, setSelectedZone] = useState<string>('');
   const [selectedDistrict, setSelectedDistrict] = useState<string>('');
   const [pincode, setPincode] = useState<string>('');
+
+  // Zone Management state & collapse trackers
+  const [zones, setZones] = useState<any[]>([]);
+  const [table1ExpandedZones, setTable1ExpandedZones] = useState<Record<string, boolean>>({});
+  const [table2ExpandedZones, setTable2ExpandedZones] = useState<Record<string, boolean>>({});
 
   // Table 1 drilldown & inline expansion state
   const [table1StateFilter, setTable1StateFilter] = useState<string>('');
@@ -98,6 +397,15 @@ export default function SalesDashboardPage() {
       .catch(err => console.error('Failed to load team users:', err));
   }, []);
 
+  // Fetch CRM Zones for zone-wise aggregation & drilldown
+  useEffect(() => {
+    api.get('/sales/zones')
+      .then(res => {
+        setZones(Array.isArray(res.data) ? res.data : []);
+      })
+      .catch(err => console.error('Failed to load CRM zones:', err));
+  }, []);
+
   const fetchDashboardStats = async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
     else setLoading(true);
@@ -113,6 +421,7 @@ export default function SalesDashboardPage() {
 
       if (selectedEmployeeId) params.employeeId = selectedEmployeeId;
       if (selectedState) params.state = selectedState;
+      if (selectedZone) params.zoneId = selectedZone;
       if (selectedDistrict) params.district = selectedDistrict;
       if (pincode) params.pincode = pincode.trim();
 
@@ -128,19 +437,29 @@ export default function SalesDashboardPage() {
 
   useEffect(() => {
     fetchDashboardStats();
-  }, [timeframe, selectedDate, selectedMonth, startDate, endDate, selectedEmployeeId, selectedState, selectedDistrict, pincode]);
+  }, [timeframe, selectedDate, selectedMonth, startDate, endDate, selectedEmployeeId, selectedState, selectedZone, selectedDistrict, pincode]);
 
   const clearFilters = () => {
     setSelectedEmployeeId('');
     setSelectedState('');
+    setSelectedZone('');
     setSelectedDistrict('');
     setPincode('');
     setTimeframe('today');
   };
 
-  const hasActiveFilters = selectedEmployeeId || selectedState || selectedDistrict || pincode;
+  const hasActiveFilters = selectedEmployeeId || selectedState || selectedZone || selectedDistrict || pincode;
 
-  const availableDistricts = selectedState ? getDistrictsForState(selectedState) : [];
+  const availableDistricts = useMemo(() => {
+    if (!selectedState) return [];
+    if (selectedZone) {
+      const z = zones.find((item) => item.id === selectedZone);
+      if (z && z.districts && z.districts.length > 0) {
+        return z.districts;
+      }
+    }
+    return getDistrictsForState(selectedState);
+  }, [selectedState, selectedZone, zones]);
 
   const getTimeframeLabel = () => {
     if (timeframe === 'today') return 'Today';
@@ -526,6 +845,7 @@ export default function SalesDashboardPage() {
               value={selectedState}
               onChange={(val) => {
                 setSelectedState(val);
+                setSelectedZone('');
                 setSelectedDistrict('');
               }}
               placeholder="All States"
@@ -534,12 +854,34 @@ export default function SalesDashboardPage() {
             />
           </div>
 
+          {/* Particular Zone (Available when State is Selected) */}
+          {selectedState && (
+            <div className="w-48">
+              <SearchableDropdown
+                options={[
+                  { value: '', label: 'All Zones' },
+                  ...zones
+                    .filter((z) => z.state.toLowerCase() === selectedState.toLowerCase() && z.isActive !== false)
+                    .map((z) => ({ value: z.id, label: z.name }))
+                ]}
+                value={selectedZone}
+                onChange={(val) => {
+                  setSelectedZone(val);
+                  setSelectedDistrict('');
+                }}
+                placeholder="All Zones"
+                allowClear={true}
+                buttonClassName="w-full px-2.5 py-1.5 border border-indigo-200 rounded-lg text-xs text-indigo-900 bg-indigo-50/50 hover:bg-white focus:bg-white focus:ring-2 focus:ring-indigo-500 font-medium flex items-center justify-between"
+              />
+            </div>
+          )}
+
           {/* Particular District */}
           <div className="w-48">
             <SearchableDropdown
               options={[
                 { value: '', label: selectedState ? 'All Districts' : 'Pick a State first' },
-                ...availableDistricts.map((d) => ({ value: d, label: d }))
+                ...availableDistricts.map((d: string) => ({ value: d, label: d }))
               ]}
               value={selectedDistrict}
               onChange={setSelectedDistrict}
@@ -586,6 +928,7 @@ export default function SalesDashboardPage() {
               ...(timeframe === 'select_month' && selectedMonth ? { month: selectedMonth } : {}),
               ...(timeframe === 'custom' && startDate ? { startDate, endDate } : {}),
               ...(selectedState ? { state: selectedState } : {}),
+              ...(selectedZone ? { zoneId: selectedZone } : {}),
               ...(selectedDistrict ? { district: selectedDistrict } : {}),
               ...(selectedEmployeeId ? { assignedToId: selectedEmployeeId } : {}),
               ...(pincode ? { pincode } : {}),
@@ -620,6 +963,7 @@ export default function SalesDashboardPage() {
           <Link
             to={`/sales/dealers?${new URLSearchParams({
               ...(selectedState ? { state: selectedState } : {}),
+              ...(selectedZone ? { zoneId: selectedZone } : {}),
               ...(selectedDistrict ? { district: selectedDistrict } : {}),
               ...(selectedEmployeeId ? { assignedToId: selectedEmployeeId } : {}),
               ...(pincode ? { pincode } : {}),
@@ -1083,7 +1427,7 @@ export default function SalesDashboardPage() {
           <table className="w-full text-left text-xs text-slate-700">
             <thead className="bg-slate-50 font-bold text-slate-600 border-b border-slate-200 uppercase tracking-wider text-[10px]">
               <tr>
-                <th className="py-3 px-4">{table1StateFilter ? 'District' : 'State / District'}</th>
+                <th className="py-3 px-4">{table1StateFilter ? 'Zone / District' : 'State / Zone / District'}</th>
                 <th className="py-3 px-3 text-center">Total Network</th>
                 <th className="py-3 px-3 text-center">Added ({timeframeLabel})</th>
                 <th className="py-3 px-3">State GM (Partition)</th>
@@ -1097,7 +1441,7 @@ export default function SalesDashboardPage() {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {table1StateFilter ? (
-                // ─── DISTRICT-WISE VIEW FOR SELECTED STATE ───
+                // ─── DISTRICT-WISE VIEW FOR SELECTED STATE (ORGANIZED BY CRM ZONES) ───
                 (() => {
                   const sObj = stateWiseDealerTable.find(s => s.state === table1StateFilter);
                   let districts: any[] = sObj?.districts || [];
@@ -1113,97 +1457,297 @@ export default function SalesDashboardPage() {
                       </tr>
                     );
                   }
-                  return districts.map((d: any) => (
-                    <tr key={d.district} className="hover:bg-slate-50/80 transition-colors">
-                      <td className="py-3 px-4 font-bold text-slate-900">
-                        <div className="flex items-center gap-1.5">
-                          <MapPin className="w-3.5 h-3.5 text-indigo-500 flex-shrink-0" />
-                          <span>{d.district}</span>
-                        </div>
-                      </td>
-                      <td className="py-3 px-3 text-center">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setTransparencyDrawer({
-                              isOpen: true,
-                              title: `Dealers in ${d.district}, ${table1StateFilter}`,
-                              subtitle: `${d.totalDealers} network dealers in this district`,
-                              type: 'dealers',
-                              items: d.allDealers || []
-                            });
-                            setDrawerSearch('');
-                          }}
-                          className="font-bold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-lg border border-blue-200 hover:bg-blue-100 transition-colors inline-block cursor-pointer"
-                          title={`Click to view all ${d.totalDealers} dealers in ${d.district}`}
-                        >
-                          {d.totalDealers}
-                        </button>
-                      </td>
-                      <td className="py-3 px-3 text-center">
-                        <span className={`font-bold px-2 py-0.5 rounded-lg text-[11px] inline-block ${
-                          d.periodDealersAdded > 0
-                            ? 'text-emerald-700 bg-emerald-50 border border-emerald-200'
-                            : 'text-slate-400'
-                        }`}>
-                          {d.periodDealersAdded > 0 ? `+${d.periodDealersAdded}` : '0'}
-                        </span>
-                      </td>
-                      <td className="py-3 px-3">
-                        {renderDealerRoleChips(d.gm, 'GM', `${d.district}, ${table1StateFilter}`, {
-                          bg: 'bg-indigo-50', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200/80', pillText: 'text-indigo-900'
-                        })}
-                      </td>
-                      <td className="py-3 px-3">
-                        {renderDealerRoleChips(d.rm, 'RM', `${d.district}, ${table1StateFilter}`, {
-                          bg: 'bg-purple-50', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200/80', pillText: 'text-purple-900'
-                        })}
-                      </td>
-                      <td className="py-3 px-3">
-                        {renderDealerRoleChips(d.sm, 'SM', `${d.district}, ${table1StateFilter}`, {
-                          bg: 'bg-teal-50', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200/80', pillText: 'text-teal-900'
-                        })}
-                      </td>
-                      <td className="py-3 px-3">
-                        {renderDealerRoleChips(d.coordinator, 'Coordinator', `${d.district}, ${table1StateFilter}`, {
-                          bg: 'bg-amber-50', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200/80', pillText: 'text-amber-900'
-                        })}
-                      </td>
-                      <td className="py-3 px-3">
-                        {renderDealerRoleChips(d.asm, 'ASM', `${d.district}, ${table1StateFilter}`, {
-                          bg: 'bg-sky-50', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200/80', pillText: 'text-sky-900'
-                        })}
-                      </td>
-                      <td className="py-3 px-3">
-                        {renderDealerRoleChips(d.executive, 'Executive', `${d.district}, ${table1StateFilter}`, {
-                          bg: 'bg-slate-100', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800'
-                        })}
-                      </td>
-                      <td className="py-3 px-3 text-center">
-                        {d.unassigned > 0 ? (
+
+                  const zoneGroups = groupDealerDistrictsByZones(table1StateFilter, districts, zones);
+
+                  if (!zoneGroups) {
+                    return districts.map((d: any) => (
+                      <tr key={d.district} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="py-3 px-4 font-bold text-slate-900">
+                          <div className="flex items-center gap-1.5">
+                            <MapPin className="w-3.5 h-3.5 text-indigo-500 flex-shrink-0" />
+                            <span>{d.district}</span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 text-center">
                           <button
                             type="button"
                             onClick={() => {
                               setTransparencyDrawer({
                                 isOpen: true,
-                                title: `Unassigned Dealers: ${d.district}`,
-                                subtitle: `${d.unassigned} dealers needing hierarchy assignment in ${d.district}`,
+                                title: `Dealers in ${d.district}, ${table1StateFilter}`,
+                                subtitle: `${d.totalDealers} network dealers in this district`,
                                 type: 'dealers',
-                                items: d.unassignedDealers || []
+                                items: d.allDealers || []
                               });
                               setDrawerSearch('');
                             }}
-                            className="font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200 text-[11px] hover:bg-rose-100 transition-colors inline-block cursor-pointer"
-                            title={`Click to view ${d.unassigned} unassigned dealers in ${d.district}`}
+                            className="font-bold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-lg border border-blue-200 hover:bg-blue-100 transition-colors inline-block cursor-pointer"
+                            title={`Click to view all ${d.totalDealers} dealers in ${d.district}`}
                           >
-                            {d.unassigned}
+                            {d.totalDealers}
                           </button>
-                        ) : (
-                          <span className="text-slate-400 text-[11px]">0</span>
-                        )}
-                      </td>
-                    </tr>
-                  ));
+                        </td>
+                        <td className="py-3 px-3 text-center">
+                          <span className={`font-bold px-2 py-0.5 rounded-lg text-[11px] inline-block ${
+                            d.periodDealersAdded > 0
+                              ? 'text-emerald-700 bg-emerald-50 border border-emerald-200'
+                              : 'text-slate-400'
+                          }`}>
+                            {d.periodDealersAdded > 0 ? `+${d.periodDealersAdded}` : '0'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3">
+                          {renderDealerRoleChips(d.gm, 'GM', `${d.district}, ${table1StateFilter}`, {
+                            bg: 'bg-indigo-50', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200/80', pillText: 'text-indigo-900'
+                          })}
+                        </td>
+                        <td className="py-3 px-3">
+                          {renderDealerRoleChips(d.rm, 'RM', `${d.district}, ${table1StateFilter}`, {
+                            bg: 'bg-purple-50', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200/80', pillText: 'text-purple-900'
+                          })}
+                        </td>
+                        <td className="py-3 px-3">
+                          {renderDealerRoleChips(d.sm, 'SM', `${d.district}, ${table1StateFilter}`, {
+                            bg: 'bg-teal-50', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200/80', pillText: 'text-teal-900'
+                          })}
+                        </td>
+                        <td className="py-3 px-3">
+                          {renderDealerRoleChips(d.coordinator, 'Coordinator', `${d.district}, ${table1StateFilter}`, {
+                            bg: 'bg-amber-50', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200/80', pillText: 'text-amber-900'
+                          })}
+                        </td>
+                        <td className="py-3 px-3">
+                          {renderDealerRoleChips(d.asm, 'ASM', `${d.district}, ${table1StateFilter}`, {
+                            bg: 'bg-sky-50', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200/80', pillText: 'text-sky-900'
+                          })}
+                        </td>
+                        <td className="py-3 px-3">
+                          {renderDealerRoleChips(d.executive, 'Executive', `${d.district}, ${table1StateFilter}`, {
+                            bg: 'bg-slate-100', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800'
+                          })}
+                        </td>
+                        <td className="py-3 px-3 text-center">
+                          {d.unassigned > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTransparencyDrawer({
+                                  isOpen: true,
+                                  title: `Unassigned Dealers: ${d.district}`,
+                                  subtitle: `${d.unassigned} dealers needing hierarchy assignment in ${d.district}`,
+                                  type: 'dealers',
+                                  items: d.unassignedDealers || []
+                                });
+                                setDrawerSearch('');
+                              }}
+                              className="font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200 text-[11px] hover:bg-rose-100 transition-colors inline-block cursor-pointer"
+                              title={`Click to view ${d.unassigned} unassigned dealers in ${d.district}`}
+                            >
+                              {d.unassigned}
+                            </button>
+                          ) : (
+                            <span className="text-slate-400 text-[11px]">0</span>
+                          )}
+                        </td>
+                      </tr>
+                    ));
+                  }
+
+                  return zoneGroups.map((grp) => {
+                    const isZoneOpen = table1ExpandedZones[grp.zoneId] !== false;
+                    return (
+                      <div key={grp.zoneId} className="contents">
+                        {/* Zone Header Row */}
+                        <tr className="bg-indigo-50/40 hover:bg-indigo-50/70 border-y border-indigo-100 font-semibold transition-colors">
+                          <td className="py-2.5 px-4 font-bold text-slate-900">
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setTable1ExpandedZones(prev => ({ ...prev, [grp.zoneId]: prev[grp.zoneId] === false ? true : false }))}
+                                className="p-1 rounded hover:bg-indigo-100 text-indigo-700 transition-colors cursor-pointer"
+                                title="Toggle zone districts"
+                              >
+                                {isZoneOpen ? <ChevronDown className="w-3.5 h-3.5 text-indigo-600" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                              </button>
+                              <Layers className="w-3.5 h-3.5 text-indigo-600 flex-shrink-0" />
+                              <span className="text-indigo-950 font-bold">{grp.zoneName}</span>
+                              <span className="text-[10px] font-semibold text-indigo-600 bg-white border border-indigo-200 px-1.5 py-0.5 rounded-full">
+                                {grp.districts.length} {grp.districts.length === 1 ? 'district' : 'districts'}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-3 text-center">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTransparencyDrawer({
+                                  isOpen: true,
+                                  title: `Zone: ${grp.zoneName} (${table1StateFilter})`,
+                                  subtitle: `${grp.totalDealers} network dealers in this zone`,
+                                  type: 'dealers',
+                                  items: grp.allDealers || []
+                                });
+                                setDrawerSearch('');
+                              }}
+                              className="font-bold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-lg border border-blue-200 hover:bg-blue-100 transition-colors inline-block cursor-pointer"
+                            >
+                              {grp.totalDealers}
+                            </button>
+                          </td>
+                          <td className="py-2.5 px-3 text-center">
+                            <span className={`font-bold px-2 py-0.5 rounded-lg text-[11px] inline-block ${
+                              grp.periodDealersAdded > 0 ? 'text-emerald-700 bg-emerald-50 border border-emerald-200' : 'text-slate-400'
+                            }`}>
+                              {grp.periodDealersAdded > 0 ? `+${grp.periodDealersAdded}` : '0'}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3">
+                            {renderDealerRoleChips(grp.gm, 'GM', `${grp.zoneName}, ${table1StateFilter}`, {
+                              bg: 'bg-indigo-50', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200/80', pillText: 'text-indigo-900'
+                            })}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            {renderDealerRoleChips(grp.rm, 'RM', `${grp.zoneName}, ${table1StateFilter}`, {
+                              bg: 'bg-purple-50', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200/80', pillText: 'text-purple-900'
+                            })}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            {renderDealerRoleChips(grp.sm, 'SM', `${grp.zoneName}, ${table1StateFilter}`, {
+                              bg: 'bg-teal-50', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200/80', pillText: 'text-teal-900'
+                            })}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            {renderDealerRoleChips(grp.coordinator, 'Coordinator', `${grp.zoneName}, ${table1StateFilter}`, {
+                              bg: 'bg-amber-50', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200/80', pillText: 'text-amber-900'
+                            })}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            {renderDealerRoleChips(grp.asm, 'ASM', `${grp.zoneName}, ${table1StateFilter}`, {
+                              bg: 'bg-sky-50', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200/80', pillText: 'text-sky-900'
+                            })}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            {renderDealerRoleChips(grp.executive, 'Executive', `${grp.zoneName}, ${table1StateFilter}`, {
+                              bg: 'bg-slate-100', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800'
+                            })}
+                          </td>
+                          <td className="py-2.5 px-3 text-center">
+                            {grp.unassigned > 0 ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setTransparencyDrawer({
+                                    isOpen: true,
+                                    title: `Unassigned Dealers: ${grp.zoneName}`,
+                                    subtitle: `${grp.unassigned} unassigned dealers in this zone`,
+                                    type: 'dealers',
+                                    items: grp.unassignedDealers || []
+                                  });
+                                  setDrawerSearch('');
+                                }}
+                                className="font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200 text-[11px] hover:bg-rose-100 transition-colors inline-block cursor-pointer"
+                              >
+                                {grp.unassigned}
+                              </button>
+                            ) : (
+                              <span className="text-slate-400 text-[11px]">0</span>
+                            )}
+                          </td>
+                        </tr>
+
+                        {/* Indented Districts under this Zone */}
+                        {isZoneOpen && grp.districts.map((d: any) => (
+                          <tr key={`${grp.zoneId}-${d.district}`} className="hover:bg-slate-50/80 transition-colors">
+                            <td className="py-2.5 pl-8 pr-4 font-bold text-slate-800">
+                              <div className="flex items-center gap-1.5 text-xs">
+                                <span className="text-indigo-400 text-xs font-mono">↳</span>
+                                <MapPin className="w-3.5 h-3.5 text-indigo-500 flex-shrink-0" />
+                                <span>{d.district}</span>
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3 text-center">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setTransparencyDrawer({
+                                    isOpen: true,
+                                    title: `Dealers in ${d.district}, ${table1StateFilter}`,
+                                    subtitle: `${d.totalDealers} network dealers in this district`,
+                                    type: 'dealers',
+                                    items: d.allDealers || []
+                                  });
+                                  setDrawerSearch('');
+                                }}
+                                className="font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-lg border border-blue-200 hover:bg-blue-100 transition-colors inline-block cursor-pointer text-xs"
+                              >
+                                {d.totalDealers}
+                              </button>
+                            </td>
+                            <td className="py-2.5 px-3 text-center">
+                              <span className={`font-bold px-2 py-0.5 rounded-lg text-[11px] inline-block ${
+                                d.periodDealersAdded > 0 ? 'text-emerald-700 bg-emerald-50 border border-emerald-200' : 'text-slate-400'
+                              }`}>
+                                {d.periodDealersAdded > 0 ? `+${d.periodDealersAdded}` : '0'}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3">
+                              {renderDealerRoleChips(d.gm, 'GM', `${d.district}, ${table1StateFilter}`, {
+                                bg: 'bg-indigo-50', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200/80', pillText: 'text-indigo-900'
+                              })}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              {renderDealerRoleChips(d.rm, 'RM', `${d.district}, ${table1StateFilter}`, {
+                                bg: 'bg-purple-50', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200/80', pillText: 'text-purple-900'
+                              })}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              {renderDealerRoleChips(d.sm, 'SM', `${d.district}, ${table1StateFilter}`, {
+                                bg: 'bg-teal-50', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200/80', pillText: 'text-teal-900'
+                              })}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              {renderDealerRoleChips(d.coordinator, 'Coordinator', `${d.district}, ${table1StateFilter}`, {
+                                bg: 'bg-amber-50', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200/80', pillText: 'text-amber-900'
+                              })}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              {renderDealerRoleChips(d.asm, 'ASM', `${d.district}, ${table1StateFilter}`, {
+                                bg: 'bg-sky-50', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200/80', pillText: 'text-sky-900'
+                              })}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              {renderDealerRoleChips(d.executive, 'Executive', `${d.district}, ${table1StateFilter}`, {
+                                bg: 'bg-slate-100', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800'
+                              })}
+                            </td>
+                            <td className="py-2.5 px-3 text-center">
+                              {d.unassigned > 0 ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setTransparencyDrawer({
+                                      isOpen: true,
+                                      title: `Unassigned Dealers: ${d.district}`,
+                                      subtitle: `${d.unassigned} dealers needing hierarchy assignment in ${d.district}`,
+                                      type: 'dealers',
+                                      items: d.unassignedDealers || []
+                                    });
+                                    setDrawerSearch('');
+                                  }}
+                                  className="font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200 text-[11px] hover:bg-rose-100 transition-colors inline-block cursor-pointer"
+                                >
+                                  {d.unassigned}
+                                </button>
+                              ) : (
+                                <span className="text-slate-400 text-[11px]">0</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </div>
+                    );
+                  });
                 })()
               ) : stateWiseDealerTable.length === 0 ? (
                 <tr>
@@ -1346,90 +1890,281 @@ export default function SalesDashboardPage() {
                         </td>
                       </tr>
 
-                      {/* Inline Expanded Districts for this State */}
-                      {isExpanded && row.districts && row.districts.map((d: any) => (
-                        <tr key={`${row.state}-${d.district}`} className="bg-slate-50/50 hover:bg-slate-100/60 transition-colors">
-                          <td className="py-2.5 pl-10 pr-4 font-medium text-slate-800">
-                            <div className="flex items-center gap-1.5 text-xs">
-                              <span className="text-indigo-400 text-xs font-mono">↳</span>
-                              <span className="font-semibold">{d.district}</span>
+                      {/* Inline Expanded Districts for this State (Grouped by CRM Zones if configured) */}
+                      {isExpanded && row.districts && (() => {
+                        const zoneGroups = groupDealerDistrictsByZones(row.state, row.districts, zones);
+                        if (!zoneGroups) {
+                          return row.districts.map((d: any) => (
+                            <tr key={`${row.state}-${d.district}`} className="bg-slate-50/50 hover:bg-slate-100/60 transition-colors">
+                              <td className="py-2.5 pl-10 pr-4 font-medium text-slate-800">
+                                <div className="flex items-center gap-1.5 text-xs">
+                                  <span className="text-indigo-400 text-xs font-mono">↳</span>
+                                  <span className="font-semibold">{d.district}</span>
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-3 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setTransparencyDrawer({
+                                      isOpen: true,
+                                      title: `Dealers in ${d.district}, ${row.state}`,
+                                      subtitle: `${d.totalDealers} network dealers in this district`,
+                                      type: 'dealers',
+                                      items: d.allDealers || []
+                                    });
+                                    setDrawerSearch('');
+                                  }}
+                                  className="font-bold text-blue-700 bg-blue-50/80 px-2 py-0.5 rounded text-[11px] hover:bg-blue-100 transition-colors inline-block cursor-pointer"
+                                >
+                                  {d.totalDealers}
+                                </button>
+                              </td>
+                              <td className="py-2.5 px-3 text-center text-[11px] text-slate-500 font-medium">
+                                {d.periodDealersAdded > 0 ? `+${d.periodDealersAdded}` : '0'}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                {renderDealerRoleChips(d.gm, 'GM', `${d.district}, ${row.state}`, {
+                                  bg: 'bg-indigo-50/80', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200', pillText: 'text-indigo-900'
+                                })}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                {renderDealerRoleChips(d.rm, 'RM', `${d.district}, ${row.state}`, {
+                                  bg: 'bg-purple-50/80', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200', pillText: 'text-purple-900'
+                                })}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                {renderDealerRoleChips(d.sm, 'SM', `${d.district}, ${row.state}`, {
+                                  bg: 'bg-teal-50/80', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200', pillText: 'text-teal-900'
+                                })}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                {renderDealerRoleChips(d.coordinator, 'Coordinator', `${d.district}, ${row.state}`, {
+                                  bg: 'bg-amber-50/80', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200', pillText: 'text-amber-900'
+                                })}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                {renderDealerRoleChips(d.asm, 'ASM', `${d.district}, ${row.state}`, {
+                                  bg: 'bg-sky-50/80', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200', pillText: 'text-sky-900'
+                                })}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                {renderDealerRoleChips(d.executive, 'Executive', `${d.district}, ${row.state}`, {
+                                  bg: 'bg-slate-100/80', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800'
+                                })}
+                              </td>
+                              <td className="py-2.5 px-3 text-center">
+                                {d.unassigned > 0 ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setTransparencyDrawer({
+                                        isOpen: true,
+                                        title: `Unassigned Dealers: ${d.district}`,
+                                        subtitle: `${d.unassigned} unassigned dealers in ${d.district}`,
+                                        type: 'dealers',
+                                        items: d.unassignedDealers || []
+                                      });
+                                      setDrawerSearch('');
+                                    }}
+                                    className="font-bold text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded text-[10px] hover:bg-rose-100 transition-colors inline-block cursor-pointer"
+                                  >
+                                    {d.unassigned}
+                                  </button>
+                                ) : (
+                                  <span className="text-slate-400 text-[10px]">0</span>
+                                )}
+                              </td>
+                            </tr>
+                          ));
+                        }
+
+                        return zoneGroups.map((grp) => {
+                          const isZoneOpen = table1ExpandedZones[`${row.state}-${grp.zoneId}`] !== false;
+                          return (
+                            <div key={`${row.state}-${grp.zoneId}`} className="contents">
+                              {/* Inline Zone Header Row */}
+                              <tr className="bg-indigo-50/30 hover:bg-indigo-50/60 border-y border-indigo-100/60 transition-colors">
+                                <td className="py-2 pl-8 pr-4 font-bold text-slate-900">
+                                  <div className="flex items-center gap-1.5 text-xs">
+                                    <button
+                                      type="button"
+                                      onClick={() => setTable1ExpandedZones(prev => ({ ...prev, [`${row.state}-${grp.zoneId}`]: prev[`${row.state}-${grp.zoneId}`] === false ? true : false }))}
+                                      className="p-0.5 rounded hover:bg-indigo-100 text-indigo-700 transition-colors cursor-pointer"
+                                      title="Toggle zone districts"
+                                    >
+                                      {isZoneOpen ? <ChevronDown className="w-3 h-3 text-indigo-600" /> : <ChevronRight className="w-3 h-3" />}
+                                    </button>
+                                    <Layers className="w-3.5 h-3.5 text-indigo-600 flex-shrink-0" />
+                                    <span className="text-indigo-950 font-bold">{grp.zoneName}</span>
+                                    <span className="text-[10px] text-indigo-600 bg-white border border-indigo-200 px-1 rounded">
+                                      {grp.districts.length} districts
+                                    </span>
+                                  </div>
+                                </td>
+                                <td className="py-2 px-3 text-center">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setTransparencyDrawer({
+                                        isOpen: true,
+                                        title: `Zone: ${grp.zoneName} (${row.state})`,
+                                        subtitle: `${grp.totalDealers} network dealers in this zone`,
+                                        type: 'dealers',
+                                        items: grp.allDealers || []
+                                      });
+                                      setDrawerSearch('');
+                                    }}
+                                    className="font-bold text-blue-700 bg-blue-50/80 px-2 py-0.5 rounded text-[11px] hover:bg-blue-100 transition-colors inline-block cursor-pointer"
+                                  >
+                                    {grp.totalDealers}
+                                  </button>
+                                </td>
+                                <td className="py-2 px-3 text-center text-[11px] text-slate-500 font-medium">
+                                  {grp.periodDealersAdded > 0 ? `+${grp.periodDealersAdded}` : '0'}
+                                </td>
+                                <td className="py-2 px-3">
+                                  {renderDealerRoleChips(grp.gm, 'GM', `${grp.zoneName}, ${row.state}`, {
+                                    bg: 'bg-indigo-50/80', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200', pillText: 'text-indigo-900'
+                                  })}
+                                </td>
+                                <td className="py-2 px-3">
+                                  {renderDealerRoleChips(grp.rm, 'RM', `${grp.zoneName}, ${row.state}`, {
+                                    bg: 'bg-purple-50/80', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200', pillText: 'text-purple-900'
+                                  })}
+                                </td>
+                                <td className="py-2 px-3">
+                                  {renderDealerRoleChips(grp.sm, 'SM', `${grp.zoneName}, ${row.state}`, {
+                                    bg: 'bg-teal-50/80', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200', pillText: 'text-teal-900'
+                                  })}
+                                </td>
+                                <td className="py-2 px-3">
+                                  {renderDealerRoleChips(grp.coordinator, 'Coordinator', `${grp.zoneName}, ${row.state}`, {
+                                    bg: 'bg-amber-50/80', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200', pillText: 'text-amber-900'
+                                  })}
+                                </td>
+                                <td className="py-2 px-3">
+                                  {renderDealerRoleChips(grp.asm, 'ASM', `${grp.zoneName}, ${row.state}`, {
+                                    bg: 'bg-sky-50/80', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200', pillText: 'text-sky-900'
+                                  })}
+                                </td>
+                                <td className="py-2 px-3">
+                                  {renderDealerRoleChips(grp.executive, 'Executive', `${grp.zoneName}, ${row.state}`, {
+                                    bg: 'bg-slate-100/80', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800'
+                                  })}
+                                </td>
+                                <td className="py-2 px-3 text-center">
+                                  {grp.unassigned > 0 ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setTransparencyDrawer({
+                                          isOpen: true,
+                                          title: `Unassigned Dealers: ${grp.zoneName}`,
+                                          subtitle: `${grp.unassigned} unassigned dealers in ${grp.zoneName}`,
+                                          type: 'dealers',
+                                          items: grp.unassignedDealers || []
+                                        });
+                                        setDrawerSearch('');
+                                      }}
+                                      className="font-bold text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded text-[10px] hover:bg-rose-100 transition-colors inline-block cursor-pointer"
+                                    >
+                                      {grp.unassigned}
+                                    </button>
+                                  ) : (
+                                    <span className="text-slate-400 text-[10px]">0</span>
+                                  )}
+                                </td>
+                              </tr>
+
+                              {/* Nested District Rows under Zone */}
+                              {isZoneOpen && grp.districts.map((d: any) => (
+                                <tr key={`${row.state}-${grp.zoneId}-${d.district}`} className="bg-slate-50/50 hover:bg-slate-100/60 transition-colors">
+                                  <td className="py-2 pl-14 pr-4 font-medium text-slate-800">
+                                    <div className="flex items-center gap-1.5 text-xs">
+                                      <span className="text-indigo-400 text-xs font-mono">↳</span>
+                                      <span className="font-semibold">{d.district}</span>
+                                    </div>
+                                  </td>
+                                  <td className="py-2 px-3 text-center">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setTransparencyDrawer({
+                                          isOpen: true,
+                                          title: `Dealers in ${d.district}, ${row.state}`,
+                                          subtitle: `${d.totalDealers} network dealers in this district`,
+                                          type: 'dealers',
+                                          items: d.allDealers || []
+                                        });
+                                        setDrawerSearch('');
+                                      }}
+                                      className="font-bold text-blue-700 bg-blue-50/80 px-2 py-0.5 rounded text-[11px] hover:bg-blue-100 transition-colors inline-block cursor-pointer"
+                                    >
+                                      {d.totalDealers}
+                                    </button>
+                                  </td>
+                                  <td className="py-2.5 px-3 text-center text-[11px] text-slate-500 font-medium">
+                                    {d.periodDealersAdded > 0 ? `+${d.periodDealersAdded}` : '0'}
+                                  </td>
+                                  <td className="py-2 px-3">
+                                    {renderDealerRoleChips(d.gm, 'GM', `${d.district}, ${row.state}`, {
+                                      bg: 'bg-indigo-50/80', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200', pillText: 'text-indigo-900'
+                                    })}
+                                  </td>
+                                  <td className="py-2 px-3">
+                                    {renderDealerRoleChips(d.rm, 'RM', `${d.district}, ${row.state}`, {
+                                      bg: 'bg-purple-50/80', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200', pillText: 'text-purple-900'
+                                    })}
+                                  </td>
+                                  <td className="py-2 px-3">
+                                    {renderDealerRoleChips(d.sm, 'SM', `${d.district}, ${row.state}`, {
+                                      bg: 'bg-teal-50/80', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200', pillText: 'text-teal-900'
+                                    })}
+                                  </td>
+                                  <td className="py-2 px-3">
+                                    {renderDealerRoleChips(d.coordinator, 'Coordinator', `${d.district}, ${row.state}`, {
+                                      bg: 'bg-amber-50/80', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200', pillText: 'text-amber-900'
+                                    })}
+                                  </td>
+                                  <td className="py-2 px-3">
+                                    {renderDealerRoleChips(d.asm, 'ASM', `${d.district}, ${row.state}`, {
+                                      bg: 'bg-sky-50/80', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200', pillText: 'text-sky-900'
+                                    })}
+                                  </td>
+                                  <td className="py-2 px-3">
+                                    {renderDealerRoleChips(d.executive, 'Executive', `${d.district}, ${row.state}`, {
+                                      bg: 'bg-slate-100/80', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800'
+                                    })}
+                                  </td>
+                                  <td className="py-2 px-3 text-center">
+                                    {d.unassigned > 0 ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setTransparencyDrawer({
+                                            isOpen: true,
+                                            title: `Unassigned Dealers: ${d.district}`,
+                                            subtitle: `${d.unassigned} unassigned dealers in ${d.district}`,
+                                            type: 'dealers',
+                                            items: d.unassignedDealers || []
+                                          });
+                                          setDrawerSearch('');
+                                        }}
+                                        className="font-bold text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded text-[10px] hover:bg-rose-100 transition-colors inline-block cursor-pointer"
+                                      >
+                                        {d.unassigned}
+                                      </button>
+                                    ) : (
+                                      <span className="text-slate-400 text-[10px]">0</span>
+                                    )}
+                                  </td>
+                                </tr>
+                              ))}
                             </div>
-                          </td>
-                          <td className="py-2.5 px-3 text-center">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setTransparencyDrawer({
-                                  isOpen: true,
-                                  title: `Dealers in ${d.district}, ${row.state}`,
-                                  subtitle: `${d.totalDealers} network dealers in this district`,
-                                  type: 'dealers',
-                                  items: d.allDealers || []
-                                });
-                                setDrawerSearch('');
-                              }}
-                              className="font-bold text-blue-700 bg-blue-50/80 px-2 py-0.5 rounded text-[11px] hover:bg-blue-100 transition-colors inline-block cursor-pointer"
-                            >
-                              {d.totalDealers}
-                            </button>
-                          </td>
-                          <td className="py-2.5 px-3 text-center text-[11px] text-slate-500 font-medium">
-                            {d.periodDealersAdded > 0 ? `+${d.periodDealersAdded}` : '0'}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            {renderDealerRoleChips(d.gm, 'GM', `${d.district}, ${row.state}`, {
-                              bg: 'bg-indigo-50/80', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200', pillText: 'text-indigo-900'
-                            })}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            {renderDealerRoleChips(d.rm, 'RM', `${d.district}, ${row.state}`, {
-                              bg: 'bg-purple-50/80', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200', pillText: 'text-purple-900'
-                            })}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            {renderDealerRoleChips(d.sm, 'SM', `${d.district}, ${row.state}`, {
-                              bg: 'bg-teal-50/80', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200', pillText: 'text-teal-900'
-                            })}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            {renderDealerRoleChips(d.coordinator, 'Coordinator', `${d.district}, ${row.state}`, {
-                              bg: 'bg-amber-50/80', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200', pillText: 'text-amber-900'
-                            })}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            {renderDealerRoleChips(d.asm, 'ASM', `${d.district}, ${row.state}`, {
-                              bg: 'bg-sky-50/80', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200', pillText: 'text-sky-900'
-                            })}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            {renderDealerRoleChips(d.executive, 'Executive', `${d.district}, ${row.state}`, {
-                              bg: 'bg-slate-100/80', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800'
-                            })}
-                          </td>
-                          <td className="py-2.5 px-3 text-center">
-                            {d.unassigned > 0 ? (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setTransparencyDrawer({
-                                    isOpen: true,
-                                    title: `Unassigned Dealers: ${d.district}`,
-                                    subtitle: `${d.unassigned} unassigned dealers in ${d.district}`,
-                                    type: 'dealers',
-                                    items: d.unassignedDealers || []
-                                  });
-                                  setDrawerSearch('');
-                                }}
-                                className="font-bold text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded text-[10px] hover:bg-rose-100 transition-colors inline-block cursor-pointer"
-                              >
-                                {d.unassigned}
-                              </button>
-                            ) : (
-                              <span className="text-slate-400 text-[10px]">0</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
+                          );
+                        });
+                      })()}
                     </div>
                   );
                 })
@@ -1653,7 +2388,7 @@ export default function SalesDashboardPage() {
           <table className="w-full text-left text-xs text-slate-700">
             <thead className="bg-slate-50 font-bold text-slate-600 border-b border-slate-200 uppercase tracking-wider text-[10px]">
               <tr>
-                <th className="py-3 px-4">{table2StateFilter ? 'District' : 'State / District'}</th>
+                <th className="py-3 px-4">{table2StateFilter ? 'Zone / District' : 'State / Zone / District'}</th>
                 <th className="py-3 px-3 text-center">Total Scheduled</th>
                 <th className="py-3 px-3 text-center">Visits Completed</th>
                 <th className="py-3 px-3 text-center">Remaining</th>
@@ -1669,7 +2404,7 @@ export default function SalesDashboardPage() {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {table2StateFilter ? (
-                // ─── DISTRICT-WISE VISITS VIEW FOR SELECTED STATE ───
+                // ─── DISTRICT-WISE VISITS VIEW FOR SELECTED STATE (ORGANIZED BY CRM ZONES) ───
                 (() => {
                   const sObj = stateWiseVisitsTable.find(s => s.state === table2StateFilter);
                   let districts: any[] = sObj?.districts || [];
@@ -1685,132 +2420,412 @@ export default function SalesDashboardPage() {
                       </tr>
                     );
                   }
-                  return districts.map((d: any) => {
-                    const rate = d.total > 0 ? Math.round((d.completed / d.total) * 100) : 0;
-                    return (
-                      <tr key={d.district} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="py-3 px-4 font-bold text-slate-900">
-                          <div className="flex items-center gap-1.5">
-                            <MapPin className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" />
-                            <span>{d.district}</span>
-                          </div>
-                        </td>
-                        <td className="py-3 px-3 text-center">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setTransparencyDrawer({
-                                isOpen: true,
-                                title: `Total Visits: ${d.district}, ${table2StateFilter}`,
-                                subtitle: `${d.total} field visits scheduled in this district`,
-                                type: 'visits',
-                                items: d.allVisits || []
-                              });
-                              setDrawerSearch('');
-                            }}
-                            className="font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200 hover:bg-indigo-100 transition-colors inline-block cursor-pointer"
-                          >
-                            {d.total}
-                          </button>
-                        </td>
-                        <td className="py-3 px-3 text-center">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setTransparencyDrawer({
-                                isOpen: true,
-                                title: `Completed Visits: ${d.district}, ${table2StateFilter}`,
-                                subtitle: `${d.completed} completed & verified field visits`,
-                                type: 'visits',
-                                items: d.completedVisits || []
-                              });
-                              setDrawerSearch('');
-                            }}
-                            className="font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 hover:bg-emerald-100 transition-colors inline-block cursor-pointer"
-                          >
-                            {d.completed}
-                          </button>
-                        </td>
-                        <td className="py-3 px-3 text-center">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setTransparencyDrawer({
-                                isOpen: true,
-                                title: `Pending Visits: ${d.district}, ${table2StateFilter}`,
-                                subtitle: `${d.scheduled} pending visits scheduled`,
-                                type: 'visits',
-                                items: d.scheduledVisits || []
-                              });
-                              setDrawerSearch('');
-                            }}
-                            className="font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 hover:bg-amber-100 transition-colors inline-block cursor-pointer"
-                          >
-                            {d.scheduled}
-                          </button>
-                        </td>
-                        <td className="py-3 px-3 text-center">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setTransparencyDrawer({
-                                isOpen: true,
-                                title: `Follow-ups: ${d.district}, ${table2StateFilter}`,
-                                subtitle: `${d.followUps} pending follow-up meetings due`,
-                                type: 'visits',
-                                items: d.followUpVisits || []
-                              });
-                              setDrawerSearch('');
-                            }}
-                            className="font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded border border-purple-200 hover:bg-purple-100 transition-colors inline-block cursor-pointer"
-                          >
-                            {d.followUps}
-                          </button>
-                        </td>
-                        <td className="py-3 px-4 text-center">
-                          <div className="flex items-center justify-center gap-2">
-                            <div className="w-16 bg-slate-200 rounded-full h-1.5 overflow-hidden">
-                              <div
-                                className={`h-full rounded-full ${
-                                  rate >= 80 ? 'bg-emerald-500' : rate >= 50 ? 'bg-amber-500' : 'bg-rose-500'
-                                }`}
-                                style={{ width: `${rate}%` }}
-                              />
+
+                  const zoneGroups = groupVisitDistrictsByZones(table2StateFilter, districts, zones);
+
+                  if (!zoneGroups) {
+                    return districts.map((d: any) => {
+                      const rate = d.total > 0 ? Math.round((d.completed / d.total) * 100) : 0;
+                      return (
+                        <tr key={d.district} className="hover:bg-slate-50/80 transition-colors">
+                          <td className="py-3 px-4 font-bold text-slate-900">
+                            <div className="flex items-center gap-1.5">
+                              <MapPin className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" />
+                              <span>{d.district}</span>
                             </div>
-                            <span className="font-bold text-[11px] text-slate-700">{rate}%</span>
-                          </div>
-                        </td>
-                        <td className="py-3 px-3">
-                          {renderVisitRoleChips(d.gm, 'GM', `${d.district}, ${table2StateFilter}`, {
-                            bg: 'bg-indigo-50', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200/80', pillText: 'text-indigo-900'
-                          })}
-                        </td>
-                        <td className="py-3 px-3">
-                          {renderVisitRoleChips(d.rm, 'RM', `${d.district}, ${table2StateFilter}`, {
-                            bg: 'bg-purple-50', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200/80', pillText: 'text-purple-900'
-                          })}
-                        </td>
-                        <td className="py-3 px-3">
-                          {renderVisitRoleChips(d.sm, 'SM', `${d.district}, ${table2StateFilter}`, {
-                            bg: 'bg-teal-50', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200/80', pillText: 'text-teal-900'
-                          })}
-                        </td>
-                        <td className="py-3 px-3">
-                          {renderVisitRoleChips(d.coordinator, 'Coordinator', `${d.district}, ${table2StateFilter}`, {
-                            bg: 'bg-amber-50', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200/80', pillText: 'text-amber-900'
-                          })}
-                        </td>
-                        <td className="py-3 px-3">
-                          {renderVisitRoleChips(d.asm, 'ASM', `${d.district}, ${table2StateFilter}`, {
-                            bg: 'bg-sky-50', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200/80', pillText: 'text-sky-900'
-                          })}
-                        </td>
-                        <td className="py-3 px-3">
-                          {renderVisitRoleChips(d.executive, 'Executive', `${d.district}, ${table2StateFilter}`, {
-                            bg: 'bg-slate-100', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800'
-                          })}
-                        </td>
-                      </tr>
+                          </td>
+                          <td className="py-3 px-3 text-center">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTransparencyDrawer({
+                                  isOpen: true,
+                                  title: `Total Visits: ${d.district}, ${table2StateFilter}`,
+                                  subtitle: `${d.total} field visits scheduled in this district`,
+                                  type: 'visits',
+                                  items: d.allVisits || []
+                                });
+                                setDrawerSearch('');
+                              }}
+                              className="font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200 hover:bg-indigo-100 transition-colors inline-block cursor-pointer"
+                            >
+                              {d.total}
+                            </button>
+                          </td>
+                          <td className="py-3 px-3 text-center">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTransparencyDrawer({
+                                  isOpen: true,
+                                  title: `Completed Visits: ${d.district}, ${table2StateFilter}`,
+                                  subtitle: `${d.completed} completed & verified field visits`,
+                                  type: 'visits',
+                                  items: d.completedVisits || []
+                                });
+                                setDrawerSearch('');
+                              }}
+                              className="font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 hover:bg-emerald-100 transition-colors inline-block cursor-pointer"
+                            >
+                              {d.completed}
+                            </button>
+                          </td>
+                          <td className="py-3 px-3 text-center">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTransparencyDrawer({
+                                  isOpen: true,
+                                  title: `Pending Visits: ${d.district}, ${table2StateFilter}`,
+                                  subtitle: `${d.scheduled} pending visits scheduled`,
+                                  type: 'visits',
+                                  items: d.scheduledVisits || []
+                                });
+                                setDrawerSearch('');
+                              }}
+                              className="font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 hover:bg-amber-100 transition-colors inline-block cursor-pointer"
+                            >
+                              {d.scheduled}
+                            </button>
+                          </td>
+                          <td className="py-3 px-3 text-center">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTransparencyDrawer({
+                                  isOpen: true,
+                                  title: `Follow-ups: ${d.district}, ${table2StateFilter}`,
+                                  subtitle: `${d.followUps} pending follow-up meetings due`,
+                                  type: 'visits',
+                                  items: d.followUpVisits || []
+                                });
+                                setDrawerSearch('');
+                              }}
+                              className="font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded border border-purple-200 hover:bg-purple-100 transition-colors inline-block cursor-pointer"
+                            >
+                              {d.followUps}
+                            </button>
+                          </td>
+                          <td className="py-3 px-4 text-center">
+                            <div className="flex items-center justify-center gap-2">
+                              <div className="w-16 bg-slate-200 rounded-full h-1.5 overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full ${
+                                    rate >= 80 ? 'bg-emerald-500' : rate >= 50 ? 'bg-amber-500' : 'bg-rose-500'
+                                  }`}
+                                  style={{ width: `${rate}%` }}
+                                />
+                              </div>
+                              <span className="font-bold text-[11px] text-slate-700">{rate}%</span>
+                            </div>
+                          </td>
+                          <td className="py-3 px-3">
+                            {renderVisitRoleChips(d.gm, 'GM', `${d.district}, ${table2StateFilter}`, {
+                              bg: 'bg-indigo-50', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200/80', pillText: 'text-indigo-900'
+                            })}
+                          </td>
+                          <td className="py-3 px-3">
+                            {renderVisitRoleChips(d.rm, 'RM', `${d.district}, ${table2StateFilter}`, {
+                              bg: 'bg-purple-50', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200/80', pillText: 'text-purple-900'
+                            })}
+                          </td>
+                          <td className="py-3 px-3">
+                            {renderVisitRoleChips(d.sm, 'SM', `${d.district}, ${table2StateFilter}`, {
+                              bg: 'bg-teal-50', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200/80', pillText: 'text-teal-900'
+                            })}
+                          </td>
+                          <td className="py-3 px-3">
+                            {renderVisitRoleChips(d.coordinator, 'Coordinator', `${d.district}, ${table2StateFilter}`, {
+                              bg: 'bg-amber-50', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200/80', pillText: 'text-amber-900'
+                            })}
+                          </td>
+                          <td className="py-3 px-3">
+                            {renderVisitRoleChips(d.asm, 'ASM', `${d.district}, ${table2StateFilter}`, {
+                              bg: 'bg-sky-50', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200/80', pillText: 'text-sky-900'
+                            })}
+                          </td>
+                          <td className="py-3 px-3">
+                            {renderVisitRoleChips(d.executive, 'Executive', `${d.district}, ${table2StateFilter}`, {
+                              bg: 'bg-slate-100', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800'
+                            })}
+                          </td>
+                        </tr>
+                      );
+                    });
+                  }
+
+                  return zoneGroups.map((grp) => {
+                    const isZoneOpen = table2ExpandedZones[grp.zoneId] !== false;
+                    const zRate = grp.total > 0 ? Math.round((grp.completed / grp.total) * 100) : 0;
+                    return (
+                      <div key={grp.zoneId} className="contents">
+                        {/* Zone Header Row */}
+                        <tr className="bg-emerald-50/40 hover:bg-emerald-50/70 border-y border-emerald-100 font-semibold transition-colors">
+                          <td className="py-2.5 px-4 font-bold text-slate-900">
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setTable2ExpandedZones(prev => ({ ...prev, [grp.zoneId]: prev[grp.zoneId] === false ? true : false }))}
+                                className="p-1 rounded hover:bg-emerald-100 text-emerald-700 transition-colors cursor-pointer"
+                                title="Toggle zone districts"
+                              >
+                                {isZoneOpen ? <ChevronDown className="w-3.5 h-3.5 text-emerald-600" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                              </button>
+                              <Layers className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
+                              <span className="text-emerald-950 font-bold">{grp.zoneName}</span>
+                              <span className="text-[10px] font-semibold text-emerald-700 bg-white border border-emerald-200 px-1.5 py-0.5 rounded-full">
+                                {grp.districts.length} {grp.districts.length === 1 ? 'district' : 'districts'}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-3 text-center">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTransparencyDrawer({
+                                  isOpen: true,
+                                  title: `Total Visits: Zone ${grp.zoneName} (${table2StateFilter})`,
+                                  subtitle: `${grp.total} field visits in this zone`,
+                                  type: 'visits',
+                                  items: grp.allVisits || []
+                                });
+                                setDrawerSearch('');
+                              }}
+                              className="font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200 hover:bg-indigo-100 transition-colors inline-block cursor-pointer text-xs"
+                            >
+                              {grp.total}
+                            </button>
+                          </td>
+                          <td className="py-2.5 px-3 text-center">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTransparencyDrawer({
+                                  isOpen: true,
+                                  title: `Completed Visits: Zone ${grp.zoneName} (${table2StateFilter})`,
+                                  subtitle: `${grp.completed} completed visits`,
+                                  type: 'visits',
+                                  items: grp.completedVisits || []
+                                });
+                                setDrawerSearch('');
+                              }}
+                              className="font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 hover:bg-emerald-100 transition-colors inline-block cursor-pointer text-xs"
+                            >
+                              {grp.completed}
+                            </button>
+                          </td>
+                          <td className="py-2.5 px-3 text-center">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTransparencyDrawer({
+                                  isOpen: true,
+                                  title: `Pending Visits: Zone ${grp.zoneName} (${table2StateFilter})`,
+                                  subtitle: `${grp.scheduled} pending visits scheduled`,
+                                  type: 'visits',
+                                  items: grp.scheduledVisits || []
+                                });
+                                setDrawerSearch('');
+                              }}
+                              className="font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 hover:bg-amber-100 transition-colors inline-block cursor-pointer text-xs"
+                            >
+                              {grp.scheduled}
+                            </button>
+                          </td>
+                          <td className="py-2.5 px-3 text-center">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTransparencyDrawer({
+                                  isOpen: true,
+                                  title: `Follow-ups: Zone ${grp.zoneName} (${table2StateFilter})`,
+                                  subtitle: `${grp.followUps} pending follow-up meetings`,
+                                  type: 'visits',
+                                  items: grp.followUpVisits || []
+                                });
+                                setDrawerSearch('');
+                              }}
+                              className="font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded border border-purple-200 hover:bg-purple-100 transition-colors inline-block cursor-pointer text-xs"
+                            >
+                              {grp.followUps}
+                            </button>
+                          </td>
+                          <td className="py-2.5 px-4 text-center">
+                            <div className="flex items-center justify-center gap-1.5">
+                              <div className="w-16 bg-slate-200 rounded-full h-1.5 overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full ${
+                                    zRate >= 80 ? 'bg-emerald-500' : zRate >= 50 ? 'bg-amber-500' : 'bg-rose-500'
+                                  }`}
+                                  style={{ width: `${zRate}%` }}
+                                />
+                              </div>
+                              <span className="font-bold text-[10px] text-slate-700">{zRate}%</span>
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-3">
+                            {renderVisitRoleChips(grp.gm, 'GM', `${grp.zoneName}, ${table2StateFilter}`, {
+                              bg: 'bg-indigo-50', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200/80', pillText: 'text-indigo-900'
+                            })}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            {renderVisitRoleChips(grp.rm, 'RM', `${grp.zoneName}, ${table2StateFilter}`, {
+                              bg: 'bg-purple-50', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200/80', pillText: 'text-purple-900'
+                            })}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            {renderVisitRoleChips(grp.sm, 'SM', `${grp.zoneName}, ${table2StateFilter}`, {
+                              bg: 'bg-teal-50', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200/80', pillText: 'text-teal-900'
+                            })}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            {renderVisitRoleChips(grp.coordinator, 'Coordinator', `${grp.zoneName}, ${table2StateFilter}`, {
+                              bg: 'bg-amber-50', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200/80', pillText: 'text-amber-900'
+                            })}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            {renderVisitRoleChips(grp.asm, 'ASM', `${grp.zoneName}, ${table2StateFilter}`, {
+                              bg: 'bg-sky-50', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200/80', pillText: 'text-sky-900'
+                            })}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            {renderVisitRoleChips(grp.executive, 'Executive', `${grp.zoneName}, ${table2StateFilter}`, {
+                              bg: 'bg-slate-100', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800'
+                            })}
+                          </td>
+                        </tr>
+
+                        {/* Indented Districts under Zone */}
+                        {isZoneOpen && grp.districts.map((d: any) => {
+                          const rate = d.total > 0 ? Math.round((d.completed / d.total) * 100) : 0;
+                          return (
+                            <tr key={`${grp.zoneId}-${d.district}`} className="hover:bg-slate-50/80 transition-colors">
+                              <td className="py-2.5 pl-8 pr-4 font-bold text-slate-800">
+                                <div className="flex items-center gap-1.5 text-xs">
+                                  <span className="text-emerald-400 text-xs font-mono">↳</span>
+                                  <MapPin className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" />
+                                  <span>{d.district}</span>
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-3 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setTransparencyDrawer({
+                                      isOpen: true,
+                                      title: `Total Visits: ${d.district}, ${table2StateFilter}`,
+                                      subtitle: `${d.total} field visits scheduled in this district`,
+                                      type: 'visits',
+                                      items: d.allVisits || []
+                                    });
+                                    setDrawerSearch('');
+                                  }}
+                                  className="font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200 hover:bg-indigo-100 transition-colors inline-block cursor-pointer text-xs"
+                                >
+                                  {d.total}
+                                </button>
+                              </td>
+                              <td className="py-2.5 px-3 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setTransparencyDrawer({
+                                      isOpen: true,
+                                      title: `Completed Visits: ${d.district}, ${table2StateFilter}`,
+                                      subtitle: `${d.completed} completed & verified field visits`,
+                                      type: 'visits',
+                                      items: d.completedVisits || []
+                                    });
+                                    setDrawerSearch('');
+                                  }}
+                                  className="font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 hover:bg-emerald-100 transition-colors inline-block cursor-pointer text-xs"
+                                >
+                                  {d.completed}
+                                </button>
+                              </td>
+                              <td className="py-2.5 px-3 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setTransparencyDrawer({
+                                      isOpen: true,
+                                      title: `Pending Visits: ${d.district}, ${table2StateFilter}`,
+                                      subtitle: `${d.scheduled} pending visits scheduled`,
+                                      type: 'visits',
+                                      items: d.scheduledVisits || []
+                                    });
+                                    setDrawerSearch('');
+                                  }}
+                                  className="font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 hover:bg-amber-100 transition-colors inline-block cursor-pointer text-xs"
+                                >
+                                  {d.scheduled}
+                                </button>
+                              </td>
+                              <td className="py-2.5 px-3 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setTransparencyDrawer({
+                                      isOpen: true,
+                                      title: `Follow-ups: ${d.district}, ${table2StateFilter}`,
+                                      subtitle: `${d.followUps} pending follow-up meetings due`,
+                                      type: 'visits',
+                                      items: d.followUpVisits || []
+                                    });
+                                    setDrawerSearch('');
+                                  }}
+                                  className="font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded border border-purple-200 hover:bg-purple-100 transition-colors inline-block cursor-pointer text-xs"
+                                >
+                                  {d.followUps}
+                                </button>
+                              </td>
+                              <td className="py-2.5 px-4 text-center">
+                                <div className="flex items-center justify-center gap-1.5">
+                                  <div className="w-16 bg-slate-200 rounded-full h-1.5 overflow-hidden">
+                                    <div
+                                      className={`h-full rounded-full ${
+                                        rate >= 80 ? 'bg-emerald-500' : rate >= 50 ? 'bg-amber-500' : 'bg-rose-500'
+                                      }`}
+                                      style={{ width: `${rate}%` }}
+                                    />
+                                  </div>
+                                  <span className="font-bold text-[11px] text-slate-700">{rate}%</span>
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-3">
+                                {renderVisitRoleChips(d.gm, 'GM', `${d.district}, ${table2StateFilter}`, {
+                                  bg: 'bg-indigo-50', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200/80', pillText: 'text-indigo-900'
+                                })}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                {renderVisitRoleChips(d.rm, 'RM', `${d.district}, ${table2StateFilter}`, {
+                                  bg: 'bg-purple-50', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200/80', pillText: 'text-purple-900'
+                                })}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                {renderVisitRoleChips(d.sm, 'SM', `${d.district}, ${table2StateFilter}`, {
+                                  bg: 'bg-teal-50', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200/80', pillText: 'text-teal-900'
+                                })}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                {renderVisitRoleChips(d.coordinator, 'Coordinator', `${d.district}, ${table2StateFilter}`, {
+                                  bg: 'bg-amber-50', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200/80', pillText: 'text-amber-900'
+                                })}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                {renderVisitRoleChips(d.asm, 'ASM', `${d.district}, ${table2StateFilter}`, {
+                                  bg: 'bg-sky-50', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200/80', pillText: 'text-sky-900'
+                                })}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                {renderVisitRoleChips(d.executive, 'Executive', `${d.district}, ${table2StateFilter}`, {
+                                  bg: 'bg-slate-100', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800'
+                                })}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </div>
                     );
                   });
                 })()
@@ -1971,135 +2986,414 @@ export default function SalesDashboardPage() {
                         </td>
                       </tr>
 
-                      {/* Inline Expanded Districts for Table 2 */}
-                      {isExpanded && st.districts && st.districts.map((d: any) => {
-                        const dRate = d.total > 0 ? Math.round((d.completed / d.total) * 100) : 0;
-                        return (
-                          <tr key={`${st.state}-${d.district}`} className="bg-slate-50/50 hover:bg-slate-100/60 transition-colors">
-                            <td className="py-2.5 pl-10 pr-4 font-medium text-slate-800">
-                              <div className="flex items-center gap-1.5 text-xs">
-                                <span className="text-emerald-400 text-xs font-mono">↳</span>
-                                <span className="font-semibold">{d.district}</span>
-                              </div>
-                            </td>
-                            <td className="py-2.5 px-3 text-center">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setTransparencyDrawer({
-                                    isOpen: true,
-                                    title: `Visits in ${d.district}, ${st.state}`,
-                                    subtitle: `${d.total} field visits in this district`,
-                                    type: 'visits',
-                                    items: d.allVisits || []
-                                  });
-                                  setDrawerSearch('');
-                                }}
-                                className="font-bold text-indigo-700 bg-indigo-50/80 px-2 py-0.5 rounded text-[11px] hover:bg-indigo-100 transition-colors inline-block cursor-pointer"
-                              >
-                                {d.total}
-                              </button>
-                            </td>
-                            <td className="py-2.5 px-3 text-center">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setTransparencyDrawer({
-                                    isOpen: true,
-                                    title: `Completed Visits: ${d.district}, ${st.state}`,
-                                    subtitle: `${d.completed} completed visits`,
-                                    type: 'visits',
-                                    items: d.completedVisits || []
-                                  });
-                                  setDrawerSearch('');
-                                }}
-                                className="font-bold text-emerald-700 bg-emerald-50/80 px-2 py-0.5 rounded text-[11px] hover:bg-emerald-100 transition-colors inline-block cursor-pointer"
-                              >
-                                {d.completed}
-                              </button>
-                            </td>
-                            <td className="py-2.5 px-3 text-center">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setTransparencyDrawer({
-                                    isOpen: true,
-                                    title: `Scheduled Visits: ${d.district}, ${st.state}`,
-                                    subtitle: `${d.scheduled} scheduled visits`,
-                                    type: 'visits',
-                                    items: d.scheduledVisits || []
-                                  });
-                                  setDrawerSearch('');
-                                }}
-                                className="font-bold text-amber-700 bg-amber-50/80 px-2 py-0.5 rounded text-[11px] hover:bg-amber-100 transition-colors inline-block cursor-pointer"
-                              >
-                                {d.scheduled}
-                              </button>
-                            </td>
-                            <td className="py-2.5 px-3 text-center">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setTransparencyDrawer({
-                                    isOpen: true,
-                                    title: `Follow-ups: ${d.district}, ${st.state}`,
-                                    subtitle: `${d.followUps} follow-ups`,
-                                    type: 'visits',
-                                    items: d.followUpVisits || []
-                                  });
-                                  setDrawerSearch('');
-                                }}
-                                className="font-bold text-purple-700 bg-purple-50/80 px-2 py-0.5 rounded text-[11px] hover:bg-purple-100 transition-colors inline-block cursor-pointer"
-                              >
-                                {d.followUps}
-                              </button>
-                            </td>
-                            <td className="py-2.5 px-4 text-center">
-                              <div className="flex items-center justify-center gap-1.5">
-                                <div className="w-12 bg-slate-200 rounded-full h-1.5 overflow-hidden">
-                                  <div
-                                    className={`h-full rounded-full ${
-                                      dRate >= 80 ? 'bg-emerald-500' : dRate >= 50 ? 'bg-amber-500' : 'bg-rose-500'
-                                    }`}
-                                    style={{ width: `${dRate}%` }}
-                                  />
-                                </div>
-                                <span className="font-bold text-[10px] text-slate-700">{dRate}%</span>
-                              </div>
-                            </td>
-                            <td className="py-2.5 px-3">
-                              {renderVisitRoleChips(d.gm, 'GM', `${d.district}, ${st.state}`, {
-                                bg: 'bg-indigo-50/80', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200', pillText: 'text-indigo-900'
+                      {/* Inline Expanded Districts for Table 2 (Grouped by CRM Zones if configured) */}
+                      {isExpanded && st.districts && (() => {
+                        const zoneGroups = groupVisitDistrictsByZones(st.state, st.districts, zones);
+                        if (!zoneGroups) {
+                          return st.districts.map((d: any) => {
+                            const dRate = d.total > 0 ? Math.round((d.completed / d.total) * 100) : 0;
+                            return (
+                              <tr key={`${st.state}-${d.district}`} className="bg-slate-50/50 hover:bg-slate-100/60 transition-colors">
+                                <td className="py-2.5 pl-10 pr-4 font-medium text-slate-800">
+                                  <div className="flex items-center gap-1.5 text-xs">
+                                    <span className="text-emerald-400 text-xs font-mono">↳</span>
+                                    <span className="font-semibold">{d.district}</span>
+                                  </div>
+                                </td>
+                                <td className="py-2.5 px-3 text-center">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setTransparencyDrawer({
+                                        isOpen: true,
+                                        title: `Visits in ${d.district}, ${st.state}`,
+                                        subtitle: `${d.total} field visits in this district`,
+                                        type: 'visits',
+                                        items: d.allVisits || []
+                                      });
+                                      setDrawerSearch('');
+                                    }}
+                                    className="font-bold text-indigo-700 bg-indigo-50/80 px-2 py-0.5 rounded text-[11px] hover:bg-indigo-100 transition-colors inline-block cursor-pointer"
+                                  >
+                                    {d.total}
+                                  </button>
+                                </td>
+                                <td className="py-2.5 px-3 text-center">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setTransparencyDrawer({
+                                        isOpen: true,
+                                        title: `Completed Visits: ${d.district}, ${st.state}`,
+                                        subtitle: `${d.completed} completed visits`,
+                                        type: 'visits',
+                                        items: d.completedVisits || []
+                                      });
+                                      setDrawerSearch('');
+                                    }}
+                                    className="font-bold text-emerald-700 bg-emerald-50/80 px-2 py-0.5 rounded text-[11px] hover:bg-emerald-100 transition-colors inline-block cursor-pointer"
+                                  >
+                                    {d.completed}
+                                  </button>
+                                </td>
+                                <td className="py-2.5 px-3 text-center">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setTransparencyDrawer({
+                                        isOpen: true,
+                                        title: `Scheduled Visits: ${d.district}, ${st.state}`,
+                                        subtitle: `${d.scheduled} scheduled visits`,
+                                        type: 'visits',
+                                        items: d.scheduledVisits || []
+                                      });
+                                      setDrawerSearch('');
+                                    }}
+                                    className="font-bold text-amber-700 bg-amber-50/80 px-2 py-0.5 rounded text-[11px] hover:bg-amber-100 transition-colors inline-block cursor-pointer"
+                                  >
+                                    {d.scheduled}
+                                  </button>
+                                </td>
+                                <td className="py-2.5 px-3 text-center">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setTransparencyDrawer({
+                                        isOpen: true,
+                                        title: `Follow-ups: ${d.district}, ${st.state}`,
+                                        subtitle: `${d.followUps} follow-ups`,
+                                        type: 'visits',
+                                        items: d.followUpVisits || []
+                                      });
+                                      setDrawerSearch('');
+                                    }}
+                                    className="font-bold text-purple-700 bg-purple-50/80 px-2 py-0.5 rounded text-[11px] hover:bg-purple-100 transition-colors inline-block cursor-pointer"
+                                  >
+                                    {d.followUps}
+                                  </button>
+                                </td>
+                                <td className="py-2.5 px-4 text-center">
+                                  <div className="flex items-center justify-center gap-1.5">
+                                    <div className="w-12 bg-slate-200 rounded-full h-1.5 overflow-hidden">
+                                      <div
+                                        className={`h-full rounded-full ${
+                                          dRate >= 80 ? 'bg-emerald-500' : dRate >= 50 ? 'bg-amber-500' : 'bg-rose-500'
+                                        }`}
+                                        style={{ width: `${dRate}%` }}
+                                      />
+                                    </div>
+                                    <span className="font-bold text-[10px] text-slate-700">{dRate}%</span>
+                                  </div>
+                                </td>
+                                <td className="py-2.5 px-3">
+                                  {renderVisitRoleChips(d.gm, 'GM', `${d.district}, ${st.state}`, {
+                                    bg: 'bg-indigo-50/80', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200', pillText: 'text-indigo-900'
+                                  })}
+                                </td>
+                                <td className="py-2.5 px-3">
+                                  {renderVisitRoleChips(d.rm, 'RM', `${d.district}, ${st.state}`, {
+                                    bg: 'bg-purple-50/80', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200', pillText: 'text-purple-900'
+                                  })}
+                                </td>
+                                <td className="py-2.5 px-3">
+                                  {renderVisitRoleChips(d.sm, 'SM', `${d.district}, ${st.state}`, {
+                                    bg: 'bg-teal-50/80', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200', pillText: 'text-teal-900'
+                                  })}
+                                </td>
+                                <td className="py-2.5 px-3">
+                                  {renderVisitRoleChips(d.coordinator, 'Coordinator', `${d.district}, ${st.state}`, {
+                                    bg: 'bg-amber-50/80', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200', pillText: 'text-amber-900'
+                                  })}
+                                </td>
+                                <td className="py-2.5 px-3">
+                                  {renderVisitRoleChips(d.asm, 'ASM', `${d.district}, ${st.state}`, {
+                                    bg: 'bg-sky-50/80', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200', pillText: 'text-sky-900'
+                                  })}
+                                </td>
+                                <td className="py-2.5 px-3">
+                                  {renderVisitRoleChips(d.executive, 'Executive', `${d.district}, ${st.state}`, {
+                                    bg: 'bg-slate-100/80', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800'
+                                  })}
+                                </td>
+                              </tr>
+                            );
+                          });
+                        }
+
+                        return zoneGroups.map((grp) => {
+                          const isZoneOpen = table2ExpandedZones[`${st.state}-${grp.zoneId}`] !== false;
+                          const zRate = grp.total > 0 ? Math.round((grp.completed / grp.total) * 100) : 0;
+                          return (
+                            <div key={`${st.state}-${grp.zoneId}`} className="contents">
+                              {/* Inline Zone Header Row */}
+                              <tr className="bg-emerald-50/30 hover:bg-emerald-50/60 border-y border-emerald-100/60 transition-colors">
+                                <td className="py-2 pl-8 pr-4 font-bold text-slate-900">
+                                  <div className="flex items-center gap-1.5 text-xs">
+                                    <button
+                                      type="button"
+                                      onClick={() => setTable2ExpandedZones(prev => ({ ...prev, [`${st.state}-${grp.zoneId}`]: prev[`${st.state}-${grp.zoneId}`] === false ? true : false }))}
+                                      className="p-0.5 rounded hover:bg-emerald-100 text-emerald-700 transition-colors cursor-pointer"
+                                      title="Toggle zone districts"
+                                    >
+                                      {isZoneOpen ? <ChevronDown className="w-3 h-3 text-emerald-600" /> : <ChevronRight className="w-3 h-3" />}
+                                    </button>
+                                    <Layers className="w-3 h-3 text-emerald-600 flex-shrink-0" />
+                                    <span className="text-emerald-950 font-bold">{grp.zoneName}</span>
+                                    <span className="text-[10px] text-emerald-700 bg-white border border-emerald-200 px-1 rounded">
+                                      {grp.districts.length} districts
+                                    </span>
+                                  </div>
+                                </td>
+                                <td className="py-2 px-3 text-center">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setTransparencyDrawer({
+                                        isOpen: true,
+                                        title: `Total Visits: Zone ${grp.zoneName} (${st.state})`,
+                                        subtitle: `${grp.total} field visits in this zone`,
+                                        type: 'visits',
+                                        items: grp.allVisits || []
+                                      });
+                                      setDrawerSearch('');
+                                    }}
+                                    className="font-bold text-indigo-700 bg-indigo-50/80 px-2 py-0.5 rounded text-[11px] hover:bg-indigo-100 transition-colors inline-block cursor-pointer"
+                                  >
+                                    {grp.total}
+                                  </button>
+                                </td>
+                                <td className="py-2 px-3 text-center">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setTransparencyDrawer({
+                                        isOpen: true,
+                                        title: `Completed Visits: Zone ${grp.zoneName} (${st.state})`,
+                                        subtitle: `${grp.completed} completed visits`,
+                                        type: 'visits',
+                                        items: grp.completedVisits || []
+                                      });
+                                      setDrawerSearch('');
+                                    }}
+                                    className="font-bold text-emerald-700 bg-emerald-50/80 px-2 py-0.5 rounded text-[11px] hover:bg-emerald-100 transition-colors inline-block cursor-pointer"
+                                  >
+                                    {grp.completed}
+                                  </button>
+                                </td>
+                                <td className="py-2 px-3 text-center">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setTransparencyDrawer({
+                                        isOpen: true,
+                                        title: `Scheduled Visits: Zone ${grp.zoneName} (${st.state})`,
+                                        subtitle: `${grp.scheduled} scheduled visits`,
+                                        type: 'visits',
+                                        items: grp.scheduledVisits || []
+                                      });
+                                      setDrawerSearch('');
+                                    }}
+                                    className="font-bold text-amber-700 bg-amber-50/80 px-2 py-0.5 rounded text-[11px] hover:bg-amber-100 transition-colors inline-block cursor-pointer"
+                                  >
+                                    {grp.scheduled}
+                                  </button>
+                                </td>
+                                <td className="py-2 px-3 text-center">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setTransparencyDrawer({
+                                        isOpen: true,
+                                        title: `Follow-ups: Zone ${grp.zoneName} (${st.state})`,
+                                        subtitle: `${grp.followUps} follow-ups`,
+                                        type: 'visits',
+                                        items: grp.followUpVisits || []
+                                      });
+                                      setDrawerSearch('');
+                                    }}
+                                    className="font-bold text-purple-700 bg-purple-50/80 px-2 py-0.5 rounded text-[11px] hover:bg-purple-100 transition-colors inline-block cursor-pointer"
+                                  >
+                                    {grp.followUps}
+                                  </button>
+                                </td>
+                                <td className="py-2 px-4 text-center">
+                                  <div className="flex items-center justify-center gap-1.5">
+                                    <div className="w-12 bg-slate-200 rounded-full h-1.5 overflow-hidden">
+                                      <div
+                                        className={`h-full rounded-full ${
+                                          zRate >= 80 ? 'bg-emerald-500' : zRate >= 50 ? 'bg-amber-500' : 'bg-rose-500'
+                                        }`}
+                                        style={{ width: `${zRate}%` }}
+                                      />
+                                    </div>
+                                    <span className="font-bold text-[10px] text-slate-700">{zRate}%</span>
+                                  </div>
+                                </td>
+                                <td className="py-2 px-3">
+                                  {renderVisitRoleChips(grp.gm, 'GM', `${grp.zoneName}, ${st.state}`, {
+                                    bg: 'bg-indigo-50/80', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200', pillText: 'text-indigo-900'
+                                  })}
+                                </td>
+                                <td className="py-2 px-3">
+                                  {renderVisitRoleChips(grp.rm, 'RM', `${grp.zoneName}, ${st.state}`, {
+                                    bg: 'bg-purple-50/80', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200', pillText: 'text-purple-900'
+                                  })}
+                                </td>
+                                <td className="py-2 px-3">
+                                  {renderVisitRoleChips(grp.sm, 'SM', `${grp.zoneName}, ${st.state}`, {
+                                    bg: 'bg-teal-50/80', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200', pillText: 'text-teal-900'
+                                  })}
+                                </td>
+                                <td className="py-2 px-3">
+                                  {renderVisitRoleChips(grp.coordinator, 'Coordinator', `${grp.zoneName}, ${st.state}`, {
+                                    bg: 'bg-amber-50/80', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200', pillText: 'text-amber-900'
+                                  })}
+                                </td>
+                                <td className="py-2 px-3">
+                                  {renderVisitRoleChips(grp.asm, 'ASM', `${grp.zoneName}, ${st.state}`, {
+                                    bg: 'bg-sky-50/80', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200', pillText: 'text-sky-900'
+                                  })}
+                                </td>
+                                <td className="py-2 px-3">
+                                  {renderVisitRoleChips(grp.executive, 'Executive', `${grp.zoneName}, ${st.state}`, {
+                                    bg: 'bg-slate-100/80', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800'
+                                  })}
+                                </td>
+                              </tr>
+
+                              {/* Nested District Rows under Zone */}
+                              {isZoneOpen && grp.districts.map((d: any) => {
+                                const dRate = d.total > 0 ? Math.round((d.completed / d.total) * 100) : 0;
+                                return (
+                                  <tr key={`${st.state}-${grp.zoneId}-${d.district}`} className="bg-slate-50/50 hover:bg-slate-100/60 transition-colors">
+                                    <td className="py-2 pl-14 pr-4 font-medium text-slate-800">
+                                      <div className="flex items-center gap-1.5 text-xs">
+                                        <span className="text-emerald-400 text-xs font-mono">↳</span>
+                                        <span className="font-semibold">{d.district}</span>
+                                      </div>
+                                    </td>
+                                    <td className="py-2 px-3 text-center">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setTransparencyDrawer({
+                                            isOpen: true,
+                                            title: `Visits in ${d.district}, ${st.state}`,
+                                            subtitle: `${d.total} field visits in this district`,
+                                            type: 'visits',
+                                            items: d.allVisits || []
+                                          });
+                                          setDrawerSearch('');
+                                        }}
+                                        className="font-bold text-indigo-700 bg-indigo-50/80 px-2 py-0.5 rounded text-[11px] hover:bg-indigo-100 transition-colors inline-block cursor-pointer"
+                                      >
+                                        {d.total}
+                                      </button>
+                                    </td>
+                                    <td className="py-2 px-3 text-center">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setTransparencyDrawer({
+                                            isOpen: true,
+                                            title: `Completed Visits: ${d.district}, ${st.state}`,
+                                            subtitle: `${d.completed} completed visits`,
+                                            type: 'visits',
+                                            items: d.completedVisits || []
+                                          });
+                                          setDrawerSearch('');
+                                        }}
+                                        className="font-bold text-emerald-700 bg-emerald-50/80 px-2 py-0.5 rounded text-[11px] hover:bg-emerald-100 transition-colors inline-block cursor-pointer"
+                                      >
+                                        {d.completed}
+                                      </button>
+                                    </td>
+                                    <td className="py-2 px-3 text-center">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setTransparencyDrawer({
+                                            isOpen: true,
+                                            title: `Scheduled Visits: ${d.district}, ${st.state}`,
+                                            subtitle: `${d.scheduled} scheduled visits`,
+                                            type: 'visits',
+                                            items: d.scheduledVisits || []
+                                          });
+                                          setDrawerSearch('');
+                                        }}
+                                        className="font-bold text-amber-700 bg-amber-50/80 px-2 py-0.5 rounded text-[11px] hover:bg-amber-100 transition-colors inline-block cursor-pointer"
+                                      >
+                                        {d.scheduled}
+                                      </button>
+                                    </td>
+                                    <td className="py-2 px-3 text-center">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setTransparencyDrawer({
+                                            isOpen: true,
+                                            title: `Follow-ups: ${d.district}, ${st.state}`,
+                                            subtitle: `${d.followUps} follow-ups`,
+                                            type: 'visits',
+                                            items: d.followUpVisits || []
+                                          });
+                                          setDrawerSearch('');
+                                        }}
+                                        className="font-bold text-purple-700 bg-purple-50/80 px-2 py-0.5 rounded text-[11px] hover:bg-purple-100 transition-colors inline-block cursor-pointer"
+                                      >
+                                        {d.followUps}
+                                      </button>
+                                    </td>
+                                    <td className="py-2 px-4 text-center">
+                                      <div className="flex items-center justify-center gap-1.5">
+                                        <div className="w-12 bg-slate-200 rounded-full h-1.5 overflow-hidden">
+                                          <div
+                                            className={`h-full rounded-full ${
+                                              dRate >= 80 ? 'bg-emerald-500' : dRate >= 50 ? 'bg-amber-500' : 'bg-rose-500'
+                                            }`}
+                                            style={{ width: `${dRate}%` }}
+                                          />
+                                        </div>
+                                        <span className="font-bold text-[10px] text-slate-700">{dRate}%</span>
+                                      </div>
+                                    </td>
+                                    <td className="py-2 px-3">
+                                      {renderVisitRoleChips(d.gm, 'GM', `${d.district}, ${st.state}`, {
+                                        bg: 'bg-indigo-50/80', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200', pillText: 'text-indigo-900'
+                                      })}
+                                    </td>
+                                    <td className="py-2 px-3">
+                                      {renderVisitRoleChips(d.rm, 'RM', `${d.district}, ${st.state}`, {
+                                        bg: 'bg-purple-50/80', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200', pillText: 'text-purple-900'
+                                      })}
+                                    </td>
+                                    <td className="py-2 px-3">
+                                      {renderVisitRoleChips(d.sm, 'SM', `${d.district}, ${st.state}`, {
+                                        bg: 'bg-teal-50/80', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200', pillText: 'text-teal-900'
+                                      })}
+                                    </td>
+                                    <td className="py-2 px-3">
+                                      {renderVisitRoleChips(d.coordinator, 'Coordinator', `${d.district}, ${st.state}`, {
+                                        bg: 'bg-amber-50/80', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200', pillText: 'text-amber-900'
+                                      })}
+                                    </td>
+                                    <td className="py-2 px-3">
+                                      {renderVisitRoleChips(d.asm, 'ASM', `${d.district}, ${st.state}`, {
+                                        bg: 'bg-sky-50/80', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200', pillText: 'text-sky-900'
+                                      })}
+                                    </td>
+                                    <td className="py-2 px-3">
+                                      {renderVisitRoleChips(d.executive, 'Executive', `${d.district}, ${st.state}`, {
+                                        bg: 'bg-slate-100/80', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800'
+                                      })}
+                                    </td>
+                                  </tr>
+                                );
                               })}
-                            </td>
-                            <td className="py-2.5 px-3">
-                              {renderVisitRoleChips(d.rm, 'RM', `${d.district}, ${st.state}`, {
-                                bg: 'bg-purple-50/80', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200', pillText: 'text-purple-900'
-                              })}
-                            </td>
-                            <td className="py-2.5 px-3">
-                              {renderVisitRoleChips(d.sm, 'SM', `${d.district}, ${st.state}`, {
-                                bg: 'bg-teal-50/80', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200', pillText: 'text-teal-900'
-                              })}
-                            </td>
-                            <td className="py-2.5 px-3">
-                              {renderVisitRoleChips(d.coordinator, 'Coordinator', `${d.district}, ${st.state}`, {
-                                bg: 'bg-amber-50/80', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200', pillText: 'text-amber-900'
-                              })}
-                            </td>
-                            <td className="py-2.5 px-3">
-                              {renderVisitRoleChips(d.asm, 'ASM', `${d.district}, ${st.state}`, {
-                                bg: 'bg-sky-50/80', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200', pillText: 'text-sky-900'
-                              })}
-                            </td>
-                            <td className="py-2.5 px-3">
-                              {renderVisitRoleChips(d.executive, 'Executive', `${d.district}, ${st.state}`, {
-                                bg: 'bg-slate-100/80', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800'
-                              })}
-                            </td>
-                          </tr>
-                        );
-                      })}
+                            </div>
+                          );
+                        });
+                      })()}
                     </div>
                   );
                 })

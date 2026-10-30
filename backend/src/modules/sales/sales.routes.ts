@@ -330,6 +330,47 @@ router.delete('/territories/:id', async (req: any, res) => {
 });
 
 // -----------------------------------------------------
+// CRM Zones (State -> Zone -> Districts)
+// -----------------------------------------------------
+router.get('/zones', async (req: any, res) => {
+  try {
+    const { state } = req.query;
+    const zones = await salesService.getCrmZones(req.user.tenantId, state as string);
+    res.json(zones);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to fetch CRM zones', error: error.message });
+  }
+});
+
+router.post('/zones', async (req: any, res) => {
+  try {
+    const { name, state, districts } = req.body;
+    const zone = await salesService.createCrmZone(req.user.tenantId, { name, state, districts });
+    res.status(201).json(zone);
+  } catch (error: any) {
+    res.status(400).json({ message: error.message || 'Failed to create CRM zone' });
+  }
+});
+
+router.put('/zones/:id', async (req: any, res) => {
+  try {
+    const zone = await salesService.updateCrmZone(req.user.tenantId, req.params.id, req.body);
+    res.json(zone);
+  } catch (error: any) {
+    res.status(400).json({ message: error.message || 'Failed to update CRM zone' });
+  }
+});
+
+router.delete('/zones/:id', async (req: any, res) => {
+  try {
+    await salesService.deleteCrmZone(req.user.tenantId, req.params.id);
+    res.json({ success: true, message: 'CRM zone deleted successfully' });
+  } catch (error: any) {
+    res.status(400).json({ message: error.message || 'Failed to delete CRM zone' });
+  }
+});
+
+// -----------------------------------------------------
 // Products Catalog
 // -----------------------------------------------------
 router.get('/products', async (req: any, res) => {

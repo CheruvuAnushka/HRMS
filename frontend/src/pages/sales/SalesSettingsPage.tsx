@@ -44,7 +44,17 @@ const DEFAULT_ITEM_CATEGORIES = [
   { id: 'cat-5', name: 'Services & Installation', subCategories: ['Installation & Commissioning', 'Site Survey & Design', 'Net Metering Liaisoning', 'O&M Maintenance'] }
 ];
 
-type SettingsTab = 'access' | 'roles' | 'territory' | 'categories' | 'general' | 'catalogCategories';
+type SettingsTab = 'access' | 'roles' | 'territory' | 'zones' | 'categories' | 'general' | 'catalogCategories';
+
+export interface CrmZoneItem {
+  id: string;
+  name: string;
+  state: string;
+  districts: string[];
+  isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
 
 export default function SalesSettingsPage() {
   const { isSuperAdmin } = useAuthStore();
@@ -164,12 +174,33 @@ export default function SalesSettingsPage() {
   const [savingRole, setSavingRole] = useState(false);
   const [deletingRoleId, setDeletingRoleId] = useState<string | null>(null);
 
+  // CRM Zones State
+  const [zones, setZones] = useState<CrmZoneItem[]>([]);
+  const [loadingZones, setLoadingZones] = useState(false);
+  const [zoneStateFilter, setZoneStateFilter] = useState('');
+  const [zoneSearch, setZoneSearch] = useState('');
+  const [showZoneModal, setShowZoneModal] = useState(false);
+  const [editingZone, setEditingZone] = useState<CrmZoneItem | null>(null);
+  const [zoneForm, setZoneForm] = useState<{
+    name: string;
+    state: string;
+    districts: string[];
+  }>({
+    name: '',
+    state: 'Rajasthan',
+    districts: []
+  });
+  const [customDistrictInput, setCustomDistrictInput] = useState('');
+  const [savingZone, setSavingZone] = useState(false);
+  const [deletingZoneId, setDeletingZoneId] = useState<string | null>(null);
+
   useEffect(() => { 
     fetchConfig(); 
     fetchTeamUsers();
     fetchCatalogCategories();
     fetchTerritories();
     fetchCrmRoles();
+    fetchZones();
   }, []);
 
   const fetchCrmRoles = async () => {
@@ -393,6 +424,119 @@ export default function SalesSettingsPage() {
       fetchTerritories();
     } catch (err: any) {
       showToast('error', 'Failed to revoke territory assignment');
+    }
+  };
+
+  const fetchZones = async () => {
+    try {
+      setLoadingZones(true);
+      const res = await api.get('/sales/zones');
+      setZones(Array.isArray(res.data) ? res.data : []);
+    } catch (err: any) {
+      console.error('Failed to load CRM zones', err);
+    } finally {
+      setLoadingZones(false);
+    }
+  };
+
+  const handleOpenCreateZone = () => {
+    setEditingZone(null);
+    setZoneForm({
+      name: '',
+      state: 'Rajasthan',
+      districts: []
+    });
+    setCustomDistrictInput('');
+    setShowZoneModal(true);
+  };
+
+  const handleOpenEditZone = (zone: CrmZoneItem) => {
+    setEditingZone(zone);
+    setZoneForm({
+      name: zone.name,
+      state: zone.state,
+      districts: [...zone.districts]
+    });
+    setCustomDistrictInput('');
+    setShowZoneModal(true);
+  };
+
+  const handleToggleDistrictInZone = (dist: string) => {
+    setZoneForm((prev) => {
+      const exists = prev.districts.some((d) => d.toLowerCase() === dist.toLowerCase());
+      if (exists) {
+        return {
+          ...prev,
+          districts: prev.districts.filter((d) => d.toLowerCase() !== dist.toLowerCase())
+        };
+      } else {
+        return {
+          ...prev,
+          districts: [...prev.districts, dist].sort()
+        };
+      }
+    });
+  };
+
+  const handleAddCustomDistrict = () => {
+    const trimmed = customDistrictInput.trim();
+    if (!trimmed) return;
+    setZoneForm((prev) => {
+      const exists = prev.districts.some((d) => d.toLowerCase() === trimmed.toLowerCase());
+      if (exists) return prev;
+      return {
+        ...prev,
+        districts: [...prev.districts, trimmed].sort()
+      };
+    });
+    setCustomDistrictInput('');
+  };
+
+  const handleSaveZone = async () => {
+    if (!zoneForm.name.trim()) {
+      showToast('error', 'Please enter a zone name.');
+      return;
+    }
+    if (!zoneForm.state.trim()) {
+      showToast('error', 'Please choose a state.');
+      return;
+    }
+    if (zoneForm.districts.length === 0) {
+      showToast('error', 'Please select at least one district for this zone.');
+      return;
+    }
+
+    setSavingZone(true);
+    try {
+      if (editingZone) {
+        await api.put(`/sales/zones/${editingZone.id}`, zoneForm);
+        showToast('success', `Zone "${zoneForm.name}" updated successfully.`);
+      } else {
+        await api.post('/sales/zones', zoneForm);
+        showToast('success', `Zone "${zoneForm.name}" created successfully.`);
+      }
+      setShowZoneModal(false);
+      fetchZones();
+    } catch (err: any) {
+      showToast('error', err.response?.data?.message || 'Failed to save zone.');
+    } finally {
+      setSavingZone(false);
+    }
+  };
+
+  const handleDeleteZone = async (id: string, name: string) => {
+    if (!confirm(`Are you sure you want to delete zone "${name}"? This zone will be removed from overview grouping.`)) {
+      return;
+    }
+    setDeletingZoneId(id);
+    try {
+      await api.delete(`/sales/zones/${id}`);
+      showToast('success', `Zone "${name}" deleted successfully.`);
+      fetchZones();
+    } catch (err: any) {
+      showToast('error', err.response?.data?.message || 'Failed to delete zone.');
+    } finally {
+      setDeletingZoneId(null);
     }
   };
 
@@ -717,6 +861,34 @@ export default function SalesSettingsPage() {
     return matrix;
   }, [territories, matrixStateSearch]);
 
+  // Group filtered zones by State for organized card views
+  const filteredZonesGroupedByState = useMemo(() => {
+    let list = zones;
+    if (zoneStateFilter) {
+      list = list.filter((z) => z.state.toLowerCase() === zoneStateFilter.toLowerCase());
+    }
+    if (zoneSearch.trim()) {
+      const q = zoneSearch.trim().toLowerCase();
+      list = list.filter(
+        (z) =>
+          z.name.toLowerCase().includes(q) ||
+          z.state.toLowerCase().includes(q) ||
+          z.districts.some((d) => d.toLowerCase().includes(q))
+      );
+    }
+
+    const stateMap = new Map<string, CrmZoneItem[]>();
+    for (const z of list) {
+      const st = z.state || 'Other';
+      if (!stateMap.has(st)) {
+        stateMap.set(st, []);
+      }
+      stateMap.get(st)!.push(z);
+    }
+
+    return Array.from(stateMap.entries()).sort(([a], [b]) => a.localeCompare(b));
+  }, [zones, zoneStateFilter, zoneSearch]);
+
   // Group sales team members into a 6-tier hierarchical tree
   const hierarchyTreeData = useMemo(() => {
     const salesUsers = allUsers.filter(u => u.isSalesUser || u.crmRole);
@@ -1010,6 +1182,21 @@ export default function SalesSettingsPage() {
           Territory & Hierarchy
           <span className="px-1.5 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-md text-[10px] font-bold ml-1">
             {territories.length}
+          </span>
+        </button>
+
+        <button
+          onClick={() => { setActiveTab('zones'); fetchZones(); }}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all whitespace-nowrap ${
+            activeTab === 'zones'
+              ? 'bg-white text-slate-900 shadow-xs border border-slate-200/60'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+          }`}
+        >
+          <Layers className="w-3.5 h-3.5 text-indigo-600" />
+          Zones Management
+          <span className="px-1.5 py-0.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-md text-[10px] font-bold ml-1">
+            {zones.length}
           </span>
         </button>
 
@@ -1953,6 +2140,319 @@ export default function SalesSettingsPage() {
             </div>
           )}
         </div>
+      )}
+
+      {/* ─── TAB: Zones Management (Grouping districts under states) ─── */}
+      {activeTab === 'zones' && (
+        <div className="space-y-4">
+          <div className="bg-white rounded-lg border border-slate-200 shadow-xs p-3.5">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                  <Layers className="w-4 h-4 text-indigo-600" />
+                  CRM Operational Zones & District Partitioning
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Group districts into operational zones within states. Used across the Overview Dashboard and Dealer territory tables for regional data visualization.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 flex-wrap">
+                {/* State Filter */}
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-semibold text-slate-600">Filter State:</span>
+                  <select
+                    value={zoneStateFilter}
+                    onChange={(e) => setZoneStateFilter(e.target.value)}
+                    className="text-xs font-medium text-slate-800 bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  >
+                    <option value="">All States ({zones.length} Zones)</option>
+                    {Array.from(new Set(zones.map((z) => z.state))).sort().map((st) => (
+                      <option key={st} value={st}>
+                        {st} ({zones.filter((z) => z.state.toLowerCase() === st.toLowerCase()).length})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Search */}
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    placeholder="Search zone or district..."
+                    value={zoneSearch}
+                    onChange={(e) => setZoneSearch(e.target.value)}
+                    className="pl-8 pr-2.5 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 w-44"
+                  />
+                </div>
+
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={handleOpenCreateZone}
+                    className="px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-xs font-bold hover:bg-indigo-700 transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Create Zone</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Zones List */}
+          {loadingZones ? (
+            <div className="bg-white rounded-lg border border-slate-200 p-8 text-center text-xs text-slate-500">
+              Loading CRM zones...
+            </div>
+          ) : zones.length === 0 ? (
+            <div className="bg-white rounded-lg border border-slate-200 p-8 text-center space-y-3">
+              <div className="w-10 h-10 rounded-full bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto">
+                <Layers className="w-5 h-5" />
+              </div>
+              <div className="text-xs font-bold text-slate-800">No CRM Zones Created Yet</div>
+              <p className="text-[11px] text-slate-500 max-w-md mx-auto">
+                Create operational zones to organize state districts (e.g., "Jaipur Metro Zone", "West UP Cluster") to visualize territory metrics zone-wise on the CRM Overview page.
+              </p>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={handleOpenCreateZone}
+                  className="px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-xs font-bold hover:bg-indigo-700 transition-colors inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Create First Zone</span>
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {filteredZonesGroupedByState.map(([stateName, stateZones]: [string, any[]]) => (
+                <div key={stateName} className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+                  <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <MapPin className="w-4 h-4 text-indigo-600" />
+                      <span className="text-xs font-extrabold text-slate-900">{stateName}</span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-800">
+                        {stateZones.length} Zone{stateZones.length === 1 ? '' : 's'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="p-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {stateZones.map((z: any) => (
+                      <div
+                        key={z.id}
+                        className="p-3.5 rounded-xl border border-slate-200 hover:border-indigo-300 hover:shadow-xs transition-all bg-white flex flex-col justify-between"
+                      >
+                        <div>
+                          <div className="flex items-start justify-between gap-2 mb-1.5">
+                            <div className="flex items-center gap-1.5">
+                              <Layers className="w-4 h-4 text-indigo-500 flex-shrink-0" />
+                              <span className="text-xs font-bold text-slate-900">{z.name}</span>
+                            </div>
+                            {isAdmin && (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditZone(z)}
+                                  className="p-1 text-slate-400 hover:text-indigo-600 transition-colors rounded cursor-pointer"
+                                  title="Edit Zone"
+                                >
+                                  <Edit2 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={deletingZoneId === z.id}
+                                  onClick={() => handleDeleteZone(z.id, z.name)}
+                                  className="p-1 text-slate-400 hover:text-rose-600 transition-colors rounded cursor-pointer"
+                                  title="Delete Zone"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500 mb-2">
+                            <span>{z.districts.length} District{z.districts.length === 1 ? '' : 's'} Covered:</span>
+                          </div>
+                          <div className="flex flex-wrap gap-1 max-h-28 overflow-y-auto pr-1">
+                            {z.districts.map((d: string) => (
+                              <span
+                                key={d}
+                                className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200"
+                              >
+                                {d}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Zone Create / Edit Modal */}
+      {showZoneModal && (
+        <Modal
+          isOpen={showZoneModal}
+          onClose={() => setShowZoneModal(false)}
+          title={editingZone ? `Edit CRM Zone: ${editingZone.name}` : 'Create New CRM Operational Zone'}
+        >
+          <div className="p-5 space-y-4">
+            <div>
+              <label className={LABEL_CLS}>Zone Name *</label>
+              <input
+                type="text"
+                placeholder="e.g. Jaipur Metro Zone, North Rajasthan, Agra Region"
+                value={zoneForm.name}
+                onChange={(e) => setZoneForm({ ...zoneForm, name: e.target.value })}
+                className={INPUT_CLS}
+              />
+            </div>
+
+            <div>
+              <label className={LABEL_CLS}>State *</label>
+              <select
+                value={zoneForm.state}
+                onChange={(e) => {
+                  const newState = e.target.value;
+                  setZoneForm({ ...zoneForm, state: newState, districts: [] });
+                }}
+                className={INPUT_CLS}
+              >
+                {INDIAN_STATES.map((s) => (
+                  <option key={s.name} value={s.name}>
+                    {s.name} ({s.code}) {s.isNorthern ? '• North India' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className={LABEL_CLS}>
+                  Districts in this Zone * ({zoneForm.districts.length} selected)
+                </label>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const allD = getDistrictsForState(zoneForm.state);
+                      setZoneForm({ ...zoneForm, districts: allD });
+                    }}
+                    className="text-[10px] font-bold text-indigo-600 hover:underline cursor-pointer"
+                  >
+                    Select All State Districts
+                  </button>
+                  <span className="text-slate-300">|</span>
+                  <button
+                    type="button"
+                    onClick={() => setZoneForm({ ...zoneForm, districts: [] })}
+                    className="text-[10px] font-bold text-slate-500 hover:underline cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+
+              {/* District Options Checklist / Pills */}
+              <div className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/50 max-h-48 overflow-y-auto flex flex-wrap gap-1.5">
+                {getDistrictsForState(zoneForm.state).map((dist) => {
+                  const isChecked = zoneForm.districts.some(
+                    (d) => d.toLowerCase() === dist.toLowerCase()
+                  );
+                  return (
+                    <button
+                      key={dist}
+                      type="button"
+                      onClick={() => handleToggleDistrictInZone(dist)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1 ${
+                        isChecked
+                          ? 'bg-indigo-600 text-white shadow-2xs'
+                          : 'bg-white text-slate-700 border border-slate-200 hover:border-slate-300'
+                      }`}
+                    >
+                      <span>{dist}</span>
+                      {isChecked && <CheckCircle className="w-3 h-3 text-white" />}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Add Other / Custom District */}
+              <div className="mt-3 pt-3 border-t border-slate-100 flex items-center gap-2">
+                <input
+                  type="text"
+                  placeholder="Type other / custom district name..."
+                  value={customDistrictInput}
+                  onChange={(e) => setCustomDistrictInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddCustomDistrict();
+                    }
+                  }}
+                  className="flex-1 bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddCustomDistrict}
+                  className="px-3 py-1.5 bg-slate-800 text-white rounded-lg text-xs font-bold hover:bg-slate-900 transition-colors cursor-pointer"
+                >
+                  + Add Other
+                </button>
+              </div>
+
+              {/* Selected districts preview */}
+              {zoneForm.districts.length > 0 && (
+                <div className="mt-2 text-[11px] text-slate-500 flex flex-wrap items-center gap-1">
+                  <span className="font-bold text-slate-700">Assigned ({zoneForm.districts.length}):</span>
+                  {zoneForm.districts.map((d) => (
+                    <span
+                      key={d}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px]"
+                    >
+                      <span>{d}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleDistrictInZone(d)}
+                        className="hover:text-rose-600 cursor-pointer"
+                      >
+                        <X className="w-2.5 h-2.5" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowZoneModal(false)}
+                className="px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={savingZone}
+                onClick={handleSaveZone}
+                className="px-4 py-1.5 bg-indigo-600 text-white rounded-lg text-xs font-bold hover:bg-indigo-700 transition-colors disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
+              >
+                {savingZone ? <Save className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                <span>{editingZone ? 'Update Zone' : 'Create Zone'}</span>
+              </button>
+            </div>
+          </div>
+        </Modal>
       )}
 
       {/* ─── TAB 2: Item Categories & Sub-Categories ─── */}

@@ -12,6 +12,7 @@ import { getLocalDateStr } from './meeting.service';
 
 export interface DealerFilters {
   state?: string;
+  zoneId?: string;
   district?: string;
   area?: string;
   pincode?: string;
@@ -173,6 +174,15 @@ class DealerService {
 
     if (filters.state && filters.state.trim() !== '') {
       where.state = { equals: filters.state.trim(), mode: 'insensitive' };
+    }
+
+    if (filters.zoneId && filters.zoneId.trim() !== '') {
+      const zone = await prisma.crmZone.findFirst({
+        where: { id: filters.zoneId.trim(), tenantId, isActive: true }
+      });
+      if (zone && zone.districts && zone.districts.length > 0) {
+        where.district = { in: zone.districts, mode: 'insensitive' };
+      }
     }
 
     if (filters.district && filters.district.trim() !== '') {
@@ -604,7 +614,7 @@ class DealerService {
     }
 
     try {
-      return await prisma.dealer.create({
+      const newDealer = await prisma.dealer.create({
         data: {
           tenantId,
           name: data.name.trim(),
@@ -640,9 +650,42 @@ class DealerService {
           gm: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
           rm: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
           sm: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
+          coordinator: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } },
           asm: { select: { id: true, firstName: true, lastName: true, email: true, crmRole: true } }
         }
       });
+
+      // Requirement 2: If user added dealer with exact on-site location, auto-create completed visit & check-in
+      if (lat !== null && lng !== null && !isNaN(lat) && !isNaN(lng) && locationTag === 'ORIGINAL') {
+        try {
+          const now = new Date();
+          const timeStr = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+          await prisma.dealerMeeting.create({
+            data: {
+              tenantId,
+              dealerId: newDealer.id,
+              assignedToId: createdById,
+              scheduledById: createdById,
+              scheduledDate: now,
+              scheduledTime: timeStr,
+              agenda: 'Initial Dealer Onboarding & Field Verification',
+              remarks: 'Auto-verified visit created during dealer on-site onboarding',
+              status: 'COMPLETED',
+              completedAt: now,
+              completionLatitude: lat,
+              completionLongitude: lng,
+              completionAccuracy: data.locationAccuracy ? Number(data.locationAccuracy) : null,
+              googleMapsLink: `https://www.google.com/maps?q=${lat},${lng}`,
+              meetingNotes: data.notes?.trim() || 'Dealer verified on-site at exact GPS location during onboarding.',
+              outcome: 'POSITIVE'
+            }
+          });
+        } catch (meetingErr) {
+          console.error('Failed to auto-create completed dealer visit during onboarding:', meetingErr);
+        }
+      }
+
+      return newDealer;
     } catch (err: any) {
       if (err.code === 'P2002') {
         const target = (err.meta?.target || []).join(' ');

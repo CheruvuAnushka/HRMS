@@ -130,6 +130,7 @@ export default function DealersPage() {
   const urlState = searchParams.get('state') || '';
   const urlDistrict = searchParams.get('district') || '';
   const urlArea = searchParams.get('area') || '';
+  const urlZoneId = searchParams.get('zoneId') || '';
   const urlScope = (searchParams.get('scope') as any) || 'all';
   const urlTimeframe = searchParams.get('timeframe') || '';
   const urlStartDate = searchParams.get('startDate') || '';
@@ -143,6 +144,8 @@ export default function DealersPage() {
 
   // Filter States
   const [selectedState, setSelectedState] = useState(urlState);
+  const [selectedZone, setSelectedZone] = useState(urlZoneId);
+  const [zones, setZones] = useState<any[]>([]);
   const [selectedDistrict, setSelectedDistrict] = useState(urlDistrict);
   const [selectedArea, setSelectedArea] = useState(urlArea);
   const [assignedToFilter, setAssignedToFilter] = useState(urlAssignedToId);
@@ -160,6 +163,7 @@ export default function DealersPage() {
   // Sync state if URL query params change (e.g. navigation from dashboard facts)
   useEffect(() => {
     const sState = searchParams.get('state');
+    const sZone = searchParams.get('zoneId');
     const sDistrict = searchParams.get('district');
     const sAssigned = searchParams.get('assignedToId') || searchParams.get('employeeId');
     const sScope = searchParams.get('scope');
@@ -170,6 +174,7 @@ export default function DealersPage() {
     const sDate = searchParams.get('date');
 
     if (sState !== null) setSelectedState(sState);
+    if (sZone !== null) setSelectedZone(sZone);
     if (sDistrict !== null) setSelectedDistrict(sDistrict);
     if (sAssigned !== null) setAssignedToFilter(sAssigned);
     if (sScope !== null) setScopeFilter(sScope as any);
@@ -221,6 +226,7 @@ export default function DealersPage() {
         params.limit = pageSize;
       }
       if (selectedState) params.state = selectedState;
+      if (selectedZone) params.zoneId = selectedZone;
       if (selectedDistrict) params.district = selectedDistrict;
       if (selectedArea) params.area = selectedArea;
       if (assignedToFilter) params.assignedToId = assignedToFilter;
@@ -249,6 +255,7 @@ export default function DealersPage() {
     try {
       const params: any = { all: 'true', limit: 10000 };
       if (selectedState) params.state = selectedState;
+      if (selectedZone) params.zoneId = selectedZone;
       if (selectedDistrict) params.district = selectedDistrict;
       if (selectedArea) params.area = selectedArea;
       if (assignedToFilter) params.assignedToId = assignedToFilter;
@@ -278,14 +285,25 @@ export default function DealersPage() {
     }
   };
 
+  // Load CRM Zones for State/Zone drilldown
+  const fetchZones = async () => {
+    try {
+      const res = await api.get('/sales/zones');
+      setZones(Array.isArray(res.data) ? res.data : []);
+    } catch (err) {
+      console.error('Failed to load CRM zones', err);
+    }
+  };
+
   useEffect(() => {
     fetchGeoHierarchy();
+    fetchZones();
     checkAssignmentPermission();
   }, []);
 
   useEffect(() => {
     fetchDealers();
-  }, [selectedState, selectedDistrict, selectedArea, assignedToFilter, scopeFilter, timeframeFilter, startDateFilter, endDateFilter, dateFilter, page, pageSize, sortBy, sortOrder]);
+  }, [selectedState, selectedZone, selectedDistrict, selectedArea, assignedToFilter, scopeFilter, timeframeFilter, startDateFilter, endDateFilter, dateFilter, page, pageSize, sortBy, sortOrder]);
 
   // Handle Search on Enter or debounced
   const handleSearchSubmit = (e: React.FormEvent) => {
@@ -294,16 +312,22 @@ export default function DealersPage() {
     fetchDealers();
   };
 
-  // Available districts based on selected state
+  // Available districts based on selected state & zone
   const availableDistricts = useMemo(() => {
     if (!selectedState) {
       const set = new Set<string>();
       geoHierarchy.forEach((s) => s.districts.forEach((d) => set.add(d.district)));
       return Array.from(set).sort();
     }
+    if (selectedZone) {
+      const z = zones.find((item) => item.id === selectedZone);
+      if (z && z.districts && z.districts.length > 0) {
+        return z.districts.slice().sort();
+      }
+    }
     const stateObj = geoHierarchy.find((s) => s.state.toLowerCase() === selectedState.toLowerCase());
     return (stateObj?.districts || []).map((d) => d.district).sort();
-  }, [geoHierarchy, selectedState]);
+  }, [geoHierarchy, selectedState, selectedZone, zones]);
 
   // Available areas based on selected district
   const availableAreas = useMemo(() => {
@@ -433,6 +457,7 @@ export default function DealersPage() {
               value={selectedState}
               onChange={(e) => {
                 setSelectedState(e.target.value);
+                setSelectedZone('');
                 setSelectedDistrict('');
                 setSelectedArea('');
                 setPage(1);
@@ -445,6 +470,30 @@ export default function DealersPage() {
               ))}
             </select>
           </div>
+
+          {/* Zone (Active when State is Selected) */}
+          {selectedState && (
+            <div>
+              <label className="block text-[11px] font-semibold text-text-secondary mb-1">Zone</label>
+              <select
+                value={selectedZone}
+                onChange={(e) => {
+                  setSelectedZone(e.target.value);
+                  setSelectedDistrict('');
+                  setSelectedArea('');
+                  setPage(1);
+                }}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              >
+                <option value="">All Zones</option>
+                {zones
+                  .filter((z) => z.state.toLowerCase() === selectedState.toLowerCase() && z.isActive !== false)
+                  .map((z) => (
+                    <option key={z.id} value={z.id}>{z.name}</option>
+                  ))}
+              </select>
+            </div>
+          )}
 
           {/* District */}
           <div>
@@ -459,7 +508,7 @@ export default function DealersPage() {
               className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
             >
               <option value="">All Districts</option>
-              {availableDistricts.map((d) => (
+              {availableDistricts.map((d: string) => (
                 <option key={d} value={d}>{d}</option>
               ))}
             </select>
@@ -527,11 +576,12 @@ export default function DealersPage() {
               >
                 Search
               </button>
-              {(selectedState || selectedDistrict || selectedArea || searchQuery || scopeFilter !== 'all' || sortBy !== 'state' || sortOrder !== 'asc') && (
+              {(selectedState || selectedZone || selectedDistrict || selectedArea || searchQuery || scopeFilter !== 'all' || sortBy !== 'state' || sortOrder !== 'asc') && (
                 <button
                   type="button"
                   onClick={() => {
                     setSelectedState('');
+                    setSelectedZone('');
                     setSelectedDistrict('');
                     setSelectedArea('');
                     setSearchQuery('');
@@ -1228,8 +1278,23 @@ function AssignDealersModal({
       setChainLoading(true);
       try {
         const res = await api.get(`/sales/dealers/hierarchy-chain/${selectedUserId}`);
-        if (isCurrent && res.data?.chain) {
-          setHierarchyChain(res.data.chain);
+        if (isCurrent) {
+          if (res.data?.chainMap) {
+            setHierarchyChain(res.data.chainMap);
+          } else if (res.data?.chain && !Array.isArray(res.data.chain)) {
+            setHierarchyChain(res.data.chain);
+          } else if (Array.isArray(res.data?.chain)) {
+            const arr = res.data.chain;
+            const selUser = users.find((u) => u.id === selectedUserId);
+            setHierarchyChain({
+              gm: arr.find((u: any) => u.crmRole === 'GM') ? { ...arr.find((u: any) => u.crmRole === 'GM'), role: 'GM' } : null,
+              rm: arr.find((u: any) => u.crmRole === 'RM') ? { ...arr.find((u: any) => u.crmRole === 'RM'), role: 'RM' } : null,
+              sm: arr.find((u: any) => u.crmRole === 'SM') ? { ...arr.find((u: any) => u.crmRole === 'SM'), role: 'SM' } : null,
+              coordinator: arr.find((u: any) => u.crmRole === 'COORDINATOR') ? { ...arr.find((u: any) => u.crmRole === 'COORDINATOR'), role: 'Coordinator' } : null,
+              asm: arr.find((u: any) => u.crmRole === 'ASM') ? { ...arr.find((u: any) => u.crmRole === 'ASM'), role: 'ASM' } : null,
+              assignedTo: { id: res.data.assignedToId, name: selUser ? `${selUser.firstName} ${selUser.lastName}` : '', role: selUser?.crmRole || 'Executive' }
+            });
+          }
         }
       } catch (err) {
         console.error('Failed to load hierarchy chain', err);
