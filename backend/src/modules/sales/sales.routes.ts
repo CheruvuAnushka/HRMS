@@ -799,12 +799,25 @@ router.post('/quotations/:id/payments', async (req: any, res) => {
   }
 });
 
-router.delete('/quotations/payments/:paymentId', requireSuperAdmin, async (req: any, res) => {
+router.put('/quotations/payments/:paymentId', async (req: any, res) => {
+  try {
+    const payment = await quotationService.updatePayment(
+      req.params.paymentId,
+      req.user.tenantId,
+      req.body
+    );
+    res.json(payment);
+  } catch (error: any) {
+    res.status(400).json({ message: error.message || 'Failed to update payment' });
+  }
+});
+
+router.delete('/quotations/payments/:paymentId', async (req: any, res) => {
   try {
     await quotationService.deletePayment(req.params.paymentId, req.user.tenantId);
-    res.status(204).send();
+    res.status(200).json({ success: true, message: 'Payment deleted successfully' });
   } catch (error: any) {
-    res.status(500).json({ message: 'Failed to delete payment', error: error.message });
+    res.status(400).json({ message: error.message || 'Failed to delete payment' });
   }
 });
 

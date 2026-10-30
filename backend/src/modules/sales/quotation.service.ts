@@ -837,10 +837,11 @@ export class QuotationService {
       paymentDate?: string | Date;
       paymentMode?: string;
       referenceNumber?: string;
+      referenceNo?: string;
       notes?: string;
     }
   ) {
-    const quote = await prisma.quotation.findUnique({
+    const quote = await prisma.quotation.findFirst({
       where: { id: quotationId },
       include: { payments: true }
     });
@@ -851,6 +852,8 @@ export class QuotationService {
       throw new Error('Payment amount must be a positive number');
     }
 
+    const refNo = (data.referenceNumber || (data as any).referenceNo)?.trim() || null;
+
     const payment = await prisma.quotationPayment.create({
       data: {
         tenantId,
@@ -858,7 +861,7 @@ export class QuotationService {
         amount,
         paymentDate: data.paymentDate ? new Date(data.paymentDate) : new Date(),
         paymentMode: (data.paymentMode as any) || 'UPI',
-        referenceNumber: data.referenceNumber?.trim() || null,
+        referenceNumber: refNo,
         notes: data.notes?.trim() || null,
         receivedById: userId
       },
@@ -871,9 +874,68 @@ export class QuotationService {
   }
 
   /**
+   * Update a recorded payment
+   */
+  async updatePayment(
+    paymentId: string,
+    tenantId: string,
+    data: {
+      amount?: number;
+      paymentDate?: string | Date;
+      paymentMode?: string;
+      referenceNumber?: string;
+      referenceNo?: string;
+      notes?: string;
+    }
+  ) {
+    const existing = await prisma.quotationPayment.findFirst({
+      where: { id: paymentId, tenantId }
+    });
+
+    if (!existing) throw new Error('Payment entry not found');
+
+    const updateData: any = {};
+    if (data.amount !== undefined) {
+      const amount = Number(data.amount);
+      if (isNaN(amount) || amount <= 0) {
+        throw new Error('Payment amount must be a positive number');
+      }
+      updateData.amount = amount;
+    }
+    if (data.paymentDate) {
+      updateData.paymentDate = new Date(data.paymentDate);
+    }
+    if (data.paymentMode) {
+      updateData.paymentMode = data.paymentMode as any;
+    }
+    if (data.referenceNumber !== undefined || (data as any).referenceNo !== undefined) {
+      const refNo = (data.referenceNumber !== undefined ? data.referenceNumber : (data as any).referenceNo)?.trim() || null;
+      updateData.referenceNumber = refNo;
+    }
+    if (data.notes !== undefined) {
+      updateData.notes = data.notes?.trim() || null;
+    }
+
+    const updated = await prisma.quotationPayment.update({
+      where: { id: paymentId },
+      data: updateData,
+      include: {
+        receivedBy: { select: { id: true, firstName: true, lastName: true } }
+      }
+    });
+
+    return updated;
+  }
+
+  /**
    * Delete a recorded payment
    */
   async deletePayment(paymentId: string, tenantId: string) {
+    const existing = await prisma.quotationPayment.findFirst({
+      where: { id: paymentId, tenantId }
+    });
+    if (!existing) throw new Error('Payment entry not found');
+
     return prisma.quotationPayment.delete({
       where: { id: paymentId }
     });
