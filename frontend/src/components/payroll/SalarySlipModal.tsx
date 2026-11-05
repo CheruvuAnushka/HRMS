@@ -100,6 +100,14 @@ export default function SalarySlipModal({ slip, onClose }: SalarySlipModalProps)
   const paidWorkingDays = Number(slip.paidDays ?? metadata.workingDays ?? (totalDaysInMonth - lopDays));
   const netDaysWorked = Number(metadata.netDaysWorked ?? paidWorkingDays);
 
+  const overtimeDays = Number(metadata.overtimeDays || 0);
+  const overtimeSalary = Number(metadata.overtimeSalary || 0);
+
+  // If overtimeSalary exists and not in earnings breakdown, include it
+  if (overtimeSalary > 0 && !earnings['Overtime Salary'] && !earnings['Overtime']) {
+    earnings['Overtime Salary'] = overtimeSalary;
+  }
+
   // Advance / Loan deduction
   const advanceDeduction = Math.round(
     Number(deductions['Salary Advance'] || deductions['Advance'] || deductions['Loan Recovery'] || deductions['Loan'] || 0)
@@ -457,23 +465,25 @@ export default function SalarySlipModal({ slip, onClose }: SalarySlipModalProps)
               </tbody>
             </table>
 
-            {/* Attendance & Days Summary Bar (Exact replica of reference image) */}
+            {/* Attendance & Days Summary Bar (Exact replica of reference image + Overtime Days) */}
             <table className="w-full border-collapse text-[10px] text-center">
               <thead>
                 <tr className="bg-slate-100 font-bold border-b border-black">
-                  <th className="p-1 border-r border-black w-[20%]">Days In Month (A)</th>
-                  <th className="p-1 border-r border-black w-[20%]">Arrear Days (B)</th>
-                  <th className="p-1 border-r border-black w-[20%]">LOPR Days (C)</th>
-                  <th className="p-1 border-r border-black w-[20%]">LOP Days (D)</th>
-                  <th className="p-1 w-[20%]">Net Days Worked (E = A + B + C - D)</th>
+                  <th className="p-1 border-r border-black w-[18%]">Days In Month</th>
+                  <th className="p-1 border-r border-black w-[16%]">Arrear Days</th>
+                  <th className="p-1 border-r border-black w-[16%]">LOP Days</th>
+                  <th className="p-1 border-r border-black w-[16%]">Overtime Days</th>
+                  <th className="p-1 border-r border-black w-[16%]">Overtime Pay</th>
+                  <th className="p-1 w-[18%]">Net Days Worked</th>
                 </tr>
               </thead>
               <tbody>
                 <tr className="font-semibold">
                   <td className="p-1 border-r border-black">{totalDaysInMonth.toFixed(1)}</td>
                   <td className="p-1 border-r border-black">0.0</td>
-                  <td className="p-1 border-r border-black">0.0</td>
-                  <td className="p-1 border-r border-black">{lopDays.toFixed(1)}</td>
+                  <td className="p-1 border-r border-black text-rose-800">{lopDays.toFixed(1)}</td>
+                  <td className="p-1 border-r border-black font-bold text-amber-800">{overtimeDays.toFixed(1)}</td>
+                  <td className="p-1 border-r border-black font-mono font-bold">{overtimeSalary > 0 ? `₹${overtimeSalary.toLocaleString('en-IN')}` : '—'}</td>
                   <td className="p-1 font-black">{netDaysWorked.toFixed(1)}</td>
                 </tr>
               </tbody>
@@ -523,12 +533,19 @@ export default function SalarySlipModal({ slip, onClose }: SalarySlipModalProps)
                       <span className="font-medium text-slate-700">Loss of Pay (LOP) / Absent Days:</span>
                       <span className="font-mono font-bold text-rose-800">{lopDays} Days</span>
                     </div>
+                    {overtimeDays > 0 && (
+                      <div className="flex justify-between py-0.5 border-b border-slate-200">
+                        <span className="font-medium text-slate-700">Overtime / Off-Day Work ({overtimeDays} Day{overtimeDays > 1 ? 's' : ''}):</span>
+                        <span className="font-mono font-bold text-amber-700">+₹{overtimeSalary.toLocaleString('en-IN')}</span>
+                      </div>
+                    )}
 
                     {/* Pro-Rata Formula Box */}
                     <div className="p-1.5 bg-slate-50 border border-slate-300 rounded text-[9px] leading-relaxed mt-2">
                       <div className="font-bold text-black mb-0.5">Computation Formula:</div>
                       <div>
-                        <code>Actual Earning = (Base Monthly Rate ÷ {totalDaysInMonth} Days) × {paidWorkingDays} Paid Days</code>
+                        <code>Standard Earning = (Base Rate ÷ {totalDaysInMonth} Days) × {paidWorkingDays} Days</code>
+                        {overtimeSalary > 0 && <div><code>+ Overtime Salary ({overtimeDays} Off-Days Worked) = ₹{overtimeSalary.toLocaleString('en-IN')}</code></div>}
                       </div>
                       {lopDays > 0 ? (
                         <div className="mt-1 text-amber-900 font-medium">
@@ -537,6 +554,11 @@ export default function SalarySlipModal({ slip, onClose }: SalarySlipModalProps)
                       ) : (
                         <div className="mt-1 text-emerald-900 font-medium">
                           • <strong>Full Attendance:</strong> Complete monthly structured components disbursed without attendance deductions ({totalDaysInMonth}/{totalDaysInMonth} days).
+                        </div>
+                      )}
+                      {overtimeDays > 0 && (
+                        <div className="mt-1 text-amber-900 font-medium">
+                          • <strong>Overtime Credited:</strong> Employee attended {overtimeDays} day(s) on scheduled Sunday/Holidays. Overtime pay of ₹{overtimeSalary.toLocaleString('en-IN')} credited in full.
                         </div>
                       )}
                     </div>

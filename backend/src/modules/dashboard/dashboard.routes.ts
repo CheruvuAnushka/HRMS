@@ -419,8 +419,9 @@ router.get('/stats', async (req, res) => {
             }
           }
 
-          // Count present days up to calculatedDays
+          // Count present and overtime days up to calculatedDays
           let presentDaysSoFar = 0;
+          let overtimeDaysSoFar = 0;
           if (emp.ignoreAttendance) {
             presentDaysSoFar = Math.max(0, calculatedDays - offDaysSoFar);
           } else {
@@ -450,23 +451,31 @@ router.get('/stats', async (req, res) => {
 
             for (let d = 1; d <= calculatedDays; d++) {
               const dStr = `${pYear}-${String(pMonthNum).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-              if (cal.offDayDateSet.has(dStr)) continue; // Week-offs accounted in offDaysSoFar
-
+              const isOffDay = cal.offDayDateSet.has(dStr);
               const status = attMap.get(dStr);
               const paidLeaveVal = paidLeaveDayMap.get(dStr) || 0;
 
-              if (status === 'PRESENT') {
-                presentDaysSoFar += 1;
-              } else if (status === 'HALF_DAY') {
-                presentDaysSoFar += (0.5 + Math.min(0.5, paidLeaveVal));
-              } else if (paidLeaveVal > 0) {
-                presentDaysSoFar += Math.min(1.0, paidLeaveVal);
+              if (isOffDay) {
+                if (status === 'PRESENT') {
+                  overtimeDaysSoFar += 1;
+                } else if (status === 'HALF_DAY') {
+                  overtimeDaysSoFar += 0.5;
+                }
+              } else {
+                if (status === 'PRESENT') {
+                  presentDaysSoFar += 1;
+                } else if (status === 'HALF_DAY') {
+                  presentDaysSoFar += (0.5 + Math.min(0.5, paidLeaveVal));
+                } else if (paidLeaveVal > 0) {
+                  presentDaysSoFar += Math.min(1.0, paidLeaveVal);
+                }
               }
             }
           }
 
-          const salaryDays = offDaysSoFar + presentDaysSoFar;
-          const empEarnedGross = Math.round((assignedGross / pDaysInMonth) * salaryDays);
+          const standardSalaryDays = Math.min(calculatedDays, offDaysSoFar + presentDaysSoFar);
+          const empEarnedGross = Math.round((assignedGross / pDaysInMonth) * standardSalaryDays);
+          const empOvertimeSalary = Math.round((assignedGross / pDaysInMonth) * overtimeDaysSoFar);
           const empBasic = Math.round(empEarnedGross * 0.5);
 
           const isPf = emp.pfEligible !== false;
@@ -474,12 +483,25 @@ router.get('/stats', async (req, res) => {
           const pfRate = isPf ? (emp.pfPercentage != null ? emp.pfPercentage : 24) : 0;
           const esiRate = isEsi ? (emp.esiPercentage != null ? emp.esiPercentage : 4) : 0;
 
-          const pfDed = Math.round((empBasic * pfRate) / 100);
+          // Deductions calculation with capping
+          let pfBase = empBasic;
+          if (emp.salaryAssignments?.[0]?.salaryStructure) {
+            try {
+              const comps = typeof emp.salaryAssignments[0].salaryStructure.components === 'string'
+                ? JSON.parse(emp.salaryAssignments[0].salaryStructure.components)
+                : emp.salaryAssignments[0].salaryStructure.components;
+              const pfComp = comps?.find((c: any) => c.name?.toUpperCase() === 'PF');
+              if (pfComp?.capLimit || pfComp?.conditionThreshold) {
+                pfBase = Math.min(pfBase, pfComp.capLimit || pfComp.conditionThreshold);
+              }
+            } catch(e) {}
+          }
+          const pfDed = Math.round((pfBase * pfRate) / 100);
           const esiDed = Math.round((empBasic * esiRate) / 100);
           const empTotalDed = pfDed + esiDed;
-          const empNet = Math.max(0, empEarnedGross - empTotalDed);
+          const empNet = Math.max(0, empEarnedGross + empOvertimeSalary - empTotalDed);
 
-          mtdGross += empEarnedGross;
+          mtdGross += (empEarnedGross + empOvertimeSalary);
           mtdDeductions += empTotalDed;
           mtdNet += empNet;
         }
@@ -863,8 +885,10 @@ router.get('/export-monthly-summary', async (req, res) => {
         absentDays = 0;
       }
 
-      // Salary Calculation Days = Sunday & Holidays + Actual Present Days
-      const salaryCalculationDays = cal.sundayAndHolidays + actualPresentDays;
+      // Salary Calculation Days & Overtime
+      const overtimeDays = sundaysHolidaysWorked;
+      const regularWorkingDaysAttended = Math.max(0, actualPresentDays - overtimeDays);
+      const standardSalaryCalculationDays = Math.min(daysInMonth, regularWorkingDaysAttended + cal.sundayAndHolidays);
 
       // Base Salary
       let baseSalary = 0;
@@ -876,8 +900,9 @@ router.get('/export-monthly-summary', async (req, res) => {
         } catch (e) {}
       }
 
-      // Earned Gross Salary = (baseSalary / daysInMonth) * salaryCalculationDays
-      const earnedGrossSalary = daysInMonth > 0 ? Math.round((baseSalary / daysInMonth) * salaryCalculationDays) : 0;
+      // Earned Gross Salary on Standard Calculation Days
+      const earnedGrossSalary = daysInMonth > 0 ? Math.round((baseSalary / daysInMonth) * standardSalaryCalculationDays) : 0;
+      const overtimeSalary = daysInMonth > 0 ? Math.round((baseSalary / daysInMonth) * overtimeDays) : 0;
       const contractualBasic = Math.round(baseSalary * 0.50);
       const contractualHra = Math.round(baseSalary * 0.35);
       const contractualConveyance = Math.round(baseSalary * 0.15);
@@ -886,13 +911,52 @@ router.get('/export-monthly-summary', async (req, res) => {
       const earnedHra = Math.round(earnedGrossSalary * 0.35);
       const earnedConveyance = Math.round(earnedGrossSalary * 0.15);
 
-      const isPfEligible = emp.pfEligible !== false;
-      const isEsiEligible = emp.esiEligible !== false;
+      // Salary Structure Capping & Eligibility Rules
+      let pfCapVal: number | null = null;
+      let esiCapVal: number | null = null;
+      let pfEligibleByRule = true;
+      let esiEligibleByRule = true;
+
+      if (emp.salaryAssignments?.[0]?.salaryStructure) {
+        try {
+          const comps = typeof emp.salaryAssignments[0].salaryStructure.components === 'string'
+            ? JSON.parse(emp.salaryAssignments[0].salaryStructure.components)
+            : emp.salaryAssignments[0].salaryStructure.components;
+          const pfComp = comps?.find((c: any) => c.name?.toUpperCase() === 'PF');
+          const esiComp = comps?.find((c: any) => c.name?.toUpperCase() === 'ESI');
+
+          if (pfComp) {
+            pfCapVal = pfComp.capLimit || pfComp.conditionThreshold || null;
+            if (pfComp.hasEligibility && pfComp.eligibilityThreshold != null && pfComp.eligibilityThreshold > 0) {
+              const eligBase = (!pfComp.eligibilityBase || pfComp.eligibilityBase === 'Gross') ? earnedGrossSalary : earnedBasic;
+              const op = pfComp.eligibilityOperator || 'lte';
+              pfEligibleByRule = (op === 'lte') ? (eligBase <= pfComp.eligibilityThreshold) : (eligBase >= pfComp.eligibilityThreshold);
+            }
+          }
+
+          if (esiComp) {
+            esiCapVal = esiComp.capLimit || esiComp.conditionThreshold || null;
+            if (esiComp.hasEligibility && esiComp.eligibilityThreshold != null && esiComp.eligibilityThreshold > 0) {
+              const eligBase = (!esiComp.eligibilityBase || esiComp.eligibilityBase === 'Gross') ? earnedGrossSalary : earnedBasic;
+              const op = esiComp.eligibilityOperator || 'lte';
+              esiEligibleByRule = (op === 'lte') ? (eligBase <= esiComp.eligibilityThreshold) : (eligBase >= esiComp.eligibilityThreshold);
+            }
+          }
+        } catch(e) {}
+      }
+
+      const isPfEligible = emp.pfEligible !== false && pfEligibleByRule;
+      const isEsiEligible = emp.esiEligible !== false && esiEligibleByRule;
       const pfRate = isPfEligible ? (emp.pfPercentage != null ? emp.pfPercentage : 24) : 0;
       const esiRate = isEsiEligible ? (emp.esiPercentage != null ? emp.esiPercentage : 4) : 0;
 
-      const pfDeduction = Math.round((earnedBasic * pfRate) / 100);
-      const esiDeduction = Math.round((earnedBasic * esiRate) / 100);
+      let pfBase = earnedBasic;
+      if (pfCapVal && pfCapVal > 0) pfBase = Math.min(pfBase, pfCapVal);
+      let esiBase = earnedGrossSalary;
+      if (esiCapVal && esiCapVal > 0) esiBase = Math.min(esiBase, esiCapVal);
+
+      const pfDeduction = isPfEligible ? Math.round((pfBase * pfRate) / 100) : 0;
+      const esiDeduction = isEsiEligible ? Math.round((esiBase * esiRate) / 100) : 0;
       const totalEarnedSalary = Math.max(0, earnedGrossSalary - pfDeduction - esiDeduction);
 
       // Travel Logs
@@ -915,8 +979,8 @@ router.get('/export-monthly-summary', async (req, res) => {
       const approvedTravelReqs = empTravelReqs.filter(t => t.workflowStatus === 'COMPLETED' || t.workflowStatus === 'HR_APPROVED');
       const travelRequestsApproved = Math.round(approvedTravelReqs.reduce((sum, t) => sum + (t.approvedAmount || 0), 0));
 
-      // Total Payment
-      const totalPayment = totalEarnedSalary + kmAmount + travelRequestsApproved + expenseClaimsApproved;
+      // Total Payment (Includes Earned Salary + Overtime Salary + KM + Travel + Expenses)
+      const totalPayment = totalEarnedSalary + overtimeSalary + kmAmount + travelRequestsApproved + expenseClaimsApproved;
 
       // Advances
       const empAdvances = advanceSalaries.filter(a => a.employeeId === emp.id);
@@ -983,7 +1047,9 @@ router.get('/export-monthly-summary', async (req, res) => {
         sundayAndHolidays: cal.sundayAndHolidays,
         workingDaysInMonth: cal.workingDaysInMonth,
         actualPresentDays,
-        salaryCalculationDays,
+        salaryCalculationDays: standardSalaryCalculationDays,
+        overtimeDays,
+        overtimeSalary,
         baseSalary,
         contractualBasic,
         contractualHra,

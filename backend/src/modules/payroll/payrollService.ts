@@ -124,6 +124,7 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
 
     let actualPresentDays = 0;
     let lopDays = 0;
+    let overtimeDays = 0; // Sundays / Holidays worked
 
     if ((emp as any).ignoreAttendance) {
       actualPresentDays = cal.workingDaysInMonth;
@@ -135,31 +136,43 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
         const leave = leaveDaysMap.get(dateStr);
         const isOffDay = cal.offDayDateSet.has(dateStr);
 
-        if (attStatus === 'PRESENT') {
-          actualPresentDays += 1;
-        } else if (attStatus === 'HALF_DAY') {
-          const paidPart = leave?.isPaid ? (leave.unit === 'FULL_DAY' ? 0.5 : 0.5) : 0;
-          actualPresentDays += (0.5 + paidPart);
-          if (!isOffDay && paidPart === 0) lopDays += 0.5;
-        } else if (leave) {
-          if (leave.isPaid) {
-            actualPresentDays += (leave.unit === 'FULL_DAY' ? 1 : 0.5);
-            if (!isOffDay && leave.unit !== 'FULL_DAY') lopDays += 0.5;
-          } else {
-            if (!isOffDay) lopDays += (leave.unit === 'FULL_DAY' ? 1 : 0.5);
+        if (isOffDay) {
+          if (attStatus === 'PRESENT') {
+            overtimeDays += 1;
+            actualPresentDays += 1;
+          } else if (attStatus === 'HALF_DAY') {
+            overtimeDays += 0.5;
+            actualPresentDays += 0.5;
           }
         } else {
-          if (!isOffDay) {
+          if (attStatus === 'PRESENT') {
+            actualPresentDays += 1;
+          } else if (attStatus === 'HALF_DAY') {
+            const paidPart = leave?.isPaid ? (leave.unit === 'FULL_DAY' ? 0.5 : 0.5) : 0;
+            actualPresentDays += (0.5 + paidPart);
+            if (paidPart === 0) lopDays += 0.5;
+          } else if (leave) {
+            if (leave.isPaid) {
+              actualPresentDays += (leave.unit === 'FULL_DAY' ? 1 : 0.5);
+              if (leave.unit !== 'FULL_DAY') lopDays += 0.5;
+            } else {
+              lopDays += (leave.unit === 'FULL_DAY' ? 1 : 0.5);
+            }
+          } else {
             lopDays += 1;
           }
         }
       }
     }
 
-    // Salary Calculation Days = Sunday & Holidays + Actual Present Days
-    const salaryCalculationDays = cal.sundayAndHolidays + actualPresentDays;
-    const earnedGrossSalary = daysInMonth > 0 ? Math.round((baseNum / daysInMonth) * salaryCalculationDays) : 0;
+    // Standard Salary Calculation Days (Capped at daysInMonth so normal components are calculated on month days)
+    const regularWorkingDaysAttended = Math.max(0, actualPresentDays - overtimeDays);
+    const standardSalaryCalculationDays = Math.min(daysInMonth, regularWorkingDaysAttended + cal.sundayAndHolidays);
+    const earnedGrossSalary = daysInMonth > 0 ? Math.round((baseNum / daysInMonth) * standardSalaryCalculationDays) : 0;
     const adjustedBaseNum = earnedGrossSalary;
+
+    // Overtime Salary for Sunday/Holiday working days
+    const overtimeSalary = daysInMonth > 0 ? Math.round((baseNum / daysInMonth) * overtimeDays) : 0;
 
     // 5. Apply Allowances/Deductions
     const struct = assign.salaryStructure;
@@ -191,19 +204,32 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
       empEarnings = basicAmt + hraAmt + convAmt;
     } else {
       for (const comp of earningsComps) {
+        // Dynamic Eligibility Check
+        if (comp.hasEligibility && comp.eligibilityThreshold != null && comp.eligibilityThreshold > 0) {
+          const eligBase = (!comp.eligibilityBase || comp.eligibilityBase === 'Gross') ? adjustedBaseNum : (earningsMap[comp.eligibilityBase] || 0);
+          const op = comp.eligibilityOperator || 'lte';
+          const isEligible = (op === 'lte') ? (eligBase <= comp.eligibilityThreshold) : (eligBase >= comp.eligibilityThreshold);
+          if (!isEligible) {
+            earningsMap[comp.name] = 0;
+            continue;
+          }
+        }
+
         let amount = 0;
         const compVal = parseFloat(comp.value) || 0;
-        if (comp.calcType === 'percentage') {
-          const baseForCalc = (!comp.baseComponent || comp.baseComponent === 'Gross') ? adjustedBaseNum : (earningsMap[comp.baseComponent] || 0);
+        let baseForCalc = (!comp.baseComponent || comp.baseComponent === 'Gross') ? adjustedBaseNum : (earningsMap[comp.baseComponent] || 0);
+
+        // Dynamic Capping Check
+        const capVal = comp.capLimit || comp.conditionThreshold || null;
+        if (capVal != null && capVal > 0) {
+          baseForCalc = Math.min(baseForCalc, capVal);
+        }
+
+        if (comp.calcType === 'percentage' || comp.calcType === 'capped_percentage' || comp.calcType === 'conditional_percentage') {
           amount = (baseForCalc * compVal) / 100;
         } else if (comp.calcType === 'fixed') {
-          const proRateFactor = daysInMonth > 0 ? Math.max(0, salaryCalculationDays / daysInMonth) : 1;
+          const proRateFactor = daysInMonth > 0 ? Math.max(0, standardSalaryCalculationDays / daysInMonth) : 1;
           amount = compVal * proRateFactor;
-        } else if (comp.calcType === 'conditional_percentage' || comp.calcType === 'capped_percentage') {
-          const baseForCalc = (!comp.baseComponent || comp.baseComponent === 'Gross') ? adjustedBaseNum : (earningsMap[comp.baseComponent] || 0);
-          const threshold = comp.conditionThreshold || Infinity;
-          const cappedBase = Math.min(baseForCalc, threshold);
-          amount = (cappedBase * compVal) / 100;
         }
 
         const roundedAmount = Math.round(amount || 0);
@@ -218,33 +244,43 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
       if (comp.name.toUpperCase() === 'PF' && (emp as any).pfEligible === false) continue;
       if (comp.name.toUpperCase() === 'ESI' && (emp as any).esiEligible === false) continue;
 
+      // Dynamic Eligibility Check
+      if (comp.hasEligibility && comp.eligibilityThreshold != null && comp.eligibilityThreshold > 0) {
+        const eligBase = (!comp.eligibilityBase || comp.eligibilityBase === 'Gross') ? adjustedBaseNum : (earningsMap[comp.eligibilityBase] || 0);
+        const op = comp.eligibilityOperator || 'lte';
+        const isEligible = (op === 'lte') ? (eligBase <= comp.eligibilityThreshold) : (eligBase >= comp.eligibilityThreshold);
+        if (!isEligible) {
+          deductionsMap[comp.name] = 0;
+          continue;
+        }
+      }
+
       let amount = 0;
       let percentageToUse = parseFloat(comp.value) || 0;
 
       if (comp.name.toUpperCase() === 'PF') {
-        percentageToUse = (emp as any).pfPercentage != null ? parseFloat((emp as any).pfPercentage) : 24;
+        percentageToUse = (emp as any).pfPercentage != null ? parseFloat((emp as any).pfPercentage) : (percentageToUse || 24);
       }
       if (comp.name.toUpperCase() === 'ESI') {
-        percentageToUse = (emp as any).esiPercentage != null ? parseFloat((emp as any).esiPercentage) : 4;
+        percentageToUse = (emp as any).esiPercentage != null ? parseFloat((emp as any).esiPercentage) : (percentageToUse || 4);
       }
 
       const isStatutory = comp.name.toUpperCase() === 'PF' || comp.name.toUpperCase() === 'ESI';
       const isCtcOverride = isStatutory && (emp as any).salaryBasis === 'CTC';
 
-      if (comp.calcType === 'percentage') {
-        let baseForCalc = (!comp.baseComponent || comp.baseComponent === 'Gross') ? adjustedBaseNum : (earningsMap[comp.baseComponent] || 0);
-        if (isCtcOverride) baseForCalc = adjustedBaseNum;
+      let baseForCalc = (!comp.baseComponent || comp.baseComponent === 'Gross') ? adjustedBaseNum : (earningsMap[comp.baseComponent] || 0);
+      if (isCtcOverride) baseForCalc = adjustedBaseNum;
 
+      // Dynamic Capping Check
+      const capVal = comp.capLimit || comp.conditionThreshold || null;
+      if (capVal != null && capVal > 0) {
+        baseForCalc = Math.min(baseForCalc, capVal);
+      }
+
+      if (comp.calcType === 'percentage' || comp.calcType === 'capped_percentage' || comp.calcType === 'conditional_percentage') {
         amount = (baseForCalc * percentageToUse) / 100;
       } else if (comp.calcType === 'fixed') {
         amount = parseFloat(comp.value) || 0;
-      } else if (comp.calcType === 'conditional_percentage' || comp.calcType === 'capped_percentage') {
-        let baseForCalc = (!comp.baseComponent || comp.baseComponent === 'Gross') ? adjustedBaseNum : (earningsMap[comp.baseComponent] || 0);
-        if (isCtcOverride) baseForCalc = adjustedBaseNum;
-
-        const threshold = comp.conditionThreshold || Infinity;
-        const cappedBase = Math.min(baseForCalc, threshold);
-        amount = (cappedBase * percentageToUse) / 100;
       }
 
       const roundedDeduction = Math.round(amount || 0);
@@ -332,7 +368,10 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
 
     // Upsert salary slip
     const slipMetadata = {
-      salaryCalculationDays,
+      salaryCalculationDays: standardSalaryCalculationDays,
+      standardSalaryCalculationDays,
+      overtimeDays,
+      overtimeSalary,
       sundayAndHolidays: cal.sundayAndHolidays,
       actualPresentDays,
       workingDays: cal.workingDaysInMonth,
@@ -360,7 +399,7 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
         netSalary: safeEmpNet.toString(),
         lopDays,
         workingDays: cal.workingDaysInMonth,
-        paidDays: salaryCalculationDays,
+        paidDays: standardSalaryCalculationDays,
       } as any,
       create: {
         tenantId,
@@ -375,7 +414,7 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
         netSalary: safeEmpNet.toString(),
         lopDays,
         workingDays: cal.workingDaysInMonth,
-        paidDays: salaryCalculationDays,
+        paidDays: standardSalaryCalculationDays,
       } as any
     });
 

@@ -276,7 +276,7 @@ export async function exportSalarySheet(
   workbook.created = new Date();
 
   // ─────────────────────────────────────────────────────────────
-  // TAB 1: Monthly Summary (Exact 39 Columns matching client sheet)
+  // TAB 1: Monthly Summary (41 Columns matching client structure + Overtime)
   // ─────────────────────────────────────────────────────────────
   const summarySheet = workbook.addWorksheet('Monthly Summary', {
     views: [{ state: 'frozen', ySplit: 1 }]
@@ -313,6 +313,8 @@ export async function exportSalarySheet(
     'Deductions PF (₹)',
     'Deduction ESI (₹)',
     'Total Earned Salary (₹)',
+    'Overtime Days',
+    'Overtime Salary (₹)',
     'Approved (KM)',
     'KM Amount (₹)',
     'Travel Amount Approved (₹)',
@@ -345,7 +347,7 @@ export async function exportSalarySheet(
         fgColor: { argb: 'FFDCE6F2' }
       };
     }
-    // 2. NEW Salary Calculation Days Header (Col 23 / W) -> Soft highlighted sky blue (#C5D9F1)
+    // 2. Salary Calculation Days Header (Col 23 / W) -> Soft highlighted sky blue (#C5D9F1)
     else if (colNumber === 23) {
       cell.fill = {
         type: 'pattern',
@@ -362,17 +364,26 @@ export async function exportSalarySheet(
         fgColor: { argb: 'FFFCFBF9' }
       };
     }
-    // 4. Total Earned Salary (Col 30) & KM Amount, Travel Amount, Expense Claims (Cols 32-34)
+    // 4. Total Earned Salary (Col 30 / AD), Overtime Salary (Col 32 / AF), KM Amount, Travel, Expenses (Cols 34-36 / AH-AJ)
     // Client Sheet: Soft Peach / Rose (#F2DCDB)
-    else if (colNumber === 30 || (colNumber >= 32 && colNumber <= 34)) {
+    else if (colNumber === 30 || colNumber === 32 || (colNumber >= 34 && colNumber <= 36)) {
       cell.fill = {
         type: 'pattern',
         pattern: 'solid',
         fgColor: { argb: 'FFF2DCDB' }
       };
     }
-    // 5. Final Bank Transfer Header (Col 37 / AK) -> Client Sheet: Vibrant Green (#00B050) with White Text
-    else if (colNumber === 37) {
+    // 5. Overtime Days (Col 31 / AE) -> Warm Light Amber (#FDE68A)
+    else if (colNumber === 31) {
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FFFDE68A' }
+      };
+      cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF92400E' } };
+    }
+    // 6. Final Bank Transfer Header (Col 39 / AM) -> Client Sheet: Vibrant Green (#00B050) with White Text
+    else if (colNumber === 39) {
       cell.fill = {
         type: 'pattern',
         pattern: 'solid',
@@ -438,6 +449,7 @@ export async function exportSalarySheet(
     });
 
     let actualPresentDays = 0;
+    let overtimeDays = 0; // Off-days (Sundays / holidays) attended
     if (emp.ignoreAttendance) {
       actualPresentDays = cal.workingDaysInMonth;
     } else {
@@ -445,17 +457,28 @@ export async function exportSalarySheet(
         const dStr = `${year}-${String(monthNum).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
         const status = attMap.get(dStr);
         const paidLeaveVal = paidLeaveDayMap.get(dStr) || 0;
+        const isOffDay = cal.offDayDateSet.has(dStr);
 
-        if (status === 'PRESENT') {
-          actualPresentDays += 1;
-        } else if (status === 'HALF_DAY') {
-          actualPresentDays += (0.5 + Math.min(0.5, paidLeaveVal));
-        } else if (paidLeaveVal > 0) {
-          // Only approved PAID leave counts towards actual present / payable days
-          actualPresentDays += Math.min(1.0, paidLeaveVal);
+        if (isOffDay) {
+          if (status === 'PRESENT') {
+            overtimeDays += 1;
+            actualPresentDays += 1;
+          } else if (status === 'HALF_DAY') {
+            overtimeDays += 0.5;
+            actualPresentDays += 0.5;
+          }
+        } else {
+          if (status === 'PRESENT') {
+            actualPresentDays += 1;
+          } else if (status === 'HALF_DAY') {
+            actualPresentDays += (0.5 + Math.min(0.5, paidLeaveVal));
+          } else if (paidLeaveVal > 0) {
+            // Only approved PAID leave counts towards actual present / payable days
+            actualPresentDays += Math.min(1.0, paidLeaveVal);
+          }
+          // NOTE: If status === 'ON_LEAVE' but not in paidLeaveDayMap (or isPaid is false),
+          // it is an UNPAID leave (Leave without pay / LOP). It must NOT be added to actualPresentDays!
         }
-        // NOTE: If status === 'ON_LEAVE' but not in paidLeaveDayMap (or isPaid is false),
-        // it is an UNPAID leave (Leave without pay / LOP). It must NOT be added to actualPresentDays!
       }
     }
 
@@ -470,19 +493,104 @@ export async function exportSalarySheet(
       }
     }
 
-    // Salary Calculation Days = Sunday & Holidays + Actual Present Days
-    const salaryCalculationDays = cal.sundayAndHolidays + actualPresentDays;
-    const earnedGross = daysInMonth > 0 ? Math.round((assignedGross / daysInMonth) * salaryCalculationDays) : 0;
+    // Standard Salary Calculation Days (Capped at total month days so normal components are calculated on month days)
+    const regularWorkingDaysAttended = Math.max(0, actualPresentDays - overtimeDays);
+    const standardSalaryCalculationDays = Math.min(daysInMonth, regularWorkingDaysAttended + cal.sundayAndHolidays);
+    const earnedGross = daysInMonth > 0 ? Math.round((assignedGross / daysInMonth) * standardSalaryCalculationDays) : 0;
     const earnedBasic = Math.round(earnedGross * 0.5);
+    const earnedHra = Math.round(earnedGross * 0.35);
+    const earnedConv = Math.round(earnedGross * 0.15);
 
-    // Statutory Toggles
+    // Overtime Salary for Sunday/Holiday working days
+    const overtimeSalary = daysInMonth > 0 ? Math.round((assignedGross / daysInMonth) * overtimeDays) : 0;
+
+    // Check Salary Structure for dynamic capping & eligibility rules
+    const struct = emp.salaryAssignments?.[0]?.salaryStructure;
+    let rawComps: any[] = [];
+    if (struct?.components) {
+      rawComps = typeof struct.components === 'string' ? JSON.parse(struct.components) : (Array.isArray(struct.components) ? struct.components : []);
+    }
+    const pfComp = rawComps.find(c => c.name?.toUpperCase() === 'PF');
+    const esiComp = rawComps.find(c => c.name?.toUpperCase() === 'ESI');
+
+    // ── PF Statutory & Capping / Eligibility ──
     const isPfEligible = emp.pfEligible !== false;
-    const isEsiEligible = emp.esiEligible !== false;
-    const pfRate = isPfEligible ? (emp.pfPercentage != null ? emp.pfPercentage : 24) : 0;
-    const esiRate = isEsiEligible ? (emp.esiPercentage != null ? emp.esiPercentage : 4) : 0;
+    let pfRate = isPfEligible ? (emp.pfPercentage != null ? emp.pfPercentage : (pfComp?.value ? parseFloat(pfComp.value) : 24)) : 0;
+    let pfDeduction = 0;
+    let pfFormula = '0';
 
-    const pfDeduction = Math.round((earnedBasic * pfRate) / 100);
-    const esiDeduction = Math.round((earnedBasic * esiRate) / 100);
+    if (isPfEligible && pfRate > 0) {
+      let isPfEligibleByRule = true;
+      if (pfComp?.hasEligibility && pfComp?.eligibilityThreshold != null && pfComp?.eligibilityThreshold > 0) {
+        const eligBaseVal = (!pfComp.eligibilityBase || pfComp.eligibilityBase === 'Gross') ? earnedGross : earnedBasic;
+        const op = pfComp.eligibilityOperator || 'lte';
+        isPfEligibleByRule = (op === 'lte') ? (eligBaseVal <= pfComp.eligibilityThreshold) : (eligBaseVal >= pfComp.eligibilityThreshold);
+      }
+
+      if (isPfEligibleByRule) {
+        let pfBaseVal = (!pfComp?.baseComponent || pfComp?.baseComponent === 'Basic') ? earnedBasic : earnedGross;
+        const pfCapVal = pfComp?.capLimit || pfComp?.conditionThreshold || null;
+        if (pfCapVal != null && pfCapVal > 0) {
+          pfBaseVal = Math.min(pfBaseVal, pfCapVal);
+        }
+        pfDeduction = Math.round((pfBaseVal * pfRate) / 100);
+      } else {
+        pfDeduction = 0;
+      }
+
+      // Build Excel PF Formula
+      const pfBaseCol = (pfComp?.baseComponent === 'Gross') ? `X${r}` : `Y${r}`;
+      const pfCapVal = pfComp?.capLimit || pfComp?.conditionThreshold || null;
+      const innerPfFormula = pfCapVal && pfCapVal > 0 ? `MIN(${pfBaseCol},${pfCapVal})*${pfRate}%` : `${pfBaseCol}*${pfRate}%`;
+      
+      if (pfComp?.hasEligibility && pfComp?.eligibilityThreshold != null && pfComp?.eligibilityThreshold > 0) {
+        const eligCol = (!pfComp.eligibilityBase || pfComp.eligibilityBase === 'Gross') ? `X${r}` : `Y${r}`;
+        const opSym = pfComp.eligibilityOperator === 'gte' ? '>=' : '<=';
+        pfFormula = `IF(${eligCol}${opSym}${pfComp.eligibilityThreshold},${innerPfFormula},0)`;
+      } else {
+        pfFormula = innerPfFormula;
+      }
+    }
+
+    // ── ESI Statutory & Capping / Eligibility ──
+    const isEsiEligible = emp.esiEligible !== false;
+    let esiRate = isEsiEligible ? (emp.esiPercentage != null ? emp.esiPercentage : (esiComp?.value ? parseFloat(esiComp.value) : 4)) : 0;
+    let esiDeduction = 0;
+    let esiFormula = '0';
+
+    if (isEsiEligible && esiRate > 0) {
+      let isEsiEligibleByRule = true;
+      if (esiComp?.hasEligibility && esiComp?.eligibilityThreshold != null && esiComp?.eligibilityThreshold > 0) {
+        const eligBaseVal = (!esiComp.eligibilityBase || esiComp.eligibilityBase === 'Gross') ? earnedGross : earnedBasic;
+        const op = esiComp.eligibilityOperator || 'lte';
+        isEsiEligibleByRule = (op === 'lte') ? (eligBaseVal <= esiComp.eligibilityThreshold) : (eligBaseVal >= esiComp.eligibilityThreshold);
+      }
+
+      if (isEsiEligibleByRule) {
+        let esiBaseVal = (esiComp?.baseComponent === 'Gross') ? earnedGross : earnedBasic;
+        const esiCapVal = esiComp?.capLimit || esiComp?.conditionThreshold || null;
+        if (esiCapVal != null && esiCapVal > 0) {
+          esiBaseVal = Math.min(esiBaseVal, esiCapVal);
+        }
+        esiDeduction = Math.round((esiBaseVal * esiRate) / 100);
+      } else {
+        esiDeduction = 0;
+      }
+
+      // Build Excel ESI Formula
+      const esiBaseCol = (esiComp?.baseComponent === 'Gross') ? `X${r}` : `Y${r}`;
+      const esiCapVal = esiComp?.capLimit || esiComp?.conditionThreshold || null;
+      const innerEsiFormula = esiCapVal && esiCapVal > 0 ? `MIN(${esiBaseCol},${esiCapVal})*${esiRate}%` : `${esiBaseCol}*${esiRate}%`;
+      
+      if (esiComp?.hasEligibility && esiComp?.eligibilityThreshold != null && esiComp?.eligibilityThreshold > 0) {
+        const eligCol = (!esiComp.eligibilityBase || esiComp.eligibilityBase === 'Gross') ? `X${r}` : `Y${r}`;
+        const opSym = esiComp.eligibilityOperator === 'gte' ? '>=' : '<=';
+        esiFormula = `IF(${eligCol}${opSym}${esiComp.eligibilityThreshold},${innerEsiFormula},0)`;
+      } else {
+        esiFormula = innerEsiFormula;
+      }
+    }
+
     const totalEarnedSalary = Math.max(0, earnedGross - pfDeduction - esiDeduction);
 
     // Travel Logs (Approved KM)
@@ -508,8 +616,8 @@ export async function exportSalarySheet(
     );
     const expenseClaimsApproved = Math.round(empExpenses.reduce((sum, e) => sum + (e.approvedAmount || e.totalAmount || 0), 0));
 
-    // Total Payment
-    const totalPayment = totalEarnedSalary + kmAmount + travelAmountApproved + expenseClaimsApproved;
+    // Total Payment (Includes Earned Salary + Overtime Salary + KM + Travel + Expenses)
+    const totalPayment = totalEarnedSalary + overtimeSalary + kmAmount + travelAmountApproved + expenseClaimsApproved;
 
     // Advance Salary tracking
     const empAdvances = advanceSalaries.filter(a => a.employeeId === emp.id);
@@ -543,46 +651,49 @@ export async function exportSalarySheet(
     try { decryptedAccountNo = emp.bankAccountNumber ? (decrypt(emp.bankAccountNumber) || emp.bankAccountNumber) : 'N/A'; } catch (e) { decryptedAccountNo = emp.bankAccountNumber || 'N/A'; }
     try { decryptedIfsc = emp.bankIfsc ? (decrypt(emp.bankIfsc) || emp.bankIfsc) : 'N/A'; } catch (e) { decryptedIfsc = emp.bankIfsc || 'N/A'; }
 
+    // ── Row Values (41 Columns exact sequence) ──
     const rowValues = [
-      idx + 1, // A: Sr. No.
-      emp.employeeCode || 'N/A', // B: Emp. ID.
-      `${emp.firstName} ${emp.lastName}`.trim(), // C: Employee Name
-      emp.department?.name || 'N/A', // D: Department
-      emp.designation?.name || 'N/A', // E: Designation
-      emp.office?.name || emp.office?.company?.name || 'N/A', // F: Working Office
-      formatExcelDate(emp.dateOfBirth) || 'N/A', // G: DOB
-      formatExcelDate(emp.joiningDate) || 'N/A', // H: DOJ
-      emp.currentAddress || emp.permanentAddress || 'N/A', // I: Address
-      emp.pfNumber || 'N/A', // J: PF Number
-      emp.esiNumber || 'N/A', // K: ESI Number
-      decryptedAccountNo, // L: Account No
-      decryptedIfsc, // M: IFSC Code
-      perKmRate, // N: KM Rate (₹)
-      assignedGross, // O: Gross Salary (₹)
-      { formula: `O${r}*50%`, result: Math.round(assignedGross * 0.5) }, // P: Basic (₹)
-      { formula: `O${r}*35%`, result: Math.round(assignedGross * 0.35) }, // Q: HRA (₹)
-      { formula: `O${r}*15%`, result: Math.round(assignedGross * 0.15) }, // R: Conveyance (₹)
-      daysInMonth, // S: Total Month Days
-      cal.sundayAndHolidays, // T: Sunday & Holidays
-      { formula: `S${r}-T${r}`, result: cal.workingDaysInMonth }, // U: Working Day
-      actualPresentDays, // V: Actual Present Days
-      { formula: `T${r}+V${r}`, result: salaryCalculationDays }, // W: Salary Calculation Days (NEW!)
-      { formula: `(O${r}/S${r})*W${r}`, result: earnedGross }, // X: Earned Gross Salary (₹)
-      { formula: `X${r}*50%`, result: earnedBasic }, // Y: Basic (₹)
-      { formula: `X${r}*35%`, result: Math.round(earnedGross * 0.35) }, // Z: HRA (₹)
-      { formula: `X${r}*15%`, result: Math.round(earnedGross * 0.15) }, // AA: Conveyance (₹)
-      { formula: pfRate > 0 ? `Y${r}*${pfRate}%` : `0`, result: pfDeduction }, // AB: Deductions PF (₹)
-      { formula: esiRate > 0 ? `Y${r}*${esiRate}%` : `0`, result: esiDeduction }, // AC: Deduction ESI (₹)
-      { formula: `X${r}-AB${r}-AC${r}`, result: totalEarnedSalary }, // AD: Total Earned Salary (₹)
-      approvedKm, // AE: Approved (KM)
-      { formula: `N${r}*AE${r}`, result: kmAmount }, // AF: KM Amount (₹)
-      travelAmountApproved, // AG: Travel Amount Approved (₹)
-      expenseClaimsApproved, // AH: Expense Claims Amount Approved (₹)
-      { formula: `AD${r}+AF${r}+AG${r}+AH${r}`, result: totalPayment }, // AI: Total Payment (₹)
-      advanceDeduction, // AJ: Advance Deduction (₹)
-      { formula: `AI${r}-AJ${r}`, result: finalBankTransfer }, // AK: Final Bank Transfer (₹)
-      advanceReceived, // AL: Advance Received (₹)
-      { formula: `AL${r}-AJ${r}`, result: balanceAdvanceNextMonth } // AM: Balance Advance Next Month
+      idx + 1, // 1: A: Sr. No.
+      emp.employeeCode || 'N/A', // 2: B: Emp. ID.
+      `${emp.firstName} ${emp.lastName}`.trim(), // 3: C: Employee Name
+      emp.department?.name || 'N/A', // 4: D: Department
+      emp.designation?.name || 'N/A', // 5: E: Designation
+      emp.office?.name || emp.office?.company?.name || 'N/A', // 6: F: Working Office
+      formatExcelDate(emp.dateOfBirth) || 'N/A', // 7: G: DOB
+      formatExcelDate(emp.joiningDate) || 'N/A', // 8: H: DOJ
+      emp.currentAddress || emp.permanentAddress || 'N/A', // 9: I: Address
+      emp.pfNumber || 'N/A', // 10: J: PF Number
+      emp.esiNumber || 'N/A', // 11: K: ESI Number
+      decryptedAccountNo, // 12: L: Account No
+      decryptedIfsc, // 13: M: IFSC Code
+      perKmRate, // 14: N: KM Rate (₹)
+      assignedGross, // 15: O: Gross Salary (₹)
+      { formula: `O${r}*50%`, result: Math.round(assignedGross * 0.5) }, // 16: P: Basic (₹)
+      { formula: `O${r}*35%`, result: Math.round(assignedGross * 0.35) }, // 17: Q: HRA (₹)
+      { formula: `O${r}*15%`, result: Math.round(assignedGross * 0.15) }, // 18: R: Conveyance (₹)
+      daysInMonth, // 19: S: Total Month Days
+      cal.sundayAndHolidays, // 20: T: Sunday & Holidays
+      { formula: `S${r}-T${r}`, result: cal.workingDaysInMonth }, // 21: U: Working Day
+      actualPresentDays, // 22: V: Actual Present Days
+      { formula: `MIN(S${r},T${r}+V${r}-AE${r})`, result: standardSalaryCalculationDays }, // 23: W: Salary Calculation Days
+      { formula: `(O${r}/S${r})*W${r}`, result: earnedGross }, // 24: X: Earned Gross Salary (₹)
+      { formula: `X${r}*50%`, result: earnedBasic }, // 25: Y: Basic (₹)
+      { formula: `X${r}*35%`, result: earnedHra }, // 26: Z: HRA (₹)
+      { formula: `X${r}*15%`, result: earnedConv }, // 27: AA: Conveyance (₹)
+      { formula: pfFormula, result: pfDeduction }, // 28: AB: Deductions PF (₹)
+      { formula: esiFormula, result: esiDeduction }, // 29: AC: Deduction ESI (₹)
+      { formula: `X${r}-AB${r}-AC${r}`, result: totalEarnedSalary }, // 30: AD: Total Earned Salary (₹)
+      overtimeDays, // 31: AE: Overtime Days (Worked on Sunday/Holidays)
+      { formula: `(O${r}/S${r})*AE${r}`, result: overtimeSalary }, // 32: AF: Overtime Salary (₹)
+      approvedKm, // 33: AG: Approved (KM)
+      { formula: `N${r}*AG${r}`, result: kmAmount }, // 34: AH: KM Amount (₹)
+      travelAmountApproved, // 35: AI: Travel Amount Approved (₹)
+      expenseClaimsApproved, // 36: AJ: Expense Claims Amount Approved (₹)
+      { formula: `AD${r}+AF${r}+AH${r}+AI${r}+AJ${r}`, result: totalPayment }, // 37: AK: Total Payment (₹)
+      advanceDeduction, // 38: AL: Advance Deduction (₹)
+      { formula: `AK${r}-AL${r}`, result: finalBankTransfer }, // 39: AM: Final Bank Transfer (₹)
+      advanceReceived, // 40: AN: Advance Received (₹)
+      { formula: `AN${r}-AL${r}`, result: balanceAdvanceNextMonth } // 41: AO: Balance Advance Next Month
     ];
 
     const dataRow = summarySheet.addRow(rowValues);
@@ -599,11 +710,13 @@ export async function exportSalarySheet(
       // Numbers alignment and formatting
       if (colNumber === 1 || colNumber === 2 || colNumber === 7 || colNumber === 8) {
         cell.alignment = { horizontal: 'center', vertical: 'middle' };
-      } else if (colNumber >= 14 && colNumber <= 39) {
+      } else if (colNumber >= 14 && colNumber <= 41) {
         cell.alignment = { horizontal: 'right', vertical: 'middle' };
         if (colNumber >= 19 && colNumber <= 23) {
           cell.numFmt = '#,##0.0';
         } else if (colNumber === 31) {
+          cell.numFmt = '#,##0.0';
+        } else if (colNumber === 33) {
           cell.numFmt = '#,##0.00';
         } else {
           cell.numFmt = '#,##0';
@@ -612,9 +725,10 @@ export async function exportSalarySheet(
         cell.alignment = { horizontal: 'left', vertical: 'middle' };
       }
 
-      // ── Client Sheet Data Cell Fills ──
-      // 1. Contractual Gross, Basic, HRA, Conveyance (Cols 15-18) -> Soft Ice Blue (#DCE6F2)
-      if (colNumber >= 15 && colNumber <= 18) {
+      // ── Client Sheet Data Cell Color Matching ──
+      // 1. Contractual Gross, Basic, HRA, Conveyance (Cols 15-18) & Earned Basic, HRA, Conveyance (Cols 25-27)
+      // Client Sheet: Soft Ice Blue (#DCE6F2)
+      if ((colNumber >= 15 && colNumber <= 18) || (colNumber >= 25 && colNumber <= 27)) {
         cell.fill = {
           type: 'pattern',
           pattern: 'solid',
@@ -630,7 +744,7 @@ export async function exportSalarySheet(
         };
         cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
       }
-      // 3. NEW Salary Calculation Days (Col 23 / W) -> Soft highlighted sky blue (#C5D9F1)
+      // 3. Salary Calculation Days (Col 23 / W) -> Soft highlighted sky blue (#C5D9F1)
       else if (colNumber === 23) {
         cell.fill = {
           type: 'pattern',
@@ -647,16 +761,26 @@ export async function exportSalarySheet(
           fgColor: { argb: 'FFFCFBF9' }
         };
       }
-      // 5. Total Earned Salary (Col 30) & KM Amount, Travel Amount, Expense Claims (Cols 32-34) -> Soft Peach / Rose (#F2DCDB)
-      else if (colNumber === 30 || (colNumber >= 32 && colNumber <= 34)) {
+      // 5. Total Earned Salary (Col 30 / AD), Overtime Salary (Col 32 / AF), KM Amount, Travel, Expenses (Cols 34-36 / AH-AJ)
+      // Client Sheet: Soft Peach / Rose (#F2DCDB)
+      else if (colNumber === 30 || colNumber === 32 || (colNumber >= 34 && colNumber <= 36)) {
         cell.fill = {
           type: 'pattern',
           pattern: 'solid',
           fgColor: { argb: 'FFF2DCDB' }
         };
       }
-      // 6. Final Bank Transfer (Col 37 / AK) -> Client Sheet: Vibrant Green (#00B050) with White Text
-      else if (colNumber === 37) {
+      // 6. Overtime Days (Col 31 / AE) -> Warm Light Amber (#FDE68A)
+      else if (colNumber === 31) {
+        cell.fill = {
+          type: 'pattern',
+          pattern: 'solid',
+          fgColor: { argb: 'FFFDE68A' }
+        };
+        cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF92400E' } };
+      }
+      // 7. Final Bank Transfer (Col 39 / AM) -> Client Sheet: Vibrant Green (#00B050) with White Text
+      else if (colNumber === 39) {
         cell.fill = {
           type: 'pattern',
           pattern: 'solid',

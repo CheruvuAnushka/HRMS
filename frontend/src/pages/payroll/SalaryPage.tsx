@@ -505,11 +505,17 @@ function StructuresView({ structures, onRefresh }: { structures: any[], onRefres
               <div className="space-y-2 mb-4">
                 <div className="text-xs font-semibold text-text-secondary uppercase tracking-wider">Components</div>
                 <div className="flex flex-wrap gap-1">
-                  {(Array.isArray(s.components) ? s.components : []).map((c: any, i: number) => (
-                    <span key={i} className={`px-2 py-1 text-[10px] rounded border ${c.type === 'earning' ? 'bg-green-500/10 border-green-500/20 text-green-600' : 'bg-red-500/10 border-red-500/20 text-red-600'}`}>
-                      {c.name} {c.calcType === 'percentage' || c.calcType === 'conditional_percentage' || c.calcType === 'capped_percentage' ? `(${c.value}%)` : `(₹${c.value})`}
-                    </span>
-                  ))}
+                  {(Array.isArray(s.components) ? s.components : []).map((c: any, i: number) => {
+                    const capVal = c.capLimit || c.conditionThreshold;
+                    const hasElig = c.hasEligibility && c.eligibilityThreshold;
+                    return (
+                      <span key={i} className={`px-2 py-1 text-[10px] rounded border flex items-center gap-1 ${c.type === 'earning' ? 'bg-green-500/10 border-green-500/20 text-green-600' : 'bg-red-500/10 border-red-500/20 text-red-600'}`}>
+                        <span>{c.name} {c.calcType === 'fixed' ? `(₹${c.value})` : `(${c.value}%)`}</span>
+                        {capVal && <span className="bg-blue-500/20 text-blue-700 px-1 rounded text-[9px] font-semibold">Cap: ₹{capVal}</span>}
+                        {hasElig && <span className="bg-purple-500/20 text-purple-700 px-1 rounded text-[9px] font-semibold">If {c.eligibilityBase || 'Gross'} {c.eligibilityOperator === 'gte' ? '≥' : '≤'} ₹{c.eligibilityThreshold}</span>}
+                      </span>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -683,19 +689,113 @@ function StructureModal({ structure, onClose, onRefresh }: { structure: any, onC
                 </div>
               </div>
               
-              {comp.calcType === 'capped_percentage' && (
-                <div className="mt-3 bg-blue-50/50 p-2 rounded border border-blue-100 flex items-center gap-3">
-                  <label className="text-xs font-medium text-blue-800 whitespace-nowrap">Cap Limit (₹):</label>
-                  <input 
-                    type="number" 
-                    value={comp.conditionThreshold || ''} 
-                    onChange={e => updateComponent(idx, 'conditionThreshold', Number(e.target.value))} 
-                    className="flex-1 px-2 py-1 bg-white border border-blue-200 rounded text-sm" 
-                    placeholder="e.g. 15000"
-                  />
-                  <p className="text-[10px] text-blue-600 mb-0">The component will be calculated on the base amount up to this limit.</p>
+              {/* Dynamic Capping & Eligibility Rules */}
+              <div className="mt-3 pt-2 border-t border-border/60 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                
+                {/* 1. Calculation Cap Rule */}
+                <div className={`p-2.5 rounded-lg border transition-all ${comp.hasCap || comp.calcType === 'capped_percentage' || comp.conditionThreshold ? 'bg-blue-500/10 border-blue-500/30' : 'bg-surface-light border-border/60'}`}>
+                  <label className="flex items-center gap-2 font-semibold text-text-primary mb-1.5 cursor-pointer">
+                    <input 
+                      type="checkbox" 
+                      checked={Boolean(comp.hasCap || comp.calcType === 'capped_percentage' || comp.conditionThreshold)}
+                      onChange={e => {
+                        const checked = e.target.checked;
+                        updateComponent(idx, 'hasCap', checked);
+                        if (!checked) {
+                          updateComponent(idx, 'conditionThreshold', null);
+                          updateComponent(idx, 'capLimit', null);
+                          if (comp.calcType === 'capped_percentage') updateComponent(idx, 'calcType', 'percentage');
+                        } else {
+                          updateComponent(idx, 'capLimit', comp.capLimit || 15000);
+                          updateComponent(idx, 'conditionThreshold', comp.conditionThreshold || 15000);
+                        }
+                      }}
+                      className="rounded border-border text-primary-600 focus:ring-primary-500"
+                    />
+                    <span>Calculation Cap (₹ Limit)</span>
+                  </label>
+                  
+                  {(comp.hasCap || comp.calcType === 'capped_percentage' || comp.conditionThreshold) && (
+                    <div className="mt-1 space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] text-text-secondary whitespace-nowrap">Cap Base At:</span>
+                        <input 
+                          type="number" 
+                          value={comp.capLimit || comp.conditionThreshold || ''} 
+                          onChange={e => {
+                            const val = Number(e.target.value);
+                            updateComponent(idx, 'capLimit', val);
+                            updateComponent(idx, 'conditionThreshold', val);
+                          }} 
+                          className="flex-1 px-2 py-1 bg-surface border border-border rounded text-xs font-semibold" 
+                          placeholder="e.g. 25000 or 15000"
+                        />
+                      </div>
+                      <p className="text-[10px] text-blue-600 leading-tight">
+                        Percentage is calculated on {comp.baseComponent || 'Gross'} up to max ₹{(comp.capLimit || comp.conditionThreshold || 0).toLocaleString('en-IN')}.
+                      </p>
+                    </div>
+                  )}
                 </div>
-              )}
+
+                {/* 2. Dynamic Eligibility Rule */}
+                <div className={`p-2.5 rounded-lg border transition-all ${comp.hasEligibility || comp.eligibilityThreshold ? 'bg-purple-500/10 border-purple-500/30' : 'bg-surface-light border-border/60'}`}>
+                  <label className="flex items-center gap-2 font-semibold text-text-primary mb-1.5 cursor-pointer">
+                    <input 
+                      type="checkbox" 
+                      checked={Boolean(comp.hasEligibility || comp.eligibilityThreshold)}
+                      onChange={e => {
+                        const checked = e.target.checked;
+                        updateComponent(idx, 'hasEligibility', checked);
+                        if (!checked) {
+                          updateComponent(idx, 'eligibilityThreshold', null);
+                        } else {
+                          updateComponent(idx, 'eligibilityThreshold', comp.eligibilityThreshold || 21000);
+                          updateComponent(idx, 'eligibilityBase', comp.eligibilityBase || 'Gross');
+                          updateComponent(idx, 'eligibilityOperator', comp.eligibilityOperator || 'lte');
+                        }
+                      }}
+                      className="rounded border-border text-purple-600 focus:ring-purple-500"
+                    />
+                    <span>Dynamic Eligibility Threshold</span>
+                  </label>
+
+                  {(comp.hasEligibility || comp.eligibilityThreshold) && (
+                    <div className="mt-1 space-y-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] text-text-secondary whitespace-nowrap">If</span>
+                        <select
+                          value={comp.eligibilityBase || 'Gross'}
+                          onChange={e => updateComponent(idx, 'eligibilityBase', e.target.value)}
+                          className="px-1.5 py-1 bg-surface border border-border rounded text-xs"
+                        >
+                          <option value="Gross">Total Gross</option>
+                          <option value="Basic">Basic Pay</option>
+                        </select>
+                        <select
+                          value={comp.eligibilityOperator || 'lte'}
+                          onChange={e => updateComponent(idx, 'eligibilityOperator', e.target.value)}
+                          className="px-1.5 py-1 bg-surface border border-border rounded text-xs"
+                        >
+                          <option value="lte">≤ Less/Equal</option>
+                          <option value="gte">≥ Greater/Equal</option>
+                        </select>
+                        <input 
+                          type="number" 
+                          value={comp.eligibilityThreshold || ''} 
+                          onChange={e => updateComponent(idx, 'eligibilityThreshold', Number(e.target.value))} 
+                          className="w-20 px-2 py-1 bg-surface border border-border rounded text-xs font-semibold" 
+                          placeholder="21000"
+                        />
+                      </div>
+                      <p className="text-[10px] text-purple-600 leading-tight">
+                        Applies only if {comp.eligibilityBase || 'Gross'} {comp.eligibilityOperator === 'gte' ? '≥' : '≤'} ₹{(comp.eligibilityThreshold || 0).toLocaleString('en-IN')}; otherwise amount is ₹0.
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+              </div>
             </div>
           ))}
         </div>

@@ -254,4 +254,102 @@ router.delete('/holiday-groups/:id', requirePermission('holiday:manage'), async 
   sendSuccess(res, null, 200, 'Holiday Group deactivated');
 });
 
+// ─── ORGANISATION CHART MATRIX ────────────────
+router.get('/matrix', async (req, res) => {
+  try {
+    let tenantId: string | undefined = req.user?.tenantId;
+    const { companyId, officeId, departmentId, search } = req.query;
+
+    const user = await prisma.user.findFirst({
+      where: { id: req.user!.userId },
+      include: { userRoles: { include: { role: true } } }
+    });
+
+    const isSuperAdmin = req.user!.email === 'admin@mk.com' || user?.email === 'admin@mk.com' || user?.userRoles?.some((ur: any) => ur.role.name === 'SUPER_ADMIN' || ur.role.name === 'SYSTEM_ADMIN');
+
+    if (isSuperAdmin) {
+      if (companyId && companyId !== '') {
+        const comp = await prisma.company.findUnique({ where: { id: companyId as string } });
+        tenantId = comp ? comp.tenantId : undefined;
+      } else {
+        tenantId = undefined;
+      }
+    } else if (!tenantId) {
+      if (companyId) {
+        const comp = await prisma.company.findUnique({ where: { id: companyId as string } });
+        if (comp) tenantId = comp.tenantId;
+      }
+      if (!tenantId) {
+        const firstComp = await prisma.company.findFirst();
+        if (firstComp) tenantId = firstComp.tenantId;
+      }
+    }
+
+    const where: any = {
+      status: 'ACTIVE',
+      ...(tenantId ? { tenantId } : {}),
+      ...(companyId && companyId !== '' ? { primaryCompanyId: companyId as string } : {}),
+      ...(officeId && officeId !== '' ? { officeId: officeId as string } : {}),
+      ...(departmentId && departmentId !== '' ? { departmentId: departmentId as string } : {})
+    };
+
+    if (search && typeof search === 'string' && search.trim() !== '') {
+      const q = search.trim();
+      where.OR = [
+        { firstName: { contains: q, mode: 'insensitive' } },
+        { lastName: { contains: q, mode: 'insensitive' } },
+        { employeeCode: { contains: q, mode: 'insensitive' } },
+        { phone: { contains: q, mode: 'insensitive' } }
+      ];
+    }
+
+    const employees = await prisma.employee.findMany({
+      where,
+      select: {
+        id: true,
+        employeeCode: true,
+        firstName: true,
+        lastName: true,
+        phone: true,
+        email: true,
+        primaryCompanyId: true,
+        officeId: true,
+        departmentId: true,
+        designationId: true,
+        reportingManagerId: true,
+        office: {
+          select: {
+            id: true,
+            name: true,
+            city: true,
+            state: true,
+            company: { select: { id: true, name: true, logoUrl: true } }
+          }
+        },
+        department: { select: { id: true, name: true } },
+        designation: { select: { id: true, name: true, level: true } },
+        reportingManager: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            phone: true,
+            designation: { select: { name: true } }
+          }
+        }
+      },
+      orderBy: [
+        { department: { name: 'asc' } },
+        { office: { state: 'asc' } },
+        { office: { name: 'asc' } },
+        { firstName: 'asc' }
+      ]
+    });
+
+    sendSuccess(res, employees);
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message || 'Failed to fetch organisation matrix' });
+  }
+});
+
 export default router;
