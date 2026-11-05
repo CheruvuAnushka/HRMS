@@ -1,5 +1,6 @@
 import prisma from '../../config/database';
 import { encrypt, decrypt, decryptJson } from '../../utils/encryption';
+import { computeMonthCalendar } from './salarySheetExportService';
 
 function getDaysInMonth(year: number, month: number) {
   return new Date(year, month, 0).getDate();
@@ -37,7 +38,21 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
       employee: { tenantId },
       isActive: true 
     },
-    include: { salaryStructure: true, employee: true }
+    include: {
+      salaryStructure: true,
+      employee: {
+        include: {
+          shiftAssignments: {
+            where: {
+              startDate: { lte: endDate },
+              OR: [{ endDate: null }, { endDate: { gte: startDate } }]
+            },
+            include: { shift: true },
+            take: 1
+          }
+        }
+      }
+    }
   });
 
   let totalEarnings = 0;
@@ -98,58 +113,53 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
     });
     const attendanceMap = new Map(attendances.map(a => [a.date.toISOString().split('T')[0], a.status]));
 
-    // 4. Calculate LOP and Sunday/Holiday Working
+    // 4. Calculate Attendance and Calendar
+    const shiftWorkingDays = (emp as any).shiftAssignments?.[0]?.shift?.workingDays || null;
+    const cal = computeMonthCalendar(
+      year,
+      month,
+      holidays,
+      emp.officeId,
+      emp.primaryCompanyId,
+      shiftWorkingDays
+    );
+
+    let actualPresentDays = 0;
     let lopDays = 0;
-    let sundayHolidayWorkDays = 0;
 
-    for (let d = 1; d <= daysInMonth; d++) {
-      const dateObj = new Date(Date.UTC(year, month - 1, d));
-      const dateStr = dateObj.toISOString().split('T')[0];
+    if ((emp as any).ignoreAttendance) {
+      actualPresentDays = cal.workingDaysInMonth;
+    } else {
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dateObj = new Date(Date.UTC(year, month - 1, d));
+        const dateStr = dateObj.toISOString().split('T')[0];
+        const attStatus = attendanceMap.get(dateStr);
+        const leave = leaveDaysMap.get(dateStr);
+        const isOffDay = cal.offDayDateSet.has(dateStr);
 
-      const dayOfWeek = dateObj.getUTCDay(); // 0 = Sunday, 6 = Saturday
-      const isWknd = dayOfWeek === 0 || dayOfWeek === 6;
-      const isHol = holidayDates.has(dateStr);
-      const attStatus = attendanceMap.get(dateStr);
-
-      if (isWknd || isHol) {
         if (attStatus === 'PRESENT') {
-          sundayHolidayWorkDays += 1;
+          actualPresentDays += 1;
         } else if (attStatus === 'HALF_DAY') {
-          sundayHolidayWorkDays += 0.5;
+          actualPresentDays += 0.5;
+          if (!isOffDay) lopDays += 0.5;
+        } else if (leave) {
+          if (leave.isPaid) {
+            actualPresentDays += (leave.unit === 'FULL_DAY' ? 1 : 0.5);
+          } else {
+            if (!isOffDay) lopDays += (leave.unit === 'FULL_DAY' ? 1 : 0.5);
+          }
+        } else {
+          if (!isOffDay) {
+            lopDays += 1;
+          }
         }
-        continue;
-      }
-
-      const leave = leaveDaysMap.get(dateStr);
-      if (leave) {
-        if (!leave.isPaid) {
-          lopDays += (leave.unit === 'FULL_DAY' ? 1 : 0.5);
-        }
-        continue; // Handled by leave
-      }
-
-      if (attStatus === 'PRESENT') {
-        // all good
-      } else if (attStatus === 'HALF_DAY') {
-        lopDays += 0.5;
-      } else {
-        // ABSENT or no record
-        lopDays += 1;
       }
     }
 
-    // Deduct LOP from Base linearly based on calendar days in month (Salary / daysInMonth * lopDays)
-    let lopDeductionAmount = 0;
-    if (!(emp as any).ignoreAttendance) {
-      lopDeductionAmount = Math.round((baseNum / daysInMonth) * lopDays);
-    }
-    const adjustedBaseNum = Math.max(0, baseNum - lopDeductionAmount);
-
-    // Calculate Sunday / Holiday Working Addition based on calendar days in month (Salary / daysInMonth * extraDays)
-    let sundayHolidayAddition = 0;
-    if (sundayHolidayWorkDays > 0) {
-      sundayHolidayAddition = Math.round((baseNum / daysInMonth) * sundayHolidayWorkDays);
-    }
+    // Salary Calculation Days = Sunday & Holidays + Actual Present Days
+    const salaryCalculationDays = cal.sundayAndHolidays + actualPresentDays;
+    const earnedGrossSalary = daysInMonth > 0 ? Math.round((baseNum / daysInMonth) * salaryCalculationDays) : 0;
+    const adjustedBaseNum = earnedGrossSalary;
 
     // 5. Apply Allowances/Deductions
     const struct = assign.salaryStructure;
@@ -171,10 +181,14 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
 
     // 5a. Calculate Earnings first
     if (earningsComps.length === 0) {
-      // Fallback if no structured earning components are defined: treat adjusted base as Basic
-      const basicAmt = Math.round(adjustedBaseNum);
+      // Standard corporate breakdown: 50% Basic, 35% HRA, 15% Conveyance
+      const basicAmt = Math.round(earnedGrossSalary * 0.50);
+      const hraAmt = Math.round(earnedGrossSalary * 0.35);
+      const convAmt = Math.round(earnedGrossSalary * 0.15);
       earningsMap['Basic'] = basicAmt;
-      empEarnings += basicAmt;
+      earningsMap['HRA'] = hraAmt;
+      earningsMap['Conveyance'] = convAmt;
+      empEarnings = basicAmt + hraAmt + convAmt;
     } else {
       for (const comp of earningsComps) {
         let amount = 0;
@@ -183,7 +197,7 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
           const baseForCalc = (!comp.baseComponent || comp.baseComponent === 'Gross') ? adjustedBaseNum : (earningsMap[comp.baseComponent] || 0);
           amount = (baseForCalc * compVal) / 100;
         } else if (comp.calcType === 'fixed') {
-          const proRateFactor = daysInMonth > 0 ? Math.max(0, (daysInMonth - lopDays) / daysInMonth) : 1;
+          const proRateFactor = daysInMonth > 0 ? Math.max(0, salaryCalculationDays / daysInMonth) : 1;
           amount = compVal * proRateFactor;
         } else if (comp.calcType === 'conditional_percentage' || comp.calcType === 'capped_percentage') {
           const baseForCalc = (!comp.baseComponent || comp.baseComponent === 'Gross') ? adjustedBaseNum : (earningsMap[comp.baseComponent] || 0);
@@ -198,13 +212,6 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
       }
     }
 
-    // 5a.1 Sunday / Holiday Work Addition
-    if (sundayHolidayAddition > 0) {
-      const roundedAddition = Math.round(sundayHolidayAddition);
-      earningsMap['Sunday/Holiday Work Addition'] = roundedAddition;
-      empEarnings += roundedAddition;
-    }
-
     // 5b. Calculate Deductions
     for (const comp of deductionsComps) {
       // Respect Statutory Toggles
@@ -214,11 +221,11 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
       let amount = 0;
       let percentageToUse = parseFloat(comp.value) || 0;
 
-      if (comp.name.toUpperCase() === 'PF' && (emp as any).pfPercentage != null) {
-        percentageToUse = parseFloat((emp as any).pfPercentage) || percentageToUse;
+      if (comp.name.toUpperCase() === 'PF') {
+        percentageToUse = (emp as any).pfPercentage != null ? parseFloat((emp as any).pfPercentage) : 24;
       }
-      if (comp.name.toUpperCase() === 'ESI' && (emp as any).esiPercentage != null) {
-        percentageToUse = parseFloat((emp as any).esiPercentage) || percentageToUse;
+      if (comp.name.toUpperCase() === 'ESI') {
+        percentageToUse = (emp as any).esiPercentage != null ? parseFloat((emp as any).esiPercentage) : 4;
       }
 
       const isStatutory = comp.name.toUpperCase() === 'PF' || comp.name.toUpperCase() === 'ESI';
@@ -243,6 +250,23 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
       const roundedDeduction = Math.round(amount || 0);
       deductionsMap[comp.name] = roundedDeduction;
       empDeductions += roundedDeduction;
+    }
+
+    // Default statutory fallback if no deductions specified in structure
+    if (deductionsComps.length === 0) {
+      const basicBase = earningsMap['Basic'] || Math.round(earnedGrossSalary * 0.5);
+      if ((emp as any).pfEligible !== false) {
+        const pfRate = (emp as any).pfPercentage != null ? (emp as any).pfPercentage : 24;
+        const pfAmt = Math.round((basicBase * pfRate) / 100);
+        deductionsMap['PF'] = pfAmt;
+        empDeductions += pfAmt;
+      }
+      if ((emp as any).esiEligible !== false) {
+        const esiRate = (emp as any).esiPercentage != null ? (emp as any).esiPercentage : 4;
+        const esiAmt = Math.round((basicBase * esiRate) / 100);
+        deductionsMap['ESI'] = esiAmt;
+        empDeductions += esiAmt;
+      }
     }
 
     // We do NOT add LOP to deductionsMap because the earnings are already calculated on the adjustedBaseNum (pro-rated). 
@@ -308,14 +332,17 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
 
     // Upsert salary slip
     const slipMetadata = {
+      salaryCalculationDays,
+      sundayAndHolidays: cal.sundayAndHolidays,
+      actualPresentDays,
+      workingDays: cal.workingDaysInMonth,
+      totalDays: daysInMonth,
       lopDays,
       absentDays: lopDays,
-      workingDays: daysInMonth - lopDays,
-      totalDays: daysInMonth,
-      sundayHolidayWorkDays,
-      sundayHolidayAddition: Math.round(sundayHolidayAddition),
       travelKm: Math.round(totalKm * 100) / 100,
-      travelCost: Math.round(travelCost)
+      travelCost: Math.round(travelCost),
+      assignedGross: baseNum,
+      earnedGross: earnedGrossSalary
     };
 
     const safeEmpEarnings = Math.round(isNaN(empEarnings) ? 0 : empEarnings);
@@ -332,8 +359,8 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
         totalDeductions: safeEmpDeductions.toString(),
         netSalary: safeEmpNet.toString(),
         lopDays,
-        workingDays: daysInMonth - lopDays,
-        paidDays: Math.max(0, daysInMonth - lopDays),
+        workingDays: cal.workingDaysInMonth,
+        paidDays: salaryCalculationDays,
       } as any,
       create: {
         tenantId,
@@ -347,8 +374,8 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
         totalDeductions: safeEmpDeductions.toString(),
         netSalary: safeEmpNet.toString(),
         lopDays,
-        workingDays: daysInMonth - lopDays,
-        paidDays: Math.max(0, daysInMonth - lopDays),
+        workingDays: cal.workingDaysInMonth,
+        paidDays: salaryCalculationDays,
       } as any
     });
 

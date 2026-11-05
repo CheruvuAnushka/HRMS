@@ -33,7 +33,9 @@ router.use(async (req: any, _res, next) => {
         req.user.roles = dbUser.userRoles.map((ur: any) => ({
           id: ur.role.id,
           name: ur.role.name,
+          roleName: ur.role.name,
           isSuperHR: ur.role.isSuperHR,
+          scope: ur.role.scope,
         }));
         req.user.dispatchRole = dbUser.dispatchRole;
         req.user.crmRole = dbUser.crmRole;

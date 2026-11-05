@@ -1,12 +1,12 @@
 import { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { 
-  AlertTriangle, 
-  X, 
-  ChevronDown, 
-  ChevronUp, 
-  ArrowRight, 
-  Boxes, 
+import {
+  AlertTriangle,
+  X,
+  ChevronDown,
+  ChevronUp,
+  ArrowRight,
+  Boxes,
   Building2,
   BellRing
 } from 'lucide-react';
@@ -83,11 +83,10 @@ export default function DispatchLowStockAlert() {
       <div className="flex items-center">
         <button
           onClick={handleReopen}
-          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
-            data.outOfStockCount > 0
+          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${data.outOfStockCount > 0
               ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 animate-pulse'
               : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300'
-          }`}
+            }`}
           title="Click to view real-time low warehouse stock alerts"
         >
           <BellRing size={13} className={data.outOfStockCount > 0 ? 'text-rose-600' : 'text-amber-600'} />
@@ -109,9 +108,8 @@ export default function DispatchLowStockAlert() {
             {/* Header */}
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <div className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 ${
-                  data.outOfStockCount > 0 ? 'bg-rose-100 text-rose-600 animate-bounce' : 'bg-amber-100 text-amber-700'
-                }`}>
+                <div className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 ${data.outOfStockCount > 0 ? 'bg-rose-100 text-rose-600 animate-bounce' : 'bg-amber-100 text-amber-700'
+                  }`}>
                   <AlertTriangle size={18} />
                 </div>
                 <div>

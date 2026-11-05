@@ -6,6 +6,7 @@ import { loadPermissions } from '../../middleware/rbac';
 import { sendSuccess } from '../../utils/response';
 import prisma from '../../config/database';
 import { decrypt, decryptJson } from '../../utils/encryption';
+import { computeMonthCalendar, exportSalarySheet } from '../payroll/salarySheetExportService';
 
 const router = Router();
 router.use(authenticate, loadPermissions);
@@ -183,7 +184,28 @@ router.get('/stats', async (req, res) => {
           endDate: { gte: targetDate }
         }
       }),
-      prisma.employee.findMany({ where: { tenantId, isActive: true, ...empDirectFilter }, select: { id: true } }),
+      prisma.employee.findMany({
+        where: { tenantId, isActive: true, ...empDirectFilter },
+        select: {
+          id: true,
+          officeId: true,
+          primaryCompanyId: true,
+          pfEligible: true,
+          esiEligible: true,
+          pfPercentage: true,
+          esiPercentage: true,
+          ignoreAttendance: true,
+          salaryAssignments: {
+            where: { isActive: true },
+            take: 1,
+            select: { baseSalary: true }
+          },
+          shiftAssignments: {
+            take: 1,
+            select: { shift: { select: { workingDays: true } } }
+          }
+        }
+      }),
       prisma.leaveApplication.findMany({
         where: {
           tenantId,
@@ -340,6 +362,109 @@ router.get('/stats', async (req, res) => {
       });
     });
 
+    let isMtdAccrual = false;
+    let calculatedDays = 0;
+    const statsMonthStr = (timeFilter === 'custom_month' && customMonth)
+      ? (customMonth as string)
+      : now.toISOString().slice(0, 7);
+    const [pYearStr, pMonthNumStr] = statsMonthStr.split('-');
+    const pYear = parseInt(pYearStr, 10);
+    const pMonthNum = parseInt(pMonthNumStr, 10);
+    const pDaysInMonth = new Date(pYear, pMonthNum, 0).getDate();
+
+    if (matchingRunsCount === 0) {
+      isMtdAccrual = true;
+      const isCurrentMonth = now.getFullYear() === pYear && (now.getMonth() + 1) === pMonthNum;
+      if (isCurrentMonth) {
+        calculatedDays = Math.min(now.getDate(), pDaysInMonth);
+      } else if (new Date(pYear, pMonthNum - 1, 1) < new Date(now.getFullYear(), now.getMonth(), 1)) {
+        calculatedDays = pDaysInMonth; // past month
+      } else {
+        calculatedDays = 0; // future month
+      }
+
+      if (calculatedDays > 0) {
+        const pStartDate = new Date(Date.UTC(pYear, pMonthNum - 1, 1, 0, 0, 0));
+        const pEndDate = new Date(Date.UTC(pYear, pMonthNum - 1, pDaysInMonth, 23, 59, 59, 999));
+        const mtdHolidays = await prisma.holiday.findMany({
+          where: {
+            tenantId,
+            date: { gte: pStartDate, lte: pEndDate }
+          }
+        });
+
+        let mtdGross = 0;
+        let mtdDeductions = 0;
+        let mtdNet = 0;
+
+        for (const emp of activeEmployees as any[]) {
+          let assignedGross = 0;
+          if (emp.salaryAssignments && emp.salaryAssignments.length > 0) {
+            try {
+              const raw = emp.salaryAssignments[0].baseSalary || '0';
+              assignedGross = Math.round(parseFloat(decrypt(raw) || raw) || 0);
+            } catch (e) {}
+          }
+          if (assignedGross <= 0) continue;
+
+          const shiftDays = emp.shiftAssignments?.[0]?.shift?.workingDays || null;
+          const cal = computeMonthCalendar(pYear, pMonthNum, mtdHolidays, emp.officeId, emp.primaryCompanyId, shiftDays);
+
+          // Count off-days up to calculatedDays
+          let offDaysSoFar = 0;
+          for (let d = 1; d <= calculatedDays; d++) {
+            const dStr = `${pYear}-${String(pMonthNum).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+            if (cal.offDayDateSet.has(dStr)) {
+              offDaysSoFar++;
+            }
+          }
+
+          // Count present days up to calculatedDays
+          let presentDaysSoFar = 0;
+          if (emp.ignoreAttendance) {
+            presentDaysSoFar = Math.max(0, calculatedDays - offDaysSoFar);
+          } else {
+            const empAtts = attendances.filter((a: any) => a.employeeId === emp.id);
+            for (const a of empAtts) {
+              const aDate = new Date(a.date);
+              const dayOfMonth = aDate.getUTCDate();
+              if (dayOfMonth <= calculatedDays) {
+                if (a.status === 'PRESENT') {
+                  presentDaysSoFar += 1;
+                } else if (a.status === 'HALF_DAY') {
+                  presentDaysSoFar += 0.5;
+                }
+              }
+            }
+          }
+
+          const salaryDays = offDaysSoFar + presentDaysSoFar;
+          const empEarnedGross = Math.round((assignedGross / pDaysInMonth) * salaryDays);
+          const empBasic = Math.round(empEarnedGross * 0.5);
+
+          const isPf = emp.pfEligible !== false;
+          const isEsi = emp.esiEligible !== false;
+          const pfRate = isPf ? (emp.pfPercentage != null ? emp.pfPercentage : 24) : 0;
+          const esiRate = isEsi ? (emp.esiPercentage != null ? emp.esiPercentage : 4) : 0;
+
+          const pfDed = Math.round((empBasic * pfRate) / 100);
+          const esiDed = Math.round((empBasic * esiRate) / 100);
+          const empTotalDed = pfDed + esiDed;
+          const empNet = Math.max(0, empEarnedGross - empTotalDed);
+
+          mtdGross += empEarnedGross;
+          mtdDeductions += empTotalDed;
+          mtdNet += empNet;
+        }
+
+        totalGross = mtdGross;
+        totalDeductions = mtdDeductions;
+        totalNet = mtdNet;
+      }
+    } else {
+      calculatedDays = pDaysInMonth;
+    }
+
     // User Leave Balances
     let userLeaveBalances: any[] = [];
     const targetEmpId = reqEmployeeId || employee?.id;
@@ -371,7 +496,15 @@ router.get('/stats', async (req, res) => {
       expenses: { total: expenses.length, pending: pendingExpenses, approved: approvedExpenses, totalPayout: totalExpensePayout, pendingPayout: pendingExpensePayout },
       travelRequests: { total: travelRequests.length, pending: pendingTravelRequests, approved: approvedTravelRequests, rejected: rejectedTravelRequests, totalPayout: totalTravelRequestsPayout, pendingPayout: pendingTravelRequestsPayout, approvedPayout: approvedTravelRequestsPayout },
       travelLogs: { total: travelLogs.length, pending: pendingTravelLogs, pendingKm, pendingCost, approved: approvedTravelLogs, approvedKm, approvedCost, rejected: rejectedTravelLogs, rejectedKm, rejectedCost, totalKm: totalTravelLogsKm, totalCost: totalTravelLogsCost },
-      payroll: { runs: matchingRunsCount, totalGross: Math.round(totalGross), totalNet: Math.round(totalNet), totalDeductions: Math.round(totalDeductions) },
+      payroll: {
+        runs: matchingRunsCount,
+        totalGross: Math.round(totalGross),
+        totalNet: Math.round(totalNet),
+        totalDeductions: Math.round(totalDeductions),
+        isMtdAccrual,
+        calculatedDays,
+        totalMonthDays: pDaysInMonth
+      },
       upcomingHolidays,
       userLeaveBalances
     });
@@ -624,13 +757,15 @@ router.get('/export-monthly-summary', async (req, res) => {
 
     // 3. Process each employee
     const records = employees.map(emp => {
-      // Holidays applicable to this employee
-      const empHolidays = holidays.filter(h => 
-        (h.officeId === emp.officeId) || 
-        (h.companyId === emp.primaryCompanyId) || 
-        (!h.officeId && !h.companyId)
+      const shiftWorkingDays = (emp as any).shiftAssignments?.[0]?.shift?.workingDays || null;
+      const cal = computeMonthCalendar(
+        year,
+        monthNum,
+        holidays,
+        emp.officeId,
+        emp.primaryCompanyId,
+        shiftWorkingDays
       );
-      const holidaySet = new Set(empHolidays.map(h => h.date.toISOString().split('T')[0]));
 
       // Attendance map
       const empAttendances = attendances.filter(a => a.employeeId === emp.id);
@@ -639,59 +774,91 @@ router.get('/export-monthly-summary', async (req, res) => {
         attMap.set(a.date.toISOString().split('T')[0], a.status);
       });
 
-      let presentDays = 0;
+      // Approved leaves
+      const empLeaves = leaves.filter(l =>
+        l.employeeId === emp.id &&
+        (l.workflowStatus === 'COMPLETED' || l.workflowStatus === 'HR_APPROVED')
+      );
+      const paidLeaveDateSet = new Set<string>();
+      empLeaves.forEach(l => {
+        if (l.leaveType?.isPaid) {
+          let cur = new Date(Math.max(new Date(l.startDate).getTime(), startDate.getTime()));
+          const endL = new Date(Math.min(new Date(l.endDate).getTime(), endDate.getTime()));
+          while (cur <= endL) {
+            paidLeaveDateSet.add(cur.toISOString().split('T')[0]);
+            cur.setUTCDate(cur.getUTCDate() + 1);
+          }
+        }
+      });
+
+      let actualPresentDays = 0;
       let absentDays = 0;
       let sundaysHolidaysWorked = 0;
-      let totalWorkingDays = 0;
-      let workingDaysTillNow = 0;
 
       for (let d = 1; d <= daysInMonth; d++) {
         const dObj = new Date(Date.UTC(year, monthNum - 1, d));
         const dStr = dObj.toISOString().split('T')[0];
-        const dayOfWeek = dObj.getUTCDay(); // 0 = Sunday, 6 = Saturday
-        const isWknd = dayOfWeek === 0 || dayOfWeek === 6;
-        const isHol = holidaySet.has(dStr);
         const status = attMap.get(dStr);
+        const isOffDay = cal.offDayDateSet.has(dStr);
 
-        if (isWknd || isHol) {
+        if (isOffDay) {
           if (status === 'PRESENT') {
             sundaysHolidaysWorked += 1;
+            actualPresentDays += 1;
           } else if (status === 'HALF_DAY') {
             sundaysHolidaysWorked += 0.5;
+            actualPresentDays += 0.5;
           }
         } else {
-          totalWorkingDays++;
-          if (dStr <= todayStr) {
-            workingDaysTillNow++;
-          }
-
           if (status === 'PRESENT') {
-            presentDays += 1;
+            actualPresentDays += 1;
           } else if (status === 'HALF_DAY') {
-            presentDays += 0.5;
+            actualPresentDays += 0.5;
             absentDays += 0.5;
+          } else if (status === 'ON_LEAVE' || paidLeaveDateSet.has(dStr)) {
+            actualPresentDays += 1;
           } else {
             absentDays += 1;
           }
         }
       }
 
-      // Leaves
-      const empLeaves = leaves.filter(l => l.employeeId === emp.id);
-      let approvedLeaves = 0;
-      let pendingLeaves = 0;
-      for (const l of empLeaves) {
-        const lStart = new Date(Math.max(new Date(l.startDate).getTime(), startDate.getTime()));
-        const lEnd = new Date(Math.min(new Date(l.endDate).getTime(), endDate.getTime()));
-        const diffDays = Math.max(0, Math.ceil((lEnd.getTime() - lStart.getTime()) / (1000 * 60 * 60 * 24)) + 1);
-        const effectiveDays = l.leaveUnit === 'FULL_DAY' ? diffDays : 0.5 * diffDays;
-
-        if (l.workflowStatus === 'COMPLETED' || l.workflowStatus === 'HR_APPROVED') {
-          approvedLeaves += effectiveDays;
-        } else if (l.workflowStatus === 'SUBMITTED' || l.workflowStatus === 'RM_APPROVED') {
-          pendingLeaves += effectiveDays;
-        }
+      if (emp.ignoreAttendance) {
+        actualPresentDays = cal.workingDaysInMonth;
+        absentDays = 0;
       }
+
+      // Salary Calculation Days = Sunday & Holidays + Actual Present Days
+      const salaryCalculationDays = cal.sundayAndHolidays + actualPresentDays;
+
+      // Base Salary
+      let baseSalary = 0;
+      if (emp.salaryAssignments && emp.salaryAssignments.length > 0) {
+        try {
+          const rawBase = emp.salaryAssignments[0].baseSalary || '0';
+          const decryptedBase = decrypt(rawBase);
+          baseSalary = Math.round(parseFloat(decryptedBase || '0') || 0);
+        } catch (e) {}
+      }
+
+      // Earned Gross Salary = (baseSalary / daysInMonth) * salaryCalculationDays
+      const earnedGrossSalary = daysInMonth > 0 ? Math.round((baseSalary / daysInMonth) * salaryCalculationDays) : 0;
+      const contractualBasic = Math.round(baseSalary * 0.50);
+      const contractualHra = Math.round(baseSalary * 0.35);
+      const contractualConveyance = Math.round(baseSalary * 0.15);
+
+      const earnedBasic = Math.round(earnedGrossSalary * 0.50);
+      const earnedHra = Math.round(earnedGrossSalary * 0.35);
+      const earnedConveyance = Math.round(earnedGrossSalary * 0.15);
+
+      const isPfEligible = emp.pfEligible !== false;
+      const isEsiEligible = emp.esiEligible !== false;
+      const pfRate = isPfEligible ? (emp.pfPercentage != null ? emp.pfPercentage : 24) : 0;
+      const esiRate = isEsiEligible ? (emp.esiPercentage != null ? emp.esiPercentage : 4) : 0;
+
+      const pfDeduction = Math.round((earnedBasic * pfRate) / 100);
+      const esiDeduction = Math.round((earnedBasic * esiRate) / 100);
+      const totalEarnedSalary = Math.max(0, earnedGrossSalary - pfDeduction - esiDeduction);
 
       // Travel Logs
       const empTravelLogs = travelLogs.filter(t => t.employeeId === emp.id);
@@ -699,7 +866,7 @@ router.get('/export-monthly-summary', async (req, res) => {
       const approvedLogs = empTravelLogs.filter(t => t.workflowStatus === 'COMPLETED' || t.workflowStatus === 'HR_APPROVED');
       const travelKmApproved = parseFloat(approvedLogs.reduce((sum, t) => sum + (t.totalKm || 0), 0).toFixed(2));
       const perKmRate = emp.perKmRate ? parseFloat(emp.perKmRate.toString()) : 0;
-      const travelAmountApproved = Math.round(travelKmApproved * perKmRate);
+      const kmAmount = Math.round(travelKmApproved * perKmRate);
 
       // Expense Claims
       const empExpenses = expenseClaims.filter(e => e.employeeId === emp.id);
@@ -713,141 +880,33 @@ router.get('/export-monthly-summary', async (req, res) => {
       const approvedTravelReqs = empTravelReqs.filter(t => t.workflowStatus === 'COMPLETED' || t.workflowStatus === 'HR_APPROVED');
       const travelRequestsApproved = Math.round(approvedTravelReqs.reduce((sum, t) => sum + (t.approvedAmount || 0), 0));
 
+      // Total Payment
+      const totalPayment = totalEarnedSalary + kmAmount + travelRequestsApproved + expenseClaimsApproved;
+
       // Advances
       const empAdvances = advanceSalaries.filter(a => a.employeeId === emp.id);
-      let advanceTaken = 0;
-      let advanceReverted = 0;
+      let advanceReceived = 0;
+      let advanceDeduction = 0;
       for (const adv of empAdvances) {
         if (adv.workflowStatus === 'COMPLETED') {
-          try {
-            const appAmt = adv.approvedAmount ? parseFloat(decryptJson(adv.approvedAmount) || decrypt(adv.approvedAmount) || '0') : 0;
-            advanceTaken += appAmt;
-          } catch (e) {}
-        }
-        try {
-          const recAmt = adv.recoveredAmount ? parseFloat(decryptJson(adv.recoveredAmount) || decrypt(adv.recoveredAmount) || '0') : 0;
-          advanceReverted += recAmt;
-        } catch (e) {}
-      }
-      advanceTaken = Math.round(advanceTaken);
-      advanceReverted = Math.round(advanceReverted);
+          let appAmt = 0;
+          let emiAmt = 0;
+          let recAmt = 0;
+          try { appAmt = adv.approvedAmount ? parseFloat(decryptJson(adv.approvedAmount) || decrypt(adv.approvedAmount) || '0') : 0; } catch (e) {}
+          try { emiAmt = adv.finalEmiAmount ? parseFloat(decryptJson(adv.finalEmiAmount) || decrypt(adv.finalEmiAmount) || '0') : appAmt; } catch (e) {}
+          try { recAmt = adv.recoveredAmount ? parseFloat(decryptJson(adv.recoveredAmount) || decrypt(adv.recoveredAmount) || '0') : 0; } catch (e) {}
 
-      // Salary Components
-      const empSlip = salarySlips.find(s => s.employeeId === emp.id);
-      let baseSalary = 0;
-      if (emp.salaryAssignments && emp.salaryAssignments.length > 0) {
-        try {
-          const rawBase = emp.salaryAssignments[0].baseSalary || '0';
-          const decryptedBase = decrypt(rawBase);
-          baseSalary = Math.round(parseFloat(decryptedBase || '0') || 0);
-        } catch (e) {}
-      }
-
-      let grossSalary = 0;
-      let netSalary = 0;
-      let totalDeductions = 0;
-      let cutInLeavesAndAbsents = 0;
-      let addsOnSundayWorkings = 0;
-      let totalAdditions = 0;
-      let earningsBreakdown: Record<string, number> = {};
-      let deductionsBreakdown: Record<string, number> = {};
-
-      if (empSlip) {
-        grossSalary = Math.round(parseFloat(empSlip.grossSalary || '0') || 0);
-        netSalary = Math.round(parseFloat(empSlip.netSalary || '0') || 0);
-        totalDeductions = Math.round(parseFloat(empSlip.totalDeductions || '0') || 0);
-        try {
-          const meta = typeof empSlip.metadata === 'object' && empSlip.metadata ? empSlip.metadata : JSON.parse(empSlip.metadata || '{}');
-          const lopDays = meta.lopDays || 0;
-          cutInLeavesAndAbsents = Math.round((baseSalary / daysInMonth) * lopDays);
-          addsOnSundayWorkings = meta.sundayHolidayAddition != null ? Math.round(meta.sundayHolidayAddition) : Math.round((baseSalary / daysInMonth) * (meta.sundayHolidayWorkDays || 0));
-        } catch (e) {}
-        totalAdditions = Math.round(Math.max(0, grossSalary - (baseSalary - cutInLeavesAndAbsents)));
-
-        // Parse slip earnings and deductions
-        try {
-          const rawEb = typeof empSlip.earnings === 'object' && empSlip.earnings ? empSlip.earnings : decryptJson(empSlip.earnings);
-          for (const [k, v] of Object.entries(rawEb || {})) earningsBreakdown[k] = Math.round(Number(v) || 0);
-        } catch (e) {
-          try {
-            const parsedEb = JSON.parse(empSlip.earnings || '{}');
-            for (const [k, v] of Object.entries(parsedEb || {})) earningsBreakdown[k] = Math.round(Number(v) || 0);
-          } catch(err) {}
-        }
-
-        try {
-          const rawDb = typeof empSlip.deductions === 'object' && empSlip.deductions ? empSlip.deductions : decryptJson(empSlip.deductions);
-          for (const [k, v] of Object.entries(rawDb || {})) deductionsBreakdown[k] = Math.round(Number(v) || 0);
-        } catch (e) {
-          try {
-            const parsedDb = JSON.parse(empSlip.deductions || '{}');
-            for (const [k, v] of Object.entries(parsedDb || {})) deductionsBreakdown[k] = Math.round(Number(v) || 0);
-          } catch(err) {}
-        }
-      } else {
-        const perDayRate = baseSalary / daysInMonth;
-        const unexcusedAbsence = Math.max(0, absentDays - approvedLeaves);
-        cutInLeavesAndAbsents = Math.round(perDayRate * unexcusedAbsence);
-        addsOnSundayWorkings = Math.round(perDayRate * sundaysHolidaysWorked);
-        grossSalary = Math.round(Math.max(0, baseSalary - cutInLeavesAndAbsents + addsOnSundayWorkings));
-        totalAdditions = addsOnSundayWorkings;
-
-        // Project earnings and deductions from assigned structure
-        const struct = emp.salaryAssignments?.[0]?.salaryStructure;
-        let componentsList: any[] = struct?.components as any[] || [];
-        if (!Array.isArray(componentsList)) {
-          componentsList = [
-            ...(struct?.components as any)?.earnings?.map((c: any) => ({ ...c, type: 'earning' })) || [],
-            ...(struct?.components as any)?.deductions?.map((c: any) => ({ ...c, type: 'deduction' })) || []
-          ];
-        }
-
-        const earningsComps = componentsList.filter(c => c.type === 'earning');
-        const deductionsComps = componentsList.filter(c => c.type === 'deduction');
-        const effectiveBase = Math.max(0, baseSalary - cutInLeavesAndAbsents);
-
-        if (earningsComps.length === 0) {
-          if (effectiveBase > 0) earningsBreakdown['Basic'] = Math.round(effectiveBase);
-        } else {
-          for (const comp of earningsComps) {
-            const compVal = parseFloat(comp.value) || 0;
-            let amt = 0;
-            if (comp.calcType === 'percentage') {
-              amt = (effectiveBase * compVal) / 100;
-            } else if (comp.calcType === 'conditional_percentage' || comp.calcType === 'capped_percentage') {
-              const baseForCalc = (!comp.baseComponent || comp.baseComponent === 'Gross') ? effectiveBase : (earningsBreakdown[comp.baseComponent] || 0);
-              const threshold = comp.conditionThreshold || Infinity;
-              amt = (Math.min(baseForCalc, threshold) * compVal) / 100;
-            } else if (comp.calcType === 'fixed') {
-              amt = compVal;
-            }
-            earningsBreakdown[comp.name] = Math.round(amt);
+          const remaining = Math.max(0, appAmt - recAmt);
+          advanceReceived += remaining;
+          if (!adv.isSettled && remaining > 0) {
+            advanceDeduction += Math.min(emiAmt, remaining);
           }
         }
-
-        if (addsOnSundayWorkings > 0) {
-          earningsBreakdown['Sunday/Holiday Work Addition'] = addsOnSundayWorkings;
-        }
-
-        for (const comp of deductionsComps) {
-          const compVal = parseFloat(comp.value) || 0;
-          let amt = 0;
-          if (comp.calcType === 'percentage') {
-            amt = (effectiveBase * compVal) / 100;
-          } else if (comp.calcType === 'conditional_percentage' || comp.calcType === 'capped_percentage') {
-            const baseForCalc = (!comp.baseComponent || comp.baseComponent === 'Gross') ? effectiveBase : (earningsBreakdown[comp.baseComponent] || 0);
-            const threshold = comp.conditionThreshold || Infinity;
-            amt = (Math.min(baseForCalc, threshold) * compVal) / 100;
-          } else if (comp.calcType === 'fixed') {
-            amt = compVal;
-          }
-          const dAmt = Math.round(amt);
-          deductionsBreakdown[comp.name] = dAmt;
-          totalDeductions += dAmt;
-        }
-        totalDeductions = Math.round(totalDeductions);
-        netSalary = Math.round(Math.max(0, grossSalary - totalDeductions));
       }
+      advanceReceived = Math.round(advanceReceived);
+      advanceDeduction = Math.round(advanceDeduction);
+      const finalBankTransfer = Math.max(0, totalPayment - advanceDeduction);
+      const balanceAdvanceNextMonth = Math.max(0, advanceReceived - advanceDeduction);
 
       let decryptedAccountNo = '';
       let decryptedIfsc = '';
@@ -858,9 +917,20 @@ router.get('/export-monthly-summary', async (req, res) => {
         decryptedIfsc = emp.bankIfsc ? (decrypt(emp.bankIfsc) || emp.bankIfsc) : '';
       } catch(e) { decryptedIfsc = emp.bankIfsc || ''; }
 
+      const earningsBreakdown: Record<string, number> = {
+        'Basic': earnedBasic,
+        'HRA': earnedHra,
+        'Conveyance': earnedConveyance
+      };
+
+      const deductionsBreakdown: Record<string, number> = {
+        'PF': pfDeduction,
+        'ESI': esiDeduction
+      };
+
       return {
         employeeId: emp.id,
-        employeeCode: emp.employeeCode,
+        employeeCode: emp.employeeCode || 'N/A',
         employeeName: `${emp.firstName} ${emp.lastName}`.trim(),
         company: emp.office?.company?.name || '',
         office: emp.office?.name || '',
@@ -874,31 +944,35 @@ router.get('/export-monthly-summary', async (req, res) => {
         accountNo: decryptedAccountNo,
         ifscCode: decryptedIfsc,
         perKmRate,
-        totalWorkingDaysInMonth: totalWorkingDays,
-        totalWorkingDaysTillNow: workingDaysTillNow,
-        presentDays,
-        absentDays,
-        approvedLeaves,
-        pendingLeaves,
-        totalSundaysWorking: sundaysHolidaysWorked,
+        totalMonthDays: daysInMonth,
+        sundayAndHolidays: cal.sundayAndHolidays,
+        workingDaysInMonth: cal.workingDaysInMonth,
+        actualPresentDays,
+        salaryCalculationDays,
+        baseSalary,
+        contractualBasic,
+        contractualHra,
+        contractualConveyance,
+        earnedGrossSalary,
+        earnedBasic,
+        earnedHra,
+        earnedConveyance,
+        pfDeduction,
+        esiDeduction,
+        totalEarnedSalary,
+        earningsBreakdown,
+        deductionsBreakdown,
         travelKmAdded,
         travelKmApproved,
-        travelAmountApproved,
+        kmAmount,
+        travelAmountApproved: travelRequestsApproved,
         expenseClaimsTotal,
         expenseClaimsApproved,
-        travelRequestsRequested,
-        travelRequestsApproved,
-        advanceTaken,
-        advanceReverted,
-        baseSalary,
-        earningsBreakdown,
-        grossSalary,
-        cutInLeavesAndAbsents,
-        addsOnSundayWorkings,
-        totalAdditions,
-        deductionsBreakdown,
-        totalDeductions,
-        netSalary
+        totalPayment,
+        advanceDeduction,
+        finalBankTransfer,
+        advanceReceived,
+        balanceAdvanceNextMonth
       };
     });
 
@@ -910,6 +984,53 @@ router.get('/export-monthly-summary', async (req, res) => {
     });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message || 'Failed to generate monthly summary export' });
+  }
+});
+
+router.get('/export-monthly-summary-excel', async (req, res) => {
+  try {
+    let tenantId: string | undefined = req.user!.tenantId;
+    const { month, companyId, officeId } = req.query;
+
+    const user = await prisma.user.findFirst({
+      where: { id: req.user!.userId },
+      include: { userRoles: { include: { role: true } } }
+    });
+
+    const isSuperAdmin = req.user!.email === 'admin@mk.com' || user?.email === 'admin@mk.com' || user?.userRoles?.some((ur: any) => ur.role.name === 'SUPER_ADMIN' || ur.role.name === 'SYSTEM_ADMIN');
+
+    if (isSuperAdmin) {
+      if (companyId && companyId !== '') {
+        const comp = await prisma.company.findUnique({ where: { id: companyId as string } });
+        tenantId = comp ? comp.tenantId : undefined;
+      } else {
+        tenantId = undefined;
+      }
+    } else if (!tenantId) {
+      if (companyId) {
+        const comp = await prisma.company.findUnique({ where: { id: companyId as string } });
+        if (comp) tenantId = comp.tenantId;
+      }
+      if (!tenantId) {
+        const firstComp = await prisma.company.findFirst();
+        if (firstComp) tenantId = firstComp.tenantId;
+      }
+    }
+
+    const monthStr = (month as string) || new Date().toISOString().slice(0, 7);
+    const cleanCompanyId = typeof companyId === 'string' && companyId.trim() !== '' ? companyId.trim() : undefined;
+    const cleanOfficeId = typeof officeId === 'string' && officeId.trim() !== '' ? officeId.trim() : undefined;
+
+    await exportSalarySheet({
+      tenantId,
+      month: monthStr,
+      companyId: cleanCompanyId,
+      officeId: cleanOfficeId,
+      res
+    });
+  } catch (error: any) {
+    console.error('Failed to export monthly summary excel:', error);
+    res.status(500).json({ success: false, message: error.message || 'Failed to export monthly summary excel' });
   }
 });
 

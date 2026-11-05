@@ -214,6 +214,23 @@ router.get('/runs/:id/export', requirePermission('payroll:manage'), async (req, 
   }
 });
 
+router.get('/export-monthly-summary-excel', requirePermission('payroll:manage'), async (req, res) => {
+  const tenantId = req.user!.tenantId;
+  const { month, companyId, officeId } = req.query;
+
+  try {
+    await exportSalarySheet({
+      tenantId,
+      month: (month as string) || new Date().toISOString().slice(0, 7),
+      companyId: typeof companyId === 'string' && companyId.trim() !== '' ? companyId.trim() : undefined,
+      officeId: typeof officeId === 'string' && officeId.trim() !== '' ? officeId.trim() : undefined,
+      res
+    });
+  } catch (err: any) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+});
+
 router.post('/runs/process', requirePermission('salary:process'), async (req, res) => {
   const { month } = req.body; // YYYY-MM
   const tenantId = req.user!.tenantId;

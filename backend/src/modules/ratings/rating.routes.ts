@@ -13,15 +13,28 @@ router.use(authenticate, loadPermissions);
 // Helper to check Super Admin or Super HR privileges
 function isSuperAdminOrHR(req: any): boolean {
   const perms = req.permissions;
-  return Boolean(
-    perms?.isSuperHR ||
-    perms?.roles?.some((r: any) =>
-      r.roleName === 'Super Admin' ||
-      r.roleName === 'SuperAdmin' ||
-      r.roleName === 'Super HR' ||
-      r.roleName === 'SuperHR'
-    )
-  );
+  const user = req.user;
+  if (perms?.isSuperHR || user?.isSuperHR) return true;
+  const roles = [
+    ...(Array.isArray(perms?.roles) ? perms.roles : []),
+    ...(Array.isArray(user?.roles) ? user.roles : []),
+  ];
+  return roles.some((r: any) => {
+    if (!r) return false;
+    if (r.isSuperHR) return true;
+    if (r.scope === 'TENANT') return true;
+    const name = String(r.roleName || r.name || '').trim().toLowerCase();
+    return (
+      name === 'super admin' ||
+      name === 'superadmin' ||
+      name === 'super_admin' ||
+      name === 'admin' ||
+      name === 'administrator' ||
+      name === 'super hr' ||
+      name === 'superhr' ||
+      name === 'super_hr'
+    );
+  });
 }
 
 // ─── CRITERIA DEFINITIONS ────────────────────────────

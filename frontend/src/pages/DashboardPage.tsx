@@ -43,7 +43,15 @@ interface DashboardStats {
     rejected: number; rejectedKm?: number; rejectedCost?: number;
     totalKm: number; totalCost: number;
   };
-  payroll: { runs: number; totalGross: number; totalNet: number; totalDeductions: number };
+  payroll: {
+    runs: number;
+    totalGross: number;
+    totalNet: number;
+    totalDeductions: number;
+    isMtdAccrual?: boolean;
+    calculatedDays?: number;
+    totalMonthDays?: number;
+  };
   upcomingHolidays: { name: string; date: string }[];
   userLeaveBalances?: {
     id: string;
@@ -84,19 +92,40 @@ export default function DashboardPage() {
   const handleExport = async () => {
     try {
       setLoading(true);
+      const filterParams: any = {};
+      if (companyId) filterParams.companyId = companyId;
+      if (officeId) filterParams.officeId = officeId;
+
+      // 1. Try server-side Excel export with complete formulas, styling, and 4 tabs
+      try {
+        const response = await api.get('/dashboard/export-monthly-summary-excel', {
+          params: { month: customMonth, ...filterParams },
+          responseType: 'blob'
+        });
+
+        const blob = new Blob([response.data], {
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        });
+        const url = window.URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.setAttribute('download', `Monthly_Employee_Summary_${customMonth}.xlsx`);
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.URL.revokeObjectURL(url);
+        return;
+      } catch (serverErr) {
+        console.warn('Server excel export failed, falling back to client-side build', serverErr);
+      }
+
+      // 2. Client-side fallback if server endpoint is unreachable
       const { startDate: monthStartDate, endDate: monthEndDate } = getMonthDateRange(customMonth);
 
-      const filterParams = {
-        ...(companyId ? { companyId } : {}),
-        ...(officeId ? { officeId } : {})
-      };
-
-      // 1. Fetch the Master Aggregated Employee Monthly Summary from backend
       const summaryPromise = api.get('/dashboard/export-monthly-summary', {
         params: { month: customMonth, ...filterParams }
       }).then(res => res.data.data);
 
-      // 2. Fetch details for drill-down tabs in parallel
       const attPromise = api.get('/attendance', { params: { startDate: monthStartDate, endDate: monthEndDate, pageSize: 2000, ...filterParams } }).then(res => res.data.data).catch(() => []);
       const leavesPromise = api.get('/leave/applications', { params: { startDate: monthStartDate, endDate: monthEndDate, pageSize: 1000, ...filterParams } }).then(res => res.data.data).catch(() => []);
       const expensesPromise = api.get('/travel-expense/expense-claims', { params: { startDate: monthStartDate, endDate: monthEndDate, pageSize: 1000, ...filterParams } }).then(res => res.data.data).catch(() => []);
@@ -112,98 +141,65 @@ export default function DashboardPage() {
 
       const records = summaryData?.records || [];
       const wb = XLSX.utils.book_new();
-
-      // Collect all dynamic earning and deduction component names across all employees
-      const allEarningKeys = new Set<string>();
-      const allDeductionKeys = new Set<string>();
-
-      records.forEach((r: any) => {
-        const eb = r.earningsBreakdown || {};
-        const db = r.deductionsBreakdown || {};
-        Object.keys(eb).forEach(k => allEarningKeys.add(k));
-        Object.keys(db).forEach(k => allDeductionKeys.add(k));
-      });
-
-      const sortedEarningKeys = Array.from(allEarningKeys);
-      const sortedDeductionKeys = Array.from(allDeductionKeys);
-
       const daysInMonth = summaryData?.daysInMonth || 30;
 
-      // Sheet 1: Master Monthly Employee Summary (All requested columns + full Salary Structure)
-      const summarySheetData = records.map((r: any, index: number) => {
-        const eb = r.earningsBreakdown || {};
-        const db = r.deductionsBreakdown || {};
+      // Sheet 1: Master Monthly Employee Summary (Exact 39 Columns matching client sheet)
+      const headers = [
+        'Sr. No.', 'Emp. ID.', 'Employee Name', 'Department', 'Designation', 'Working Office',
+        'DOB', 'DOJ', 'Address', 'PF Number', 'ESI Number', 'Account No', 'IFSC Code', 'KM Rate (₹)',
+        'Gross Salary (₹)', 'Basic (₹)', 'HRA (₹)', 'Conveyance (₹)',
+        'Total Month Days', 'Sunday & Holidays', 'Working Day', 'Actual Present Days',
+        'Salary Calculation Days', 'Earned Gross Salary (₹)', 'Basic (₹)', 'HRA (₹)', 'Conveyance (₹)',
+        'Deductions PF (₹)', 'Deduction ESI (₹)', 'Total Earned Salary (₹)',
+        'Approved (KM)', 'KM Amount (₹)', 'Travel Amount Approved (₹)', 'Expense Claims Amount Approved (₹)',
+        'Total Payment (₹)', 'Advance Deduction (₹)', 'Final Bank Transfer (₹)', 'Advance Received (₹)', 'Balance Advance Next Month'
+      ];
 
-        const companyWeekoffsHolidays = Math.max(0, daysInMonth - (r.totalWorkingDaysInMonth || 0));
-        const unexcusedAbsences = Math.max(0, (r.absentDays || 0) - (r.approvedLeaves || 0));
-
-        const earnedGrossNoOvertime = Math.round(Number(r.grossSalary || 0)) - Math.round(Number(r.addsOnSundayWorkings || 0));
-        const totalDeductionsWithAdvance = Math.round(Number(r.totalDeductions || 0)) + Math.round(Number(r.advanceReverted || 0));
-        const netPayableSalary = Math.round(Number(r.grossSalary || 0)) - totalDeductionsWithAdvance;
-
-        const totalReimbursements = Math.round(Number(r.travelAmountApproved || 0)) +
-          Math.round(Number(r.travelRequestsApproved || 0)) +
-          Math.round(Number(r.expenseClaimsApproved || 0));
-        const finalBankTransfer = netPayableSalary + totalReimbursements;
-
-        const row: Record<string, any> = {
-          'Sr. No.': index + 1,
-          'Emp. ID.': r.employeeCode || 'N/A',
-          'Employee Name': r.employeeName,
-          'Designation': r.designation || 'N/A',
-          'Working Office': r.office || 'N/A',
-          'DOB': r.dob || 'N/A',
-          'DOJ': r.doj || 'N/A',
-          'Address': r.address || 'N/A',
-          'PF Number': r.pfNumber || 'N/A',
-          'ESI Number': r.esiNumber || 'N/A',
-          'Account No': r.accountNo || 'N/A',
-          'IFSC Code': r.ifscCode || 'N/A',
-
-          'Total Month Days': daysInMonth,
-          'Company Weekoffs & Holidays': companyWeekoffsHolidays,
-          'Standard Working Days': r.totalWorkingDaysInMonth,
-          'Actual Present Days': r.presentDays,
-          'Paid Leaves Taken': r.approvedLeaves,
-          'Unpaid Leaves / LOP Days': unexcusedAbsences,
-          'Overtime Days (Worked on Off-days)': r.totalSundaysWorking,
-
-          'Assigned Gross Salary (₹)': Math.round(Number(r.baseSalary) || 0)
-        };
-
-        // Add all dynamic salary structure earning components
-        sortedEarningKeys.forEach(k => {
-          row[`${k} (₹)`] = eb[k] != null ? Math.round(Number(eb[k]) || 0) : 0;
-        });
-
-        row['Earned Gross Salary (₹)'] = earnedGrossNoOvertime;
-        row['Overtime Pay (₹)'] = Math.round(Number(r.addsOnSundayWorkings) || 0);
-        row['Total Earned Salary (₹)'] = Math.round(Number(r.grossSalary) || 0);
-
-        // Add all dynamic salary structure deduction components
-        sortedDeductionKeys.forEach(k => {
-          row[`${k} (₹)`] = db[k] != null ? Math.round(Number(db[k]) || 0) : 0;
-        });
-
-        row['Advance Taken This Month (₹)'] = Math.round(Number(r.advanceTaken) || 0);
-        row['Advance Recovered This Month (₹)'] = Math.round(Number(r.advanceReverted) || 0);
-        row['Total Deductions (₹)'] = totalDeductionsWithAdvance;
-
-        row['Net Payable Salary (₹)'] = netPayableSalary;
-
-        row['Per KM Assigned Rate (₹)'] = r.perKmRate || 0;
-        row['Travel KM Approved (KM)'] = Math.round((Number(r.travelKmApproved) || 0) * 100) / 100;
-        row['Travel KM Amount (₹)'] = Math.round(Number(r.travelAmountApproved) || 0);
-        row['Travel Requests Amount Approved (₹)'] = Math.round(Number(r.travelRequestsApproved) || 0);
-        row['Expense Claims Amount Approved (₹)'] = Math.round(Number(r.expenseClaimsApproved) || 0);
-        row['Total Reimbursements (₹)'] = totalReimbursements;
-
-        row['Final Bank Transfer (₹)'] = finalBankTransfer;
-
-        return row;
+      const dataRows = records.map((r: any, index: number) => {
+        return [
+          index + 1,
+          r.employeeCode || 'N/A',
+          r.employeeName,
+          r.department || 'N/A',
+          r.designation || 'N/A',
+          r.office || 'N/A',
+          r.dob || 'N/A',
+          r.doj || 'N/A',
+          r.address || 'N/A',
+          r.pfNumber || 'N/A',
+          r.esiNumber || 'N/A',
+          r.accountNo || 'N/A',
+          r.ifscCode || 'N/A',
+          r.perKmRate || 0,
+          Math.round(Number(r.baseSalary) || 0),
+          r.contractualBasic != null ? r.contractualBasic : Math.round((Number(r.baseSalary) || 0) * 0.50),
+          r.contractualHra != null ? r.contractualHra : Math.round((Number(r.baseSalary) || 0) * 0.35),
+          r.contractualConveyance != null ? r.contractualConveyance : Math.round((Number(r.baseSalary) || 0) * 0.15),
+          daysInMonth,
+          r.sundayAndHolidays || 0,
+          r.workingDaysInMonth || Math.max(0, daysInMonth - (r.sundayAndHolidays || 0)),
+          r.actualPresentDays != null ? r.actualPresentDays : r.presentDays || 0,
+          r.salaryCalculationDays || ((r.sundayAndHolidays || 0) + (r.actualPresentDays != null ? r.actualPresentDays : r.presentDays || 0)),
+          r.earnedGrossSalary != null ? r.earnedGrossSalary : Math.round(Number(r.grossSalary) || 0),
+          r.earnedBasic != null ? r.earnedBasic : Math.round((r.earnedGrossSalary || 0) * 0.5),
+          r.earnedHra != null ? r.earnedHra : Math.round((r.earnedGrossSalary || 0) * 0.35),
+          r.earnedConveyance != null ? r.earnedConveyance : Math.round((r.earnedGrossSalary || 0) * 0.15),
+          r.pfDeduction != null ? r.pfDeduction : (r.deductionsBreakdown?.['PF'] || 0),
+          r.esiDeduction != null ? r.esiDeduction : (r.deductionsBreakdown?.['ESI'] || 0),
+          r.totalEarnedSalary != null ? r.totalEarnedSalary : Math.round(Number(r.netSalary) || 0),
+          Math.round((Number(r.travelKmApproved) || 0) * 100) / 100,
+          Math.round(Number(r.kmAmount || r.travelAmountApproved) || 0),
+          Math.round(Number(r.travelAmountApproved) || 0),
+          Math.round(Number(r.expenseClaimsApproved) || 0),
+          r.totalPayment != null ? r.totalPayment : 0,
+          Math.round(Number(r.advanceDeduction || r.advanceReverted) || 0),
+          r.finalBankTransfer != null ? r.finalBankTransfer : 0,
+          Math.round(Number(r.advanceReceived || r.advanceTaken) || 0),
+          r.balanceAdvanceNextMonth != null ? r.balanceAdvanceNextMonth : 0
+        ];
       });
 
-      const summarySheet = XLSX.utils.json_to_sheet(summarySheetData);
+      const summarySheet = XLSX.utils.aoa_to_sheet([headers, ...dataRows]);
       XLSX.utils.book_append_sheet(wb, summarySheet, 'Monthly Summary');
 
       // Sheet 2: Attendance Details
@@ -563,7 +559,9 @@ export default function DashboardPage() {
               <div className="bg-white/10 hover:bg-white/[0.14] backdrop-blur-md rounded-2xl p-4 sm:p-5 border border-white/20 shadow-lg transition-all duration-200 flex flex-col justify-between">
                 <div>
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-primary-100">Total Payroll Run</span>
+                    <span className="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-primary-100">
+                      {stats?.payroll?.isMtdAccrual ? 'Total Payroll (MTD)' : 'Total Payroll Run'}
+                    </span>
                     <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/15 flex items-center justify-center text-white">
                       <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </div>
@@ -758,15 +756,15 @@ export default function DashboardPage() {
                   ]}
                 />
 
-                {user?.roles?.some((r: any) => r.name === 'Super Admin' || r.name === 'SuperAdmin' || (r.scope === 'TENANT' && !r.isSuperHR)) && (
+                {user?.roles?.some((r: any) => r.name === 'Super Admin' || r.name === 'SuperAdmin' || (r.scope === 'TENANT' && !r.isSuperHR)) && stats?.payroll && (
                   <StatusCard
                     title="Payroll Highlights"
-                    count={`${stats.payroll.runs} Run${stats.payroll.runs !== 1 ? 's' : ''}`}
-                    total={undefined}
+                    count={(stats.payroll.runs ?? 0) > 0 ? `${stats.payroll.runs} Run${stats.payroll.runs !== 1 ? 's' : ''}` : `MTD Accrued`}
+                    total={stats.payroll.isMtdAccrual ? `Day ${stats.payroll.calculatedDays || 1} of ${stats.payroll.totalMonthDays || 30}` : undefined}
                     color="indigo"
                     icon={Wallet}
                     subLinks={[
-                      { label: "Net Pay", count: formatINR(stats.payroll.totalNet), color: "green" },
+                      { label: "Net Earned", count: formatINR(stats.payroll.totalNet), color: "green" },
                       { label: "Deductions", count: formatINR(stats.payroll.totalDeductions), color: "red" },
                       { label: "Gross Pay", count: formatINR(stats.payroll.totalGross), color: "blue" }
                     ]}

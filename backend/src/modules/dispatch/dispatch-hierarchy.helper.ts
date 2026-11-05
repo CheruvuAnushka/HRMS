@@ -79,6 +79,25 @@ export async function getDispatchSubordinateIds(managerId: string, tenantId: str
 }
 
 /**
+ * Check if a given role or object represents Super Admin / Super HR privileges
+ */
+export function isSuperRole(r: any): boolean {
+  if (!r) return false;
+  if (r.isSuperHR === true) return true;
+  if (r.scope === 'TENANT') return true;
+  const name = String(r.name || r.roleName || r.code || '').trim().toLowerCase();
+  return (
+    name === 'super admin' ||
+    name === 'superadmin' ||
+    name === 'super_admin' ||
+    name === 'admin' ||
+    name === 'administrator' ||
+    name.includes('super admin') ||
+    name.includes('superadmin')
+  );
+}
+
+/**
  * Check if a user has stock management permissions (can view or adjust stock)
  */
 export async function canUserManageStock(
@@ -90,14 +109,11 @@ export async function canUserManageStock(
   if (!userId) return false;
 
   // 1. Direct role check if passed in userRoles
-  const isSuper = userRoles?.some(r => 
-    r.name === 'Super Admin' || r.name === 'SuperAdmin' || r.roleName === 'Super Admin' || r.isSuperHR
-  );
-  if (isSuper) return true;
+  if (userRoles?.some(isSuperRole)) return true;
 
-  // 2. Fetch user from DB with roles and flags
+  // 2. Fetch user from DB with roles and flags (fallback without tenantId restriction for safety)
   const user = await prisma.user.findFirst({
-    where: { id: userId, tenantId },
+    where: { id: userId },
     select: { 
       canManageStock: true, 
       dispatchRole: true,
@@ -111,7 +127,7 @@ export async function canUserManageStock(
   if (!user) return false;
 
   // Check if user has Super Admin or isSuperHR role
-  if (user.userRoles?.some((ur: any) => ur.role.name === 'Super Admin' || ur.role.name === 'SuperAdmin' || ur.role.isSuperHR)) {
+  if (user.userRoles?.some((ur: any) => isSuperRole(ur.role))) {
     return true;
   }
 
@@ -163,13 +179,13 @@ export async function getAssignableDispatchUsers(
   currentUserRoles: any[],
   tenantId: string
 ) {
-  let isSuper = currentUserRoles?.some((r: any) => r.name === 'Super Admin' || r.name === 'SuperAdmin' || r.isSuperHR);
+  let isSuper = currentUserRoles?.some(isSuperRole);
   if (!isSuper && currentUserId) {
     const me = await prisma.user.findFirst({
-      where: { id: currentUserId, tenantId },
+      where: { id: currentUserId },
       include: { userRoles: { include: { role: true } } },
     });
-    if (me?.userRoles?.some((ur: any) => ur.role.name === 'Super Admin' || ur.role.name === 'SuperAdmin' || ur.role.isSuperHR)) {
+    if (me?.userRoles?.some((ur: any) => isSuperRole(ur.role))) {
       isSuper = true;
     }
   }

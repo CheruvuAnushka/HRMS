@@ -214,7 +214,7 @@ function RunsView({ runs, onViewSlips, onRefresh }: { runs: any[], onViewSlips: 
       const url = window.URL.createObjectURL(new Blob([response.data]));
       const link = document.createElement('a');
       link.href = url;
-      link.setAttribute('download', `Salary_Sheet_${month}.xlsx`);
+      link.setAttribute('download', `Monthly_Employee_Summary_${month}.xlsx`);
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -311,9 +311,9 @@ function AssignmentsView({ assignments }: { assignments: any[] }) {
                 {a.employee?.firstName} {a.employee?.lastName}
                 <p className="text-xs text-text-muted font-normal">{a.employee?.employeeCode}</p>
               </td>
-              <td className="px-4 py-3 text-text-secondary">{a.salaryStructure?.name}</td>
+              <td className="px-4 py-3 text-text-secondary">{a.salaryStructure?.name || 'Standard Structure'}</td>
               <td className="px-4 py-3 font-bold text-text-primary">₹{a.baseSalary}</td>
-              <td className="px-4 py-3 text-text-secondary">{new Date(a.effectiveFrom).toLocaleDateString()}</td>
+              <td className="px-4 py-3 text-text-secondary">{a.effectiveFrom ? new Date(a.effectiveFrom).toLocaleDateString() : '—'}</td>
             </tr>
           ))}
         </tbody>
@@ -505,7 +505,7 @@ function StructuresView({ structures, onRefresh }: { structures: any[], onRefres
               <div className="space-y-2 mb-4">
                 <div className="text-xs font-semibold text-text-secondary uppercase tracking-wider">Components</div>
                 <div className="flex flex-wrap gap-1">
-                  {(s.components as any[]).map((c, i) => (
+                  {(Array.isArray(s.components) ? s.components : []).map((c: any, i: number) => (
                     <span key={i} className={`px-2 py-1 text-[10px] rounded border ${c.type === 'earning' ? 'bg-green-500/10 border-green-500/20 text-green-600' : 'bg-red-500/10 border-red-500/20 text-red-600'}`}>
                       {c.name} {c.calcType === 'percentage' || c.calcType === 'conditional_percentage' || c.calcType === 'capped_percentage' ? `(${c.value}%)` : `(₹${c.value})`}
                     </span>

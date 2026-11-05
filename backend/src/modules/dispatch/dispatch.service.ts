@@ -3,7 +3,8 @@ import {
   getDispatchRoleLevels, 
   getDispatchSubordinateIds, 
   canUserManageStock,
-  ensureDefaultDispatchRoles
+  ensureDefaultDispatchRoles,
+  isSuperRole
 } from './dispatch-hierarchy.helper';
 import { BadRequestError, NotFoundError, UnauthorizedError } from '../../utils/errors';
 
@@ -227,9 +228,7 @@ export class DispatchService {
     await this.syncAcceptedQuotations(tenantId);
 
     // 2. Build permission & hierarchy scope
-    const isSuper = currentUser.roles?.some(
-      (r: any) => r.name === 'Super Admin' || r.name === 'SuperAdmin' || r.isSuperHR
-    );
+    const isSuper = await this.checkSuperAdmin(currentUser.id, currentUser.roles, tenantId);
 
     const where: any = { tenantId };
 
@@ -1628,17 +1627,15 @@ export class DispatchService {
    * Helper: Check if user is Super Admin
    */
   async checkSuperAdmin(userId: string, userRoles: any[], tenantId: string): Promise<boolean> {
-    if (userRoles?.some((r: any) => r.name === 'Super Admin' || r.name === 'SuperAdmin' || r.isSuperHR)) {
+    if (userRoles?.some(isSuperRole)) {
       return true;
     }
     const user = await prisma.user.findFirst({
-      where: { id: userId, tenantId },
+      where: { id: userId },
       include: { userRoles: { include: { role: true } } },
     });
     return Boolean(
-      user?.userRoles?.some(
-        (ur) => ur.role.name === 'Super Admin' || ur.role.name === 'SuperAdmin' || ur.role.isSuperHR
-      )
+      user?.userRoles?.some((ur) => isSuperRole(ur.role))
     );
   }
 
@@ -1700,7 +1697,7 @@ export class DispatchService {
     if (!user) return { canView: false, canUpdate: false, office: null, offices: [] };
 
     const isSuper = user.userRoles.some(
-      (ur) => ur.role.name === 'Super Admin' || ur.role.name === 'SuperAdmin' || ur.role.isSuperHR
+      (ur) => isSuperRole(ur.role)
     );
 
     const offices = await prisma.office.findMany({
