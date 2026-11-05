@@ -423,13 +423,15 @@ export async function exportSalarySheet(
       l.employeeId === emp.id &&
       (l.workflowStatus === 'COMPLETED' || l.workflowStatus === 'HR_APPROVED')
     );
-    const paidLeaveDateSet = new Set<string>();
+    const paidLeaveDayMap = new Map<string, number>();
     empLeaves.forEach(l => {
       if (l.leaveType?.isPaid) {
+        const unitVal = (l.leaveUnit === 'FIRST_HALF' || l.leaveUnit === 'SECOND_HALF') ? 0.5 : 1.0;
         let cur = new Date(Math.max(new Date(l.startDate).getTime(), startDate.getTime()));
         const endL = new Date(Math.min(new Date(l.endDate).getTime(), endDate.getTime()));
         while (cur <= endL) {
-          paidLeaveDateSet.add(`${cur.getUTCFullYear()}-${String(cur.getUTCMonth() + 1).padStart(2, '0')}-${String(cur.getUTCDate()).padStart(2, '0')}`);
+          const dStr = `${cur.getUTCFullYear()}-${String(cur.getUTCMonth() + 1).padStart(2, '0')}-${String(cur.getUTCDate()).padStart(2, '0')}`;
+          paidLeaveDayMap.set(dStr, Math.min(1.0, (paidLeaveDayMap.get(dStr) || 0) + unitVal));
           cur.setUTCDate(cur.getUTCDate() + 1);
         }
       }
@@ -442,14 +444,18 @@ export async function exportSalarySheet(
       for (let d = 1; d <= daysInMonth; d++) {
         const dStr = `${year}-${String(monthNum).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
         const status = attMap.get(dStr);
+        const paidLeaveVal = paidLeaveDayMap.get(dStr) || 0;
 
         if (status === 'PRESENT') {
           actualPresentDays += 1;
         } else if (status === 'HALF_DAY') {
-          actualPresentDays += 0.5;
-        } else if (status === 'ON_LEAVE' || paidLeaveDateSet.has(dStr)) {
-          actualPresentDays += 1;
+          actualPresentDays += (0.5 + Math.min(0.5, paidLeaveVal));
+        } else if (paidLeaveVal > 0) {
+          // Only approved PAID leave counts towards actual present / payable days
+          actualPresentDays += Math.min(1.0, paidLeaveVal);
         }
+        // NOTE: If status === 'ON_LEAVE' but not in paidLeaveDayMap (or isPaid is false),
+        // it is an UNPAID leave (Leave without pay / LOP). It must NOT be added to actualPresentDays!
       }
     }
 

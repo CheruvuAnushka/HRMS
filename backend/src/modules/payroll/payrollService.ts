@@ -93,14 +93,12 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
 
     const leaveDaysMap = new Map<string, { isPaid: boolean, unit: string }>();
     for (const l of leaves) {
-      // iterate from startDate to endDate
-      let current = new Date(l.startDate);
-      while (current <= l.endDate) {
-        if (current >= startDate && current <= endDate) {
-          const dateStr = current.toISOString().split('T')[0];
-          leaveDaysMap.set(dateStr, { isPaid: l.leaveType.isPaid, unit: l.leaveUnit });
-        }
-        current.setDate(current.getDate() + 1);
+      let current = new Date(Math.max(new Date(l.startDate).getTime(), startDate.getTime()));
+      const endL = new Date(Math.min(new Date(l.endDate).getTime(), endDate.getTime()));
+      while (current <= endL) {
+        const dateStr = current.toISOString().split('T')[0];
+        leaveDaysMap.set(dateStr, { isPaid: l.leaveType.isPaid, unit: l.leaveUnit });
+        current.setUTCDate(current.getUTCDate() + 1);
       }
     }
 
@@ -140,11 +138,13 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
         if (attStatus === 'PRESENT') {
           actualPresentDays += 1;
         } else if (attStatus === 'HALF_DAY') {
-          actualPresentDays += 0.5;
-          if (!isOffDay) lopDays += 0.5;
+          const paidPart = leave?.isPaid ? (leave.unit === 'FULL_DAY' ? 0.5 : 0.5) : 0;
+          actualPresentDays += (0.5 + paidPart);
+          if (!isOffDay && paidPart === 0) lopDays += 0.5;
         } else if (leave) {
           if (leave.isPaid) {
             actualPresentDays += (leave.unit === 'FULL_DAY' ? 1 : 0.5);
+            if (!isOffDay && leave.unit !== 'FULL_DAY') lopDays += 0.5;
           } else {
             if (!isOffDay) lopDays += (leave.unit === 'FULL_DAY' ? 1 : 0.5);
           }

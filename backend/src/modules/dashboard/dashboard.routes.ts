@@ -424,16 +424,43 @@ router.get('/stats', async (req, res) => {
           if (emp.ignoreAttendance) {
             presentDaysSoFar = Math.max(0, calculatedDays - offDaysSoFar);
           } else {
-            const empAtts = attendances.filter((a: any) => a.employeeId === emp.id);
-            for (const a of empAtts) {
-              const aDate = new Date(a.date);
-              const dayOfMonth = aDate.getUTCDate();
-              if (dayOfMonth <= calculatedDays) {
-                if (a.status === 'PRESENT') {
-                  presentDaysSoFar += 1;
-                } else if (a.status === 'HALF_DAY') {
-                  presentDaysSoFar += 0.5;
+            const empLeaves = leaves.filter((l: any) =>
+              l.employeeId === emp.id &&
+              (l.workflowStatus === 'COMPLETED' || l.workflowStatus === 'HR_APPROVED')
+            );
+            const paidLeaveDayMap = new Map<string, number>();
+            empLeaves.forEach((l: any) => {
+              if (l.leaveType?.isPaid) {
+                const unitVal = (l.leaveUnit === 'FIRST_HALF' || l.leaveUnit === 'SECOND_HALF') ? 0.5 : 1.0;
+                let cur = new Date(Math.max(new Date(l.startDate).getTime(), pStartDate.getTime()));
+                const endL = new Date(Math.min(new Date(l.endDate).getTime(), pEndDate.getTime()));
+                while (cur <= endL) {
+                  const dStr = cur.toISOString().split('T')[0];
+                  paidLeaveDayMap.set(dStr, Math.min(1.0, (paidLeaveDayMap.get(dStr) || 0) + unitVal));
+                  cur.setUTCDate(cur.getUTCDate() + 1);
                 }
+              }
+            });
+
+            const empAtts = attendances.filter((a: any) => a.employeeId === emp.id);
+            const attMap = new Map<string, string>();
+            empAtts.forEach((a: any) => {
+              attMap.set(a.date.toISOString().split('T')[0], a.status);
+            });
+
+            for (let d = 1; d <= calculatedDays; d++) {
+              const dStr = `${pYear}-${String(pMonthNum).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+              if (cal.offDayDateSet.has(dStr)) continue; // Week-offs accounted in offDaysSoFar
+
+              const status = attMap.get(dStr);
+              const paidLeaveVal = paidLeaveDayMap.get(dStr) || 0;
+
+              if (status === 'PRESENT') {
+                presentDaysSoFar += 1;
+              } else if (status === 'HALF_DAY') {
+                presentDaysSoFar += (0.5 + Math.min(0.5, paidLeaveVal));
+              } else if (paidLeaveVal > 0) {
+                presentDaysSoFar += Math.min(1.0, paidLeaveVal);
               }
             }
           }
@@ -779,13 +806,15 @@ router.get('/export-monthly-summary', async (req, res) => {
         l.employeeId === emp.id &&
         (l.workflowStatus === 'COMPLETED' || l.workflowStatus === 'HR_APPROVED')
       );
-      const paidLeaveDateSet = new Set<string>();
+      const paidLeaveDayMap = new Map<string, number>();
       empLeaves.forEach(l => {
         if (l.leaveType?.isPaid) {
+          const unitVal = (l.leaveUnit === 'FIRST_HALF' || l.leaveUnit === 'SECOND_HALF') ? 0.5 : 1.0;
           let cur = new Date(Math.max(new Date(l.startDate).getTime(), startDate.getTime()));
           const endL = new Date(Math.min(new Date(l.endDate).getTime(), endDate.getTime()));
           while (cur <= endL) {
-            paidLeaveDateSet.add(cur.toISOString().split('T')[0]);
+            const dStr = cur.toISOString().split('T')[0];
+            paidLeaveDayMap.set(dStr, Math.min(1.0, (paidLeaveDayMap.get(dStr) || 0) + unitVal));
             cur.setUTCDate(cur.getUTCDate() + 1);
           }
         }
@@ -800,6 +829,7 @@ router.get('/export-monthly-summary', async (req, res) => {
         const dStr = dObj.toISOString().split('T')[0];
         const status = attMap.get(dStr);
         const isOffDay = cal.offDayDateSet.has(dStr);
+        const paidLeaveVal = paidLeaveDayMap.get(dStr) || 0;
 
         if (isOffDay) {
           if (status === 'PRESENT') {
@@ -813,10 +843,15 @@ router.get('/export-monthly-summary', async (req, res) => {
           if (status === 'PRESENT') {
             actualPresentDays += 1;
           } else if (status === 'HALF_DAY') {
-            actualPresentDays += 0.5;
-            absentDays += 0.5;
-          } else if (status === 'ON_LEAVE' || paidLeaveDateSet.has(dStr)) {
-            actualPresentDays += 1;
+            actualPresentDays += (0.5 + Math.min(0.5, paidLeaveVal));
+            if (paidLeaveVal < 0.5) {
+              absentDays += 0.5;
+            }
+          } else if (paidLeaveVal > 0) {
+            actualPresentDays += Math.min(1.0, paidLeaveVal);
+            if (paidLeaveVal < 1.0) {
+              absentDays += (1.0 - paidLeaveVal);
+            }
           } else {
             absentDays += 1;
           }
