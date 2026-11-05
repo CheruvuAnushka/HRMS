@@ -6,6 +6,7 @@ import { loadPermissions } from '../../middleware/rbac';
 import { sendSuccess } from '../../utils/response';
 import prisma from '../../config/database';
 import { decrypt, decryptJson } from '../../utils/encryption';
+import { resolveEmployeePerKmRate } from '../../utils/india-geo';
 import { computeMonthCalendar, exportSalarySheet } from '../payroll/salarySheetExportService';
 
 const router = Router();
@@ -144,6 +145,10 @@ router.get('/stats', async (req, res) => {
 
     const empRelFilter = Object.keys(empDirectFilter).length > 0 ? { employee: empDirectFilter } : {};
 
+    const targetMonthStr = (timeFilter === 'custom_month' && customMonth)
+      ? (customMonth as string)
+      : (req.query.attendanceDate ? (req.query.attendanceDate as string).slice(0, 7) : now.toISOString().slice(0, 7));
+
     // Fetch everything in parallel
     const [
       totalEmployees,
@@ -251,9 +256,7 @@ router.get('/stats', async (req, res) => {
       prisma.payrollRun.findMany({
         where: {
           tenantId,
-          ...(timeFilter === 'custom_month' && customMonth
-            ? { month: customMonth as string }
-            : { createdAt: { gte: startDate, lte: endDate } }),
+          month: targetMonthStr,
           ...(cleanCompanyId ? { companyId: cleanCompanyId } : {})
         },
         include: {
@@ -297,13 +300,22 @@ router.get('/stats', async (req, res) => {
     const approvedLeaves = leaves.filter(l => l.workflowStatus === 'HR_APPROVED' || l.workflowStatus === 'COMPLETED').length;
     const rejectedLeaves = leaves.filter(l => l.workflowStatus === 'REJECTED').length;
 
-    // Expense Stats
-    const pendingExpenses = expenses.filter(e => e.workflowStatus !== 'COMPLETED' && e.workflowStatus !== 'REJECTED').length;
-    const approvedExpenses = expenses.filter(e => e.workflowStatus === 'COMPLETED' || e.workflowStatus === 'HR_APPROVED').length;
-    const totalExpensePayout = expenses.filter(e => e.workflowStatus === 'COMPLETED' || e.workflowStatus === 'HR_APPROVED').reduce((sum, e) => sum + (e.approvedAmount || e.totalAmount || 0), 0);
-    const pendingExpensePayout = expenses.filter(e => e.workflowStatus !== 'COMPLETED' && e.workflowStatus !== 'REJECTED').reduce((sum, e) => sum + (e.totalAmount || 0), 0);
+    // Expense Stats (Mutually exclusive workflow statuses)
+    const pendingExpensesArr = expenses.filter(e => e.workflowStatus === 'SUBMITTED' || e.workflowStatus === 'RM_APPROVED');
+    const approvedExpensesArr = expenses.filter(e => e.workflowStatus === 'COMPLETED' || e.workflowStatus === 'HR_APPROVED');
+    const rejectedExpensesArr = expenses.filter(e => e.workflowStatus === 'REJECTED');
 
-    // Travel Requests Stats
+    const pendingExpenses = pendingExpensesArr.length;
+    const approvedExpenses = approvedExpensesArr.length;
+    const rejectedExpenses = rejectedExpensesArr.length;
+
+    const totalExpensePayout = approvedExpensesArr.reduce((sum, e) => {
+      const amt = (e.approvedAmount != null && e.approvedAmount > 0) ? e.approvedAmount : (e.totalAmount || 0);
+      return sum + amt;
+    }, 0);
+    const pendingExpensePayout = pendingExpensesArr.reduce((sum, e) => sum + (e.totalAmount || 0), 0);
+
+    // Travel Requests Stats (Fallback to estimatedCost / advanceRequested when approvedAmount is 0 or null)
     const pendingTravelRequestsArr = travelRequests.filter(t => t.workflowStatus === 'SUBMITTED' || t.workflowStatus === 'RM_APPROVED');
     const approvedTravelRequestsArr = travelRequests.filter(t => t.workflowStatus === 'HR_APPROVED' || t.workflowStatus === 'COMPLETED');
     const rejectedTravelRequestsArr = travelRequests.filter(t => t.workflowStatus === 'REJECTED');
@@ -312,8 +324,14 @@ router.get('/stats', async (req, res) => {
     const approvedTravelRequests = approvedTravelRequestsArr.length;
     const rejectedTravelRequests = rejectedTravelRequestsArr.length;
     
-    const pendingTravelRequestsPayout = pendingTravelRequestsArr.reduce((sum, t) => sum + (t.advanceRequested || t.estimatedCost || 0), 0);
-    const approvedTravelRequestsPayout = approvedTravelRequestsArr.reduce((sum, t) => sum + (t.approvedAmount || 0), 0);
+    const pendingTravelRequestsPayout = pendingTravelRequestsArr.reduce((sum, t) => {
+      const amt = (t.advanceRequested != null && t.advanceRequested > 0) ? t.advanceRequested : (t.estimatedCost || 0);
+      return sum + amt;
+    }, 0);
+    const approvedTravelRequestsPayout = approvedTravelRequestsArr.reduce((sum, t) => {
+      const amt = (t.approvedAmount != null && t.approvedAmount > 0) ? t.approvedAmount : (t.estimatedCost || t.advanceRequested || 0);
+      return sum + amt;
+    }, 0);
     const totalTravelRequestsPayout = approvedTravelRequestsPayout;
 
 
@@ -363,16 +381,146 @@ router.get('/stats', async (req, res) => {
     });
 
     let isMtdAccrual = false;
+    let isDailySalary = false;
     let calculatedDays = 0;
-    const statsMonthStr = (timeFilter === 'custom_month' && customMonth)
-      ? (customMonth as string)
-      : now.toISOString().slice(0, 7);
-    const [pYearStr, pMonthNumStr] = statsMonthStr.split('-');
+
+    const isDayView = timeFilter === 'custom_date' && !!attendanceDateStr;
+    const [pYearStr, pMonthNumStr, pDayNumStr] = (isDayView && attendanceDateStr ? attendanceDateStr : targetMonthStr).split('-');
     const pYear = parseInt(pYearStr, 10);
     const pMonthNum = parseInt(pMonthNumStr, 10);
+    const pDayNum = pDayNumStr ? parseInt(pDayNumStr, 10) : 1;
     const pDaysInMonth = new Date(pYear, pMonthNum, 0).getDate();
 
-    if (matchingRunsCount === 0) {
+    if (isDayView && attendanceDateStr) {
+      // ─── 1. DAILY VIEW: Calculate salary for the single selected day ───
+      isDailySalary = true;
+      calculatedDays = 1;
+      const dayStr = attendanceDateStr;
+
+      const pStartDate = new Date(Date.UTC(pYear, pMonthNum - 1, 1, 0, 0, 0));
+      const pEndDate = new Date(Date.UTC(pYear, pMonthNum - 1, pDaysInMonth, 23, 59, 59, 999));
+      const targetDayStart = new Date(Date.UTC(pYear, pMonthNum - 1, pDayNum, 0, 0, 0));
+      const targetDayEnd = new Date(Date.UTC(pYear, pMonthNum - 1, pDayNum, 23, 59, 59, 999));
+
+      const [monthHolidays, targetLeaves] = await Promise.all([
+        prisma.holiday.findMany({
+          where: {
+            tenantId,
+            date: { gte: pStartDate, lte: pEndDate }
+          }
+        }),
+        prisma.leaveApplication.findMany({
+          where: {
+            tenantId,
+            ...empRelFilter,
+            workflowStatus: { in: ['HR_APPROVED', 'COMPLETED'] },
+            startDate: { lte: targetDayEnd },
+            endDate: { gte: targetDayStart }
+          },
+          include: { leaveType: true }
+        })
+      ]);
+
+      const targetPaidLeaveMap = new Map<string, number>();
+      targetLeaves.forEach(l => {
+        if (l.leaveType?.isPaid) {
+          const unitVal = (l.leaveUnit === 'FIRST_HALF' || l.leaveUnit === 'SECOND_HALF') ? 0.5 : 1.0;
+          targetPaidLeaveMap.set(l.employeeId, unitVal);
+        }
+      });
+
+      const targetAttMap = new Map<string, string>();
+      targetDateAttendances.forEach(a => {
+        targetAttMap.set(a.employeeId, a.status);
+      });
+
+      let dayGrossTotal = 0;
+      let dayDeductionsTotal = 0;
+      let dayNetTotal = 0;
+
+      for (const emp of activeEmployees as any[]) {
+        let assignedGross = 0;
+        if (emp.salaryAssignments && emp.salaryAssignments.length > 0) {
+          try {
+            const raw = emp.salaryAssignments[0].baseSalary || '0';
+            assignedGross = Math.round(parseFloat(decrypt(raw) || raw) || 0);
+          } catch (e) {}
+        }
+        if (assignedGross <= 0) continue;
+
+        const dailyRate = assignedGross / pDaysInMonth;
+        const shiftDays = emp.shiftAssignments?.[0]?.shift?.workingDays || null;
+        const cal = computeMonthCalendar(pYear, pMonthNum, monthHolidays, emp.officeId, emp.primaryCompanyId, shiftDays);
+        const isOffDay = cal.offDayDateSet.has(dayStr);
+
+        const status = targetAttMap.get(emp.id);
+        const paidLeaveVal = targetPaidLeaveMap.get(emp.id) || 0;
+
+        let regularFraction = 0;
+        let overtimeFraction = 0;
+
+        if (isOffDay) {
+          regularFraction = 1.0; // Weekly off / holiday is paid
+          if (status === 'PRESENT') {
+            overtimeFraction = 1.0; // Worked on off-day -> 1 extra day OT
+          } else if (status === 'HALF_DAY') {
+            overtimeFraction = 0.5;
+          }
+        } else {
+          if (emp.ignoreAttendance || status === 'PRESENT') {
+            regularFraction = 1.0;
+          } else if (status === 'HALF_DAY') {
+            regularFraction = 0.5 + Math.min(0.5, paidLeaveVal);
+          } else if (paidLeaveVal > 0) {
+            regularFraction = Math.min(1.0, paidLeaveVal);
+          } else {
+            regularFraction = 0; // Absent or LOP
+          }
+        }
+
+        const empDailyGross = Math.round((dailyRate * regularFraction) + (dailyRate * overtimeFraction));
+        const empDailyBasic = Math.round(empDailyGross * 0.5);
+
+        const isPf = emp.pfEligible !== false;
+        const isEsi = emp.esiEligible !== false;
+        const pfRate = isPf ? (emp.pfPercentage != null ? emp.pfPercentage : 24) : 0;
+        const esiRate = isEsi ? (emp.esiPercentage != null ? emp.esiPercentage : 4) : 0;
+
+        // Daily prorated capping
+        let pfBase = empDailyBasic;
+        if (emp.salaryAssignments?.[0]?.salaryStructure) {
+          try {
+            const comps = typeof emp.salaryAssignments[0].salaryStructure.components === 'string'
+              ? JSON.parse(emp.salaryAssignments[0].salaryStructure.components)
+              : emp.salaryAssignments[0].salaryStructure.components;
+            const pfComp = comps?.find((c: any) => c.name?.toUpperCase() === 'PF');
+            const capVal = pfComp?.capLimit || pfComp?.conditionThreshold;
+            if (capVal) {
+              const dailyCap = capVal / pDaysInMonth;
+              pfBase = Math.min(pfBase, dailyCap);
+            }
+          } catch(e) {}
+        }
+
+        const empDailyPf = isPf ? Math.round((pfBase * pfRate) / 100) : 0;
+        const empDailyEsi = isEsi ? Math.round((empDailyGross * esiRate) / 100) : 0;
+        const empDailyDed = empDailyPf + empDailyEsi;
+        const empDailyNet = Math.max(0, empDailyGross - empDailyDed);
+
+        dayGrossTotal += empDailyGross;
+        dayDeductionsTotal += empDailyDed;
+        dayNetTotal += empDailyNet;
+      }
+
+      totalGross = dayGrossTotal;
+      totalDeductions = dayDeductionsTotal;
+      totalNet = dayNetTotal;
+    } else if (matchingRunsCount > 0) {
+      // ─── 2. MONTHLY VIEW WITH PAYROLL RUN PROCESSED ───
+      isMtdAccrual = false;
+      calculatedDays = pDaysInMonth;
+    } else {
+      // ─── 3. MONTHLY VIEW WITHOUT PAYROLL RUN (ACCRUED LIVE) ───
       isMtdAccrual = true;
       const isCurrentMonth = now.getFullYear() === pYear && (now.getMonth() + 1) === pMonthNum;
       if (isCurrentMonth) {
@@ -510,8 +658,6 @@ router.get('/stats', async (req, res) => {
         totalDeductions = mtdDeductions;
         totalNet = mtdNet;
       }
-    } else {
-      calculatedDays = pDaysInMonth;
     }
 
     // User Leave Balances
@@ -964,7 +1110,7 @@ router.get('/export-monthly-summary', async (req, res) => {
       const travelKmAdded = parseFloat(empTravelLogs.reduce((sum, t) => sum + (t.totalKm || 0), 0).toFixed(2));
       const approvedLogs = empTravelLogs.filter(t => t.workflowStatus === 'COMPLETED' || t.workflowStatus === 'HR_APPROVED');
       const travelKmApproved = parseFloat(approvedLogs.reduce((sum, t) => sum + (t.totalKm || 0), 0).toFixed(2));
-      const perKmRate = emp.perKmRate ? parseFloat(emp.perKmRate.toString()) : 0;
+      const perKmRate = resolveEmployeePerKmRate(emp);
       const kmAmount = Math.round(travelKmApproved * perKmRate);
 
       // Expense Claims

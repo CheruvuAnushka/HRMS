@@ -507,3 +507,37 @@ export function normalizeDistrictName(rawDistrict?: string | null, stateName?: s
 
   return cleaned || trimmed;
 }
+
+/**
+ * Resolves the applicable Per KM travel rate for an employee dynamically.
+ * Policy:
+ * - If employee has a customized rate (> 0 and != 4 for UP branches), use it.
+ * - If employee belongs to Uttar Pradesh (Agra, Lucknow, Varanasi, etc.) or Haryana/Indore and has default 4.0 or 0, rate is 3.5.
+ * - Otherwise default is 4.0 (Rajasthan / HQ).
+ */
+export function resolveEmployeePerKmRate(emp?: {
+  perKmRate?: number | string | null;
+  office?: { name?: string | null; company?: { name?: string | null } | null } | null;
+} | null): number {
+  if (!emp) return 4.0;
+
+  const officeStr = `${emp.office?.name || ''} ${emp.office?.company?.name || ''}`.toLowerCase();
+  const isUp = officeStr.includes('u.p') || officeStr.includes('up') || officeStr.includes('lucknow') || officeStr.includes('agra') || officeStr.includes('varanasi');
+  const isCentral = officeStr.includes('haryana') || officeStr.includes('indore');
+
+  const rawRate = emp.perKmRate != null ? parseFloat(emp.perKmRate.toString()) : 0;
+
+  if (isUp || isCentral) {
+    // For UP / Central branches, if unconfigured (0/null) or set to default 4.0, adopt regional rate 3.5
+    if (!rawRate || rawRate === 0 || rawRate === 4.0) {
+      return 3.5;
+    }
+    return rawRate;
+  }
+
+  if (!rawRate || rawRate === 0) {
+    return 4.0;
+  }
+
+  return rawRate;
+}

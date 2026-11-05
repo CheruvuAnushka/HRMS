@@ -1,6 +1,7 @@
 import * as ExcelJS from 'exceljs';
 import prisma from '../../config/database';
 import { decrypt, decryptJson } from '../../utils/encryption';
+import { resolveEmployeePerKmRate } from '../../utils/india-geo';
 import { Response } from 'express';
 
 export interface SalarySheetExportOptions {
@@ -599,7 +600,7 @@ export async function exportSalarySheet(
       (t.workflowStatus === 'COMPLETED' || t.workflowStatus === 'HR_APPROVED')
     );
     const approvedKm = parseFloat(empTravel.reduce((sum, t) => sum + (t.totalKm || 0), 0).toFixed(2));
-    const perKmRate = emp.perKmRate || 0;
+    const perKmRate = resolveEmployeePerKmRate(emp);
     const kmAmount = Math.round(approvedKm * perKmRate);
 
     // Travel Requests (Approved Amount)

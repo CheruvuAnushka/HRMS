@@ -49,6 +49,7 @@ interface DashboardStats {
     totalNet: number;
     totalDeductions: number;
     isMtdAccrual?: boolean;
+    isDailySalary?: boolean;
     calculatedDays?: number;
     totalMonthDays?: number;
   };
@@ -555,25 +556,27 @@ export default function DashboardPage() {
                 </div>
               </div>
 
-              {/* Card 4: Total Payroll Run (Account Transfer Match) */}
+              {/* Card 4: Total Gross Salary */}
               <div className="bg-white/10 hover:bg-white/[0.14] backdrop-blur-md rounded-2xl p-4 sm:p-5 border border-white/20 shadow-lg transition-all duration-200 flex flex-col justify-between">
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-primary-100">
-                      {stats?.payroll?.isMtdAccrual ? 'Total Payroll (MTD)' : 'Total Payroll Run'}
+                      {attendanceViewMode === 'daily' || stats?.payroll?.isDailySalary
+                        ? `Daily Gross (${formatExcelDate(attendanceDate)})`
+                        : (stats?.payroll?.runs ? 'Total Gross (Payroll Run)' : 'Total Gross Salary')}
                     </span>
                     <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/15 flex items-center justify-center text-white">
                       <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </div>
                   </div>
                   <p className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-                    {formatINR(stats?.payroll?.totalNet)}
+                    {formatINR(stats?.payroll?.totalGross)}
                   </p>
                 </div>
                 <div className="mt-2.5 pt-2.5 border-t border-white/10 flex items-center justify-between text-[11px] sm:text-xs text-primary-100">
-                  <div className="flex items-center gap-1" title="Gross Salary">
-                    <span className="text-white/70">Gross:</span>
-                    <span className="font-semibold text-white">{formatINR(stats?.payroll?.totalGross)}</span>
+                  <div className="flex items-center gap-1" title="Net Salary">
+                    <span className="text-white/70">Net:</span>
+                    <span className="font-semibold text-emerald-300">{formatINR(stats?.payroll?.totalNet)}</span>
                   </div>
                   <div className="h-3 w-px bg-white/20"></div>
                   <div className="flex items-center gap-1" title="Total Deductions">
@@ -758,9 +761,15 @@ export default function DashboardPage() {
 
                 {user?.roles?.some((r: any) => r.name === 'Super Admin' || r.name === 'SuperAdmin' || (r.scope === 'TENANT' && !r.isSuperHR)) && stats?.payroll && (
                   <StatusCard
-                    title="Payroll Highlights"
-                    count={(stats.payroll.runs ?? 0) > 0 ? `${stats.payroll.runs} Run${stats.payroll.runs !== 1 ? 's' : ''}` : `MTD Accrued`}
-                    total={stats.payroll.isMtdAccrual ? `Day ${stats.payroll.calculatedDays || 1} of ${stats.payroll.totalMonthDays || 30}` : undefined}
+                    title={attendanceViewMode === 'daily' || stats.payroll.isDailySalary ? "Daily Payroll" : "Total Payroll"}
+                    count={formatINR(stats.payroll.totalGross)}
+                    total={
+                      attendanceViewMode === 'daily' || stats.payroll.isDailySalary
+                        ? `Day: ${formatExcelDate(attendanceDate)}`
+                        : (stats.payroll.runs ?? 0) > 0
+                          ? `${stats.payroll.runs} Run${stats.payroll.runs !== 1 ? 's' : ''} Processed`
+                          : `Day ${stats.payroll.calculatedDays || 1} of ${stats.payroll.totalMonthDays || 30}`
+                    }
                     color="indigo"
                     icon={Wallet}
                     subLinks={[

@@ -1,5 +1,6 @@
 import prisma from '../../config/database';
 import { encrypt, decrypt, decryptJson } from '../../utils/encryption';
+import { resolveEmployeePerKmRate } from '../../utils/india-geo';
 import { computeMonthCalendar } from './salarySheetExportService';
 
 function getDaysInMonth(year: number, month: number) {
@@ -42,6 +43,7 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
       salaryStructure: true,
       employee: {
         include: {
+          office: { include: { company: true } },
           shiftAssignments: {
             where: {
               startDate: { lte: endDate },
@@ -359,7 +361,7 @@ export async function processPayrollForMonth(tenantId: string, monthStr: string,
     let totalKm = 0;
     for (const t of travelLogs) totalKm += (t.totalKm || 0);
 
-    const perKmRate = emp.perKmRate ? parseFloat(emp.perKmRate.toString()) : 0;
+    const perKmRate = resolveEmployeePerKmRate(emp);
     let travelCost = 0;
     if (totalKm > 0 && perKmRate > 0) {
       travelCost = Math.round(totalKm * perKmRate);

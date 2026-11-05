@@ -5,6 +5,7 @@ import { validate } from '../../middleware/validate';
 import { sendSuccess, sendCreated, sendPaginated } from '../../utils/response';
 import { parsePagination } from '../../utils/pagination';
 import { validateApprovalPermissions } from '../../utils/approval';
+import { resolveEmployeePerKmRate } from '../../utils/india-geo';
 import prisma from '../../config/database';
 import { z } from 'zod';
 import multer from 'multer';
@@ -167,6 +168,7 @@ router.get('/monthly-summary', async (req, res) => {
           firstName: true,
           lastName: true,
           perKmRate: true,
+          office: { select: { name: true, company: { select: { name: true } } } },
           department: { select: { name: true } },
           designation: { select: { name: true } }
         }
@@ -214,6 +216,7 @@ router.get('/monthly-summary', async (req, res) => {
         firstName: true,
         lastName: true,
         perKmRate: true,
+        office: { select: { name: true, company: { select: { name: true } } } },
         department: { select: { name: true } },
         designation: { select: { name: true } }
       },
@@ -227,7 +230,7 @@ router.get('/monthly-summary', async (req, res) => {
         employeeName: `${emp.firstName} ${emp.lastName || ''}`.trim(),
         department: emp.department?.name || '-',
         designation: emp.designation?.name || '-',
-        perKmRate: Number(emp.perKmRate || 0),
+        perKmRate: resolveEmployeePerKmRate(emp),
         totalTrips: 0,
         totalKm: 0,
         totalAmount: 0,
@@ -247,7 +250,7 @@ router.get('/monthly-summary', async (req, res) => {
         employeeName: `${emp.firstName} ${emp.lastName || ''}`.trim(),
         department: emp.department?.name || '-',
         designation: emp.designation?.name || '-',
-        perKmRate: Number(emp.perKmRate || 0),
+        perKmRate: resolveEmployeePerKmRate(emp),
         totalTrips: 0,
         totalKm: 0,
         totalAmount: 0,
