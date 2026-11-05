@@ -326,30 +326,69 @@ export async function exportSalarySheet(
 
   const headerRow = summarySheet.addRow(headers);
   headerRow.height = 45;
-  headerRow.eachCell((cell) => {
-    cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF1E293B' } };
-    cell.fill = {
-      type: 'pattern',
-      pattern: 'solid',
-      fgColor: { argb: 'FFF1F5F9' }
-    };
+  headerRow.eachCell((cell, colNumber) => {
+    cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF000000' } };
     cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
     cell.border = {
-      top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-      left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+      top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
       bottom: { style: 'medium', color: { argb: 'FF94A3B8' } },
-      right: { style: 'thin', color: { argb: 'FFE2E8F0' } }
+      right: { style: 'thin', color: { argb: 'FFCBD5E1' } }
     };
-  });
 
-  // Highlight the NEW Column "Salary Calculation Days" header (Col 23 / W)
-  const salaryDaysHeaderCell = headerRow.getCell(23);
-  salaryDaysHeaderCell.fill = {
-    type: 'pattern',
-    pattern: 'solid',
-    fgColor: { argb: 'FFDBEAFE' } // Subtle blue highlight
-  };
-  salaryDaysHeaderCell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF1E40AF' } };
+    // 1. Contractual Gross, Basic, HRA, Conveyance (Cols 15-18) & Earned Basic, HRA, Conveyance (Cols 25-27)
+    // Client Sheet: Soft Ice Blue (#DCE6F2)
+    if ((colNumber >= 15 && colNumber <= 18) || (colNumber >= 25 && colNumber <= 27)) {
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FFDCE6F2' }
+      };
+    }
+    // 2. NEW Salary Calculation Days Header (Col 23 / W) -> Soft highlighted sky blue (#C5D9F1)
+    else if (colNumber === 23) {
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FFC5D9F1' }
+      };
+      cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF1E40AF' } };
+    }
+    // 3. Earned Gross Salary (Col 24 / X) -> Client Sheet: Warm Ivory / Cream (#FCFBF9)
+    else if (colNumber === 24) {
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FFFCFBF9' }
+      };
+    }
+    // 4. Total Earned Salary (Col 30) & KM Amount, Travel Amount, Expense Claims (Cols 32-34)
+    // Client Sheet: Soft Peach / Rose (#F2DCDB)
+    else if (colNumber === 30 || (colNumber >= 32 && colNumber <= 34)) {
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FFF2DCDB' }
+      };
+    }
+    // 5. Final Bank Transfer Header (Col 37 / AK) -> Client Sheet: Vibrant Green (#00B050) with White Text
+    else if (colNumber === 37) {
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FF00B050' }
+      };
+      cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+    }
+    // Neutral headers
+    else {
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FFF8FAFC' }
+      };
+    }
+  });
 
   // Populate Employee Rows (Row 2 onwards)
   let rowIndex = 2;
@@ -543,7 +582,7 @@ export async function exportSalarySheet(
     const dataRow = summarySheet.addRow(rowValues);
     dataRow.height = 22;
     dataRow.eachCell((cell, colNumber) => {
-      cell.font = { name: 'Calibri', size: 10 };
+      cell.font = { name: 'Calibri', size: 10, color: { argb: 'FF000000' } };
       cell.border = {
         top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
         left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
@@ -556,7 +595,7 @@ export async function exportSalarySheet(
         cell.alignment = { horizontal: 'center', vertical: 'middle' };
       } else if (colNumber >= 14 && colNumber <= 39) {
         cell.alignment = { horizontal: 'right', vertical: 'middle' };
-        if (colNumber === 19 || colNumber === 20 || colNumber === 21 || colNumber === 22 || colNumber === 23) {
+        if (colNumber >= 19 && colNumber <= 23) {
           cell.numFmt = '#,##0.0';
         } else if (colNumber === 31) {
           cell.numFmt = '#,##0.00';
@@ -567,14 +606,57 @@ export async function exportSalarySheet(
         cell.alignment = { horizontal: 'left', vertical: 'middle' };
       }
 
-      // Highlight Salary Calculation Days column
-      if (colNumber === 23) {
+      // ── Client Sheet Data Cell Fills ──
+      // 1. Contractual Gross, Basic, HRA, Conveyance (Cols 15-18) -> Soft Ice Blue (#DCE6F2)
+      if (colNumber >= 15 && colNumber <= 18) {
         cell.fill = {
           type: 'pattern',
           pattern: 'solid',
-          fgColor: { argb: 'FFF0F9FF' } // Lightest blue tint
+          fgColor: { argb: 'FFDCE6F2' }
         };
-        cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0369A1' } };
+      }
+      // 2. Actual Present Days (Col 22 / V) -> Client Sheet: Vibrant Green (#00B050) with White Text
+      else if (colNumber === 22) {
+        cell.fill = {
+          type: 'pattern',
+          pattern: 'solid',
+          fgColor: { argb: 'FF00B050' }
+        };
+        cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+      }
+      // 3. NEW Salary Calculation Days (Col 23 / W) -> Soft highlighted sky blue (#C5D9F1)
+      else if (colNumber === 23) {
+        cell.fill = {
+          type: 'pattern',
+          pattern: 'solid',
+          fgColor: { argb: 'FFC5D9F1' }
+        };
+        cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF1E40AF' } };
+      }
+      // 4. Earned Gross Salary (Col 24 / X) -> Client Sheet: Warm Ivory / Cream (#FCFBF9)
+      else if (colNumber === 24) {
+        cell.fill = {
+          type: 'pattern',
+          pattern: 'solid',
+          fgColor: { argb: 'FFFCFBF9' }
+        };
+      }
+      // 5. Total Earned Salary (Col 30) & KM Amount, Travel Amount, Expense Claims (Cols 32-34) -> Soft Peach / Rose (#F2DCDB)
+      else if (colNumber === 30 || (colNumber >= 32 && colNumber <= 34)) {
+        cell.fill = {
+          type: 'pattern',
+          pattern: 'solid',
+          fgColor: { argb: 'FFF2DCDB' }
+        };
+      }
+      // 6. Final Bank Transfer (Col 37 / AK) -> Client Sheet: Vibrant Green (#00B050) with White Text
+      else if (colNumber === 37) {
+        cell.fill = {
+          type: 'pattern',
+          pattern: 'solid',
+          fgColor: { argb: 'FF00B050' }
+        };
+        cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
       }
     });
 
