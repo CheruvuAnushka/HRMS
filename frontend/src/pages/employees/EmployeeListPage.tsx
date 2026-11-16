@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../services/api';
-import { Plus, Search, ChevronLeft, ChevronRight, Download, Star } from 'lucide-react';
+import { Plus, Search, ChevronLeft, ChevronRight, Download, Star, Upload } from 'lucide-react';
 import { exportToCSV } from '../../utils/export';
 import OnboardingWizardModal from '../../components/employees/OnboardingWizardModal';
+import EmployeeImportModal from '../../components/employees/EmployeeImportModal';
 import { useToast } from '../../contexts/ToastContext';
 import { useAuthStore } from '../../stores/authStore';
 import { useFilterStore } from '../../stores/filterStore';
@@ -39,6 +40,7 @@ export default function EmployeeListPage() {
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
+  const [showImport, setShowImport] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const navigate = useNavigate();
 
@@ -107,12 +109,21 @@ export default function EmployeeListPage() {
             </button>
           )}
           {canCreate && (
-            <button
-              onClick={() => setShowForm(true)}
-              className="inline-flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-primary-600 to-primary-500 text-white rounded-lg text-sm font-medium hover:from-primary-500 hover:to-primary-400 transition-all shadow-lg shadow-primary-600/25"
-            >
-              <Plus size={16} /> Add Employee
-            </button>
+            <>
+              <button
+                onClick={() => setShowImport(true)}
+                className="inline-flex items-center gap-2 px-4 py-2.5 bg-surface text-text-primary border border-border rounded-lg text-sm font-medium hover:border-primary-500/50 hover:bg-surface-hover transition-colors shadow-sm"
+                title="Bulk import employees from Excel or CSV"
+              >
+                <Upload size={16} className="text-primary-500" /> Import Employees
+              </button>
+              <button
+                onClick={() => setShowForm(true)}
+                className="inline-flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-primary-600 to-primary-500 text-white rounded-lg text-sm font-medium hover:from-primary-500 hover:to-primary-400 transition-all shadow-lg shadow-primary-600/25"
+              >
+                <Plus size={16} /> Add Employee
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -258,6 +269,17 @@ export default function EmployeeListPage() {
 
       {/* Add Employee Modal */}
       {showForm && <OnboardingWizardModal onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); setPage(1); setRefreshKey(k => k + 1); addToast('success', 'Employee onboarded successfully! They will now appear in the list.'); }} />}
+
+      {/* Bulk Import Employees Modal */}
+      {showImport && (
+        <EmployeeImportModal
+          onClose={() => setShowImport(false)}
+          onSuccess={() => {
+            setPage(1);
+            setRefreshKey(k => k + 1);
+          }}
+        />
+      )}
     </div>
   );
 }

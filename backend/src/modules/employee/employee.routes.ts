@@ -5,6 +5,7 @@ import { validate } from '../../middleware/validate';
 import { sendSuccess, sendCreated, sendPaginated } from '../../utils/response';
 import { parsePagination } from '../../utils/pagination';
 import { employeeService } from './employee.service';
+import { employeeImportService } from './employeeImportService';
 import { createEmployeeSchema, updateEmployeeSchema, transferEmployeeSchema, exitEmployeeSchema } from './employee.validators';
 import prisma from '../../config/database';
 import multer from 'multer';
@@ -57,6 +58,26 @@ router.post('/', requirePermission('employee:create'), validate(createEmployeeSc
 
   const employee = await employeeService.create(req.user!.tenantId, body);
   sendCreated(res, employee);
+});
+
+// GET /api/employees/import/template - Download employee import Excel template
+router.get('/import/template', requirePermission('employee:create'), async (req, res) => {
+  await employeeImportService.generateTemplate(req.user!.tenantId, res);
+});
+
+// POST /api/employees/import - Bulk import employees from Excel or CSV
+router.post('/import', requirePermission('employee:create'), upload.single('file'), async (req, res) => {
+  if (!req.file) {
+    return res.status(400).json({ success: false, message: 'Please upload an Excel or CSV file to import.' });
+  }
+
+  const result = await employeeImportService.importEmployees(
+    req.user!.tenantId,
+    req.file.buffer,
+    req.file.originalname
+  );
+
+  sendSuccess(res, result, 200, `Import completed: ${result.imported} imported, ${result.skipped} skipped, ${result.failed} failed.`);
 });
 
 // GET /api/employees/exit-requests/all

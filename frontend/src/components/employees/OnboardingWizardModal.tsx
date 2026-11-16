@@ -2,9 +2,33 @@ import { useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Info, FileSpreadsheet } from 'lucide-react';
 import api from '../../services/api';
 import SearchableDropdown from '../common/SearchableDropdown';
+
+function InfoTooltip({ text }: { text: string }) {
+  const [show, setShow] = useState(false);
+  return (
+    <span className="relative inline-flex items-center ml-1.5 align-middle">
+      <button
+        type="button"
+        onMouseEnter={() => setShow(true)}
+        onMouseLeave={() => setShow(false)}
+        onClick={(e) => { e.preventDefault(); e.stopPropagation(); setShow(!show); }}
+        className="text-text-muted hover:text-primary-500 focus:outline-none transition-colors"
+        aria-label="Information"
+      >
+        <Info size={13} />
+      </button>
+      {show && (
+        <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-50 w-56 p-2 bg-slate-900 text-white text-[11px] rounded-lg shadow-xl border border-slate-700 pointer-events-none leading-relaxed text-left normal-case font-normal animate-in fade-in zoom-in-95 duration-150">
+          {text}
+          <span className="absolute top-full left-1/2 -translate-x-1/2 -mt-1 border-4 border-transparent border-t-slate-900" />
+        </span>
+      )}
+    </span>
+  );
+}
 
 const schema = z.object({
   firstName: z.string().min(1, 'First name is required'),
@@ -12,7 +36,7 @@ const schema = z.object({
   email: z.string().email('Invalid email address').optional().or(z.literal('')),
   phone: z.string().optional(),
   employeeCode: z.string().optional(),
-  userId: z.string().min(1, 'User account is required'),
+  userId: z.string().min(1, 'User account is required. Please select an account.'),
   roleId: z.string().optional(),
 
   primaryCompanyId: z.string().min(1, 'Company is required'),
@@ -25,11 +49,20 @@ const schema = z.object({
   allowMultipleCheckIn: z.boolean().default(true),
   allowRemoteCheckIn: z.boolean().default(false),
 
-  aadharNumber: z.string().regex(/^\d{12}$/, 'Aadhar must be exactly 12 digits').optional().or(z.literal('')),
-  panNumber: z.string().toUpperCase().regex(/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/, 'Invalid PAN format').optional().or(z.literal('')),
+  aadharNumber: z.string().optional().or(z.literal('')).refine(
+    (val) => !val || /^\d{12}$/.test(val.replace(/\s+/g, '')),
+    { message: 'Aadhaar must be exactly 12 digits (e.g. 123456789012)' }
+  ),
+  panNumber: z.string().optional().or(z.literal('')).refine(
+    (val) => !val || /^[A-Za-z]{5}[0-9]{4}[A-Za-z]{1}$/.test(val.trim()),
+    { message: 'Invalid PAN format. Must be 5 letters, 4 numbers, 1 letter (e.g. ABCDE1234F)' }
+  ),
   bankName: z.string().optional(),
   bankAccountNumber: z.string().optional(),
-  bankIfsc: z.string().optional(),
+  bankIfsc: z.string().optional().or(z.literal('')).refine(
+    (val) => !val || /^[A-Za-z]{4}0[A-Za-z0-9]{6}$/.test(val.trim()),
+    { message: 'Invalid IFSC format. Must be 4 letters, 0, 6 characters (e.g. HDFC0001234)' }
+  ),
   perKmRate: z.string().optional(),
   pfEligible: z.boolean().default(true),
   esiEligible: z.boolean().default(true),
@@ -50,7 +83,15 @@ const steps = [
   { id: 'docs', title: 'Documents' }
 ];
 
-export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
+export default function OnboardingWizardModal({
+  onClose,
+  onSuccess,
+  onOpenImport
+}: {
+  onClose: () => void;
+  onSuccess: () => void;
+  onOpenImport?: () => void;
+}) {
   const [currentStep, setCurrentStep] = useState(0);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -144,23 +185,56 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
     }
   }, [officeId, companyId]);
 
-  const handleNext = async () => {
-    let fieldsToValidate: any[] = [];
-    if (currentStep === 0) fieldsToValidate = ['firstName', 'lastName', 'email', 'phone', 'employeeCode', 'userId'];
-    if (currentStep === 1) fieldsToValidate = ['primaryCompanyId', 'officeId'];
-    if (currentStep === 2) fieldsToValidate = ['aadharNumber', 'panNumber', 'bankName', 'bankAccountNumber', 'bankIfsc'];
-
-    const isValid = await trigger(fieldsToValidate as any);
-    if (isValid) setCurrentStep(prev => prev + 1);
+  const stepFieldMap: Record<number, (keyof FormData)[]> = {
+    0: ['firstName', 'lastName', 'email', 'phone', 'employeeCode', 'userId'],
+    1: ['primaryCompanyId', 'officeId'],
+    2: ['aadharNumber', 'panNumber', 'bankName', 'bankAccountNumber', 'bankIfsc', 'perKmRate', 'pfPercentage', 'esiPercentage'],
+    3: []
   };
 
-  const handlePrev = () => setCurrentStep(prev => prev - 1);
+  const handleNext = async () => {
+    setErrorMsg('');
+    const fieldsToValidate = stepFieldMap[currentStep] || [];
+    if (fieldsToValidate.length > 0) {
+      const isValid = await trigger(fieldsToValidate as any);
+      if (!isValid) {
+        for (const f of fieldsToValidate) {
+          if (errors[f]?.message) {
+            setErrorMsg(errors[f]!.message as string);
+            return;
+          }
+        }
+        setErrorMsg(`Please complete all required fields in Step ${currentStep + 1} before proceeding.`);
+        return;
+      }
+    }
+    setErrorMsg('');
+    setCurrentStep(prev => prev + 1);
+  };
 
-  const onError = (errors: any) => {
-    console.error('Validation errors:', errors);
-    // Find the first error message to display
-    const firstError = Object.values(errors)[0] as any;
-    setErrorMsg(firstError?.message || 'Please fill all required fields correctly across all steps.');
+  const handlePrev = () => {
+    setErrorMsg('');
+    setCurrentStep(prev => prev - 1);
+  };
+
+  const onError = (formErrors: any) => {
+    console.error('Validation errors on submit:', formErrors);
+    const errorKeys = Object.keys(formErrors) as (keyof FormData)[];
+    if (errorKeys.length === 0) return;
+
+    for (let stepIdx = 0; stepIdx < steps.length; stepIdx++) {
+      const fields = stepFieldMap[stepIdx] || [];
+      const failingField = errorKeys.find(k => fields.includes(k));
+      if (failingField) {
+        setCurrentStep(stepIdx);
+        const errMsg = formErrors[failingField]?.message || 'Please check this field';
+        setErrorMsg(`Step ${stepIdx + 1} (${steps[stepIdx].title}): ${errMsg}`);
+        return;
+      }
+    }
+
+    const firstErr = Object.values(formErrors)[0] as any;
+    setErrorMsg(firstErr?.message || 'Please fill all required fields correctly across all steps.');
   };
 
   const onSubmit = async (data: FormData) => {
@@ -169,6 +243,9 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
     try {
       const payload = {
         ...data,
+        panNumber: data.panNumber?.trim()?.toUpperCase() || undefined,
+        aadharNumber: data.aadharNumber?.replace(/\s+/g, '') || undefined,
+        bankIfsc: data.bankIfsc?.trim()?.toUpperCase() || undefined,
         pfNumber: data.pfNumber?.trim() || undefined,
         esiNumber: data.esiNumber?.trim() || undefined,
         perKmRate: data.perKmRate ? parseFloat(data.perKmRate) : undefined,
@@ -251,6 +328,25 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
     <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
       <div className="bg-surface-light border border-border rounded-2xl w-full max-w-2xl flex flex-col shadow-2xl overflow-visible" onClick={e => e.stopPropagation()}>
         
+        {/* Bulk Onboarding Banner */}
+        {onOpenImport && (
+          <div className="bg-primary-500/10 border-b border-primary-500/20 px-6 py-2.5 flex items-center justify-between">
+            <span className="text-xs text-primary-700 dark:text-primary-300 font-medium flex items-center gap-1.5">
+              <FileSpreadsheet size={14} /> Need to onboard multiple employees?
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenImport();
+              }}
+              className="text-xs font-bold text-primary-600 dark:text-primary-400 hover:underline cursor-pointer"
+            >
+              Bulk Import via Excel / CSV →
+            </button>
+          </div>
+        )}
+
         {/* Wizard Header (Steps) */}
         <div className="bg-surface border-b border-border p-6 flex justify-between items-center relative">
            <div className="absolute top-1/2 left-10 right-10 h-0.5 bg-border -translate-y-1/2 z-0" />
@@ -349,11 +445,11 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
                      <input {...register('phone')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500" />
                    </div>
                    <div>
-                     <label className="block text-sm text-text-secondary mb-1">Employee Code</label>
-                     <input {...register('employeeCode')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500" />
+                     <label className="block text-sm text-text-secondary mb-1 flex items-center">Employee Code <InfoTooltip text="Unique company identifier (e.g. SK-001). Auto-assigned if left blank." /></label>
+                     <input {...register('employeeCode')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 uppercase font-mono" placeholder="e.g. SK-101" />
                    </div>
                    <div>
-                      <label className="block text-sm text-text-secondary mb-1">Link User Account *</label>
+                      <label className="block text-sm text-text-secondary mb-1 flex items-center">Link User Account * <InfoTooltip text="Every employee must be connected to an active login account. Select an existing user or create one." /></label>
                       <SearchableDropdown
                         options={displayedUsers.map(u => ({
                           value: u.id,
@@ -373,7 +469,7 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
                       {errors.userId && <p className="text-xs text-error-500 mt-1">{errors.userId.message}</p>}
                    </div>
                    <div>
-                     <label className="block text-sm text-text-secondary mb-1">System Role (requires Account)</label>
+                     <label className="block text-sm text-text-secondary mb-1 flex items-center">System Role (requires Account) <InfoTooltip text="Determines permission level: Employee, Sales User, Manager, or Admin." /></label>
                      <select {...register('roleId')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500">
                         <option value="">No Role</option>
                         {roles.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
@@ -388,7 +484,7 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
                  <h3 className="text-lg font-bold text-text-primary">Organization Assignment</h3>
                  <div className="grid grid-cols-2 gap-4">
                    <div>
-                     <label className="block text-sm text-text-secondary mb-1">Company *</label>
+                     <label className="block text-sm text-text-secondary mb-1 flex items-center">Company * <InfoTooltip text="Parent entity where employee is registered." /></label>
                      <select {...register('primaryCompanyId')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500">
                         <option value="">Select Company</option>
                         {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -396,7 +492,7 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
                      {errors.primaryCompanyId && <p className="text-xs text-error-500 mt-1">{errors.primaryCompanyId.message}</p>}
                    </div>
                    <div>
-                     <label className="block text-sm text-text-secondary mb-1">Office *</label>
+                     <label className="block text-sm text-text-secondary mb-1 flex items-center">Office * <InfoTooltip text="Branch of posting. Sets default travel rates (UP: ₹3.5/km, Rajasthan: ₹4.0/km) and holiday calendar." /></label>
                      <select {...register('officeId')} disabled={!companyId} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 disabled:opacity-50">
                         <option value="">Select Office</option>
                         {offices.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
@@ -404,21 +500,21 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
                      {errors.officeId && <p className="text-xs text-error-500 mt-1">{errors.officeId.message}</p>}
                    </div>
                    <div>
-                     <label className="block text-sm text-text-secondary mb-1">Department</label>
+                     <label className="block text-sm text-text-secondary mb-1 flex items-center">Department <InfoTooltip text="Business functional unit (e.g. Sales, Accounts, Projects)." /></label>
                      <select {...register('departmentId')} disabled={!officeId} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 disabled:opacity-50">
                         <option value="">Select Department</option>
                         {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
                      </select>
                    </div>
                    <div>
-                     <label className="block text-sm text-text-secondary mb-1">Designation</label>
+                     <label className="block text-sm text-text-secondary mb-1 flex items-center">Designation <InfoTooltip text="Job title determining role hierarchy and responsibility." /></label>
                      <select {...register('designationId')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500">
                         <option value="">Select Designation</option>
                         {designations.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
                      </select>
                    </div>
                    <div>
-                     <label className="block text-sm text-text-secondary mb-1">Reporting Manager</label>
+                     <label className="block text-sm text-text-secondary mb-1 flex items-center">Reporting Manager <InfoTooltip text="Immediate superior for leave, travel, and expense claim approvals." /></label>
                      <SearchableDropdown
                        options={allEmployees.map(emp => ({
                          value: emp.id,
@@ -433,14 +529,14 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
                      />
                    </div>
                    <div>
-                     <label className="block text-sm text-text-secondary mb-1">Shift</label>
+                     <label className="block text-sm text-text-secondary mb-1 flex items-center">Shift <InfoTooltip text="Working hours, grace period, and half-day cutoff for attendance." /></label>
                      <select {...register('shiftId')} disabled={!companyId} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 disabled:opacity-50">
                         <option value="">Default Shift</option>
                         {shifts.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                      </select>
                    </div>
                    <div>
-                     <label className="block text-sm text-text-secondary mb-1">Holiday Group</label>
+                     <label className="block text-sm text-text-secondary mb-1 flex items-center">Holiday Group <InfoTooltip text="Regional holiday calendar assigned to this office/team." /></label>
                      <select {...register('holidayGroupId')} disabled={!companyId} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 disabled:opacity-50">
                         <option value="">Default Calendar</option>
                         {holidayGroups.map(hg => <option key={hg.id} value={hg.id}>{hg.name}</option>)}
@@ -449,15 +545,15 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
                    <div className="flex flex-col justify-center">
                      <label className="flex items-center gap-2 cursor-pointer mt-5 text-sm text-text-primary">
                         <input type="checkbox" {...register('allowMultipleCheckIn')} className="rounded border-border text-primary-600 focus:ring-primary-500" />
-                        <span className="text-sm text-text-primary font-medium">Allow Multiple Check-ins</span>
+                        <span className="text-sm text-text-primary font-medium flex items-center">Allow Multiple Check-ins <InfoTooltip text="Enables field staff to record multiple site visits in a single day." /></span>
                       </label>
                       <label className="flex items-center gap-2">
                         <input type="checkbox" {...register('allowRemoteCheckIn')} className="rounded border-border text-primary-600 focus:ring-primary-500" />
-                        <span className="text-sm text-text-primary font-medium">Allow Remote Check-in (Skip location/geofence)</span>
+                        <span className="text-sm text-text-primary font-medium flex items-center">Allow Remote Check-in <InfoTooltip text="Bypasses office GPS geofence / WiFi requirement for remote and field staff." /></span>
                       </label>
                       <label className="flex items-center gap-2 mt-2">
                         <input type="checkbox" {...register('ignoreAttendance')} className="rounded border-border text-primary-600 focus:ring-primary-500" />
-                        <span className="text-sm text-text-primary font-medium">Ignore Attendance (For Payroll)</span>
+                        <span className="text-sm text-text-primary font-medium flex items-center">Ignore Attendance (For Payroll) <InfoTooltip text="Calculates full month salary in payroll regardless of daily attendance records." /></span>
                       </label>
                     </div>
                  </div>
@@ -469,13 +565,13 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
                  <h3 className="text-lg font-bold text-text-primary">Identity & Financials</h3>
                  <div className="grid grid-cols-2 gap-4">
                    <div>
-                     <label className="block text-sm text-text-secondary mb-1">Aadhar Number (12 digits)</label>
-                     <input {...register('aadharNumber')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500" placeholder="123412341234" />
+                     <label className="block text-sm text-text-secondary mb-1 flex items-center">Aadhaar Number <InfoTooltip text="12-digit Indian national identity number issued by UIDAI." /></label>
+                     <input {...register('aadharNumber')} value={watch('aadharNumber') || ''} onChange={(e) => { const digits = e.target.value.replace(/[^0-9]/g, '').slice(0, 12); setValue('aadharNumber', digits, { shouldValidate: true, shouldDirty: true }); }} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 font-mono tracking-wider" placeholder="123412341234" maxLength={12} />
                      {errors.aadharNumber && <p className="text-xs text-error-500 mt-1">{errors.aadharNumber.message}</p>}
                    </div>
                    <div>
-                     <label className="block text-sm text-text-secondary mb-1">PAN Number</label>
-                     <input {...register('panNumber', { onChange: (e) => e.target.value = e.target.value.toUpperCase() })} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 uppercase" placeholder="ABCDE1234F" />
+                     <label className="block text-sm text-text-secondary mb-1 flex items-center">PAN Number <InfoTooltip text="10-character alphanumeric PAN (5 letters, 4 numbers, 1 letter, e.g. ABCDE1234F). Automatically converted to uppercase." /></label>
+                     <input {...register('panNumber')} value={watch('panNumber') || ''} onChange={(e) => { const upper = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10); setValue('panNumber', upper, { shouldValidate: true, shouldDirty: true }); }} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 uppercase font-mono tracking-wider" placeholder="ABCDE1234F" maxLength={10} />
                      {errors.panNumber && <p className="text-xs text-error-500 mt-1">{errors.panNumber.message}</p>}
                    </div>
                    <div className="col-span-2 mt-4">
@@ -490,22 +586,22 @@ export default function OnboardingWizardModal({ onClose, onSuccess }: { onClose:
                      <input {...register('bankAccountNumber')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500" />
                    </div>
                    <div>
-                     <label className="block text-sm text-text-secondary mb-1">IFSC Code</label>
-                     <input {...register('bankIfsc')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500" />
+                     <label className="block text-sm text-text-secondary mb-1 flex items-center">IFSC Code <InfoTooltip text="11-character Indian Financial System Code (e.g. HDFC0001234). 4 letters, 0, 6 characters." /></label>
+                     <input {...register('bankIfsc')} value={watch('bankIfsc') || ''} onChange={(e) => { const upper = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 11); setValue('bankIfsc', upper, { shouldValidate: true, shouldDirty: true }); }} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 uppercase font-mono" placeholder="HDFC0001234" maxLength={11} />
                    </div>
                    <div>
-                     <label className="block text-sm text-text-secondary mb-1">Per KM Travel Rate (₹)</label>
+                     <label className="block text-sm text-text-secondary mb-1 flex items-center">Per KM Travel Rate (₹) <InfoTooltip text="Reimbursement rate per km. Automatically defaults to ₹3.5/km for UP/Central offices, and ₹4.0/km for Rajasthan if left empty." /></label>
                      <input type="number" step="0.5" {...register('perKmRate')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500" placeholder="e.g. 10.0" />
                    </div>
                    <div className="col-span-2 mt-4">
                       <h4 className="text-sm font-semibold text-text-primary border-b border-border pb-1 mb-3">Statutory Setup</h4>
                     </div>
                     <div>
-                      <label className="block text-sm text-text-secondary mb-1">PF / UAN Number</label>
+                      <label className="block text-sm text-text-secondary mb-1 flex items-center">PF / UAN Number <InfoTooltip text="12-digit Universal Account Number or Member ID for Provident Fund contribution." /></label>
                       <input {...register('pfNumber')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 font-mono" placeholder="e.g. 101234567890" />
                     </div>
                     <div>
-                      <label className="block text-sm text-text-secondary mb-1">ESI Number / IP</label>
+                      <label className="block text-sm text-text-secondary mb-1 flex items-center">ESI Number / IP <InfoTooltip text="17-digit Insurance Person number for Employees State Insurance benefits." /></label>
                       <input {...register('esiNumber')} className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 font-mono" placeholder="e.g. 31001234560000001" />
                    </div>
                    <div className="col-span-2 flex items-center gap-6">
