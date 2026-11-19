@@ -125,6 +125,9 @@ export const employeeService = {
       status?: EmployeeStatus;
       currentUserId?: string;
       isSuperHR?: boolean;
+      hasEmployeeView?: boolean;
+      scopedCompanyIds?: string[];
+      scopedOfficeIds?: string[];
     }
   ) {
     const where: any = { tenantId };
@@ -148,8 +151,23 @@ export const employeeService = {
     if (filters.status) where.status = filters.status;
 
     // RBAC Security Fencing
-    if (!filters.isSuperHR && filters.currentUserId) {
-      // Find the employee ID of the current user to build the OR condition
+    const isSuperOrTenant = Boolean(filters.isSuperHR);
+    const canView = Boolean(filters.hasEmployeeView || isSuperOrTenant);
+
+    if (canView) {
+      // User has administrative or explicit employee:view permission.
+      // If not tenant-wide, constrain by their scoped company/office if not explicitly filtered.
+      if (!isSuperOrTenant) {
+        if (filters.scopedCompanyIds && filters.scopedCompanyIds.length > 0 && !filters.companyId) {
+          where.primaryCompanyId = { in: filters.scopedCompanyIds };
+        }
+        if (filters.scopedOfficeIds && filters.scopedOfficeIds.length > 0 && !filters.officeId) {
+          where.officeId = { in: filters.scopedOfficeIds };
+        }
+      }
+    } else if (filters.currentUserId) {
+      // Standard employee / line-worker without employee:view permission:
+      // Can only see themselves and their direct reportees.
       const currentUserEmployee = await prisma.employee.findUnique({
         where: { userId: filters.currentUserId },
         select: { id: true }
@@ -168,8 +186,8 @@ export const employeeService = {
           ];
         }
       } else {
-         // If no employee profile linked, return nothing unless they have tenant/system bypass (which is handled by isSuperHR above)
-         where.id = 'NO_ACCESS'; 
+        // Non-administrative user without an employee profile has no employee data to view
+        where.id = 'NO_ACCESS';
       }
     }
 

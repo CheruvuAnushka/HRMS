@@ -25,8 +25,13 @@ router.get('/', async (req, res) => {
   let queryOfficeId = req.query.officeId as string;
   let queryCompanyId = req.query.companyId as string;
 
-  // We rely on employeeService.getAll's RBAC fencing to restrict non-SuperHR users to their reportees.
-  // Overriding queryOfficeId/queryCompanyId here artificially prevents managers from seeing reportees in other branches.
+  const isSuperOrTenant = Boolean(perms.isSuperHR || perms.tenantScoped);
+  const hasEmployeeView = Boolean(
+    isSuperOrTenant ||
+    perms.permissions?.includes('employee:view') ||
+    perms.permissions?.includes('employee:manage') ||
+    perms.roles?.some((r: any) => /admin|super|hr|owner|director|manager/i.test(r.roleName))
+  );
 
   const { data, total } = await employeeService.getAll(req.user!.tenantId, pagination, {
     search: req.query.search as string,
@@ -35,7 +40,10 @@ router.get('/', async (req, res) => {
     departmentId: req.query.departmentId as string,
     status: req.query.status as any,
     currentUserId: req.user!.userId,
-    isSuperHR: perms.isSuperHR || perms.tenantScoped || perms.roles?.some((r: any) => /admin|super|hr|owner/i.test(r.roleName)),
+    isSuperHR: isSuperOrTenant,
+    hasEmployeeView,
+    scopedCompanyIds: perms.companyIds || [],
+    scopedOfficeIds: perms.officeIds || [],
   });
   sendPaginated(res, data, total, pagination.page, pagination.pageSize);
 });
@@ -46,12 +54,12 @@ router.post('/', requirePermission('employee:create'), validate(createEmployeeSc
   const perms = (req as any).permissions;
   const body = req.body;
   
-  // Enforce implicit scope on creation for Demo
+  // Enforce implicit scope on creation for Demo/Scoped users
   if (!perms.isSuperHR && !perms.tenantScoped) {
-     if (perms.officeIds.length > 0) {
+     if (perms.officeIds && perms.officeIds.length > 0 && (!body.officeId || !perms.officeIds.includes(body.officeId))) {
         body.officeId = perms.officeIds[0];
      }
-     if (perms.companyIds.length > 0) {
+     if (perms.companyIds && perms.companyIds.length > 0 && (!body.primaryCompanyId || !perms.companyIds.includes(body.primaryCompanyId))) {
         body.primaryCompanyId = perms.companyIds[0];
      }
   }

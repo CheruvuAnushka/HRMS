@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../services/api';
-import { Plus, Search, ChevronLeft, ChevronRight, Download, Star, Upload } from 'lucide-react';
+import { Plus, Search, ChevronLeft, ChevronRight, Download, Star, Upload, AlertCircle, RotateCcw, X } from 'lucide-react';
 import { exportToCSV } from '../../utils/export';
 import OnboardingWizardModal from '../../components/employees/OnboardingWizardModal';
 import EmployeeImportModal from '../../components/employees/EmployeeImportModal';
@@ -39,18 +39,48 @@ export default function EmployeeListPage() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const navigate = useNavigate();
 
   useEffect(() => {
-    api.get('/org/companies').then(res => setCompanies(res.data.data || [])).catch(() => {});
-    api.get('/org/offices').then(res => setOffices(res.data.data || [])).catch(() => {});
+    let isMounted = true;
+    Promise.all([
+      api.get('/org/companies').catch(() => ({ data: { data: [] } })),
+      api.get('/org/offices').catch(() => ({ data: { data: [] } })),
+    ]).then(([compRes, offRes]) => {
+      if (!isMounted) return;
+      const comps = compRes.data?.data || [];
+      const offs = offRes.data?.data || [];
+      setCompanies(comps);
+      setOffices(offs);
+
+      // Validate persisted filters against the loaded organizations for the active tenant
+      setCompanyId(prev => {
+        if (prev && !comps.some((c: any) => c.id === prev)) {
+          setGlobalFilters({ companyId: '' });
+          return '';
+        }
+        return prev;
+      });
+
+      setOfficeId(prev => {
+        if (prev && !offs.some((o: any) => o.id === prev)) {
+          setGlobalFilters({ officeId: '' });
+          return '';
+        }
+        return prev;
+      });
+    });
+
+    return () => { isMounted = false; };
   }, []);
 
   const fetchEmployees = async () => {
     setLoading(true);
+    setFetchError(null);
     try {
       const { data } = await api.get('/employees', {
         params: {
@@ -61,13 +91,27 @@ export default function EmployeeListPage() {
           officeId: officeId || undefined,
         }
       });
-      setEmployees(data.data);
-      setTotal(data.meta.total);
-    } catch (err) { console.error(err); }
-    setLoading(false);
+      setEmployees(data.data || []);
+      setTotal(data.meta?.total ?? (data.data?.length || 0));
+    } catch (err: any) {
+      console.error('Failed to fetch employees', err);
+      const msg = err.response?.data?.message || err.message || 'Failed to load employees';
+      setFetchError(msg);
+      addToast('error', msg);
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => { fetchEmployees(); }, [page, search, companyId, officeId, refreshKey]);
+
+  const handleClearFilters = () => {
+    setSearch('');
+    setCompanyId('');
+    setOfficeId('');
+    setGlobalFilters({ companyId: '', officeId: '' });
+    setPage(1);
+  };
 
   const statusColors: Record<string, string> = {
     ACTIVE: 'bg-accent-500/20 text-accent-500',
@@ -129,8 +173,8 @@ export default function EmployeeListPage() {
       </div>
 
       {/* Search & Filters */}
-      <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
-        <div className="relative flex-1 max-w-md">
+      <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center flex-wrap">
+        <div className="relative flex-1 min-w-[200px] max-w-md">
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" />
           <input
             type="text"
@@ -173,6 +217,16 @@ export default function EmployeeListPage() {
             ))}
           </select>
         )}
+
+        {(companyId || officeId || search) && (
+          <button
+            onClick={handleClearFilters}
+            className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-primary-500 hover:text-primary-400 border border-primary-500/30 rounded-lg hover:bg-primary-500/10 transition-colors whitespace-nowrap"
+            title="Reset all filters"
+          >
+            <X size={14} /> Clear Filters
+          </button>
+        )}
       </div>
 
       {/* Table */}
@@ -195,8 +249,43 @@ export default function EmployeeListPage() {
                     ))}
                   </tr>
                 ))
+              ) : fetchError ? (
+                <tr>
+                  <td colSpan={7} className="text-center py-12">
+                    <div className="flex flex-col items-center justify-center gap-2 text-danger-500">
+                      <AlertCircle size={24} />
+                      <p className="font-semibold text-sm">{fetchError}</p>
+                      <button
+                        onClick={fetchEmployees}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 mt-2 bg-surface text-text-primary border border-border rounded-lg text-xs font-medium hover:bg-surface-hover"
+                      >
+                        <RotateCcw size={13} /> Retry
+                      </button>
+                    </div>
+                  </td>
+                </tr>
               ) : employees.length === 0 ? (
-                <tr><td colSpan={7} className="text-center py-12 text-text-muted">No employees found</td></tr>
+                <tr>
+                  <td colSpan={7} className="text-center py-12 text-text-muted">
+                    <div className="flex flex-col items-center justify-center gap-2">
+                      <p className="text-sm font-medium">
+                        {companyId || officeId || search
+                          ? 'No employees match your selected filters'
+                          : 'No employees found'}
+                      </p>
+                      {(companyId || officeId || search) ? (
+                        <button
+                          onClick={handleClearFilters}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 mt-1 bg-surface text-primary-500 border border-primary-500/30 rounded-lg text-xs font-semibold hover:bg-primary-500/10"
+                        >
+                          <X size={13} /> Clear Filters
+                        </button>
+                      ) : canCreate ? (
+                        <p className="text-xs text-text-muted">Get started by adding your first employee.</p>
+                      ) : null}
+                    </div>
+                  </td>
+                </tr>
               ) : (
                 employees.map((emp) => (
                   <tr
@@ -268,14 +357,24 @@ export default function EmployeeListPage() {
       </div>
 
       {/* Add Employee Modal */}
-      {showForm && <OnboardingWizardModal onClose={() => setShowForm(false)} onSuccess={() => { setShowForm(false); setPage(1); setRefreshKey(k => k + 1); addToast('success', 'Employee onboarded successfully! They will now appear in the list.'); }} />}
+      {showForm && (
+        <OnboardingWizardModal
+          onClose={() => setShowForm(false)}
+          onSuccess={() => {
+            setShowForm(false);
+            handleClearFilters();
+            setRefreshKey(k => k + 1);
+            addToast('success', 'Employee onboarded successfully! They will now appear in the list.');
+          }}
+        />
+      )}
 
       {/* Bulk Import Employees Modal */}
       {showImport && (
         <EmployeeImportModal
           onClose={() => setShowImport(false)}
           onSuccess={() => {
-            setPage(1);
+            handleClearFilters();
             setRefreshKey(k => k + 1);
           }}
         />
