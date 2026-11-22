@@ -3177,6 +3177,8 @@ export class SalesService {
     const quotationsConversionRate = quotationsCount > 0 ? Math.round((quotationsAcceptedCount / quotationsCount) * 100) : 0;
     const paymentsCollected = allPayments.reduce((sum, p) => sum + (p.amount || 0), 0);
     const pendingAmount = Math.max(0, quotationsAcceptedValue - paymentsCollected);
+    const paymentRealizationRate = quotationsAcceptedValue > 0 ? Math.min(100, Math.round((paymentsCollected / quotationsAcceptedValue) * 100)) : 0;
+    const avgOrderValue = quotationsAcceptedCount > 0 ? Math.round(quotationsAcceptedValue / quotationsAcceptedCount) : 0;
 
     const summary = {
       totalDealers,
@@ -3190,7 +3192,9 @@ export class SalesService {
       quotationsAcceptedValue,
       quotationsConversionRate,
       paymentsCollected,
-      pendingAmount
+      pendingAmount,
+      paymentRealizationRate,
+      avgOrderValue
     };
 
     // ─── 2. PERSON-WISE REPORT (GM, RM, SM, ASM, Executive Wise) ───
@@ -3370,10 +3374,16 @@ export class SalesService {
     let personWiseReport = Array.from(personMap.values()).map((p) => {
       const completionRate = p.visitsScheduled > 0 ? Math.round((p.visitsCompleted / p.visitsScheduled) * 100) : 0;
       const conversionRate = p.quotationsIssued > 0 ? Math.round((p.quotationsAccepted / p.quotationsIssued) * 100) : 0;
+      const pendingBalance = Math.max(0, p.quotationsAcceptedValue - p.paymentsCollected);
+      const realizationRate = p.quotationsAcceptedValue > 0 ? Math.min(100, Math.round((p.paymentsCollected / p.quotationsAcceptedValue) * 100)) : 0;
+      const avgDealValue = p.quotationsAccepted > 0 ? Math.round(p.quotationsAcceptedValue / p.quotationsAccepted) : 0;
       return {
         ...p,
         visitsCompletionRate: completionRate,
         quotationsConversionRate: conversionRate,
+        pendingBalance,
+        realizationRate,
+        avgDealValue,
         states: Array.from(p.states)
       };
     });
@@ -3591,13 +3601,19 @@ export class SalesService {
       entry.paymentsCollected += (p.amount || 0);
     });
 
-    let districtWiseReport = Array.from(districtMap.values()).map((dist) => ({
-      ...dist,
-      visitsCompletionRate: dist.visitsScheduled > 0 ? Math.round((dist.visitsCompleted / dist.visitsScheduled) * 100) : 0,
-      quotationsConversionRate: dist.quotationsCount > 0 ? Math.round((dist.quotationsAcceptedCount / dist.quotationsCount) * 100) : 0,
-      assignedAsms: Array.from(dist.assignedAsms),
-      assignedExecutives: Array.from(dist.assignedExecutives)
-    }));
+    let districtWiseReport = Array.from(districtMap.values()).map((dist) => {
+      const pendingBalance = Math.max(0, dist.quotationsAcceptedValue - dist.paymentsCollected);
+      const realizationRate = dist.quotationsAcceptedValue > 0 ? Math.min(100, Math.round((dist.paymentsCollected / dist.quotationsAcceptedValue) * 100)) : 0;
+      return {
+        ...dist,
+        visitsCompletionRate: dist.visitsScheduled > 0 ? Math.round((dist.visitsCompleted / dist.visitsScheduled) * 100) : 0,
+        quotationsConversionRate: dist.quotationsCount > 0 ? Math.round((dist.quotationsAcceptedCount / dist.quotationsCount) * 100) : 0,
+        pendingBalance,
+        realizationRate,
+        assignedAsms: Array.from(dist.assignedAsms),
+        assignedExecutives: Array.from(dist.assignedExecutives)
+      };
+    });
 
     if (query.search && query.search.trim() !== '') {
       const term = query.search.trim().toLowerCase();
