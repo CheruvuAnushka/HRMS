@@ -18,8 +18,13 @@ export interface DealerFilters {
   pincode?: string;
   search?: string;
   assignedToId?: string;
+  fieldAssigneeId?: string; // Strictly assignedToId (executive)
   createdById?: string;
   coordinatorId?: string;
+  asmId?: string;
+  smId?: string;
+  rmId?: string;
+  gmId?: string;
   category?: string;
   isActive?: boolean | string;
   scope?: 'all' | 'my' | 'team' | 'unassigned';
@@ -209,6 +214,31 @@ class DealerService {
     // Filter by specific coordinator
     if (filters.coordinatorId && filters.coordinatorId.trim() !== '') {
       where.coordinatorId = filters.coordinatorId.trim();
+    }
+
+    // Filter by specific Area Sales Manager
+    if (filters.asmId && filters.asmId.trim() !== '') {
+      where.asmId = filters.asmId.trim();
+    }
+
+    // Filter by specific Sales Manager
+    if (filters.smId && filters.smId.trim() !== '') {
+      where.smId = filters.smId.trim();
+    }
+
+    // Filter by specific Regional Manager
+    if (filters.rmId && filters.rmId.trim() !== '') {
+      where.rmId = filters.rmId.trim();
+    }
+
+    // Filter by specific General Manager
+    if (filters.gmId && filters.gmId.trim() !== '') {
+      where.gmId = filters.gmId.trim();
+    }
+
+    // Filter strictly by ground field executive assignee
+    if (filters.fieldAssigneeId && filters.fieldAssigneeId.trim() !== '') {
+      where.assignedToId = filters.fieldAssigneeId.trim();
     }
 
     // Specific assignedToId / manager filter check across all hierarchy tiers

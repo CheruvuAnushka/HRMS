@@ -319,6 +319,8 @@ class MeetingService {
       date?: string; // 'YYYY-MM-DD'
       month?: string; // 'YYYY-MM'
       assignedToId?: string;
+      scheduledById?: string;
+      dealerAssigneeId?: string;
       dealerId?: string;
       status?: string;
       state?: string;
@@ -376,6 +378,25 @@ class MeetingService {
           { scheduledById: userContext.userId }
         ];
       }
+    }
+
+    if (query.scheduledById && query.scheduledById.trim() !== '') {
+      where.scheduledById = query.scheduledById.trim();
+    }
+
+    if (query.dealerAssigneeId && query.dealerAssigneeId.trim() !== '') {
+      const dUser = query.dealerAssigneeId.trim();
+      where.dealer = {
+        ...(where.dealer || {}),
+        OR: [
+          { assignedToId: dUser },
+          { asmId: dUser },
+          { coordinatorId: dUser },
+          { smId: dUser },
+          { rmId: dUser },
+          { gmId: dUser }
+        ]
+      };
     }
 
     if (query.dealerId && query.dealerId.trim() !== '') {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import {
   Search,
@@ -26,13 +26,15 @@ import {
   CreditCard,
   Camera,
   Trash2,
-  ArrowUpDown,
   UserMinus,
   ChevronLeft,
   ChevronRight,
   UserPlus,
   Layers,
-  User
+  User,
+  SlidersHorizontal,
+  Calendar,
+  ChevronDown
 } from 'lucide-react';
 import api from '../../services/api';
 import SearchableEmployeeSelect from '../../components/common/SearchableEmployeeSelect';
@@ -123,6 +125,576 @@ interface AssignableUser {
   isSelf: boolean;
 }
 
+function PeriodSelectorDropdown({
+  timeframe,
+  date,
+  startDate,
+  endDate,
+  onChange,
+  onClear
+}: {
+  timeframe: string;
+  date: string;
+  startDate: string;
+  endDate: string;
+  onChange: (val: { timeframe?: string; date?: string; startDate?: string; endDate?: string }) => void;
+  onClear: () => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setIsOpen(false);
+      }
+    }
+    if (isOpen) document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isOpen]);
+
+  const activeLabel = useMemo(() => {
+    if (timeframe === 'today') return 'Today';
+    if (timeframe === 'week' || timeframe === '7day') return 'This Week';
+    if (timeframe === 'month') return 'This Month';
+    if (date) return `Date: ${date}`;
+    if (startDate && endDate) return `${startDate} → ${endDate}`;
+    return 'All Time';
+  }, [timeframe, date, startDate, endDate]);
+
+  const isCustomActive = Boolean(timeframe || date || (startDate && endDate));
+
+  return (
+    <div className="relative" ref={containerRef}>
+      <button
+        type="button"
+        onClick={() => setIsOpen(!isOpen)}
+        className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+          isCustomActive
+            ? 'bg-primary-50 dark:bg-primary-950/40 border-primary-300 dark:border-primary-700 text-primary-700 dark:text-primary-300 shadow-2xs'
+            : 'bg-surface border-border text-text-secondary hover:text-text-primary hover:bg-surface-hover'
+        }`}
+      >
+        <Calendar size={13} className={isCustomActive ? 'text-primary-600 dark:text-primary-400' : 'text-text-muted'} />
+        <span>Period: {activeLabel}</span>
+        <ChevronDown size={13} className={`transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`} />
+      </button>
+
+      {isOpen && (
+        <div className="absolute left-0 mt-2 w-80 bg-surface-card border border-border rounded-2xl shadow-xl z-50 p-4 space-y-3 animate-in fade-in zoom-in-95 duration-100">
+          <div className="flex items-center justify-between pb-2 border-b border-border text-xs font-bold text-text-primary">
+            <span>Filter by Added Date</span>
+            {isCustomActive && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClear();
+                  setIsOpen(false);
+                }}
+                className="text-[11px] text-primary-600 hover:underline cursor-pointer"
+              >
+                Reset
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5">
+            {[
+              { id: 'all', label: 'All Time', action: () => onChange({}) },
+              { id: 'today', label: 'Today', action: () => onChange({ timeframe: 'today' }) },
+              { id: 'week', label: 'This Week', action: () => onChange({ timeframe: 'week' }) },
+              { id: 'month', label: 'This Month', action: () => onChange({ timeframe: 'month' }) }
+            ].map((p) => {
+              const active = p.id === 'all' ? !isCustomActive : timeframe === p.id && !date && !startDate;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => {
+                    p.action();
+                    setIsOpen(false);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium text-left transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-primary-600 text-white font-semibold'
+                      : 'hover:bg-surface-hover text-text-primary'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="pt-2 border-t border-border space-y-2">
+            <label className="block text-[11px] font-semibold text-text-secondary">Single Date</label>
+            <input
+              type="date"
+              value={date || ''}
+              onChange={(e) => {
+                if (e.target.value) {
+                  onChange({ date: e.target.value });
+                  setIsOpen(false);
+                }
+              }}
+              className="w-full px-2.5 py-1.5 bg-surface border border-border rounded-lg text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
+            />
+          </div>
+
+          <div className="pt-2 border-t border-border space-y-2">
+            <label className="block text-[11px] font-semibold text-text-secondary">Custom Range</label>
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="date"
+                value={startDate || ''}
+                placeholder="Start"
+                onChange={(e) => onChange({ startDate: e.target.value, endDate })}
+                className="w-full px-2 py-1.5 bg-surface border border-border rounded-lg text-xs text-text-primary"
+              />
+              <input
+                type="date"
+                value={endDate || ''}
+                placeholder="End"
+                onChange={(e) => onChange({ startDate, endDate: e.target.value })}
+                className="w-full px-2 py-1.5 bg-surface border border-border rounded-lg text-xs text-text-primary"
+              />
+            </div>
+            {startDate && endDate && (
+              <button
+                type="button"
+                onClick={() => setIsOpen(false)}
+                className="w-full mt-1 px-3 py-1.5 bg-primary-600 hover:bg-primary-500 text-white rounded-lg text-xs font-semibold cursor-pointer transition-colors"
+              >
+                Apply Range
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DealerFilterDropdown({
+  activeCount,
+  scope,
+  onScopeChange,
+  state,
+  onStateChange,
+  zoneId,
+  onZoneChange,
+  zones,
+  district,
+  onDistrictChange,
+  availableDistricts,
+  area,
+  onAreaChange,
+  availableAreas,
+  assignedTo,
+  onAssignedToChange,
+  createdById,
+  onCreatedByIdChange,
+  category,
+  onCategoryChange,
+  isActive,
+  onIsActiveChange,
+  roleTier,
+  onRoleTierChange,
+  roleUserId,
+  onRoleUserChange,
+  sortBy,
+  sortOrder,
+  onSortChange,
+  salesTeamUsers,
+  allPortalUsers,
+  crmRoles,
+  geoHierarchy,
+  onClearAll
+}: {
+  activeCount: number;
+  scope: string;
+  onScopeChange: (val: any) => void;
+  state: string;
+  onStateChange: (val: string) => void;
+  zoneId: string;
+  onZoneChange: (val: string) => void;
+  zones: any[];
+  district: string;
+  onDistrictChange: (val: string) => void;
+  availableDistricts: string[];
+  area: string;
+  onAreaChange: (val: string) => void;
+  availableAreas: string[];
+  assignedTo: string;
+  onAssignedToChange: (val: string) => void;
+  createdById: string;
+  onCreatedByIdChange: (val: string) => void;
+  category: string;
+  onCategoryChange: (val: string) => void;
+  isActive: string;
+  onIsActiveChange: (val: string) => void;
+  roleTier: string;
+  onRoleTierChange: (val: string) => void;
+  roleUserId: string;
+  onRoleUserChange: (val: string) => void;
+  sortBy: string;
+  sortOrder: string;
+  onSortChange: (sb: string, so: string) => void;
+  salesTeamUsers: any[];
+  allPortalUsers: any[];
+  crmRoles: any[];
+  geoHierarchy: any[];
+  onClearAll: () => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<'assignees' | 'territory' | 'attributes'>('assignees');
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.closest('.fixed') || target.closest('[data-portal]'))) {
+        return;
+      }
+      if (containerRef.current && !containerRef.current.contains(target as Node)) {
+        setIsOpen(false);
+      }
+    }
+    if (isOpen) document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isOpen]);
+
+  const filteredTierUsers = useMemo(() => {
+    if (!roleTier) return [];
+    return salesTeamUsers.filter((u) => u.crmRole?.toUpperCase() === roleTier.toUpperCase());
+  }, [salesTeamUsers, roleTier]);
+
+  return (
+    <div className="relative" ref={containerRef}>
+      <button
+        type="button"
+        onClick={() => setIsOpen(!isOpen)}
+        className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+          activeCount > 0
+            ? 'bg-indigo-50 dark:bg-indigo-950/40 border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 shadow-2xs'
+            : 'bg-surface border-border text-text-secondary hover:text-text-primary hover:bg-surface-hover'
+        }`}
+      >
+        <SlidersHorizontal size={13} className={activeCount > 0 ? 'text-indigo-600 dark:text-indigo-400' : 'text-text-muted'} />
+        <span>Filters</span>
+        {activeCount > 0 && (
+          <span className="w-5 h-5 rounded-full bg-indigo-600 text-white font-bold text-[10px] flex items-center justify-center">
+            {activeCount}
+          </span>
+        )}
+        <ChevronDown size={13} className={`transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`} />
+      </button>
+
+      {isOpen && (
+        <div className="absolute left-0 sm:right-auto mt-2 w-[340px] sm:w-[420px] bg-surface-card border border-border rounded-2xl shadow-2xl z-50 p-4 space-y-4 animate-in fade-in zoom-in-95 duration-100 max-h-[85vh] overflow-y-auto">
+          <div className="flex items-center justify-between pb-2 border-b border-border">
+            <div className="flex items-center gap-2">
+              <span className="font-bold text-xs text-text-primary">Dealer Filters</span>
+              {activeCount > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-bold text-[10px]">
+                  {activeCount} active
+                </span>
+              )}
+            </div>
+            {activeCount > 0 && (
+              <button
+                type="button"
+                onClick={onClearAll}
+                className="text-xs font-semibold text-rose-600 hover:text-rose-700 hover:underline cursor-pointer"
+              >
+                Clear all
+              </button>
+            )}
+          </div>
+
+          {/* Section Tabs */}
+          <div className="flex items-center gap-1 p-1 bg-surface rounded-xl border border-border">
+            {[
+              { id: 'assignees', label: 'Assignees & Team' },
+              { id: 'territory', label: 'Territory' },
+              { id: 'attributes', label: 'Category & Status' }
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id as any)}
+                className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-semibold transition-all cursor-pointer text-center ${
+                  activeTab === tab.id
+                    ? 'bg-surface-card text-text-primary shadow-2xs border border-border'
+                    : 'text-text-muted hover:text-text-primary'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Tab 1: Assignees & Team */}
+          {activeTab === 'assignees' && (
+            <div className="space-y-3 animate-in fade-in duration-100">
+              <div>
+                <label className="block text-[11px] font-semibold text-text-secondary mb-1">
+                  View Scope
+                </label>
+                <select
+                  value={scope}
+                  onChange={(e) => onScopeChange(e.target.value)}
+                  className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
+                >
+                  <option value="all">All Visible Dealers</option>
+                  <option value="my">Assigned to Me</option>
+                  <option value="team">My Team's Dealers</option>
+                  <option value="unassigned">Unassigned Pool</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-text-secondary mb-1">
+                  Sales Rep / Assignee (Any Hierarchy Tier)
+                </label>
+                <select
+                  value={assignedTo}
+                  onChange={(e) => onAssignedToChange(e.target.value)}
+                  className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
+                >
+                  <option value="">All Sales Representatives</option>
+                  {salesTeamUsers.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.firstName} {u.lastName} ({u.crmRole || 'Sales Rep'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] font-semibold text-text-secondary mb-1">
+                    Specific Role Tier
+                  </label>
+                  <select
+                    value={roleTier}
+                    onChange={(e) => {
+                      onRoleTierChange(e.target.value);
+                      onRoleUserChange('');
+                    }}
+                    className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
+                  >
+                    <option value="">Select Tier...</option>
+                    {crmRoles.map((r) => (
+                      <option key={r.code} value={r.code}>{r.name} ({r.code})</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-text-secondary mb-1">
+                    Manager / User
+                  </label>
+                  <select
+                    value={roleUserId}
+                    disabled={!roleTier}
+                    onChange={(e) => onRoleUserChange(e.target.value)}
+                    className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500 disabled:opacity-50"
+                  >
+                    <option value="">All in Tier</option>
+                    {filteredTierUsers.map((u) => (
+                      <option key={u.id} value={u.id}>{u.firstName} {u.lastName}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-text-secondary mb-1">
+                  Added By / Created By User
+                </label>
+                <select
+                  value={createdById}
+                  onChange={(e) => onCreatedByIdChange(e.target.value)}
+                  className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
+                >
+                  <option value="">Any Creator</option>
+                  {allPortalUsers.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.firstName} {u.lastName} {u.email ? `(${u.email})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
+
+          {/* Tab 2: Territory */}
+          {activeTab === 'territory' && (
+            <div className="space-y-3 animate-in fade-in duration-100">
+              <div>
+                <label className="block text-[11px] font-semibold text-text-secondary mb-1">State</label>
+                <select
+                  value={state}
+                  onChange={(e) => {
+                    onStateChange(e.target.value);
+                    onZoneChange('');
+                    onDistrictChange('');
+                    onAreaChange('');
+                  }}
+                  className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
+                >
+                  <option value="">All States</option>
+                  {geoHierarchy.map((s) => (
+                    <option key={s.state} value={s.state}>{s.state}</option>
+                  ))}
+                </select>
+              </div>
+
+              {state && (
+                <div>
+                  <label className="block text-[11px] font-semibold text-text-secondary mb-1">Zone</label>
+                  <select
+                    value={zoneId}
+                    onChange={(e) => {
+                      onZoneChange(e.target.value);
+                      onDistrictChange('');
+                      onAreaChange('');
+                    }}
+                    className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
+                  >
+                    <option value="">All Zones</option>
+                    {zones
+                      .filter((z) => z.state.toLowerCase() === state.toLowerCase() && z.isActive !== false)
+                      .map((z) => (
+                        <option key={z.id} value={z.id}>{z.name}</option>
+                      ))}
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-[11px] font-semibold text-text-secondary mb-1">District</label>
+                <select
+                  value={district}
+                  onChange={(e) => {
+                    onDistrictChange(e.target.value);
+                    onAreaChange('');
+                  }}
+                  className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
+                >
+                  <option value="">All Districts</option>
+                  {availableDistricts.map((d: string) => (
+                    <option key={d} value={d}>{d}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-text-secondary mb-1">Area / Tehsil</label>
+                <select
+                  value={area}
+                  onChange={(e) => onAreaChange(e.target.value)}
+                  className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
+                >
+                  <option value="">All Areas</option>
+                  {availableAreas.map((a: string) => (
+                    <option key={a} value={a}>{a}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
+
+          {/* Tab 3: Attributes & Status */}
+          {activeTab === 'attributes' && (
+            <div className="space-y-3 animate-in fade-in duration-100">
+              <div>
+                <label className="block text-[11px] font-semibold text-text-secondary mb-1">Dealer Category</label>
+                <select
+                  value={category}
+                  onChange={(e) => onCategoryChange(e.target.value)}
+                  className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
+                >
+                  <option value="">All Categories</option>
+                  <option value="Dealer">Dealer</option>
+                  <option value="Solar Dealer">Solar Dealer</option>
+                  <option value="Distributor">Distributor</option>
+                  <option value="Retailer">Retailer</option>
+                  <option value="EPC Contractor">EPC Contractor</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-text-secondary mb-1">Active Status</label>
+                <select
+                  value={isActive}
+                  onChange={(e) => onIsActiveChange(e.target.value)}
+                  className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
+                >
+                  <option value="">All Statuses</option>
+                  <option value="true">Active Only</option>
+                  <option value="false">Inactive Only</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-text-secondary mb-1">Sort Dealers By</label>
+                <select
+                  value={`${sortBy}:${sortOrder}`}
+                  onChange={(e) => {
+                    const [sb, so] = e.target.value.split(':');
+                    onSortChange(sb, so);
+                  }}
+                  className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500 font-medium"
+                >
+                  <option value="state:asc">📍 Location (State / Dist)</option>
+                  <option value="name:asc">🔤 Name: A to Z</option>
+                  <option value="name:desc">🔤 Name: Z to A</option>
+                  <option value="createdAt:asc">⏱️ Earliest to Last (Oldest)</option>
+                  <option value="createdAt:desc">✨ Newest First (Recent)</option>
+                </select>
+              </div>
+            </div>
+          )}
+
+          <div className="pt-2 border-t border-border flex justify-end">
+            <button
+              type="button"
+              onClick={() => setIsOpen(false)}
+              className="px-4 py-1.5 bg-primary-600 hover:bg-primary-500 text-white rounded-xl text-xs font-semibold cursor-pointer transition-colors"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DealerListSkeleton() {
+  return (
+    <div className="divide-y divide-border animate-pulse">
+      {[1, 2, 3, 4, 5, 6].map((i) => (
+        <div key={i} className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3.5 flex-1">
+            <div className="w-5 h-5 rounded bg-slate-200 dark:bg-slate-700 mt-1" />
+            <div className="space-y-2 flex-1">
+              <div className="h-4 bg-slate-200 dark:bg-slate-700 rounded w-1/3" />
+              <div className="h-3 bg-slate-100 dark:bg-slate-800 rounded w-1/2" />
+              <div className="h-3 bg-slate-100 dark:bg-slate-800 rounded w-1/4" />
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="h-6 w-16 bg-slate-200 dark:bg-slate-700 rounded-lg" />
+            <div className="h-6 w-20 bg-slate-200 dark:bg-slate-700 rounded-lg" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function DealersPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -136,6 +708,9 @@ export default function DealersPage() {
   const urlStartDate = searchParams.get('startDate') || '';
   const urlEndDate = searchParams.get('endDate') || '';
   const urlDate = searchParams.get('date') || '';
+  const urlCreatedById = searchParams.get('createdById') || '';
+  const urlCategory = searchParams.get('category') || '';
+  const urlIsActive = searchParams.get('isActive') || '';
 
   const [dealers, setDealers] = useState<Dealer[]>([]);
   const [total, setTotal] = useState(0);
@@ -149,6 +724,11 @@ export default function DealersPage() {
   const [selectedDistrict, setSelectedDistrict] = useState(urlDistrict);
   const [selectedArea, setSelectedArea] = useState(urlArea);
   const [assignedToFilter, setAssignedToFilter] = useState(urlAssignedToId);
+  const [createdByIdFilter, setCreatedByIdFilter] = useState(urlCreatedById);
+  const [categoryFilter, setCategoryFilter] = useState(urlCategory);
+  const [isActiveFilter, setIsActiveFilter] = useState(urlIsActive);
+  const [roleTierFilter, setRoleTierFilter] = useState('');
+  const [roleUserFilter, setRoleUserFilter] = useState('');
   const [scopeFilter, setScopeFilter] = useState<'all' | 'my' | 'team' | 'unassigned'>(urlScope);
   const [timeframeFilter, setTimeframeFilter] = useState(urlTimeframe);
   const [startDateFilter, setStartDateFilter] = useState(urlStartDate);
@@ -160,12 +740,19 @@ export default function DealersPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number | 'all'>(250);
 
+  // Portal & Team Users for Dropdown Filters
+  const [salesTeamUsers, setSalesTeamUsers] = useState<any[]>([]);
+  const [allPortalUsers, setAllPortalUsers] = useState<any[]>([]);
+
   // Sync state if URL query params change (e.g. navigation from dashboard facts)
   useEffect(() => {
     const sState = searchParams.get('state');
     const sZone = searchParams.get('zoneId');
     const sDistrict = searchParams.get('district');
     const sAssigned = searchParams.get('assignedToId') || searchParams.get('employeeId');
+    const sCreated = searchParams.get('createdById');
+    const sCat = searchParams.get('category');
+    const sAct = searchParams.get('isActive');
     const sScope = searchParams.get('scope');
     const sArea = searchParams.get('area');
     const sTimeframe = searchParams.get('timeframe');
@@ -177,6 +764,9 @@ export default function DealersPage() {
     if (sZone !== null) setSelectedZone(sZone);
     if (sDistrict !== null) setSelectedDistrict(sDistrict);
     if (sAssigned !== null) setAssignedToFilter(sAssigned);
+    if (sCreated !== null) setCreatedByIdFilter(sCreated);
+    if (sCat !== null) setCategoryFilter(sCat);
+    if (sAct !== null) setIsActiveFilter(sAct);
     if (sScope !== null) setScopeFilter(sScope as any);
     if (sArea !== null) setSelectedArea(sArea);
     if (sTimeframe !== null) setTimeframeFilter(sTimeframe);
@@ -184,6 +774,80 @@ export default function DealersPage() {
     if (sEndDate !== null) setEndDateFilter(sEndDate);
     if (sDate !== null) setDateFilter(sDate);
   }, [searchParams]);
+
+  useEffect(() => {
+    api.get('/sales/team/users')
+      .then((res) => {
+        if (res.data?.teamUsers && Array.isArray(res.data.teamUsers)) {
+          setSalesTeamUsers(res.data.teamUsers);
+        }
+        if (res.data?.allUsers && Array.isArray(res.data.allUsers)) {
+          setAllPortalUsers(res.data.allUsers);
+        }
+      })
+      .catch((err) => console.error('Failed to load team users for filters:', err));
+  }, []);
+
+  const activeFilterCount = useMemo(() => {
+    let count = 0;
+    if (scopeFilter !== 'all') count++;
+    if (selectedState) count++;
+    if (selectedZone) count++;
+    if (selectedDistrict) count++;
+    if (selectedArea) count++;
+    if (assignedToFilter) count++;
+    if (createdByIdFilter) count++;
+    if (categoryFilter) count++;
+    if (isActiveFilter) count++;
+    if (roleTierFilter && roleUserFilter) count++;
+    if (sortBy !== 'state' || sortOrder !== 'asc') count++;
+    return count;
+  }, [
+    scopeFilter,
+    selectedState,
+    selectedZone,
+    selectedDistrict,
+    selectedArea,
+    assignedToFilter,
+    createdByIdFilter,
+    categoryFilter,
+    isActiveFilter,
+    roleTierFilter,
+    roleUserFilter,
+    sortBy,
+    sortOrder
+  ]);
+
+  const hasAnyFilterActive = Boolean(
+    activeFilterCount > 0 ||
+    timeframeFilter ||
+    dateFilter ||
+    (startDateFilter && endDateFilter) ||
+    searchQuery
+  );
+
+  const handleClearAllFilters = () => {
+    setSelectedState('');
+    setSelectedZone('');
+    setSelectedDistrict('');
+    setSelectedArea('');
+    setAssignedToFilter('');
+    setCreatedByIdFilter('');
+    setCategoryFilter('');
+    setIsActiveFilter('');
+    setRoleTierFilter('');
+    setRoleUserFilter('');
+    setScopeFilter('all');
+    setTimeframeFilter('');
+    setStartDateFilter('');
+    setEndDateFilter('');
+    setDateFilter('');
+    setSearchQuery('');
+    setSortBy('state');
+    setSortOrder('asc');
+    setPage(1);
+    setSearchParams({});
+  };
 
   // Selected Dealers for Batch Actions
   const [selectedDealerIds, setSelectedDealerIds] = useState<Set<string>>(new Set());
@@ -334,6 +998,17 @@ export default function DealersPage() {
       if (selectedDistrict) params.district = selectedDistrict;
       if (selectedArea) params.area = selectedArea;
       if (assignedToFilter) params.assignedToId = assignedToFilter;
+      if (createdByIdFilter) params.createdById = createdByIdFilter;
+      if (categoryFilter) params.category = categoryFilter;
+      if (isActiveFilter) params.isActive = isActiveFilter;
+      if (roleTierFilter && roleUserFilter) {
+        if (roleTierFilter === 'SM') params.smId = roleUserFilter;
+        else if (roleTierFilter === 'ASM') params.asmId = roleUserFilter;
+        else if (roleTierFilter === 'COORDINATOR') params.coordinatorId = roleUserFilter;
+        else if (roleTierFilter === 'RM') params.rmId = roleUserFilter;
+        else if (roleTierFilter === 'GM') params.gmId = roleUserFilter;
+        else if (roleTierFilter === 'EXECUTIVE') params.fieldAssigneeId = roleUserFilter;
+      }
       if (scopeFilter && scopeFilter !== 'all') params.scope = scopeFilter;
       if (timeframeFilter) params.timeframe = timeframeFilter;
       if (startDateFilter) params.startDate = startDateFilter;
@@ -363,6 +1038,17 @@ export default function DealersPage() {
       if (selectedDistrict) params.district = selectedDistrict;
       if (selectedArea) params.area = selectedArea;
       if (assignedToFilter) params.assignedToId = assignedToFilter;
+      if (createdByIdFilter) params.createdById = createdByIdFilter;
+      if (categoryFilter) params.category = categoryFilter;
+      if (isActiveFilter) params.isActive = isActiveFilter;
+      if (roleTierFilter && roleUserFilter) {
+        if (roleTierFilter === 'SM') params.smId = roleUserFilter;
+        else if (roleTierFilter === 'ASM') params.asmId = roleUserFilter;
+        else if (roleTierFilter === 'COORDINATOR') params.coordinatorId = roleUserFilter;
+        else if (roleTierFilter === 'RM') params.rmId = roleUserFilter;
+        else if (roleTierFilter === 'GM') params.gmId = roleUserFilter;
+        else if (roleTierFilter === 'EXECUTIVE') params.fieldAssigneeId = roleUserFilter;
+      }
       if (scopeFilter && scopeFilter !== 'all') params.scope = scopeFilter;
       if (timeframeFilter) params.timeframe = timeframeFilter;
       if (startDateFilter) params.startDate = startDateFilter;
@@ -407,7 +1093,27 @@ export default function DealersPage() {
 
   useEffect(() => {
     fetchDealers();
-  }, [selectedState, selectedZone, selectedDistrict, selectedArea, assignedToFilter, scopeFilter, timeframeFilter, startDateFilter, endDateFilter, dateFilter, page, pageSize, sortBy, sortOrder]);
+  }, [
+    selectedState,
+    selectedZone,
+    selectedDistrict,
+    selectedArea,
+    assignedToFilter,
+    createdByIdFilter,
+    categoryFilter,
+    isActiveFilter,
+    roleTierFilter,
+    roleUserFilter,
+    scopeFilter,
+    timeframeFilter,
+    startDateFilter,
+    endDateFilter,
+    dateFilter,
+    page,
+    pageSize,
+    sortBy,
+    sortOrder
+  ]);
 
   // Handle Search on Enter or debounced
   const handleSearchSubmit = (e: React.FormEvent) => {
@@ -499,188 +1205,153 @@ export default function DealersPage() {
         </div>
       </div>
 
-      {/* Timeframe / Period Filter Active Banner */}
-      {(timeframeFilter || dateFilter || (startDateFilter && endDateFilter)) && (
-        <div className="p-3.5 bg-blue-50/90 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-2xl flex flex-wrap items-center justify-between gap-3 text-xs text-blue-900 dark:text-blue-200 animate-in fade-in shadow-2xs">
-          <div className="flex items-center gap-2.5">
-            <span className="px-2 py-0.5 rounded-md bg-blue-600 text-white font-extrabold text-[10px] tracking-wide uppercase">
-              Period Filter Active
-            </span>
-            <span className="font-semibold">
-              Showing {dealers.length} {dealers.length === 1 ? 'dealer' : 'dealers'} added {timeframeFilter === 'today' ? 'Today' : timeframeFilter === 'week' ? 'This Week' : timeframeFilter === 'month' ? 'This Month' : dateFilter ? `on ${dateFilter}` : (startDateFilter && endDateFilter) ? `between ${startDateFilter} and ${endDateFilter}` : timeframeFilter}
-            </span>
-          </div>
-          <button
-            onClick={() => {
-              setTimeframeFilter('');
-              setStartDateFilter('');
-              setEndDateFilter('');
-              setDateFilter('');
-              setSearchParams((prev) => {
-                const updated = new URLSearchParams(prev);
-                updated.delete('timeframe');
-                updated.delete('startDate');
-                updated.delete('endDate');
-                updated.delete('date');
-                return updated;
-              });
-            }}
-            className="px-3 py-1 bg-white dark:bg-slate-800 hover:bg-blue-100 dark:hover:bg-blue-900/60 rounded-xl font-bold text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-700 cursor-pointer transition-all shadow-2xs"
-          >
-            Show All Dealers ({total})
-          </button>
-        </div>
-      )}
-
-      {/* Filter Bar with Cascading Geo Dropdowns and Scoping */}
+      {/* Unified Executive Command Bar */}
       <div className="bg-surface-card border border-border rounded-2xl p-4 shadow-2xs space-y-3">
-        <form onSubmit={handleSearchSubmit} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3 items-end">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           
-          {/* Scope Filter */}
-          <div>
-            <label className="block text-[11px] font-semibold text-text-secondary mb-1">View Scope</label>
-            <select
-              value={scopeFilter}
-              onChange={(e) => {
-                setScopeFilter(e.target.value as any);
-                setPage(1);
-              }}
-              className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
-            >
-              <option value="all">All Visible Dealers</option>
-              <option value="my">Assigned to Me</option>
-              <option value="team">My Team's Dealers</option>
-              <option value="unassigned">Unassigned Pool</option>
-            </select>
-          </div>
-
-          {/* State */}
-          <div>
-            <label className="block text-[11px] font-semibold text-text-secondary mb-1">State</label>
-            <select
-              value={selectedState}
-              onChange={(e) => {
-                setSelectedState(e.target.value);
-                setSelectedZone('');
-                setSelectedDistrict('');
-                setSelectedArea('');
-                setPage(1);
-              }}
-              className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
-            >
-              <option value="">All States</option>
-              {geoHierarchy.map((s) => (
-                <option key={s.state} value={s.state}>{s.state}</option>
-              ))}
-            </select>
-          </div>
-
-          {/* Zone (Active when State is Selected) */}
-          {selectedState && (
-            <div>
-              <label className="block text-[11px] font-semibold text-text-secondary mb-1">Zone</label>
-              <select
-                value={selectedZone}
-                onChange={(e) => {
-                  setSelectedZone(e.target.value);
-                  setSelectedDistrict('');
-                  setSelectedArea('');
+          {/* Search Box */}
+          <form onSubmit={handleSearchSubmit} className="relative flex-1">
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search firm name, contact person, phone, GSTIN, city..."
+              className="w-full pl-9 pr-9 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary placeholder:text-text-muted focus:ring-2 focus:ring-primary-500 focus:outline-hidden transition-all"
+            />
+            <Search size={14} className="absolute left-3 top-2.5 text-text-muted" />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
                   setPage(1);
                 }}
-                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+                className="absolute right-3 top-2.5 text-text-muted hover:text-text-primary"
               >
-                <option value="">All Zones</option>
-                {zones
-                  .filter((z) => z.state.toLowerCase() === selectedState.toLowerCase() && z.isActive !== false)
-                  .map((z) => (
-                    <option key={z.id} value={z.id}>{z.name}</option>
-                  ))}
-              </select>
-            </div>
-          )}
-
-          {/* District */}
-          <div>
-            <label className="block text-[11px] font-semibold text-text-secondary mb-1">District</label>
-            <select
-              value={selectedDistrict}
-              onChange={(e) => {
-                setSelectedDistrict(e.target.value);
-                setSelectedArea('');
-                setPage(1);
-              }}
-              className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
-            >
-              <option value="">All Districts</option>
-              {availableDistricts.map((d: string) => (
-                <option key={d} value={d}>{d}</option>
-              ))}
-            </select>
-          </div>
-
-          {/* Area / Tehsil */}
-          <div>
-            <label className="block text-[11px] font-semibold text-text-secondary mb-1">Area / Tehsil</label>
-            <select
-              value={selectedArea}
-              onChange={(e) => {
-                setSelectedArea(e.target.value);
-                setPage(1);
-              }}
-              className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
-            >
-              <option value="">All Areas</option>
-              {availableAreas.map((a) => (
-                <option key={a} value={a}>{a}</option>
-              ))}
-            </select>
-          </div>
-
-          {/* Sort By */}
-          <div>
-            <label className="block text-[11px] font-semibold text-text-secondary mb-1 flex items-center gap-1">
-              <ArrowUpDown size={11} className="text-text-muted" />
-              <span>Sort By</span>
-            </label>
-            <select
-              value={`${sortBy}:${sortOrder}`}
-              onChange={(e) => {
-                const [sb, so] = e.target.value.split(':');
-                setSortBy(sb);
-                setSortOrder(so as any);
-                setPage(1);
-              }}
-              className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none font-medium"
-            >
-              <option value="state:asc">📍 Location (State / Dist)</option>
-              <option value="name:asc">🔤 Name: A to Z</option>
-              <option value="name:desc">🔤 Name: Z to A</option>
-              <option value="createdAt:asc">⏱️ Earliest to Last (Oldest)</option>
-              <option value="createdAt:desc">✨ Newest First (Recent)</option>
-            </select>
-          </div>
-
-          {/* Search Query */}
-          <div className="lg:col-span-2">
-            <label className="block text-[11px] font-semibold text-text-secondary mb-1">Search Firm / GSTIN / Pin</label>
-            <div className="relative flex gap-2">
-              <div className="relative flex-1">
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="e.g. Shree Kalyan, 08AAAAA..., 302022"
-                  className="w-full pl-9 pr-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
-                />
-                <Search size={14} className="absolute left-3 top-2.5 text-text-muted" />
-              </div>
-              <button
-                type="submit"
-                className="px-4 py-2 bg-primary-600 hover:bg-primary-500 text-white rounded-xl text-xs font-semibold transition-colors cursor-pointer"
-              >
-                Search
+                <X size={14} />
               </button>
-              {(selectedState || selectedZone || selectedDistrict || selectedArea || searchQuery || scopeFilter !== 'all' || sortBy !== 'state' || sortOrder !== 'asc') && (
+            )}
+          </form>
+
+          {/* Controls: Period Popover + Filter Popover + Clear Button */}
+          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+            <PeriodSelectorDropdown
+              timeframe={timeframeFilter}
+              date={dateFilter}
+              startDate={startDateFilter}
+              endDate={endDateFilter}
+              onChange={(val) => {
+                setTimeframeFilter(val.timeframe || '');
+                setDateFilter(val.date || '');
+                setStartDateFilter(val.startDate || '');
+                setEndDateFilter(val.endDate || '');
+                setPage(1);
+              }}
+              onClear={() => {
+                setTimeframeFilter('');
+                setDateFilter('');
+                setStartDateFilter('');
+                setEndDateFilter('');
+                setPage(1);
+              }}
+            />
+
+            <DealerFilterDropdown
+              activeCount={activeFilterCount}
+              scope={scopeFilter}
+              onScopeChange={(val) => { setScopeFilter(val); setPage(1); }}
+              state={selectedState}
+              onStateChange={(val) => { setSelectedState(val); setPage(1); }}
+              zoneId={selectedZone}
+              onZoneChange={(val) => { setSelectedZone(val); setPage(1); }}
+              zones={zones}
+              district={selectedDistrict}
+              onDistrictChange={(val) => { setSelectedDistrict(val); setPage(1); }}
+              availableDistricts={availableDistricts}
+              area={selectedArea}
+              onAreaChange={(val) => { setSelectedArea(val); setPage(1); }}
+              availableAreas={availableAreas}
+              assignedTo={assignedToFilter}
+              onAssignedToChange={(val) => { setAssignedToFilter(val); setPage(1); }}
+              createdById={createdByIdFilter}
+              onCreatedByIdChange={(val) => { setCreatedByIdFilter(val); setPage(1); }}
+              category={categoryFilter}
+              onCategoryChange={(val) => { setCategoryFilter(val); setPage(1); }}
+              isActive={isActiveFilter}
+              onIsActiveChange={(val) => { setIsActiveFilter(val); setPage(1); }}
+              roleTier={roleTierFilter}
+              onRoleTierChange={(val) => { setRoleTierFilter(val); setPage(1); }}
+              roleUserId={roleUserFilter}
+              onRoleUserChange={(val) => { setRoleUserFilter(val); setPage(1); }}
+              sortBy={sortBy}
+              sortOrder={sortOrder}
+              onSortChange={(sb, so) => { setSortBy(sb); setSortOrder(so as any); setPage(1); }}
+              salesTeamUsers={salesTeamUsers}
+              allPortalUsers={allPortalUsers}
+              crmRoles={crmRoles}
+              geoHierarchy={geoHierarchy}
+              onClearAll={handleClearAllFilters}
+            />
+
+            {hasAnyFilterActive && (
+              <button
+                type="button"
+                onClick={handleClearAllFilters}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-xl border border-rose-200 dark:border-rose-800 transition-colors cursor-pointer"
+                title="Reset All Filters"
+              >
+                <X size={13} />
+                <span>Clear All</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Active Filter Pills Bar */}
+        {hasAnyFilterActive && (
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/60 text-xs">
+            <span className="text-[11px] font-bold text-text-muted uppercase tracking-wider">
+              Active:
+            </span>
+
+            {/* Timeframe pill */}
+            {(timeframeFilter || dateFilter || (startDateFilter && endDateFilter)) && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-medium">
+                <span>Period: {timeframeFilter === 'today' ? 'Today' : timeframeFilter === 'week' ? 'This Week' : timeframeFilter === 'month' ? 'This Month' : dateFilter ? `Date ${dateFilter}` : `${startDateFilter} → ${endDateFilter}`}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTimeframeFilter('');
+                    setDateFilter('');
+                    setStartDateFilter('');
+                    setEndDateFilter('');
+                    setPage(1);
+                  }}
+                  className="hover:text-blue-900 cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+
+            {/* Scope pill */}
+            {scopeFilter !== 'all' && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-medium">
+                <span>Scope: {scopeFilter === 'my' ? 'My Dealers' : scopeFilter === 'team' ? "My Team's Dealers" : 'Unassigned Pool'}</span>
+                <button
+                  type="button"
+                  onClick={() => { setScopeFilter('all'); setPage(1); }}
+                  className="hover:text-indigo-900 cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+
+            {/* State pill */}
+            {selectedState && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-medium">
+                <span>State: {selectedState}</span>
                 <button
                   type="button"
                   onClick={() => {
@@ -688,23 +1359,164 @@ export default function DealersPage() {
                     setSelectedZone('');
                     setSelectedDistrict('');
                     setSelectedArea('');
-                    setSearchQuery('');
-                    setScopeFilter('all');
-                    setAssignedToFilter('');
-                    setSortBy('state');
-                    setSortOrder('asc');
                     setPage(1);
                   }}
-                  className="px-3 py-2 border border-border text-text-secondary hover:bg-surface-hover rounded-xl text-xs font-medium transition-colors cursor-pointer"
-                  title="Reset Filters"
+                  className="hover:text-slate-900 cursor-pointer"
                 >
-                  Clear
+                  <X size={12} />
                 </button>
-              )}
-            </div>
-          </div>
+              </span>
+            )}
 
-        </form>
+            {/* Zone pill */}
+            {selectedZone && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-medium">
+                <span>Zone: {zones.find((z) => z.id === selectedZone)?.name || selectedZone}</span>
+                <button
+                  type="button"
+                  onClick={() => { setSelectedZone(''); setPage(1); }}
+                  className="hover:text-slate-900 cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+
+            {/* District pill */}
+            {selectedDistrict && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-medium">
+                <span>District: {selectedDistrict}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedDistrict('');
+                    setSelectedArea('');
+                    setPage(1);
+                  }}
+                  className="hover:text-slate-900 cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+
+            {/* Area pill */}
+            {selectedArea && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-medium">
+                <span>Area: {selectedArea}</span>
+                <button
+                  type="button"
+                  onClick={() => { setSelectedArea(''); setPage(1); }}
+                  className="hover:text-slate-900 cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+
+            {/* Assignee pill */}
+            {assignedToFilter && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-800 font-medium">
+                <span>
+                  Assignee: {salesTeamUsers.find((u) => u.id === assignedToFilter)?.firstName || ''} {salesTeamUsers.find((u) => u.id === assignedToFilter)?.lastName || assignedToFilter}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => { setAssignedToFilter(''); setPage(1); }}
+                  className="hover:text-violet-900 cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+
+            {/* Specific Tier Assignee pill */}
+            {roleTierFilter && roleUserFilter && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 font-medium">
+                <span>
+                  {roleTierFilter}: {salesTeamUsers.find((u) => u.id === roleUserFilter)?.firstName || ''} {salesTeamUsers.find((u) => u.id === roleUserFilter)?.lastName || roleUserFilter}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRoleTierFilter('');
+                    setRoleUserFilter('');
+                    setPage(1);
+                  }}
+                  className="hover:text-teal-900 cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+
+            {/* Added By / Created By pill */}
+            {createdByIdFilter && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-medium">
+                <span>
+                  Added By: {allPortalUsers.find((u) => u.id === createdByIdFilter)?.firstName || ''} {allPortalUsers.find((u) => u.id === createdByIdFilter)?.lastName || createdByIdFilter}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => { setCreatedByIdFilter(''); setPage(1); }}
+                  className="hover:text-amber-950 cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+
+            {/* Category pill */}
+            {categoryFilter && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-medium">
+                <span>Category: {categoryFilter}</span>
+                <button
+                  type="button"
+                  onClick={() => { setCategoryFilter(''); setPage(1); }}
+                  className="hover:text-emerald-900 cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+
+            {/* Active Status pill */}
+            {isActiveFilter && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-medium">
+                <span>Status: {isActiveFilter === 'true' ? 'Active' : 'Inactive'}</span>
+                <button
+                  type="button"
+                  onClick={() => { setIsActiveFilter(''); setPage(1); }}
+                  className="hover:text-sky-900 cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+
+            {/* Search query pill */}
+            {searchQuery && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-medium">
+                <span>Query: "{searchQuery}"</span>
+                <button
+                  type="button"
+                  onClick={() => { setSearchQuery(''); setPage(1); }}
+                  className="hover:text-slate-900 cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+
+            <button
+              type="button"
+              onClick={handleClearAllFilters}
+              className="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer ml-auto"
+            >
+              Reset all
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Floating Batch Action Bar when dealers are selected */}
@@ -837,11 +1649,8 @@ export default function DealersPage() {
           </div>
         </div>
 
-        {loading ? (
-          <div className="py-20 flex flex-col items-center justify-center gap-3">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500" />
-            <p className="text-xs text-text-muted">Loading dealer registry...</p>
-          </div>
+        {loading && dealers.length === 0 ? (
+          <DealerListSkeleton />
         ) : dealers.length === 0 ? (
           <div className="py-20 text-center space-y-3">
             <Building2 size={36} className="mx-auto text-text-muted" />

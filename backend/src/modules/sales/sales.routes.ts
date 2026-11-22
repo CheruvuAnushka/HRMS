@@ -681,6 +681,71 @@ router.get('/quotations', async (req: any, res) => {
       ];
     }
 
+    if (req.query.createdById && String(req.query.createdById).trim() !== '') {
+      where.createdById = String(req.query.createdById).trim();
+    }
+
+    if (req.query.assignedToId && String(req.query.assignedToId).trim() !== '') {
+      const targetUser = String(req.query.assignedToId).trim();
+      const assigneeCondition = {
+        OR: [
+          { createdById: targetUser },
+          { lead: { assignedToId: targetUser } },
+          { dealer: { assignedToId: targetUser } },
+          { dealer: { asmId: targetUser } },
+          { dealer: { coordinatorId: targetUser } },
+          { dealer: { smId: targetUser } },
+          { dealer: { rmId: targetUser } },
+          { dealer: { gmId: targetUser } }
+        ]
+      };
+      where.AND = [...(where.AND || []), assigneeCondition];
+    }
+
+    if (req.query.status && String(req.query.status).trim() !== '') {
+      const st = String(req.query.status).trim();
+      if (st === 'PENDING_GROUP') {
+        where.status = { in: ['DRAFT', 'SUBMITTED', 'SENT', 'VIEWED'] };
+      } else {
+        where.status = st;
+      }
+    }
+
+    if (req.query.dealerId && String(req.query.dealerId).trim() !== '') {
+      where.dealerId = String(req.query.dealerId).trim();
+    }
+
+    if (req.query.state && String(req.query.state).trim() !== '') {
+      where.dealer = {
+        ...(where.dealer || {}),
+        state: { equals: String(req.query.state).trim(), mode: 'insensitive' }
+      };
+    }
+
+    if (req.query.startDate && req.query.endDate) {
+      where.createdAt = {
+        gte: new Date(`${req.query.startDate}T00:00:00.000+05:30`),
+        lte: new Date(`${req.query.endDate}T23:59:59.999+05:30`)
+      };
+    } else if (req.query.date) {
+      where.createdAt = {
+        gte: new Date(`${req.query.date}T00:00:00.000+05:30`),
+        lte: new Date(`${req.query.date}T23:59:59.999+05:30`)
+      };
+    } else if (req.query.timeframe === 'today') {
+      const today = new Date().toISOString().slice(0, 10);
+      where.createdAt = {
+        gte: new Date(`${today}T00:00:00.000+05:30`),
+        lte: new Date(`${today}T23:59:59.999+05:30`)
+      };
+    } else if (req.query.timeframe === 'month') {
+      const now = new Date();
+      const firstDay = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+      where.createdAt = {
+        gte: new Date(`${firstDay}T00:00:00.000+05:30`)
+      };
+    }
+
     const quotations = await prisma.quotation.findMany({
       where,
       include: {

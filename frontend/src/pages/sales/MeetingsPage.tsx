@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Calendar,
@@ -14,7 +14,10 @@ import {
   X,
   Bell,
   PhoneCall,
-  ChevronRight
+  ChevronRight,
+  Search,
+  SlidersHorizontal,
+  ChevronDown
 } from 'lucide-react';
 import api from '../../services/api';
 import { getLocalDateStr } from '../../utils/date';
@@ -54,37 +57,451 @@ interface Meeting {
   scheduledBy: { id: string; firstName: string; lastName: string };
 }
 
+function PeriodSelectorDropdown({
+  timeframe,
+  date,
+  startDate,
+  endDate,
+  onChange,
+  onClear
+}: {
+  timeframe: string;
+  date: string;
+  startDate: string;
+  endDate: string;
+  onChange: (val: { timeframe?: string; date?: string; startDate?: string; endDate?: string }) => void;
+  onClear: () => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setIsOpen(false);
+      }
+    }
+    if (isOpen) document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isOpen]);
+
+  const activeLabel = useMemo(() => {
+    if (timeframe === 'today') return 'Today';
+    if (timeframe === 'week' || timeframe === '7day') return 'This Week';
+    if (timeframe === 'month') return 'This Month';
+    if (date) return `Date: ${date}`;
+    if (startDate && endDate) return `${startDate} → ${endDate}`;
+    return 'All Dates';
+  }, [timeframe, date, startDate, endDate]);
+
+  const isCustomActive = Boolean(timeframe || date || (startDate && endDate));
+
+  return (
+    <div className="relative" ref={containerRef}>
+      <button
+        type="button"
+        onClick={() => setIsOpen(!isOpen)}
+        className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+          isCustomActive
+            ? 'bg-primary-50 dark:bg-primary-950/40 border-primary-300 dark:border-primary-700 text-primary-700 dark:text-primary-300 shadow-2xs'
+            : 'bg-surface border-border text-text-secondary hover:text-text-primary hover:bg-surface-hover'
+        }`}
+      >
+        <Calendar size={13} className={isCustomActive ? 'text-primary-600 dark:text-primary-400' : 'text-text-muted'} />
+        <span>Period: {activeLabel}</span>
+        <ChevronDown size={13} className={`transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`} />
+      </button>
+
+      {isOpen && (
+        <div className="absolute left-0 mt-2 w-80 bg-surface-card border border-border rounded-2xl shadow-xl z-50 p-4 space-y-3 animate-in fade-in zoom-in-95 duration-100">
+          <div className="flex items-center justify-between pb-2 border-b border-border text-xs font-bold text-text-primary">
+            <span>Filter by Visit Date</span>
+            {isCustomActive && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClear();
+                  setIsOpen(false);
+                }}
+                className="text-[11px] text-primary-600 hover:underline cursor-pointer"
+              >
+                Reset
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5">
+            {[
+              { id: 'all', label: 'All Dates', action: () => onChange({}) },
+              { id: 'today', label: 'Today', action: () => onChange({ timeframe: 'today' }) },
+              { id: 'week', label: 'This Week', action: () => onChange({ timeframe: 'week' }) },
+              { id: 'month', label: 'This Month', action: () => onChange({ timeframe: 'month' }) }
+            ].map((p) => {
+              const active = p.id === 'all' ? !isCustomActive : timeframe === p.id && !date && !startDate;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => {
+                    p.action();
+                    setIsOpen(false);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium text-left transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-primary-600 text-white font-semibold'
+                      : 'hover:bg-surface-hover text-text-primary'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="pt-2 border-t border-border space-y-2">
+            <label className="block text-[11px] font-semibold text-text-secondary">Single Date</label>
+            <input
+              type="date"
+              value={date || ''}
+              onChange={(e) => {
+                if (e.target.value) {
+                  onChange({ date: e.target.value });
+                  setIsOpen(false);
+                }
+              }}
+              className="w-full px-2.5 py-1.5 bg-surface border border-border rounded-lg text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
+            />
+          </div>
+
+          <div className="pt-2 border-t border-border space-y-2">
+            <label className="block text-[11px] font-semibold text-text-secondary">Custom Range</label>
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="date"
+                value={startDate || ''}
+                placeholder="Start"
+                onChange={(e) => onChange({ startDate: e.target.value, endDate })}
+                className="w-full px-2 py-1.5 bg-surface border border-border rounded-lg text-xs text-text-primary"
+              />
+              <input
+                type="date"
+                value={endDate || ''}
+                placeholder="End"
+                onChange={(e) => onChange({ startDate, endDate: e.target.value })}
+                className="w-full px-2 py-1.5 bg-surface border border-border rounded-lg text-xs text-text-primary"
+              />
+            </div>
+            {startDate && endDate && (
+              <button
+                type="button"
+                onClick={() => setIsOpen(false)}
+                className="w-full mt-1 px-3 py-1.5 bg-primary-600 hover:bg-primary-500 text-white rounded-lg text-xs font-semibold cursor-pointer transition-colors"
+              >
+                Apply Range
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MeetingFilterDropdown({
+  activeCount,
+  assignedToId,
+  onAssignedToChange,
+  scheduledById,
+  onScheduledByChange,
+  dealerAssigneeId,
+  onDealerAssigneeChange,
+  status,
+  onStatusChange,
+  state,
+  onStateChange,
+  district,
+  onDistrictChange,
+  salesTeamUsers,
+  allPortalUsers,
+  availableStates,
+  availableDistricts,
+  onClearAll
+}: {
+  activeCount: number;
+  assignedToId: string;
+  onAssignedToChange: (val: string) => void;
+  scheduledById: string;
+  onScheduledByChange: (val: string) => void;
+  dealerAssigneeId: string;
+  onDealerAssigneeChange: (val: string) => void;
+  status: string;
+  onStatusChange: (val: string) => void;
+  state: string;
+  onStateChange: (val: string) => void;
+  district: string;
+  onDistrictChange: (val: string) => void;
+  salesTeamUsers: any[];
+  allPortalUsers: any[];
+  availableStates: string[];
+  availableDistricts: string[];
+  onClearAll: () => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.closest('.fixed') || target.closest('[data-portal]'))) {
+        return;
+      }
+      if (containerRef.current && !containerRef.current.contains(target as Node)) {
+        setIsOpen(false);
+      }
+    }
+    if (isOpen) document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isOpen]);
+
+  return (
+    <div className="relative" ref={containerRef}>
+      <button
+        type="button"
+        onClick={() => setIsOpen(!isOpen)}
+        className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+          activeCount > 0
+            ? 'bg-indigo-50 dark:bg-indigo-950/40 border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 shadow-2xs'
+            : 'bg-surface border-border text-text-secondary hover:text-text-primary hover:bg-surface-hover'
+        }`}
+      >
+        <SlidersHorizontal size={13} className={activeCount > 0 ? 'text-indigo-600 dark:text-indigo-400' : 'text-text-muted'} />
+        <span>Filters</span>
+        {activeCount > 0 && (
+          <span className="w-5 h-5 rounded-full bg-indigo-600 text-white font-bold text-[10px] flex items-center justify-center">
+            {activeCount}
+          </span>
+        )}
+        <ChevronDown size={13} className={`transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`} />
+      </button>
+
+      {isOpen && (
+        <div className="absolute left-0 sm:right-auto mt-2 w-[340px] sm:w-[380px] bg-surface-card border border-border rounded-2xl shadow-2xl z-50 p-4 space-y-3.5 animate-in fade-in zoom-in-95 duration-100 max-h-[85vh] overflow-y-auto">
+          <div className="flex items-center justify-between pb-2 border-b border-border">
+            <div className="flex items-center gap-2">
+              <span className="font-bold text-xs text-text-primary">Visit Filters</span>
+              {activeCount > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-bold text-[10px]">
+                  {activeCount} active
+                </span>
+              )}
+            </div>
+            {activeCount > 0 && (
+              <button
+                type="button"
+                onClick={onClearAll}
+                className="text-xs font-semibold text-rose-600 hover:text-rose-700 hover:underline cursor-pointer"
+              >
+                Clear all
+              </button>
+            )}
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-text-secondary mb-1">
+              Field Sales Rep (Conducting Visit)
+            </label>
+            <select
+              value={assignedToId}
+              onChange={(e) => onAssignedToChange(e.target.value)}
+              className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
+            >
+              <option value="">All Representatives</option>
+              {salesTeamUsers.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.firstName} {u.lastName} ({u.crmRole || 'Sales Rep'})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-text-secondary mb-1">
+              Scheduled By / Created By User
+            </label>
+            <select
+              value={scheduledById}
+              onChange={(e) => onScheduledByChange(e.target.value)}
+              className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
+            >
+              <option value="">Any Scheduler</option>
+              {allPortalUsers.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.firstName} {u.lastName}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-text-secondary mb-1">
+              Dealer's Manager (Upline Assignee)
+            </label>
+            <select
+              value={dealerAssigneeId}
+              onChange={(e) => onDealerAssigneeChange(e.target.value)}
+              className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
+            >
+              <option value="">Any Manager</option>
+              {salesTeamUsers.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.firstName} {u.lastName} ({u.crmRole || 'Manager'})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-[11px] font-semibold text-text-secondary mb-1">State</label>
+              <select
+                value={state}
+                onChange={(e) => {
+                  onStateChange(e.target.value);
+                  onDistrictChange('');
+                }}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
+              >
+                <option value="">All States</option>
+                {availableStates.map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-text-secondary mb-1">District</label>
+              <select
+                value={district}
+                onChange={(e) => onDistrictChange(e.target.value)}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
+              >
+                <option value="">All Districts</option>
+                {availableDistricts.map((d) => (
+                  <option key={d} value={d}>{d}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-text-secondary mb-1">Visit Status</label>
+            <select
+              value={status}
+              onChange={(e) => onStatusChange(e.target.value)}
+              className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
+            >
+              <option value="">All Statuses</option>
+              <option value="SCHEDULED">Pending / Scheduled</option>
+              <option value="COMPLETED">Completed Check-in</option>
+              <option value="RESCHEDULED">Rescheduled</option>
+              <option value="CANCELLED">Cancelled</option>
+            </select>
+          </div>
+
+          <div className="pt-2 border-t border-border flex justify-end">
+            <button
+              type="button"
+              onClick={() => setIsOpen(false)}
+              className="px-4 py-1.5 bg-primary-600 hover:bg-primary-500 text-white rounded-xl text-xs font-semibold cursor-pointer transition-colors"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MeetingListSkeleton() {
+  return (
+    <div className="space-y-4 animate-pulse">
+      {[1, 2, 3, 4].map((i) => (
+        <div key={i} className="bg-surface-card border border-border rounded-2xl p-5 space-y-4">
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex items-start gap-3.5 flex-1">
+              <div className="w-16 h-16 rounded-xl bg-slate-200 dark:bg-slate-700" />
+              <div className="space-y-2 flex-1">
+                <div className="h-4 bg-slate-200 dark:bg-slate-700 rounded w-1/3" />
+                <div className="h-3 bg-slate-100 dark:bg-slate-800 rounded w-1/2" />
+                <div className="h-3 bg-slate-100 dark:bg-slate-800 rounded w-1/4" />
+              </div>
+            </div>
+            <div className="h-8 w-24 bg-slate-200 dark:bg-slate-700 rounded-xl" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function MeetingsPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const rawView = searchParams.get('view') || 'today';
   const initialView = rawView === 'follow_ups' ? 'followup' : rawView;
-  const initialDate = searchParams.get('date') || '';
 
   const [view, setView] = useState<string>(initialView);
-  const [dateFilter, setDateFilter] = useState<string>(initialDate);
+  const [dateFilter, setDateFilter] = useState<string>(searchParams.get('date') || '');
+  const [timeframeFilter, setTimeframeFilter] = useState<string>(searchParams.get('timeframe') || '');
+  const [startDateFilter, setStartDateFilter] = useState<string>(searchParams.get('startDate') || '');
+  const [endDateFilter, setEndDateFilter] = useState<string>(searchParams.get('endDate') || '');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [statusFilter, setStatusFilter] = useState<string>(searchParams.get('status') || '');
+  const [assignedToId, setAssignedToId] = useState<string>(searchParams.get('assignedToId') || searchParams.get('userId') || '');
+  const [scheduledById, setScheduledById] = useState<string>(searchParams.get('scheduledById') || searchParams.get('createdById') || '');
+  const [dealerAssigneeId, setDealerAssigneeId] = useState<string>(searchParams.get('dealerAssigneeId') || '');
+  const [stateFilter, setStateFilter] = useState<string>(searchParams.get('state') || '');
+  const [districtFilter, setDistrictFilter] = useState<string>(searchParams.get('district') || '');
+
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const currentStatus = searchParams.get('status') || '';
-  const currentUserId = searchParams.get('userId') || searchParams.get('assignedToId') || '';
-  const currentState = searchParams.get('state') || '';
-  const currentDistrict = searchParams.get('district') || '';
+  const [salesTeamUsers, setSalesTeamUsers] = useState<any[]>([]);
+  const [allPortalUsers, setAllPortalUsers] = useState<any[]>([]);
 
   // Active meeting for check-in completion modal
   const [activeMeetingForDone, setActiveMeetingForDone] = useState<Meeting | null>(null);
   const [activeMeetingForReschedule, setActiveMeetingForReschedule] = useState<Meeting | null>(null);
+
+  // Load team and portal users for filters
+  useEffect(() => {
+    api.get('/sales/team/users')
+      .then((res) => {
+        if (res.data?.teamUsers && Array.isArray(res.data.teamUsers)) {
+          setSalesTeamUsers(res.data.teamUsers);
+        }
+        if (res.data?.allUsers && Array.isArray(res.data.allUsers)) {
+          setAllPortalUsers(res.data.allUsers);
+        }
+      })
+      .catch((err) => console.error('Failed to load team users for visit filters:', err));
+  }, []);
 
   const fetchMeetings = async () => {
     setLoading(true);
     try {
       const params: any = { view, all: 'true', limit: 10000 };
       if (dateFilter) params.date = dateFilter;
-      if (currentStatus) params.status = currentStatus;
-      if (currentUserId) params.assignedToId = currentUserId;
-      if (currentState) params.state = currentState;
-      if (currentDistrict) params.district = currentDistrict;
+      if (timeframeFilter) params.timeframe = timeframeFilter;
+      if (startDateFilter) params.startDate = startDateFilter;
+      if (endDateFilter) params.endDate = endDateFilter;
+      if (statusFilter) params.status = statusFilter;
+      if (assignedToId) params.assignedToId = assignedToId;
+      if (scheduledById) params.scheduledById = scheduledById;
+      if (dealerAssigneeId) params.dealerAssigneeId = dealerAssigneeId;
+      if (stateFilter) params.state = stateFilter;
+      if (districtFilter) params.district = districtFilter;
 
       const res = await api.get('/sales/meetings', { params });
       setMeetings(res.data?.meetings || []);
@@ -107,12 +524,88 @@ export default function MeetingsPage() {
   useEffect(() => {
     const nextRawView = searchParams.get('view') || 'today';
     setView(nextRawView === 'follow_ups' ? 'followup' : nextRawView);
-    setDateFilter(searchParams.get('date') || '');
+    if (searchParams.has('date')) setDateFilter(searchParams.get('date') || '');
+    if (searchParams.has('timeframe')) setTimeframeFilter(searchParams.get('timeframe') || '');
+    if (searchParams.has('startDate')) setStartDateFilter(searchParams.get('startDate') || '');
+    if (searchParams.has('endDate')) setEndDateFilter(searchParams.get('endDate') || '');
+    if (searchParams.has('status')) setStatusFilter(searchParams.get('status') || '');
+    if (searchParams.has('userId') || searchParams.has('assignedToId')) {
+      setAssignedToId(searchParams.get('assignedToId') || searchParams.get('userId') || '');
+    }
+    if (searchParams.has('scheduledById') || searchParams.has('createdById')) {
+      setScheduledById(searchParams.get('scheduledById') || searchParams.get('createdById') || '');
+    }
+    if (searchParams.has('dealerAssigneeId')) {
+      setDealerAssigneeId(searchParams.get('dealerAssigneeId') || '');
+    }
+    if (searchParams.has('state')) setStateFilter(searchParams.get('state') || '');
+    if (searchParams.has('district')) setDistrictFilter(searchParams.get('district') || '');
   }, [searchParams]);
 
   useEffect(() => {
     fetchMeetings();
-  }, [view, dateFilter, currentStatus, currentUserId, currentState, currentDistrict]);
+  }, [
+    view,
+    dateFilter,
+    timeframeFilter,
+    startDateFilter,
+    endDateFilter,
+    statusFilter,
+    assignedToId,
+    scheduledById,
+    dealerAssigneeId,
+    stateFilter,
+    districtFilter
+  ]);
+
+  // Available states & districts extracted from meetings
+  const availableStates = useMemo(() => {
+    const set = new Set<string>();
+    meetings.forEach((m) => {
+      if (m.dealer?.state) set.add(m.dealer.state);
+    });
+    return Array.from(set).sort();
+  }, [meetings]);
+
+  const availableDistricts = useMemo(() => {
+    const set = new Set<string>();
+    meetings.forEach((m) => {
+      if (!stateFilter || m.dealer?.state?.toLowerCase() === stateFilter.toLowerCase()) {
+        if (m.dealer?.district) set.add(m.dealer.district);
+      }
+    });
+    return Array.from(set).sort();
+  }, [meetings, stateFilter]);
+
+  // Client-side search filtering across dealer details and notes
+  const filteredMeetings = useMemo(() => {
+    if (!searchQuery.trim()) return meetings;
+    const q = searchQuery.toLowerCase().trim();
+    return meetings.filter((m) => {
+      const dName = (m.dealer?.name || '').toLowerCase();
+      const dPhone = (m.dealer?.phone || '').toLowerCase();
+      const dContact = (m.dealer?.contactPerson || '').toLowerCase();
+      const dArea = (m.dealer?.area || '').toLowerCase();
+      const dDistrict = (m.dealer?.district || '').toLowerCase();
+      const dState = (m.dealer?.state || '').toLowerCase();
+      const rep = `${m.assignedTo?.firstName || ''} ${m.assignedTo?.lastName || ''}`.toLowerCase();
+      const scheduler = `${m.scheduledBy?.firstName || ''} ${m.scheduledBy?.lastName || ''}`.toLowerCase();
+      const agenda = (m.agenda || '').toLowerCase();
+      const notes = (m.meetingNotes || '').toLowerCase();
+      return (
+        dName.includes(q) ||
+        dPhone.includes(q) ||
+        dContact.includes(q) ||
+        dArea.includes(q) ||
+        dDistrict.includes(q) ||
+        dState.includes(q) ||
+        rep.includes(q) ||
+        scheduler.includes(q) ||
+        agenda.includes(q) ||
+        notes.includes(q)
+      );
+    });
+  }, [meetings, searchQuery]);
 
   // Derived date info & counts using local timezone
   const todayStr = getLocalDateStr();
@@ -121,10 +614,59 @@ export default function MeetingsPage() {
     ? new Date(dateFilter).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
     : 'Today';
 
-  const totalVisits = meetings.length;
-  const completedVisits = meetings.filter((m) => m.status === 'COMPLETED').length;
-  const remainingVisits = meetings.filter((m) => m.status === 'SCHEDULED').length;
-  const followUpVisits = meetings.filter((m) => m.followUpDate && !m.followUpCompleted).length;
+  const totalVisits = filteredMeetings.length;
+  const completedVisits = filteredMeetings.filter((m) => m.status === 'COMPLETED').length;
+  const remainingVisits = filteredMeetings.filter((m) => m.status === 'SCHEDULED').length;
+  const followUpVisits = filteredMeetings.filter((m) => m.followUpDate && !m.followUpCompleted).length;
+
+  const activeFilterCount = useMemo(() => {
+    let count = 0;
+    if (assignedToId) count++;
+    if (scheduledById) count++;
+    if (dealerAssigneeId) count++;
+    if (stateFilter) count++;
+    if (districtFilter) count++;
+    if (statusFilter) count++;
+    return count;
+  }, [assignedToId, scheduledById, dealerAssigneeId, stateFilter, districtFilter, statusFilter]);
+
+  const hasAnyFilterActive = Boolean(
+    activeFilterCount > 0 ||
+    timeframeFilter ||
+    dateFilter ||
+    (startDateFilter && endDateFilter) ||
+    searchQuery
+  );
+
+  const handleClearAllFilters = () => {
+    setSearchQuery('');
+    setAssignedToId('');
+    setScheduledById('');
+    setDealerAssigneeId('');
+    setStateFilter('');
+    setDistrictFilter('');
+    setStatusFilter('');
+    setTimeframeFilter('');
+    setDateFilter('');
+    setStartDateFilter('');
+    setEndDateFilter('');
+    setSearchParams({ view });
+  };
+
+  const getAssignedToName = (id: string) => {
+    const u = salesTeamUsers.find((x) => x.id === id);
+    return u ? `${u.firstName} ${u.lastName}` : 'Selected Rep';
+  };
+
+  const getScheduledByName = (id: string) => {
+    const u = allPortalUsers.find((x) => x.id === id) || salesTeamUsers.find((x) => x.id === id);
+    return u ? `${u.firstName} ${u.lastName}` : 'Selected Scheduler';
+  };
+
+  const getDealerAssigneeName = (id: string) => {
+    const u = salesTeamUsers.find((x) => x.id === id);
+    return u ? `${u.firstName} ${u.lastName}` : 'Selected Manager';
+  };
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6">
@@ -140,202 +682,386 @@ export default function MeetingsPage() {
 
         <button
           onClick={() => navigate('/sales/meetings/schedule')}
-          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-white rounded-xl transition-colors shadow-xs cursor-pointer"
+          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-white rounded-xl transition-colors shadow-xs cursor-pointer self-start sm:self-auto"
         >
           <Plus size={15} />
           <span>Schedule New Visits</span>
         </button>
       </div>
 
-      {/* Active Drilldown Filters Banner */}
-      {(currentState || currentDistrict || currentStatus || currentUserId) && (
-        <div className="flex flex-wrap items-center gap-2 p-3 bg-indigo-50 border border-indigo-200 rounded-xl text-xs text-indigo-900 shadow-2xs">
-          <span className="font-bold">Active Filters:</span>
-          {currentState && (
-            <span className="inline-flex items-center gap-1 bg-white px-2 py-0.5 rounded-md border border-indigo-200 text-indigo-700 font-medium">
-              State: {currentState}
-            </span>
-          )}
-          {currentDistrict && (
-            <span className="inline-flex items-center gap-1 bg-white px-2 py-0.5 rounded-md border border-indigo-200 text-indigo-700 font-medium">
-              District: {currentDistrict}
-            </span>
-          )}
-          {currentStatus && (
-            <span className="inline-flex items-center gap-1 bg-white px-2 py-0.5 rounded-md border border-indigo-200 text-indigo-700 font-medium">
-              Status: {currentStatus}
-            </span>
-          )}
-          {currentUserId && (
-            <span className="inline-flex items-center gap-1 bg-white px-2 py-0.5 rounded-md border border-indigo-200 text-indigo-700 font-medium">
-              Staff Filtered
-            </span>
-          )}
-          <button
-            onClick={() => setSearchParams({ view: 'all' })}
-            className="ml-auto inline-flex items-center gap-1 text-xs font-bold text-indigo-600 hover:text-indigo-800 hover:underline cursor-pointer"
-          >
-            <X size={14} /> Clear Drilldown Filters
-          </button>
-        </div>
-      )}
-
-      {/* Navigation Tabs & Date Filter */}
-      <div className="bg-surface-card border border-border rounded-2xl p-4 shadow-2xs space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          
-          {/* Tab Buttons */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
-            {[
-              { 
-                key: 'today', 
-                label: isToday ? "Today's Visits" : `Visits (${formattedDate})` 
-              },
-              { 
-                key: 'remaining', 
-                label: isToday ? 'Remaining Today' : `Remaining (${formattedDate})` 
-              },
-              { 
-                key: 'done', 
-                label: isToday ? 'Completed' : `Completed (${formattedDate})` 
-              },
-              { 
-                key: 'followup', 
-                label: 'Follow-ups' 
-              },
-              { 
-                key: 'all', 
-                label: 'All Dates' 
-              },
-            ].map((tab) => (
-              <button
-                key={tab.key}
-                onClick={() => {
-                  setView(tab.key);
-                  if (tab.key === 'all') {
-                    setDateFilter('');
-                    setSearchParams({ view: 'all' });
-                  } else if (tab.key === 'today' && !dateFilter) {
-                    setSearchParams({ view: 'today' });
-                  } else {
-                    const nextParams: any = { view: tab.key };
-                    if (dateFilter) nextParams.date = dateFilter;
-                    setSearchParams(nextParams);
-                  }
-                }}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
-                  view === tab.key
-                    ? 'bg-primary-600 text-white shadow-xs'
-                    : 'text-text-secondary hover:text-text-primary hover:bg-surface'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
-          {/* Quick Date Selector */}
-          <div className="flex items-center gap-2">
-            {!isToday && (
-              <button
-                onClick={() => {
-                  setDateFilter('');
-                  setSearchParams({ view: 'today' });
-                  setView('today');
-                }}
-                className="px-2.5 py-1 rounded-xl text-xs font-semibold bg-primary-50 text-primary-700 hover:bg-primary-100 border border-primary-200 transition-colors cursor-pointer"
-                title="Jump back to today"
-              >
-                Today
-              </button>
-            )}
-
-            <div className="relative">
-              <input
-                type="date"
-                value={dateFilter}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setDateFilter(val);
-                  if (val) {
-                    const nextView = view === 'all' ? 'today' : view;
-                    setView(nextView);
-                    setSearchParams({ view: nextView, date: val });
-                  } else {
-                    setSearchParams({ view });
-                  }
-                }}
-                className="px-3 py-1.5 pl-8 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
-              />
-              <Calendar size={13} className="absolute left-2.5 top-2 text-text-muted pointer-events-none" />
+      {/* Modern Unified Command Bar & Filters */}
+      <div className="space-y-3">
+        {/* Row 1: Tabs + Search + Period + Filters */}
+        <div className="bg-surface-card border border-border rounded-2xl p-3 sm:p-4 shadow-2xs space-y-3">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            
+            {/* Tab Buttons */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0">
+              {[
+                { 
+                  key: 'today', 
+                  label: isToday ? "Today's Visits" : `Visits (${formattedDate})` 
+                },
+                { 
+                  key: 'remaining', 
+                  label: isToday ? 'Remaining Today' : `Remaining (${formattedDate})` 
+                },
+                { 
+                  key: 'done', 
+                  label: isToday ? 'Completed' : `Completed (${formattedDate})` 
+                },
+                { 
+                  key: 'followup', 
+                  label: 'Follow-ups' 
+                },
+                { 
+                  key: 'all', 
+                  label: 'All Dates' 
+                },
+              ].map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => {
+                    setView(tab.key);
+                    if (tab.key === 'all') {
+                      setDateFilter('');
+                      setTimeframeFilter('');
+                      setSearchParams({ view: 'all' });
+                    } else if (tab.key === 'today' && !dateFilter) {
+                      setSearchParams({ view: 'today' });
+                    } else {
+                      const nextParams: any = { view: tab.key };
+                      if (dateFilter) nextParams.date = dateFilter;
+                      if (timeframeFilter) nextParams.timeframe = timeframeFilter;
+                      setSearchParams(nextParams);
+                    }
+                  }}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                    view === tab.key
+                      ? 'bg-primary-600 text-white shadow-xs'
+                      : 'text-text-secondary hover:text-text-primary hover:bg-surface'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
 
-            {dateFilter && (
-              <button
-                onClick={() => {
+            {/* Controls: Search, Period dropdown, Filter popover */}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative flex-1 sm:w-60 min-w-[180px]">
+                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />
+                <input
+                  type="text"
+                  placeholder="Search visits, dealers, notes..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full pl-8.5 pr-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-primary-500"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary text-xs cursor-pointer"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+
+              <PeriodSelectorDropdown
+                timeframe={timeframeFilter}
+                date={dateFilter}
+                startDate={startDateFilter}
+                endDate={endDateFilter}
+                onChange={({ timeframe, date, startDate, endDate }) => {
+                  setTimeframeFilter(timeframe || '');
+                  setDateFilter(date || '');
+                  setStartDateFilter(startDate || '');
+                  setEndDateFilter(endDate || '');
+                  const next: any = { view };
+                  if (timeframe) next.timeframe = timeframe;
+                  if (date) next.date = date;
+                  if (startDate) next.startDate = startDate;
+                  if (endDate) next.endDate = endDate;
+                  setSearchParams(next);
+                }}
+                onClear={() => {
+                  setTimeframeFilter('');
                   setDateFilter('');
+                  setStartDateFilter('');
+                  setEndDateFilter('');
                   setSearchParams({ view });
                 }}
-                className="text-xs text-text-muted hover:text-text-primary px-2 py-1 cursor-pointer"
-                title="Clear date filter"
-              >
-                Clear
-              </button>
+              />
+
+              <MeetingFilterDropdown
+                activeCount={activeFilterCount}
+                assignedToId={assignedToId}
+                onAssignedToChange={(val) => {
+                  setAssignedToId(val);
+                  const next: any = { view };
+                  if (val) next.assignedToId = val;
+                  setSearchParams(next);
+                }}
+                scheduledById={scheduledById}
+                onScheduledByChange={(val) => {
+                  setScheduledById(val);
+                  const next: any = { view };
+                  if (val) next.scheduledById = val;
+                  setSearchParams(next);
+                }}
+                dealerAssigneeId={dealerAssigneeId}
+                onDealerAssigneeChange={(val) => {
+                  setDealerAssigneeId(val);
+                  const next: any = { view };
+                  if (val) next.dealerAssigneeId = val;
+                  setSearchParams(next);
+                }}
+                status={statusFilter}
+                onStatusChange={(val) => {
+                  setStatusFilter(val);
+                  const next: any = { view };
+                  if (val) next.status = val;
+                  setSearchParams(next);
+                }}
+                state={stateFilter}
+                onStateChange={(val) => {
+                  setStateFilter(val);
+                  const next: any = { view };
+                  if (val) next.state = val;
+                  setSearchParams(next);
+                }}
+                district={districtFilter}
+                onDistrictChange={(val) => {
+                  setDistrictFilter(val);
+                  const next: any = { view };
+                  if (val) next.district = val;
+                  setSearchParams(next);
+                }}
+                salesTeamUsers={salesTeamUsers}
+                allPortalUsers={allPortalUsers}
+                availableStates={availableStates}
+                availableDistricts={availableDistricts}
+                onClearAll={handleClearAllFilters}
+              />
+            </div>
+
+          </div>
+
+          {/* Stats Strip */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-border">
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-border">
+              <div className="text-[11px] text-text-muted">
+                {isToday ? "Total Today's Visits" : `Total Visits (${formattedDate})`}
+              </div>
+              <div className="text-xl font-bold text-text-primary mt-0.5">{totalVisits}</div>
+            </div>
+            <div className="p-3 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/40">
+              <div className="text-[11px] text-amber-700 dark:text-amber-300">
+                {isToday ? 'Remaining Today' : `Remaining (${formattedDate})`}
+              </div>
+              <div className="text-xl font-bold text-amber-900 dark:text-amber-100 mt-0.5">{remainingVisits}</div>
+            </div>
+            <div className="p-3 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/40">
+              <div className="text-[11px] text-emerald-700 dark:text-emerald-300">
+                {isToday ? 'Completed Today' : `Completed (${formattedDate})`}
+              </div>
+              <div className="text-xl font-bold text-emerald-900 dark:text-emerald-100 mt-0.5">{completedVisits}</div>
+            </div>
+            <div className="p-3 rounded-xl bg-blue-50/60 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800/40">
+              <div className="text-[11px] text-blue-700 dark:text-blue-300">Pending Follow-ups</div>
+              <div className="text-xl font-bold text-blue-900 dark:text-blue-100 mt-0.5">{followUpVisits}</div>
+            </div>
+          </div>
+        </div>
+
+        {/* Dismissible Active Filter Badges */}
+        {hasAnyFilterActive && (
+          <div className="flex flex-wrap items-center gap-1.5 py-1 animate-in fade-in duration-150">
+            <span className="text-[11px] font-bold text-text-muted mr-1">Active:</span>
+
+            {searchQuery && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-primary-50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 border border-primary-200 dark:border-primary-800">
+                <span>Search: "{searchQuery}"</span>
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="hover:text-primary-900 dark:hover:text-white cursor-pointer ml-0.5"
+                >
+                  <X size={12} />
+                </button>
+              </span>
             )}
-          </div>
 
-        </div>
+            {(timeframeFilter || dateFilter || (startDateFilter && endDateFilter)) && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-primary-50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 border border-primary-200 dark:border-primary-800">
+                <Calendar size={11} />
+                <span>
+                  {timeframeFilter === 'today' ? 'Today' : timeframeFilter === 'week' ? 'This Week' : timeframeFilter === 'month' ? 'This Month' : dateFilter ? `Date: ${dateFilter}` : `${startDateFilter} → ${endDateFilter}`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTimeframeFilter('');
+                    setDateFilter('');
+                    setStartDateFilter('');
+                    setEndDateFilter('');
+                    setSearchParams({ view });
+                  }}
+                  className="hover:text-primary-900 dark:hover:text-white cursor-pointer ml-0.5"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
 
-        {/* Stats Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-border">
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-border">
-            <div className="text-[11px] text-text-muted">
-              {isToday ? "Total Today's Visits" : `Total Visits (${formattedDate})`}
-            </div>
-            <div className="text-xl font-bold text-text-primary mt-0.5">{totalVisits}</div>
+            {assignedToId && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                <span>Rep: {getAssignedToName(assignedToId)}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAssignedToId('');
+                    const next: any = { view };
+                    setSearchParams(next);
+                  }}
+                  className="hover:text-indigo-900 dark:hover:text-white cursor-pointer ml-0.5"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+
+            {scheduledById && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-800">
+                <span>Scheduled By: {getScheduledByName(scheduledById)}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setScheduledById('');
+                    const next: any = { view };
+                    setSearchParams(next);
+                  }}
+                  className="hover:text-violet-900 dark:hover:text-white cursor-pointer ml-0.5"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+
+            {dealerAssigneeId && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
+                <span>Dealer Manager: {getDealerAssigneeName(dealerAssigneeId)}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDealerAssigneeId('');
+                    const next: any = { view };
+                    setSearchParams(next);
+                  }}
+                  className="hover:text-teal-900 dark:hover:text-white cursor-pointer ml-0.5"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+
+            {stateFilter && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                <span>State: {stateFilter}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStateFilter('');
+                    setDistrictFilter('');
+                    const next: any = { view };
+                    setSearchParams(next);
+                  }}
+                  className="hover:text-blue-900 dark:hover:text-white cursor-pointer ml-0.5"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+
+            {districtFilter && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-cyan-50 dark:bg-cyan-950/40 text-cyan-700 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-800">
+                <span>District: {districtFilter}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDistrictFilter('');
+                    const next: any = { view };
+                    setSearchParams(next);
+                  }}
+                  className="hover:text-cyan-900 dark:hover:text-white cursor-pointer ml-0.5"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+
+            {statusFilter && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                <span>Status: {statusFilter}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatusFilter('');
+                    const next: any = { view };
+                    setSearchParams(next);
+                  }}
+                  className="hover:text-amber-900 dark:hover:text-white cursor-pointer ml-0.5"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+
+            <button
+              type="button"
+              onClick={handleClearAllFilters}
+              className="text-xs font-bold text-rose-600 dark:text-rose-400 hover:underline ml-1 cursor-pointer"
+            >
+              Clear all
+            </button>
           </div>
-          <div className="p-3 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/40">
-            <div className="text-[11px] text-amber-700 dark:text-amber-300">
-              {isToday ? 'Remaining Today' : `Remaining (${formattedDate})`}
-            </div>
-            <div className="text-xl font-bold text-amber-900 dark:text-amber-100 mt-0.5">{remainingVisits}</div>
-          </div>
-          <div className="p-3 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/40">
-            <div className="text-[11px] text-emerald-700 dark:text-emerald-300">
-              {isToday ? 'Completed Today' : `Completed (${formattedDate})`}
-            </div>
-            <div className="text-xl font-bold text-emerald-900 dark:text-emerald-100 mt-0.5">{completedVisits}</div>
-          </div>
-          <div className="p-3 rounded-xl bg-blue-50/60 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800/40">
-            <div className="text-[11px] text-blue-700 dark:text-blue-300">Pending Follow-ups</div>
-            <div className="text-xl font-bold text-blue-900 dark:text-blue-100 mt-0.5">{followUpVisits}</div>
-          </div>
-        </div>
+        )}
       </div>
 
       {/* Meetings List */}
       {loading ? (
-        <div className="py-20 flex flex-col items-center justify-center gap-3">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500" />
-          <p className="text-xs text-text-muted">Loading field meetings...</p>
-        </div>
-      ) : meetings.length === 0 ? (
+        <MeetingListSkeleton />
+      ) : filteredMeetings.length === 0 ? (
         <div className="py-20 text-center bg-surface-card border border-border rounded-2xl p-8 space-y-3">
           <CalendarCheck size={36} className="mx-auto text-text-muted" />
           <h3 className="text-sm font-bold text-text-primary">No Scheduled Visits</h3>
           <p className="text-xs text-text-muted max-w-sm mx-auto">
-            There are no dealer meetings scheduled in this view. Browse dealers to schedule new route stops.
+            {hasAnyFilterActive
+              ? 'No visits matched your current filters. Try resetting the filters.'
+              : 'There are no dealer meetings scheduled in this view. Browse dealers to schedule new route stops.'}
           </p>
-          <button
-            onClick={() => navigate('/sales/dealers')}
-            className="px-4 py-2 bg-primary-600 hover:bg-primary-500 text-white rounded-xl text-xs font-semibold"
-          >
-            Browse Dealers
-          </button>
+          {hasAnyFilterActive ? (
+            <button
+              onClick={handleClearAllFilters}
+              className="px-4 py-2 bg-primary-600 hover:bg-primary-500 text-white rounded-xl text-xs font-semibold cursor-pointer"
+            >
+              Reset Filters
+            </button>
+          ) : (
+            <button
+              onClick={() => navigate('/sales/dealers')}
+              className="px-4 py-2 bg-primary-600 hover:bg-primary-500 text-white rounded-xl text-xs font-semibold cursor-pointer"
+            >
+              Browse Dealers
+            </button>
+          )}
         </div>
       ) : (
         <div className="space-y-4">
-          {meetings.map((m) => {
+          {filteredMeetings.map((m) => {
             const isDone = m.status === 'COMPLETED';
             return (
               <div
