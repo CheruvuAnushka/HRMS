@@ -341,6 +341,32 @@ class DealerService {
       });
     }
 
+    // Self-heal: re-align any dealer whose asmId points to someone promoted to SM or COORDINATOR
+    const misalignedAsmDealers = await prisma.dealer.findMany({
+      where: {
+        tenantId,
+        asmId: { not: null },
+        asm: {
+          crmRole: { in: ['SM', 'COORDINATOR'] }
+        }
+      },
+      select: { id: true, asmId: true, smId: true, coordinatorId: true, asm: { select: { crmRole: true } } }
+    });
+    for (const d of misalignedAsmDealers) {
+      const uRole = d.asm?.crmRole?.toUpperCase();
+      if (uRole === 'SM') {
+        await prisma.dealer.update({
+          where: { id: d.id },
+          data: { asmId: null, ...(d.smId ? {} : { smId: d.asmId }) }
+        }).catch(() => {});
+      } else if (uRole === 'COORDINATOR') {
+        await prisma.dealer.update({
+          where: { id: d.id },
+          data: { asmId: null, ...(d.coordinatorId ? {} : { coordinatorId: d.asmId }) }
+        }).catch(() => {});
+      }
+    }
+
     const [total, dealers] = await Promise.all([
       prisma.dealer.count({ where }),
       prisma.dealer.findMany({

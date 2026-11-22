@@ -1188,7 +1188,7 @@ export class SalesService {
 
     const cleanRole = crmRole ? String(crmRole).trim().toUpperCase() : null;
 
-    return prisma.user.update({
+    const updatedUser = await prisma.user.update({
       where: { id: userId },
       data: {
         crmRole: cleanRole,
@@ -1210,6 +1210,21 @@ export class SalesService {
         }
       }
     });
+
+    // Cascade role migrations to existing dealer assignments
+    if (cleanRole === 'SM') {
+      await prisma.dealer.updateMany({
+        where: { tenantId, asmId: userId },
+        data: { asmId: null, smId: userId }
+      }).catch(() => {});
+    } else if (cleanRole === 'COORDINATOR') {
+      await prisma.dealer.updateMany({
+        where: { tenantId, asmId: userId },
+        data: { asmId: null, coordinatorId: userId }
+      }).catch(() => {});
+    }
+
+    return updatedUser;
   }
 
   async getTerritoryAssignments(tenantId: string) {
@@ -1768,7 +1783,47 @@ export class SalesService {
       followUpWhere.followUpDate = dateFilter;
     }
 
-    // Fetch primary counters & records
+    // Team members in CRM scope (executed concurrently in parallel)
+    const teamMembersPromise = userContext.isSuperAdmin
+      ? prisma.user.findMany({
+          where: {
+            tenantId,
+            isActive: true,
+            OR: [
+              { isSalesUser: true },
+              { isSalesOnly: true },
+              { crmRole: { not: null } },
+              { crmReportsToId: { not: null } }
+            ]
+          },
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            crmRole: true
+          },
+          orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }]
+        })
+      : getCrmDownlineUserIds(tenantId, userContext.userId).then((crmDownlineIds) =>
+          prisma.user.findMany({
+            where: {
+              id: { in: [userContext.userId, ...crmDownlineIds] },
+              tenantId,
+              isActive: true
+            },
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              crmRole: true
+            },
+            orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }]
+          })
+        );
+
+    // Fetch primary counters & records in parallel
     const [
       totalDealers,
       periodDealersAdded,
@@ -1788,7 +1843,8 @@ export class SalesService {
       allMeetingsInScope,
       dueFollowUps,
       territoryAssignments,
-      crmRoles
+      crmRoles,
+      teamMembersToInclude
     ] = await Promise.all([
       prisma.dealer.count({ where: dealerWhere }),
       Object.keys(dateFilter).length > 0 ? prisma.dealer.count({ where: dealerWherePeriod }) : prisma.dealer.count({ where: dealerWhere }),
@@ -2001,7 +2057,9 @@ export class SalesService {
         where: { tenantId, isActive: true },
         orderBy: { level: 'asc' },
         select: { id: true, code: true, name: true, level: true, description: true }
-      })
+      }),
+      // CRM Team Members in scope
+      teamMembersPromise
     ]);
 
     const effectiveCrmRoles = (crmRoles && crmRoles.length > 0)
@@ -2017,13 +2075,43 @@ export class SalesService {
     const lowestRole = effectiveCrmRoles[effectiveCrmRoles.length - 1];
     const lowestRoleCode = (lowestRole?.code || 'EXECUTIVE').toUpperCase();
 
+    const userMatchesRole = (user: any, targetRole: string) => {
+      if (!user) return false;
+      const uRole = user.crmRole?.toUpperCase();
+      if (uRole) return uRole === targetRole.toUpperCase();
+      return true;
+    };
+
     const getDealerRoleUser = (d: any, roleCode: string) => {
       const code = roleCode.toUpperCase();
-      if (code === 'GM') return d.gm || (d.assignedTo?.crmRole?.toUpperCase() === 'GM' ? d.assignedTo : null);
-      if (code === 'RM') return d.rm || (d.assignedTo?.crmRole?.toUpperCase() === 'RM' ? d.assignedTo : null);
-      if (code === 'SM') return d.sm || (d.assignedTo?.crmRole?.toUpperCase() === 'SM' ? d.assignedTo : null);
-      if (code === 'COORDINATOR') return d.coordinator || (d.assignedTo?.crmRole?.toUpperCase() === 'COORDINATOR' ? d.assignedTo : null);
-      if (code === 'ASM') return d.asm || (d.assignedTo?.crmRole?.toUpperCase() === 'ASM' ? d.assignedTo : null);
+      if (code === 'GM') {
+        if (userMatchesRole(d.gm, 'GM')) return d.gm;
+        if (d.assignedTo?.crmRole?.toUpperCase() === 'GM') return d.assignedTo;
+        return null;
+      }
+      if (code === 'RM') {
+        if (userMatchesRole(d.rm, 'RM')) return d.rm;
+        if (d.assignedTo?.crmRole?.toUpperCase() === 'RM') return d.assignedTo;
+        return null;
+      }
+      if (code === 'SM') {
+        if (userMatchesRole(d.sm, 'SM')) return d.sm;
+        if (d.assignedTo?.crmRole?.toUpperCase() === 'SM') return d.assignedTo;
+        if (d.asm?.crmRole?.toUpperCase() === 'SM') return d.asm;
+        if (d.coordinator?.crmRole?.toUpperCase() === 'SM') return d.coordinator;
+        return null;
+      }
+      if (code === 'COORDINATOR') {
+        if (userMatchesRole(d.coordinator, 'COORDINATOR')) return d.coordinator;
+        if (d.assignedTo?.crmRole?.toUpperCase() === 'COORDINATOR') return d.assignedTo;
+        if (d.asm?.crmRole?.toUpperCase() === 'COORDINATOR') return d.asm;
+        return null;
+      }
+      if (code === 'ASM') {
+        if (userMatchesRole(d.asm, 'ASM')) return d.asm;
+        if (d.assignedTo?.crmRole?.toUpperCase() === 'ASM') return d.assignedTo;
+        return null;
+      }
       if (code === lowestRoleCode || code === 'EXECUTIVE') {
         return d.assignedTo && (!d.assignedTo.crmRole || d.assignedTo.crmRole.toUpperCase() === code || d.assignedTo.crmRole.toUpperCase() === 'EXECUTIVE')
           ? d.assignedTo
@@ -2043,11 +2131,34 @@ export class SalesService {
       if (code === lowestRoleCode || code === 'EXECUTIVE') {
         return m.assignedTo || (m.dealer?.assignedTo && (!m.dealer.assignedTo.crmRole || m.dealer.assignedTo.crmRole.toUpperCase() === code || m.dealer.assignedTo.crmRole.toUpperCase() === 'EXECUTIVE') ? m.dealer.assignedTo : null);
       }
-      if (code === 'GM') return m.dealer?.gm || (m.dealer?.assignedTo?.crmRole?.toUpperCase() === 'GM' ? m.dealer.assignedTo : null);
-      if (code === 'RM') return m.dealer?.rm || (m.dealer?.assignedTo?.crmRole?.toUpperCase() === 'RM' ? m.dealer.assignedTo : null);
-      if (code === 'SM') return m.dealer?.sm || (m.dealer?.assignedTo?.crmRole?.toUpperCase() === 'SM' ? m.dealer.assignedTo : null);
-      if (code === 'COORDINATOR') return m.dealer?.coordinator || (m.dealer?.assignedTo?.crmRole?.toUpperCase() === 'COORDINATOR' ? m.dealer.assignedTo : null);
-      if (code === 'ASM') return m.dealer?.asm || (m.dealer?.assignedTo?.crmRole?.toUpperCase() === 'ASM' ? m.dealer.assignedTo : null);
+      if (code === 'GM') {
+        if (userMatchesRole(m.dealer?.gm, 'GM')) return m.dealer.gm;
+        if (m.dealer?.assignedTo?.crmRole?.toUpperCase() === 'GM') return m.dealer.assignedTo;
+        return null;
+      }
+      if (code === 'RM') {
+        if (userMatchesRole(m.dealer?.rm, 'RM')) return m.dealer.rm;
+        if (m.dealer?.assignedTo?.crmRole?.toUpperCase() === 'RM') return m.dealer.assignedTo;
+        return null;
+      }
+      if (code === 'SM') {
+        if (userMatchesRole(m.dealer?.sm, 'SM')) return m.dealer.sm;
+        if (m.dealer?.assignedTo?.crmRole?.toUpperCase() === 'SM') return m.dealer.assignedTo;
+        if (m.dealer?.asm?.crmRole?.toUpperCase() === 'SM') return m.dealer.asm;
+        if (m.dealer?.coordinator?.crmRole?.toUpperCase() === 'SM') return m.dealer.coordinator;
+        return null;
+      }
+      if (code === 'COORDINATOR') {
+        if (userMatchesRole(m.dealer?.coordinator, 'COORDINATOR')) return m.dealer.coordinator;
+        if (m.dealer?.assignedTo?.crmRole?.toUpperCase() === 'COORDINATOR') return m.dealer.assignedTo;
+        if (m.dealer?.asm?.crmRole?.toUpperCase() === 'COORDINATOR') return m.dealer.asm;
+        return null;
+      }
+      if (code === 'ASM') {
+        if (userMatchesRole(m.dealer?.asm, 'ASM')) return m.dealer.asm;
+        if (m.dealer?.assignedTo?.crmRole?.toUpperCase() === 'ASM') return m.dealer.assignedTo;
+        return null;
+      }
       
       if (m.assignedTo?.crmRole?.toUpperCase() === code) return m.assignedTo;
       if (m.dealer?.assignedTo?.crmRole?.toUpperCase() === code) return m.dealer.assignedTo;
@@ -2084,26 +2195,32 @@ export class SalesService {
     const totalAmountPendingFromAccepted = Math.max(0, totalQuotationsAcceptedValue - totalPaymentsCollected);
 
     // ─── TABLE 1: State & District Dealer & Hierarchy Breakdown with Partition & Drilldowns ───
-    const formatDealerSummary = (d: any) => ({
-      id: d.id,
-      name: d.name,
-      contactPerson: d.contactPerson || null,
-      phone: d.phone,
-      altPhone: d.altPhone || null,
-      state: d.state?.trim() || 'Other',
-      district: d.district?.trim() || 'Other',
-      area: d.area || null,
-      pincode: d.pincode || null,
-      category: d.category || 'Dealer',
-      isActive: d.isActive !== false,
-      createdAt: d.createdAt,
-      executiveName: d.assignedTo ? `${d.assignedTo.firstName} ${d.assignedTo.lastName}`.trim() : null,
-      asmName: d.asm ? `${d.asm.firstName} ${d.asm.lastName}`.trim() : null,
-      coordinatorName: d.coordinator ? `${d.coordinator.firstName} ${d.coordinator.lastName}`.trim() : null,
-      smName: d.sm ? `${d.sm.firstName} ${d.sm.lastName}`.trim() : null,
-      rmName: d.rm ? `${d.rm.firstName} ${d.rm.lastName}`.trim() : null,
-      gmName: d.gm ? `${d.gm.firstName} ${d.gm.lastName}`.trim() : null
-    });
+    const formatDealerSummary = (d: any) => {
+      const resolvedSm = (userMatchesRole(d.sm, 'SM') ? d.sm : null) || (d.asm?.crmRole?.toUpperCase() === 'SM' ? d.asm : null);
+      const resolvedAsm = userMatchesRole(d.asm, 'ASM') ? d.asm : null;
+      const resolvedCoordinator = (userMatchesRole(d.coordinator, 'COORDINATOR') ? d.coordinator : null) || (d.asm?.crmRole?.toUpperCase() === 'COORDINATOR' ? d.asm : null);
+
+      return {
+        id: d.id,
+        name: d.name,
+        contactPerson: d.contactPerson || null,
+        phone: d.phone,
+        altPhone: d.altPhone || null,
+        state: d.state?.trim() || 'Other',
+        district: d.district?.trim() || 'Other',
+        area: d.area || null,
+        pincode: d.pincode || null,
+        category: d.category || 'Dealer',
+        isActive: d.isActive !== false,
+        createdAt: d.createdAt,
+        executiveName: d.assignedTo ? `${d.assignedTo.firstName} ${d.assignedTo.lastName}`.trim() : null,
+        asmName: resolvedAsm ? `${resolvedAsm.firstName} ${resolvedAsm.lastName}`.trim() : null,
+        coordinatorName: resolvedCoordinator ? `${resolvedCoordinator.firstName} ${resolvedCoordinator.lastName}`.trim() : null,
+        smName: resolvedSm ? `${resolvedSm.firstName} ${resolvedSm.lastName}`.trim() : null,
+        rmName: d.rm ? `${d.rm.firstName} ${d.rm.lastName}`.trim() : null,
+        gmName: d.gm ? `${d.gm.firstName} ${d.gm.lastName}`.trim() : null
+      };
+    };
 
     const isUnassignedDealer = (d: any) =>
       !d.assignedToId && !d.gmId && !d.rmId && !d.smId && !d.coordinatorId && !d.asmId;
@@ -2497,61 +2614,7 @@ export class SalesService {
     }>();
 
     // Pre-seed team members in scope so all CRM team members appear, even if 0 activity in this period:
-    let teamMembersToInclude: Array<{
-      id: string;
-      firstName: string;
-      lastName: string;
-      email: string;
-      crmRole: string | null;
-    }> = [];
-
-    if (userContext.isSuperAdmin) {
-      // Super Admin is supremo of CRM & HRMS: sees all active sales/CRM users in tenant
-      teamMembersToInclude = await prisma.user.findMany({
-        where: {
-          tenantId,
-          isActive: true,
-          OR: [
-            { isSalesUser: true },
-            { isSalesOnly: true },
-            { crmRole: { not: null } },
-            { crmReportsToId: { not: null } },
-            { dealersAssigned: { some: {} } },
-            { meetingsAssigned: { some: {} } }
-          ]
-        },
-        select: {
-          id: true,
-          firstName: true,
-          lastName: true,
-          email: true,
-          crmRole: true
-        },
-        orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }]
-      });
-    } else {
-      // Multi-level CRM downline hierarchy (reportees of reportees down the tree) + self
-      const crmDownlineIds = await getCrmDownlineUserIds(tenantId, userContext.userId);
-      const allScopeUserIds = [userContext.userId, ...crmDownlineIds];
-
-      teamMembersToInclude = await prisma.user.findMany({
-        where: {
-          id: { in: allScopeUserIds },
-          tenantId,
-          isActive: true
-        },
-        select: {
-          id: true,
-          firstName: true,
-          lastName: true,
-          email: true,
-          crmRole: true
-        },
-        orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }]
-      });
-    }
-
-    teamMembersToInclude.forEach((u) => {
+    (teamMembersToInclude || []).forEach((u) => {
       topStaffMap.set(u.id, {
         userId: u.id,
         name: `${u.firstName} ${u.lastName}`.trim() || 'Team Member',

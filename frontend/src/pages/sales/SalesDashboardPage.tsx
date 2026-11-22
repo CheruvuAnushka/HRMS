@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Users, 
   Calendar, 
@@ -23,7 +23,8 @@ import {
   ExternalLink,
   Phone,
   ArrowLeft,
-  Layers
+  Layers,
+  Sparkles
 } from 'lucide-react';
 import { useNavigate, Link } from 'react-router-dom';
 import api from '../../services/api';
@@ -32,16 +33,23 @@ import { getLocalDateStr } from '../../utils/date';
 import { INDIAN_STATES, getDistrictsForState } from '../../utils/indiaGeo';
 import SearchableDropdown from '../../components/common/SearchableDropdown';
 
-// Color palette helper for dynamic CRM roles in hierarchy
+// Executive Color palette helper for dynamic CRM roles in hierarchy
 const ROLE_COLOR_PALETTES = [
-  { bg: 'bg-indigo-50', text: 'text-indigo-700', border: 'border border-indigo-200', pillBg: 'bg-indigo-200/80', pillText: 'text-indigo-900' },
-  { bg: 'bg-purple-50', text: 'text-purple-700', border: 'border border-purple-200', pillBg: 'bg-purple-200/80', pillText: 'text-purple-900' },
-  { bg: 'bg-teal-50', text: 'text-teal-700', border: 'border border-teal-200', pillBg: 'bg-teal-200/80', pillText: 'text-teal-900' },
-  { bg: 'bg-amber-50', text: 'text-amber-800', border: 'border border-amber-200', pillBg: 'bg-amber-200/80', pillText: 'text-amber-900' },
-  { bg: 'bg-sky-50', text: 'text-sky-700', border: 'border border-sky-200', pillBg: 'bg-sky-200/80', pillText: 'text-sky-900' },
-  { bg: 'bg-slate-100', text: 'text-slate-700', border: 'border border-slate-200', pillBg: 'bg-slate-200', pillText: 'text-slate-800' },
-  { bg: 'bg-rose-50', text: 'text-rose-700', border: 'border border-rose-200', pillBg: 'bg-rose-200/80', pillText: 'text-rose-900' },
-  { bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border border-emerald-200', pillBg: 'bg-emerald-200/80', pillText: 'text-emerald-900' }
+  // GM - Subtle Slate / Indigo
+  { bg: 'bg-slate-100', text: 'text-slate-800', border: 'border border-slate-300', pillBg: 'bg-slate-200', pillText: 'text-slate-900' },
+  // RM - Subtle Violet
+  { bg: 'bg-violet-50', text: 'text-violet-800', border: 'border border-violet-200', pillBg: 'bg-violet-200/70', pillText: 'text-violet-900' },
+  // SM - Subtle Teal
+  { bg: 'bg-teal-50', text: 'text-teal-800', border: 'border border-teal-200', pillBg: 'bg-teal-200/70', pillText: 'text-teal-900' },
+  // Coordinator - Subtle Amber
+  { bg: 'bg-amber-50', text: 'text-amber-900', border: 'border border-amber-200', pillBg: 'bg-amber-200/70', pillText: 'text-amber-900' },
+  // ASM - Subtle Sky
+  { bg: 'bg-sky-50', text: 'text-sky-800', border: 'border border-sky-200', pillBg: 'bg-sky-200/70', pillText: 'text-sky-900' },
+  // Executive - Subtle Neutral Zinc
+  { bg: 'bg-zinc-100', text: 'text-zinc-800', border: 'border border-zinc-200', pillBg: 'bg-zinc-200', pillText: 'text-zinc-900' },
+  // Fallbacks
+  { bg: 'bg-slate-50', text: 'text-slate-800', border: 'border border-slate-200', pillBg: 'bg-slate-200/80', pillText: 'text-slate-900' },
+  { bg: 'bg-emerald-50', text: 'text-emerald-800', border: 'border border-emerald-200', pillBg: 'bg-emerald-200/70', pillText: 'text-emerald-900' }
 ];
 
 const getRoleColors = (index: number, code?: string) => {
@@ -373,6 +381,587 @@ function groupVisitDistrictsByZones(state: string, districts: any[], zonesList: 
   return groups;
 }
 
+// ─── COMPACT "+N MORE" STAFF POPOVER FOR HIERARCHY CELLS ───
+function StaffMorePopover({
+  roleLabel,
+  locationLabel,
+  type,
+  items,
+  badgeClasses,
+  onSelect
+}: {
+  roleLabel: string;
+  locationLabel: string;
+  type: 'dealers' | 'visits';
+  items: any[];
+  badgeClasses: { bg: string; text: string; border: string; pillBg: string; pillText: string };
+  onSelect: (item: any) => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const popoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (popoverRef.current && !popoverRef.current.contains(event.target as Node)) {
+        setIsOpen(false);
+      }
+    }
+    if (isOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [isOpen]);
+
+  return (
+    <div className="relative inline-block" ref={popoverRef}>
+      <button
+        type="button"
+        onClick={() => setIsOpen(!isOpen)}
+        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 transition-colors cursor-pointer shadow-2xs"
+        title={`View ${items.length} more ${roleLabel} staff in ${locationLabel}`}
+      >
+        <span>+{items.length} more</span>
+        <ChevronDown className={`w-2.5 h-2.5 text-slate-500 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+      </button>
+
+      {isOpen && (
+        <div className="absolute left-0 top-full mt-1.5 z-40 w-64 bg-white rounded-xl shadow-xl border border-slate-200 p-2.5 animate-in fade-in zoom-in-95 duration-100 text-left">
+          <div className="flex items-center justify-between pb-1.5 mb-1.5 border-b border-slate-100">
+            <span className="text-[11px] font-bold text-slate-800">
+              {roleLabel} ({items.length} more)
+            </span>
+            <span className="text-[10px] text-slate-400 truncate max-w-[120px]">{locationLabel}</span>
+          </div>
+          <div className="max-h-48 overflow-y-auto space-y-1 pr-0.5">
+            {items.map((person: any) => (
+              <button
+                key={person.userId || person.name}
+                type="button"
+                onClick={() => {
+                  onSelect(person);
+                  setIsOpen(false);
+                }}
+                className={`w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-xs font-medium hover:bg-slate-50 transition-colors cursor-pointer text-left ${badgeClasses.text}`}
+              >
+                <span className="truncate pr-2">{person.name}</span>
+                <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${badgeClasses.pillBg} ${badgeClasses.pillText} flex-shrink-0`}>
+                  {type === 'dealers' ? person.count : `${person.count} (${person.completedCount || 0} done)`}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── PERIOD SELECTOR DROPDOWN (REPLACES LINEAR BUTTON JUNGLE) ───
+function PeriodSelectorDropdown({
+  timeframe,
+  setTimeframe,
+  selectedDate,
+  setSelectedDate,
+  selectedMonth,
+  setSelectedMonth,
+  startDate,
+  setStartDate,
+  endDate,
+  setEndDate,
+  timeframeLabel
+}: {
+  timeframe: 'today' | 'week' | 'month' | 'select_month' | 'date' | 'custom';
+  setTimeframe: (val: any) => void;
+  selectedDate: string;
+  setSelectedDate: (val: string) => void;
+  selectedMonth: string;
+  setSelectedMonth: (val: string) => void;
+  startDate: string;
+  setStartDate: (val: string) => void;
+  endDate: string;
+  setEndDate: (val: string) => void;
+  timeframeLabel: string;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      const target = event.target as Element | null;
+      // If click was inside a portaled SearchableDropdown menu (rendered via createPortal to body), ignore
+      if (target && (target.closest('.fixed') || target.closest('[data-portal]'))) {
+        return;
+      }
+      if (dropdownRef.current && !dropdownRef.current.contains(target as Node)) {
+        setIsOpen(false);
+      }
+    }
+    if (isOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [isOpen]);
+
+  return (
+    <div className="relative" ref={dropdownRef}>
+      <button
+        type="button"
+        onClick={() => setIsOpen(!isOpen)}
+        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800 shadow-2xs transition-all cursor-pointer group"
+      >
+        <Calendar className="w-3.5 h-3.5 text-primary-600 group-hover:scale-110 transition-transform" />
+        <span>Period: <span className="text-primary-700">{timeframeLabel}</span></span>
+        <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+      </button>
+
+      {isOpen && (
+        <div className="absolute right-0 top-full mt-2 z-40 w-72 bg-white rounded-2xl shadow-xl border border-slate-200 p-3 space-y-3 animate-in fade-in zoom-in-95 duration-100 text-left">
+          <div className="pb-2 border-b border-slate-100">
+            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
+              Quick Presets
+            </span>
+            <div className="grid grid-cols-3 gap-1.5 mt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setTimeframe('today');
+                  setIsOpen(false);
+                }}
+                className={`px-2 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                  timeframe === 'today'
+                    ? 'bg-primary-600 text-white font-bold shadow-xs'
+                    : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                Today
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTimeframe('week');
+                  setIsOpen(false);
+                }}
+                className={`px-2 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                  timeframe === 'week'
+                    ? 'bg-primary-600 text-white font-bold shadow-xs'
+                    : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                This Week
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTimeframe('month');
+                  setIsOpen(false);
+                }}
+                className={`px-2 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                  timeframe === 'month'
+                    ? 'bg-primary-600 text-white font-bold shadow-xs'
+                    : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                This Month
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-2 pt-1">
+            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
+              Specific Date / Range
+            </span>
+
+            {/* Select Month */}
+            <div className={`p-2 rounded-xl border transition-all ${timeframe === 'select_month' ? 'border-primary-500 bg-primary-50/30' : 'border-slate-200 bg-slate-50/50'}`}>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-bold text-slate-800 cursor-pointer" onClick={() => setTimeframe('select_month')}>
+                  By Month
+                </label>
+                {timeframe === 'select_month' && <span className="text-[10px] font-bold text-primary-600">Active</span>}
+              </div>
+              <input
+                type="month"
+                value={selectedMonth}
+                onChange={(e) => {
+                  setSelectedMonth(e.target.value);
+                  setTimeframe('select_month');
+                }}
+                className="w-full px-2.5 py-1 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-primary-500 font-semibold"
+              />
+            </div>
+
+            {/* Specific Date */}
+            <div className={`p-2 rounded-xl border transition-all ${timeframe === 'date' ? 'border-primary-500 bg-primary-50/30' : 'border-slate-200 bg-slate-50/50'}`}>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-bold text-slate-800 cursor-pointer" onClick={() => setTimeframe('date')}>
+                  Single Date
+                </label>
+                {timeframe === 'date' && <span className="text-[10px] font-bold text-primary-600">Active</span>}
+              </div>
+              <input
+                type="date"
+                value={selectedDate}
+                onChange={(e) => {
+                  setSelectedDate(e.target.value);
+                  setTimeframe('date');
+                }}
+                className="w-full px-2.5 py-1 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-primary-500 font-semibold"
+              />
+            </div>
+
+            {/* Custom Range */}
+            <div className={`p-2 rounded-xl border transition-all ${timeframe === 'custom' ? 'border-primary-500 bg-primary-50/30' : 'border-slate-200 bg-slate-50/50'}`}>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-bold text-slate-800 cursor-pointer" onClick={() => setTimeframe('custom')}>
+                  Custom Date Range
+                </label>
+                {timeframe === 'custom' && <span className="text-[10px] font-bold text-primary-600">Active</span>}
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <div>
+                  <span className="text-[10px] text-slate-500 font-medium block mb-0.5">Start</span>
+                  <input
+                    type="date"
+                    value={startDate}
+                    onChange={(e) => {
+                      setStartDate(e.target.value);
+                      setTimeframe('custom');
+                    }}
+                    className="w-full px-2 py-1 text-[11px] border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-primary-500 font-semibold"
+                  />
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-500 font-medium block mb-0.5">End</span>
+                  <input
+                    type="date"
+                    value={endDate}
+                    onChange={(e) => {
+                      setEndDate(e.target.value);
+                      setTimeframe('custom');
+                    }}
+                    className="w-full px-2 py-1 text-[11px] border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-primary-500 font-semibold"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="pt-2 border-t border-slate-100 flex justify-end">
+            <button
+              type="button"
+              onClick={() => setIsOpen(false)}
+              className="px-3 py-1 bg-slate-900 text-white rounded-lg text-xs font-bold hover:bg-slate-800 transition-colors"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── TERRITORY & STAFF FILTERS DROPDOWN (REPLACES INLINE STRIP) ───
+function TerritoryFilterDropdown({
+  selectedEmployeeId,
+  setSelectedEmployeeId,
+  selectedState,
+  setSelectedState,
+  selectedZone,
+  setSelectedZone,
+  selectedDistrict,
+  setSelectedDistrict,
+  pincode,
+  setPincode,
+  teamUsers,
+  zones,
+  availableDistricts,
+  hasActiveFilters,
+  activeFilterCount,
+  clearFilters
+}: {
+  selectedEmployeeId: string;
+  setSelectedEmployeeId: (val: string) => void;
+  selectedState: string;
+  setSelectedState: (val: string) => void;
+  selectedZone: string;
+  setSelectedZone: (val: string) => void;
+  selectedDistrict: string;
+  setSelectedDistrict: (val: string) => void;
+  pincode: string;
+  setPincode: (val: string) => void;
+  teamUsers: any[];
+  zones: any[];
+  availableDistricts: string[];
+  hasActiveFilters: boolean | string;
+  activeFilterCount: number;
+  clearFilters: () => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      const target = event.target as Element | null;
+      // If click was inside a portaled SearchableDropdown menu (rendered via createPortal to body), ignore
+      if (target && (target.closest('.fixed') || target.closest('[data-portal]'))) {
+        return;
+      }
+      if (dropdownRef.current && !dropdownRef.current.contains(target as Node)) {
+        setIsOpen(false);
+      }
+    }
+    if (isOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [isOpen]);
+
+  return (
+    <div className="relative" ref={dropdownRef}>
+      <button
+        type="button"
+        onClick={() => setIsOpen(!isOpen)}
+        className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold shadow-2xs transition-all cursor-pointer ${
+          hasActiveFilters
+            ? 'bg-indigo-50 border-indigo-200 text-indigo-900 hover:bg-indigo-100'
+            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+        }`}
+      >
+        <Filter className={`w-3.5 h-3.5 ${hasActiveFilters ? 'text-indigo-600' : 'text-slate-500'}`} />
+        <span>Filters</span>
+        {activeFilterCount > 0 && (
+          <span className="w-4 h-4 rounded-full bg-indigo-600 text-white text-[10px] font-bold flex items-center justify-center">
+            {activeFilterCount}
+          </span>
+        )}
+        <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+      </button>
+
+      {isOpen && (
+        <div className="absolute right-0 top-full mt-2 z-40 w-80 sm:w-96 bg-white rounded-2xl shadow-xl border border-slate-200 p-4 space-y-3.5 animate-in fade-in zoom-in-95 duration-100 text-left">
+          <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+            <div>
+              <h4 className="text-xs font-bold text-slate-900">Territory & Staff Filters</h4>
+              <p className="text-[10px] text-slate-500">Drill down into specific personnel or geography</p>
+            </div>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="text-[11px] font-bold text-rose-600 hover:text-rose-800 transition-colors"
+              >
+                Reset All
+              </button>
+            )}
+          </div>
+
+          <div className="space-y-2.5">
+            {/* Particular Employee */}
+            <div>
+              <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                Sales Representative / Leader
+              </label>
+              <SearchableDropdown
+                options={[
+                  { value: '', label: 'All Employees / Roles' },
+                  ...teamUsers.map((u) => ({
+                    value: u.id,
+                    label: `${u.firstName} ${u.lastName}${u.crmRole ? ` [${u.crmRole}]` : ''}`.trim()
+                  }))
+                ]}
+                value={selectedEmployeeId}
+                onChange={setSelectedEmployeeId}
+                placeholder="All Employees / Roles"
+                allowClear={true}
+                buttonClassName="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs text-slate-800 bg-slate-50 hover:bg-white focus:bg-white focus:ring-2 focus:ring-indigo-500 font-medium flex items-center justify-between"
+              />
+            </div>
+
+            {/* State */}
+            <div>
+              <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                State
+              </label>
+              <SearchableDropdown
+                options={[
+                  { value: '', label: 'All States' },
+                  ...INDIAN_STATES.map((s) => ({ value: s.name, label: s.name }))
+                ]}
+                value={selectedState}
+                onChange={(val) => {
+                  setSelectedState(val);
+                  setSelectedZone('');
+                  setSelectedDistrict('');
+                }}
+                placeholder="All States"
+                allowClear={true}
+                buttonClassName="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs text-slate-800 bg-slate-50 hover:bg-white focus:bg-white focus:ring-2 focus:ring-indigo-500 font-medium flex items-center justify-between"
+              />
+            </div>
+
+            {/* Zone (if state selected) */}
+            {selectedState && (
+              <div>
+                <label className="text-[11px] font-bold text-indigo-900 block mb-1">
+                  CRM Zone
+                </label>
+                <SearchableDropdown
+                  options={[
+                    { value: '', label: 'All Zones' },
+                    ...zones
+                      .filter((z) => z.state.toLowerCase() === selectedState.toLowerCase() && z.isActive !== false)
+                      .map((z) => ({ value: z.id, label: z.name }))
+                  ]}
+                  value={selectedZone}
+                  onChange={(val) => {
+                    setSelectedZone(val);
+                    setSelectedDistrict('');
+                  }}
+                  placeholder="All Zones"
+                  allowClear={true}
+                  buttonClassName="w-full px-2.5 py-1.5 border border-indigo-200 rounded-lg text-xs text-indigo-900 bg-indigo-50/50 hover:bg-white focus:bg-white focus:ring-2 focus:ring-indigo-500 font-medium flex items-center justify-between"
+                />
+              </div>
+            )}
+
+            {/* District */}
+            <div>
+              <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                District
+              </label>
+              <SearchableDropdown
+                options={[
+                  { value: '', label: selectedState ? 'All Districts' : 'Pick a State first' },
+                  ...availableDistricts.map((d: string) => ({ value: d, label: d }))
+                ]}
+                value={selectedDistrict}
+                onChange={setSelectedDistrict}
+                placeholder={selectedState ? 'All Districts' : 'Pick a State first'}
+                disabled={!selectedState}
+                allowClear={true}
+                buttonClassName="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs text-slate-800 bg-slate-50 hover:bg-white focus:bg-white focus:ring-2 focus:ring-indigo-500 font-medium flex items-center justify-between"
+              />
+            </div>
+
+            {/* Pincode */}
+            <div>
+              <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                Pincode
+              </label>
+              <input
+                type="text"
+                placeholder="6-digit Pincode"
+                maxLength={6}
+                value={pincode}
+                onChange={(e) => setPincode(e.target.value.replace(/\D/g, ''))}
+                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs text-slate-800 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 font-medium"
+              />
+            </div>
+          </div>
+
+          <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
+            <span className="text-[11px] text-slate-500 font-medium">
+              {activeFilterCount} filter{activeFilterCount === 1 ? '' : 's'} applied
+            </span>
+            <button
+              type="button"
+              onClick={() => setIsOpen(false)}
+              className="px-3 py-1 bg-slate-900 text-white rounded-lg text-xs font-bold hover:bg-slate-800 transition-colors"
+            >
+              Apply & Close
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── SYNCHRONIZED FULL-PAGE SKELETON LOADER ───
+function DashboardSkeleton() {
+  return (
+    <div className="space-y-6 max-w-7xl mx-auto py-2 animate-pulse">
+      {/* Top Header Skeleton */}
+      <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+          <div className="space-y-2">
+            <div className="h-6 w-64 bg-slate-200 rounded-lg" />
+            <div className="h-3.5 w-96 bg-slate-100 rounded" />
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="h-9 w-36 bg-slate-200 rounded-xl" />
+            <div className="h-9 w-28 bg-slate-200 rounded-xl" />
+            <div className="h-9 w-9 bg-slate-100 rounded-xl" />
+          </div>
+        </div>
+      </div>
+
+      {/* KPI Cards Skeleton (6 cards) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
+        {[1, 2, 3, 4, 5].map((i) => (
+          <div key={i} className="bg-white p-4 rounded-2xl border border-slate-200 h-32 flex flex-col justify-between">
+            <div className="flex justify-between items-center">
+              <div className="h-3.5 w-24 bg-slate-200 rounded" />
+              <div className="w-8 h-8 rounded-xl bg-slate-100" />
+            </div>
+            <div className="space-y-1.5">
+              <div className="h-7 w-20 bg-slate-200 rounded" />
+              <div className="h-3 w-16 bg-slate-100 rounded" />
+            </div>
+          </div>
+        ))}
+        {/* Financial performance card skeleton */}
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 h-32 col-span-1 sm:col-span-2 md:col-span-3 xl:col-span-3 flex flex-col justify-between">
+          <div className="flex justify-between items-center pb-2 border-b border-slate-100">
+            <div className="h-4 w-48 bg-slate-200 rounded" />
+            <div className="h-3 w-28 bg-slate-100 rounded" />
+          </div>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
+            {[1, 2, 3, 4].map((j) => (
+              <div key={j} className="h-14 bg-slate-50 rounded-xl p-2 space-y-1.5">
+                <div className="h-2.5 w-16 bg-slate-200 rounded" />
+                <div className="h-4 w-20 bg-slate-200 rounded" />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Table 1 Skeleton */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+        <div className="flex justify-between items-center pb-4 border-b border-slate-100">
+          <div className="space-y-1.5">
+            <div className="h-5 w-72 bg-slate-200 rounded" />
+            <div className="h-3 w-96 bg-slate-100 rounded" />
+          </div>
+          <div className="h-8 w-44 bg-slate-100 rounded-lg" />
+        </div>
+        <div className="space-y-3 pt-2">
+          <div className="h-8 bg-slate-100 rounded-lg w-full" />
+          {[1, 2, 3, 4, 5, 6].map((k) => (
+            <div key={k} className="h-12 bg-slate-50 rounded-lg flex items-center justify-between px-4 gap-4">
+              <div className="h-4 w-28 bg-slate-200 rounded" />
+              <div className="h-5 w-12 bg-slate-200 rounded" />
+              <div className="h-4 w-12 bg-slate-200 rounded" />
+              <div className="h-6 w-32 bg-slate-200 rounded" />
+              <div className="h-6 w-32 bg-slate-200 rounded" />
+              <div className="h-6 w-32 bg-slate-200 rounded" />
+              <div className="h-5 w-12 bg-slate-200 rounded" />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function SalesDashboardPage() {
   const navigate = useNavigate();
 
@@ -429,6 +1018,9 @@ export default function SalesDashboardPage() {
   const [scoreboardTab, setScoreboardTab] = useState<'overall' | 'visits' | 'quotations' | 'dealers'>('overall');
   const [scoreboardRoleFilter, setScoreboardRoleFilter] = useState<string>('ALL');
   const [scoreboardSearch, setScoreboardSearch] = useState<string>('');
+
+  // Table 1 & Table 2 uniform compact staff mode (+N more popover)
+  const [compactStaffView, setCompactStaffView] = useState<boolean>(true);
 
   // Team users for dropdown
   const [teamUsers, setTeamUsers] = useState<any[]>([]);
@@ -556,7 +1148,17 @@ export default function SalesDashboardPage() {
     setTimeframe('today');
   };
 
-  const hasActiveFilters = selectedEmployeeId || selectedState || selectedZone || selectedDistrict || pincode;
+  const hasActiveFilters = Boolean(selectedEmployeeId || selectedState || selectedZone || selectedDistrict || pincode);
+
+  const activeFilterCount = useMemo(() => {
+    let count = 0;
+    if (selectedEmployeeId) count++;
+    if (selectedState) count++;
+    if (selectedZone) count++;
+    if (selectedDistrict) count++;
+    if (pincode) count++;
+    return count;
+  }, [selectedEmployeeId, selectedState, selectedZone, selectedDistrict, pincode]);
 
   const availableDistricts = useMemo(() => {
     if (!selectedState) return [];
@@ -719,9 +1321,14 @@ export default function SalesDashboardPage() {
       return <span className="text-slate-300 text-[11px] font-medium">—</span>;
     }
 
+    const items = roleData.breakdown;
+    const isExpanded = !compactStaffView || items.length <= 2;
+    const visibleItems = isExpanded ? items : items.slice(0, 2);
+    const hiddenItems = isExpanded ? [] : items.slice(2);
+
     return (
-      <div className="flex flex-wrap gap-1 max-w-[210px]">
-        {roleData.breakdown.map((person: any) => (
+      <div className="flex flex-wrap items-center gap-1 max-w-[220px]">
+        {visibleItems.map((person: any) => (
           <button
             key={person.userId || person.name}
             type="button"
@@ -735,15 +1342,35 @@ export default function SalesDashboardPage() {
               });
               setDrawerSearch('');
             }}
-            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-semibold ${badgeClasses.bg} ${badgeClasses.text} ${badgeClasses.border} hover:brightness-95 transition-all shadow-2xs cursor-pointer group`}
+            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-medium ${badgeClasses.bg} ${badgeClasses.text} ${badgeClasses.border} hover:brightness-95 transition-all shadow-2xs cursor-pointer group`}
             title={`Click to inspect all ${person.count} dealers under ${person.name}`}
           >
-            <span className="truncate max-w-[85px]">{person.name}</span>
-            <span className={`px-1 py-0.2 rounded-full text-[10px] font-bold ${badgeClasses.pillBg} ${badgeClasses.pillText}`}>
+            <span className="truncate max-w-[80px]">{person.name}</span>
+            <span className={`px-1 py-0.2 rounded text-[10px] font-bold ${badgeClasses.pillBg} ${badgeClasses.pillText}`}>
               {person.count}
             </span>
           </button>
         ))}
+
+        {hiddenItems.length > 0 && (
+          <StaffMorePopover
+            roleLabel={roleLabel}
+            locationLabel={locationLabel}
+            type="dealers"
+            items={hiddenItems}
+            badgeClasses={badgeClasses}
+            onSelect={(person) => {
+              setTransparencyDrawer({
+                isOpen: true,
+                title: `${person.name} (${roleLabel})`,
+                subtitle: `${person.count} Dealers assigned in ${locationLabel}`,
+                type: 'dealers',
+                items: person.dealers || []
+              });
+              setDrawerSearch('');
+            }}
+          />
+        )}
       </div>
     );
   };
@@ -759,9 +1386,14 @@ export default function SalesDashboardPage() {
       return <span className="text-slate-300 text-[11px] font-medium">—</span>;
     }
 
+    const items = roleData.breakdown;
+    const isExpanded = !compactStaffView || items.length <= 2;
+    const visibleItems = isExpanded ? items : items.slice(0, 2);
+    const hiddenItems = isExpanded ? [] : items.slice(2);
+
     return (
-      <div className="flex flex-wrap gap-1 max-w-[210px]">
-        {roleData.breakdown.map((person: any) => (
+      <div className="flex flex-wrap items-center gap-1 max-w-[220px]">
+        {visibleItems.map((person: any) => (
           <button
             key={person.userId || person.name}
             type="button"
@@ -775,142 +1407,103 @@ export default function SalesDashboardPage() {
               });
               setDrawerSearch('');
             }}
-            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-semibold ${badgeClasses.bg} ${badgeClasses.text} ${badgeClasses.border} hover:brightness-95 transition-all shadow-2xs cursor-pointer group`}
+            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-medium ${badgeClasses.bg} ${badgeClasses.text} ${badgeClasses.border} hover:brightness-95 transition-all shadow-2xs cursor-pointer group`}
             title={`${person.name}: ${person.count} visits (${person.completedCount || 0} completed)`}
           >
-            <span className="truncate max-w-[85px]">{person.name}</span>
-            <span className={`px-1 py-0.2 rounded-full text-[10px] font-bold ${badgeClasses.pillBg} ${badgeClasses.pillText}`}>
+            <span className="truncate max-w-[80px]">{person.name}</span>
+            <span className={`px-1 py-0.2 rounded text-[10px] font-bold ${badgeClasses.pillBg} ${badgeClasses.pillText}`}>
               {person.count}
             </span>
           </button>
         ))}
+
+        {hiddenItems.length > 0 && (
+          <StaffMorePopover
+            roleLabel={roleLabel}
+            locationLabel={locationLabel}
+            type="visits"
+            items={hiddenItems}
+            badgeClasses={badgeClasses}
+            onSelect={(person) => {
+              setTransparencyDrawer({
+                isOpen: true,
+                title: `${person.name} (${roleLabel})`,
+                subtitle: `${person.count} Visits (${person.completedCount || 0} completed) in ${locationLabel}`,
+                type: 'visits',
+                items: person.visits || []
+              });
+              setDrawerSearch('');
+            }}
+          />
+        )}
       </div>
     );
   };
 
+  if (loading && !data) {
+    return <DashboardSkeleton />;
+  }
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto py-2">
-      {/* ─── Top Header & Timeframe Bar ─── */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
+      {/* ─── Top Executive Command & Filter Bar ─── */}
+      <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-3.5">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">Sales & Field CRM Dashboard</h1>
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-primary-50 text-primary-700 border border-primary-100">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h1 className="text-xl font-black text-slate-900 tracking-tight">Sales & Field CRM Overview</h1>
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/60">
+                <Sparkles className="w-3 h-3 text-indigo-500" />
                 5-Tier Territory & Field Ops
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-1">
-              State GM, Region RM, SM, ASM & Executive dealer coverage, GPS visits, quotations & field leaderboard
+              Live executive intelligence across State GM, Region RM, SM, Coordinator, ASM & Executive coverage
             </p>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            {/* Timeframe selector controls matching Note 1 */}
-            <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200 flex-wrap">
-              <button
-                onClick={() => setTimeframe('today')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                  timeframe === 'today'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Today
-              </button>
-              <button
-                onClick={() => setTimeframe('week')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                  timeframe === 'week'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                This Week (Mon–Sun)
-              </button>
-              <button
-                onClick={() => setTimeframe('month')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                  timeframe === 'month'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                This Month
-              </button>
-              <button
-                onClick={() => setTimeframe('select_month')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                  timeframe === 'select_month'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Select Month
-              </button>
-              <button
-                onClick={() => setTimeframe('date')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                  timeframe === 'date'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Select Date
-              </button>
-              <button
-                onClick={() => setTimeframe('custom')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                  timeframe === 'custom'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Custom Range
-              </button>
-            </div>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            {/* Executive Period Selector Dropdown */}
+            <PeriodSelectorDropdown
+              timeframe={timeframe}
+              setTimeframe={setTimeframe}
+              selectedDate={selectedDate}
+              setSelectedDate={setSelectedDate}
+              selectedMonth={selectedMonth}
+              setSelectedMonth={setSelectedMonth}
+              startDate={startDate}
+              setStartDate={setStartDate}
+              endDate={endDate}
+              setEndDate={setEndDate}
+              timeframeLabel={timeframeLabel}
+            />
 
-            {timeframe === 'select_month' && (
-              <input
-                type="month"
-                value={selectedMonth}
-                onChange={(e) => setSelectedMonth(e.target.value)}
-                className="px-3 py-1.5 border border-slate-300 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-primary-500 bg-white shadow-2xs"
-              />
-            )}
+            {/* Executive Territory & Staff Filters Dropdown */}
+            <TerritoryFilterDropdown
+              selectedEmployeeId={selectedEmployeeId}
+              setSelectedEmployeeId={setSelectedEmployeeId}
+              selectedState={selectedState}
+              setSelectedState={setSelectedState}
+              selectedZone={selectedZone}
+              setSelectedZone={setSelectedZone}
+              selectedDistrict={selectedDistrict}
+              setSelectedDistrict={setSelectedDistrict}
+              pincode={pincode}
+              setPincode={setPincode}
+              teamUsers={teamUsers}
+              zones={zones}
+              availableDistricts={availableDistricts}
+              hasActiveFilters={hasActiveFilters}
+              activeFilterCount={activeFilterCount}
+              clearFilters={clearFilters}
+            />
 
-            {timeframe === 'date' && (
-              <input
-                type="date"
-                value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
-                className="px-3 py-1.5 border border-slate-300 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-primary-500 bg-white shadow-2xs"
-              />
-            )}
-
-            {timeframe === 'custom' && (
-              <div className="flex items-center gap-1.5 bg-slate-50 px-2 py-1 rounded-xl border border-slate-200 shadow-2xs">
-                <span className="text-[11px] font-bold text-slate-500">From:</span>
-                <input
-                  type="date"
-                  value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
-                  className="px-2 py-1 border border-slate-200 rounded-lg text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
-                />
-                <span className="text-[11px] font-bold text-slate-500">To:</span>
-                <input
-                  type="date"
-                  value={endDate}
-                  onChange={(e) => setEndDate(e.target.value)}
-                  className="px-2 py-1 border border-slate-200 rounded-lg text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white"
-                />
-              </div>
-            )}
-
+            {/* Refresh Button */}
             <button
+              type="button"
               onClick={() => fetchDashboardStats(true)}
               disabled={refreshing}
-              className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors shadow-2xs"
+              className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition-colors shadow-2xs cursor-pointer"
               title="Refresh dashboard stats"
             >
               <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin text-primary-600' : ''}`} />
@@ -918,110 +1511,91 @@ export default function SalesDashboardPage() {
           </div>
         </div>
 
-        {/* ─── Drilldown Filter Bar (Employee, State, District, Pincode) ─── */}
-        <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-600 mr-1">
-            <Filter className="w-3.5 h-3.5 text-indigo-600" />
-            <span>Drilldown:</span>
-          </div>
-
-          {/* Particular Employee */}
-          <div className="w-56">
-            <SearchableDropdown
-              options={[
-                { value: '', label: 'All Employees / Roles' },
-                ...teamUsers.map((u) => ({
-                  value: u.id,
-                  label: `${u.firstName} ${u.lastName}${u.crmRole ? ` [${u.crmRole}]` : ''}`.trim()
-                }))
-              ]}
-              value={selectedEmployeeId}
-              onChange={setSelectedEmployeeId}
-              placeholder="All Employees / Roles"
-              allowClear={true}
-              buttonClassName="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs text-slate-800 bg-slate-50 hover:bg-white focus:bg-white focus:ring-2 focus:ring-indigo-500 font-medium flex items-center justify-between"
-            />
-          </div>
-
-          {/* Particular State */}
-          <div className="w-48">
-            <SearchableDropdown
-              options={[
-                { value: '', label: 'All States' },
-                ...INDIAN_STATES.map((s) => ({ value: s.name, label: s.name }))
-              ]}
-              value={selectedState}
-              onChange={(val) => {
-                setSelectedState(val);
-                setSelectedZone('');
-                setSelectedDistrict('');
-              }}
-              placeholder="All States"
-              allowClear={true}
-              buttonClassName="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs text-slate-800 bg-slate-50 hover:bg-white focus:bg-white focus:ring-2 focus:ring-indigo-500 font-medium flex items-center justify-between"
-            />
-          </div>
-
-          {/* Particular Zone (Available when State is Selected) */}
-          {selectedState && (
-            <div className="w-48">
-              <SearchableDropdown
-                options={[
-                  { value: '', label: 'All Zones' },
-                  ...zones
-                    .filter((z) => z.state.toLowerCase() === selectedState.toLowerCase() && z.isActive !== false)
-                    .map((z) => ({ value: z.id, label: z.name }))
-                ]}
-                value={selectedZone}
-                onChange={(val) => {
-                  setSelectedZone(val);
-                  setSelectedDistrict('');
-                }}
-                placeholder="All Zones"
-                allowClear={true}
-                buttonClassName="w-full px-2.5 py-1.5 border border-indigo-200 rounded-lg text-xs text-indigo-900 bg-indigo-50/50 hover:bg-white focus:bg-white focus:ring-2 focus:ring-indigo-500 font-medium flex items-center justify-between"
-              />
-            </div>
-          )}
-
-          {/* Particular District */}
-          <div className="w-48">
-            <SearchableDropdown
-              options={[
-                { value: '', label: selectedState ? 'All Districts' : 'Pick a State first' },
-                ...availableDistricts.map((d: string) => ({ value: d, label: d }))
-              ]}
-              value={selectedDistrict}
-              onChange={setSelectedDistrict}
-              placeholder={selectedState ? 'All Districts' : 'District (Pick state)'}
-              disabled={!selectedState}
-              allowClear={true}
-              buttonClassName="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs text-slate-800 bg-slate-50 hover:bg-white focus:bg-white focus:ring-2 focus:ring-indigo-500 font-medium flex items-center justify-between"
-            />
-          </div>
-
-          {/* Pincode */}
-          <div className="w-28">
-            <input
-              type="text"
-              placeholder="Pincode"
-              maxLength={6}
-              value={pincode}
-              onChange={(e) => setPincode(e.target.value.replace(/\D/g, ''))}
-              className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs text-slate-800 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 font-medium"
-            />
-          </div>
-
-          {hasActiveFilters && (
+        {/* ─── Active Filter Dismissible Tag Pills ─── */}
+        {activeFilterCount > 0 && (
+          <div className="pt-2.5 border-t border-slate-100 flex items-center gap-1.5 flex-wrap text-xs">
+            <span className="text-[11px] font-bold text-slate-400 mr-1">Active Filters:</span>
+            {selectedEmployeeId && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200">
+                <span>Rep: {teamUsers.find((u) => u.id === selectedEmployeeId)?.firstName || 'Staff'}</span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedEmployeeId('')}
+                  className="hover:text-indigo-950 p-0.5 cursor-pointer"
+                  title="Remove staff filter"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            )}
+            {selectedState && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                <span>State: {selectedState}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedState('');
+                    setSelectedZone('');
+                    setSelectedDistrict('');
+                  }}
+                  className="hover:text-emerald-950 p-0.5 cursor-pointer"
+                  title="Remove state filter"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            )}
+            {selectedZone && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-purple-50 text-purple-800 border border-purple-200">
+                <span>Zone: {zones.find((z) => z.id === selectedZone)?.name || 'Zone'}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedZone('');
+                    setSelectedDistrict('');
+                  }}
+                  className="hover:text-purple-950 p-0.5 cursor-pointer"
+                  title="Remove zone filter"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            )}
+            {selectedDistrict && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-teal-50 text-teal-800 border border-teal-200">
+                <span>District: {selectedDistrict}</span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedDistrict('')}
+                  className="hover:text-teal-950 p-0.5 cursor-pointer"
+                  title="Remove district filter"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            )}
+            {pincode && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                <span>Pin: {pincode}</span>
+                <button
+                  type="button"
+                  onClick={() => setPincode('')}
+                  className="hover:text-amber-950 p-0.5 cursor-pointer"
+                  title="Remove pincode filter"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            )}
             <button
+              type="button"
               onClick={clearFilters}
-              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 flex items-center gap-1 transition-colors"
+              className="text-[11px] font-bold text-rose-600 hover:text-rose-800 ml-1.5 underline cursor-pointer"
             >
-              <X className="w-3.5 h-3.5" />
-              Clear Filters
+              Clear all
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       {/* ─── Primary Interactive KPI Cards (Individual Clickable Counters: Period vs Total Network) ─── */}
@@ -1447,6 +2021,17 @@ export default function SalesDashboardPage() {
           </div>
 
           <div className="flex items-center gap-2.5 flex-wrap">
+            {/* Staff Density Toggle */}
+            <button
+              type="button"
+              onClick={() => setCompactStaffView(!compactStaffView)}
+              className="px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
+              title={compactStaffView ? 'Click to show all staff chips inline' : 'Click for compact uniform rows'}
+            >
+              <Layers className="w-3.5 h-3.5 text-slate-500" />
+              <span>{compactStaffView ? 'Expand Staff' : 'Compact Staff'}</span>
+            </button>
+
             {/* State Selection Dropdown to transform table into district-wise view */}
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-semibold text-slate-600">State View:</span>
@@ -2218,6 +2803,17 @@ export default function SalesDashboardPage() {
           </div>
 
           <div className="flex items-center gap-2.5 flex-wrap">
+            {/* Staff Density Toggle */}
+            <button
+              type="button"
+              onClick={() => setCompactStaffView(!compactStaffView)}
+              className="px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
+              title={compactStaffView ? 'Click to show all staff chips inline' : 'Click for compact uniform rows'}
+            >
+              <Layers className="w-3.5 h-3.5 text-slate-500" />
+              <span>{compactStaffView ? 'Expand Staff' : 'Compact Staff'}</span>
+            </button>
+
             {/* State Selection Dropdown to transform Table 2 into district-wise visits view */}
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-semibold text-slate-600">State View:</span>
