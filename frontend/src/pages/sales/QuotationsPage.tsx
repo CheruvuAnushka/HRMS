@@ -19,7 +19,8 @@ import {
 } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
-import { exportToCSV } from '../../utils/export';
+import { exportToExcelWithFilterHeader } from '../../utils/export';
+import SearchableDropdown from '../../components/common/SearchableDropdown';
 import { useAuthStore } from '../../stores/authStore';
 
 const STATUS_CONFIG: Record<string, { label: string; cls: string; icon: any }> = {
@@ -90,7 +91,7 @@ function PeriodSelectorDropdown({
       </button>
 
       {isOpen && (
-        <div className="absolute left-0 mt-2 w-80 bg-surface-card border border-border rounded-2xl shadow-xl z-50 p-4 space-y-3 animate-in fade-in zoom-in-95 duration-100">
+        <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] bg-surface-card border border-border rounded-2xl shadow-xl z-50 p-4 space-y-3 animate-in fade-in zoom-in-95 duration-100">
           <div className="flex items-center justify-between pb-2 border-b border-border text-xs font-bold text-text-primary">
             <span>Filter by Quotation Date</span>
             {isCustomActive && (
@@ -281,81 +282,93 @@ function QuotationFilterDropdown({
             <label className="block text-[11px] font-semibold text-text-secondary mb-1">
               Created By User (Author)
             </label>
-            <select
+            <SearchableDropdown
+              options={[
+                { value: '', label: 'Any Creator / Staff' },
+                ...allPortalUsers.map((u) => ({
+                  value: u.id,
+                  label: `${u.firstName} ${u.lastName}`
+                }))
+              ]}
               value={createdById}
-              onChange={(e) => onCreatedByChange(e.target.value)}
-              className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
-            >
-              <option value="">Any Creator / Staff</option>
-              {allPortalUsers.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.firstName} {u.lastName}
-                </option>
-              ))}
-            </select>
+              onChange={onCreatedByChange}
+              placeholder="Any Creator / Staff"
+              allowClear={true}
+              buttonClassName="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500 font-medium flex items-center justify-between cursor-pointer"
+            />
           </div>
 
           <div>
             <label className="block text-[11px] font-semibold text-text-secondary mb-1">
               Assigned Sales Rep
             </label>
-            <select
+            <SearchableDropdown
+              options={[
+                { value: '', label: 'All Representatives' },
+                ...salesTeamUsers.map((u) => ({
+                  value: u.id,
+                  label: `${u.firstName} ${u.lastName} (${u.crmRole || 'Sales Rep'})`
+                }))
+              ]}
               value={assignedToId}
-              onChange={(e) => onAssignedToChange(e.target.value)}
-              className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
-            >
-              <option value="">All Representatives</option>
-              {salesTeamUsers.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.firstName} {u.lastName} ({u.crmRole || 'Sales Rep'})
-                </option>
-              ))}
-            </select>
+              onChange={onAssignedToChange}
+              placeholder="All Representatives"
+              allowClear={true}
+              buttonClassName="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500 font-medium flex items-center justify-between cursor-pointer"
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="block text-[11px] font-semibold text-text-secondary mb-1">Status</label>
-              <select
+              <SearchableDropdown
+                options={[
+                  { value: '', label: 'All Statuses' },
+                  { value: 'PENDING_GROUP', label: 'Pending Review' },
+                  ...Object.entries(STATUS_CONFIG).map(([val, cfg]) => ({
+                    value: val,
+                    label: cfg.label
+                  }))
+                ]}
                 value={status}
-                onChange={(e) => onStatusChange(e.target.value)}
-                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
-              >
-                <option value="">All Statuses</option>
-                <option value="PENDING_GROUP">Pending Review</option>
-                {Object.entries(STATUS_CONFIG).map(([val, cfg]) => (
-                  <option key={val} value={val}>{cfg.label}</option>
-                ))}
-              </select>
+                onChange={onStatusChange}
+                placeholder="All Statuses"
+                allowClear={true}
+                buttonClassName="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500 font-medium flex items-center justify-between cursor-pointer"
+              />
             </div>
 
             <div>
               <label className="block text-[11px] font-semibold text-text-secondary mb-1">Payment</label>
-              <select
+              <SearchableDropdown
+                options={[
+                  { value: '', label: 'All Payment' },
+                  { value: 'FULLY_PAID', label: 'Fully Paid (100%)' },
+                  { value: 'PARTIALLY_PAID', label: 'Partially Paid' },
+                  { value: 'UNPAID', label: 'Not Paid / Unpaid' }
+                ]}
                 value={paymentStatus}
-                onChange={(e) => onPaymentStatusChange(e.target.value)}
-                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
-              >
-                <option value="">All Payment</option>
-                <option value="FULLY_PAID">Fully Paid (100%)</option>
-                <option value="PARTIALLY_PAID">Partially Paid</option>
-                <option value="UNPAID">Not Paid / Unpaid</option>
-              </select>
+                onChange={onPaymentStatusChange}
+                placeholder="All Payment"
+                allowClear={true}
+                buttonClassName="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500 font-medium flex items-center justify-between cursor-pointer"
+              />
             </div>
           </div>
 
           <div>
             <label className="block text-[11px] font-semibold text-text-secondary mb-1">State / Territory</label>
-            <select
+            <SearchableDropdown
+              options={[
+                { value: '', label: 'All States' },
+                ...availableStates.map((s) => ({ value: s, label: s }))
+              ]}
               value={state}
-              onChange={(e) => onStateChange(e.target.value)}
-              className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
-            >
-              <option value="">All States</option>
-              {availableStates.map((s) => (
-                <option key={s} value={s}>{s}</option>
-              ))}
-            </select>
+              onChange={onStateChange}
+              placeholder="All States"
+              allowClear={true}
+              buttonClassName="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500 font-medium flex items-center justify-between cursor-pointer"
+            />
           </div>
 
           <div className="pt-2 border-t border-border flex justify-end">
@@ -692,7 +705,24 @@ export default function QuotationsPage() {
         'Created By': q.createdBy ? `${q.createdBy.firstName || ''} ${q.createdBy.lastName || ''}`.trim() : '',
       };
     });
-    exportToCSV(exportData, `Quotations_Export_${new Date().toISOString().slice(0, 10)}`);
+
+    exportToExcelWithFilterHeader(
+      exportData,
+      `Quotations_Export_${new Date().toISOString().slice(0, 10)}`,
+      {
+        title: 'Quotations & Proposals Report',
+        filters: {
+          'Search': search || undefined,
+          'Period': timeframeFilter || (startDateFilter && endDateFilter ? `${startDateFilter} to ${endDateFilter}` : dateFilter || undefined),
+          'Quotation Status': statusFilter === 'PENDING_GROUP' ? 'Pending Review' : statusFilter || undefined,
+          'Payment Status': paymentFilter || undefined,
+          'Author': createdByIdFilter ? getCreatedByName(createdByIdFilter) : undefined,
+          'Sales Rep': assignedToIdFilter ? getAssignedToName(assignedToIdFilter) : undefined,
+          'State': stateFilter || undefined,
+        }
+      },
+      'Quotations'
+    );
   };
 
   return (
@@ -717,10 +747,10 @@ export default function QuotationsPage() {
             onClick={handleExportQuotations}
             disabled={filtered.length === 0}
             className="flex items-center gap-1.5 px-3.5 py-2 bg-surface hover:bg-surface-hover text-text-secondary hover:text-text-primary border border-border rounded-xl text-xs font-semibold shadow-2xs transition-colors cursor-pointer disabled:opacity-50"
-            title="Export filtered quotations to CSV"
+            title="Export filtered quotations to Excel (.xlsx)"
           >
             <Download className="w-3.5 h-3.5 text-text-muted" />
-            <span>Export CSV</span>
+            <span>Export Excel</span>
           </button>
         </div>
       </div>

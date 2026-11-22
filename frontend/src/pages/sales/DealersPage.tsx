@@ -34,11 +34,14 @@ import {
   User,
   SlidersHorizontal,
   Calendar,
-  ChevronDown
+  ChevronDown,
+  Download
 } from 'lucide-react';
 import api from '../../services/api';
 import SearchableEmployeeSelect from '../../components/common/SearchableEmployeeSelect';
 import StateDistrictSelector from '../../components/common/StateDistrictSelector';
+import SearchableDropdown from '../../components/common/SearchableDropdown';
+import { exportToExcelWithFilterHeader } from '../../utils/export';
 import { normalizeStateName, normalizeDistrictName } from '../../utils/indiaGeo';
 import { useAuthStore } from '../../stores/authStore';
 import { getImageUrl } from '../../utils/image';
@@ -181,7 +184,7 @@ function PeriodSelectorDropdown({
       </button>
 
       {isOpen && (
-        <div className="absolute left-0 mt-2 w-80 bg-surface-card border border-border rounded-2xl shadow-xl z-50 p-4 space-y-3 animate-in fade-in zoom-in-95 duration-100">
+        <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] bg-surface-card border border-border rounded-2xl shadow-xl z-50 p-4 space-y-3 animate-in fade-in zoom-in-95 duration-100">
           <div className="flex items-center justify-between pb-2 border-b border-border text-xs font-bold text-text-primary">
             <span>Filter by Added Date</span>
             {isCustomActive && (
@@ -391,7 +394,7 @@ function DealerFilterDropdown({
       </button>
 
       {isOpen && (
-        <div className="absolute left-0 sm:right-auto mt-2 w-[340px] sm:w-[420px] bg-surface-card border border-border rounded-2xl shadow-2xl z-50 p-4 space-y-4 animate-in fade-in zoom-in-95 duration-100 max-h-[85vh] overflow-y-auto">
+        <div className="absolute right-0 mt-2 w-[340px] sm:w-[420px] max-w-[calc(100vw-2rem)] bg-surface-card border border-border rounded-2xl shadow-2xl z-50 p-4 space-y-4 animate-in fade-in zoom-in-95 duration-100 max-h-[85vh] overflow-y-auto">
           <div className="flex items-center justify-between pb-2 border-b border-border">
             <div className="flex items-center gap-2">
               <span className="font-bold text-xs text-text-primary">Dealer Filters</span>
@@ -441,34 +444,38 @@ function DealerFilterDropdown({
                 <label className="block text-[11px] font-semibold text-text-secondary mb-1">
                   View Scope
                 </label>
-                <select
+                <SearchableDropdown
+                  options={[
+                    { value: 'all', label: 'All Visible Dealers' },
+                    { value: 'my', label: 'Assigned to Me' },
+                    { value: 'team', label: "My Team's Dealers" },
+                    { value: 'unassigned', label: 'Unassigned Pool' }
+                  ]}
                   value={scope}
-                  onChange={(e) => onScopeChange(e.target.value)}
-                  className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
-                >
-                  <option value="all">All Visible Dealers</option>
-                  <option value="my">Assigned to Me</option>
-                  <option value="team">My Team's Dealers</option>
-                  <option value="unassigned">Unassigned Pool</option>
-                </select>
+                  onChange={onScopeChange}
+                  placeholder="Select View Scope"
+                  buttonClassName="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500 font-medium flex items-center justify-between cursor-pointer"
+                />
               </div>
 
               <div>
                 <label className="block text-[11px] font-semibold text-text-secondary mb-1">
                   Sales Rep / Assignee (Any Hierarchy Tier)
                 </label>
-                <select
+                <SearchableDropdown
+                  options={[
+                    { value: '', label: 'All Sales Representatives' },
+                    ...salesTeamUsers.map((u) => ({
+                      value: u.id,
+                      label: `${u.firstName} ${u.lastName} (${u.crmRole || 'Sales Rep'})`
+                    }))
+                  ]}
                   value={assignedTo}
-                  onChange={(e) => onAssignedToChange(e.target.value)}
-                  className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
-                >
-                  <option value="">All Sales Representatives</option>
-                  {salesTeamUsers.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.firstName} {u.lastName} ({u.crmRole || 'Sales Rep'})
-                    </option>
-                  ))}
-                </select>
+                  onChange={onAssignedToChange}
+                  placeholder="All Sales Representatives"
+                  allowClear={true}
+                  buttonClassName="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500 font-medium flex items-center justify-between cursor-pointer"
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-2">
@@ -476,35 +483,43 @@ function DealerFilterDropdown({
                   <label className="block text-[11px] font-semibold text-text-secondary mb-1">
                     Specific Role Tier
                   </label>
-                  <select
+                  <SearchableDropdown
+                    options={[
+                      { value: '', label: 'Select Tier...' },
+                      ...crmRoles.map((r) => ({
+                        value: r.code,
+                        label: `${r.name} (${r.code})`
+                      }))
+                    ]}
                     value={roleTier}
-                    onChange={(e) => {
-                      onRoleTierChange(e.target.value);
+                    onChange={(val) => {
+                      onRoleTierChange(val);
                       onRoleUserChange('');
                     }}
-                    className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
-                  >
-                    <option value="">Select Tier...</option>
-                    {crmRoles.map((r) => (
-                      <option key={r.code} value={r.code}>{r.name} ({r.code})</option>
-                    ))}
-                  </select>
+                    placeholder="Select Tier..."
+                    allowClear={true}
+                    buttonClassName="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500 font-medium flex items-center justify-between cursor-pointer"
+                  />
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-text-secondary mb-1">
                     Manager / User
                   </label>
-                  <select
+                  <SearchableDropdown
+                    options={[
+                      { value: '', label: 'All in Tier' },
+                      ...filteredTierUsers.map((u) => ({
+                        value: u.id,
+                        label: `${u.firstName} ${u.lastName}`
+                      }))
+                    ]}
                     value={roleUserId}
                     disabled={!roleTier}
-                    onChange={(e) => onRoleUserChange(e.target.value)}
-                    className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500 disabled:opacity-50"
-                  >
-                    <option value="">All in Tier</option>
-                    {filteredTierUsers.map((u) => (
-                      <option key={u.id} value={u.id}>{u.firstName} {u.lastName}</option>
-                    ))}
-                  </select>
+                    onChange={onRoleUserChange}
+                    placeholder="All in Tier"
+                    allowClear={true}
+                    buttonClassName="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500 font-medium flex items-center justify-between cursor-pointer disabled:opacity-50"
+                  />
                 </div>
               </div>
 
@@ -512,18 +527,20 @@ function DealerFilterDropdown({
                 <label className="block text-[11px] font-semibold text-text-secondary mb-1">
                   Added By / Created By User
                 </label>
-                <select
+                <SearchableDropdown
+                  options={[
+                    { value: '', label: 'Any Creator' },
+                    ...allPortalUsers.map((u) => ({
+                      value: u.id,
+                      label: `${u.firstName} ${u.lastName}${u.email ? ` (${u.email})` : ''}`
+                    }))
+                  ]}
                   value={createdById}
-                  onChange={(e) => onCreatedByIdChange(e.target.value)}
-                  className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
-                >
-                  <option value="">Any Creator</option>
-                  {allPortalUsers.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.firstName} {u.lastName} {u.email ? `(${u.email})` : ''}
-                    </option>
-                  ))}
-                </select>
+                  onChange={onCreatedByIdChange}
+                  placeholder="Any Creator"
+                  allowClear={true}
+                  buttonClassName="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500 font-medium flex items-center justify-between cursor-pointer"
+                />
               </div>
             </div>
           )}
@@ -533,74 +550,78 @@ function DealerFilterDropdown({
             <div className="space-y-3 animate-in fade-in duration-100">
               <div>
                 <label className="block text-[11px] font-semibold text-text-secondary mb-1">State</label>
-                <select
+                <SearchableDropdown
+                  options={[
+                    { value: '', label: 'All States' },
+                    ...geoHierarchy.map((s) => ({ value: s.state, label: s.state }))
+                  ]}
                   value={state}
-                  onChange={(e) => {
-                    onStateChange(e.target.value);
+                  onChange={(val) => {
+                    onStateChange(val);
                     onZoneChange('');
                     onDistrictChange('');
                     onAreaChange('');
                   }}
-                  className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
-                >
-                  <option value="">All States</option>
-                  {geoHierarchy.map((s) => (
-                    <option key={s.state} value={s.state}>{s.state}</option>
-                  ))}
-                </select>
+                  placeholder="All States"
+                  allowClear={true}
+                  buttonClassName="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500 font-medium flex items-center justify-between cursor-pointer"
+                />
               </div>
 
               {state && (
                 <div>
                   <label className="block text-[11px] font-semibold text-text-secondary mb-1">Zone</label>
-                  <select
+                  <SearchableDropdown
+                    options={[
+                      { value: '', label: 'All Zones' },
+                      ...zones
+                        .filter((z) => z.state.toLowerCase() === state.toLowerCase() && z.isActive !== false)
+                        .map((z) => ({ value: z.id, label: z.name }))
+                    ]}
                     value={zoneId}
-                    onChange={(e) => {
-                      onZoneChange(e.target.value);
+                    onChange={(val) => {
+                      onZoneChange(val);
                       onDistrictChange('');
                       onAreaChange('');
                     }}
-                    className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
-                  >
-                    <option value="">All Zones</option>
-                    {zones
-                      .filter((z) => z.state.toLowerCase() === state.toLowerCase() && z.isActive !== false)
-                      .map((z) => (
-                        <option key={z.id} value={z.id}>{z.name}</option>
-                      ))}
-                  </select>
+                    placeholder="All Zones"
+                    allowClear={true}
+                    buttonClassName="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500 font-medium flex items-center justify-between cursor-pointer"
+                  />
                 </div>
               )}
 
               <div>
                 <label className="block text-[11px] font-semibold text-text-secondary mb-1">District</label>
-                <select
+                <SearchableDropdown
+                  options={[
+                    { value: '', label: 'All Districts' },
+                    ...availableDistricts.map((d: string) => ({ value: d, label: d }))
+                  ]}
                   value={district}
-                  onChange={(e) => {
-                    onDistrictChange(e.target.value);
+                  onChange={(val) => {
+                    onDistrictChange(val);
                     onAreaChange('');
                   }}
-                  className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
-                >
-                  <option value="">All Districts</option>
-                  {availableDistricts.map((d: string) => (
-                    <option key={d} value={d}>{d}</option>
-                  ))}
-                </select>
+                  placeholder="All Districts"
+                  allowClear={true}
+                  buttonClassName="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500 font-medium flex items-center justify-between cursor-pointer"
+                />
               </div>
 
               <div>
                 <label className="block text-[11px] font-semibold text-text-secondary mb-1">Area / Tehsil</label>
-                <select
+                <SearchableDropdown
+                  options={[
+                    { value: '', label: 'All Areas' },
+                    ...availableAreas.map((a: string) => ({ value: a, label: a }))
+                  ]}
                   value={area}
-                  onChange={(e) => onAreaChange(e.target.value)}
-                  className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
-                >
-                  <option value="">All Areas</option>
-                  {availableAreas.map((a: string) => (
-                    <option key={a} value={a}>{a}</option>
-                  ))}
-                </select>
+                  onChange={onAreaChange}
+                  placeholder="All Areas"
+                  allowClear={true}
+                  buttonClassName="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500 font-medium flex items-center justify-between cursor-pointer"
+                />
               </div>
             </div>
           )}
@@ -610,49 +631,57 @@ function DealerFilterDropdown({
             <div className="space-y-3 animate-in fade-in duration-100">
               <div>
                 <label className="block text-[11px] font-semibold text-text-secondary mb-1">Dealer Category</label>
-                <select
+                <SearchableDropdown
+                  options={[
+                    { value: '', label: 'All Categories' },
+                    { value: 'Dealer', label: 'Dealer' },
+                    { value: 'Solar Dealer', label: 'Solar Dealer' },
+                    { value: 'Distributor', label: 'Distributor' },
+                    { value: 'Retailer', label: 'Retailer' },
+                    { value: 'EPC Contractor', label: 'EPC Contractor' }
+                  ]}
                   value={category}
-                  onChange={(e) => onCategoryChange(e.target.value)}
-                  className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
-                >
-                  <option value="">All Categories</option>
-                  <option value="Dealer">Dealer</option>
-                  <option value="Solar Dealer">Solar Dealer</option>
-                  <option value="Distributor">Distributor</option>
-                  <option value="Retailer">Retailer</option>
-                  <option value="EPC Contractor">EPC Contractor</option>
-                </select>
+                  onChange={onCategoryChange}
+                  placeholder="All Categories"
+                  allowClear={true}
+                  buttonClassName="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500 font-medium flex items-center justify-between cursor-pointer"
+                />
               </div>
 
               <div>
                 <label className="block text-[11px] font-semibold text-text-secondary mb-1">Active Status</label>
-                <select
+                <SearchableDropdown
+                  options={[
+                    { value: '', label: 'All Statuses' },
+                    { value: 'true', label: 'Active Only' },
+                    { value: 'false', label: 'Inactive Only' }
+                  ]}
                   value={isActive}
-                  onChange={(e) => onIsActiveChange(e.target.value)}
-                  className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
-                >
-                  <option value="">All Statuses</option>
-                  <option value="true">Active Only</option>
-                  <option value="false">Inactive Only</option>
-                </select>
+                  onChange={onIsActiveChange}
+                  placeholder="All Statuses"
+                  allowClear={true}
+                  buttonClassName="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500 font-medium flex items-center justify-between cursor-pointer"
+                />
               </div>
 
               <div>
                 <label className="block text-[11px] font-semibold text-text-secondary mb-1">Sort Dealers By</label>
-                <select
+                <SearchableDropdown
+                  options={[
+                    { value: 'state:asc', label: '📍 Location (State / Dist)' },
+                    { value: 'name:asc', label: '🔤 Name: A to Z' },
+                    { value: 'name:desc', label: '🔤 Name: Z to A' },
+                    { value: 'createdAt:asc', label: '⏱️ Earliest to Last (Oldest)' },
+                    { value: 'createdAt:desc', label: '✨ Newest First (Recent)' }
+                  ]}
                   value={`${sortBy}:${sortOrder}`}
-                  onChange={(e) => {
-                    const [sb, so] = e.target.value.split(':');
+                  onChange={(val) => {
+                    const [sb, so] = val.split(':');
                     onSortChange(sb, so);
                   }}
-                  className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500 font-medium"
-                >
-                  <option value="state:asc">📍 Location (State / Dist)</option>
-                  <option value="name:asc">🔤 Name: A to Z</option>
-                  <option value="name:desc">🔤 Name: Z to A</option>
-                  <option value="createdAt:asc">⏱️ Earliest to Last (Oldest)</option>
-                  <option value="createdAt:desc">✨ Newest First (Recent)</option>
-                </select>
+                  placeholder="Sort By..."
+                  buttonClassName="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500 font-medium flex items-center justify-between cursor-pointer"
+                />
               </div>
             </div>
           )}
@@ -1065,6 +1094,133 @@ export default function DealersPage() {
     }
   };
 
+  const [isExportingExcel, setIsExportingExcel] = useState(false);
+
+  const handleExportExcel = async () => {
+    setIsExportingExcel(true);
+    try {
+      const params: any = { all: 'true', limit: 10000 };
+      if (selectedState) params.state = selectedState;
+      if (selectedZone) params.zoneId = selectedZone;
+      if (selectedDistrict) params.district = selectedDistrict;
+      if (selectedArea) params.area = selectedArea;
+      if (assignedToFilter) params.assignedToId = assignedToFilter;
+      if (createdByIdFilter) params.createdById = createdByIdFilter;
+      if (categoryFilter) params.category = categoryFilter;
+      if (isActiveFilter) params.isActive = isActiveFilter;
+      if (roleTierFilter && roleUserFilter) {
+        if (roleTierFilter === 'SM') params.smId = roleUserFilter;
+        else if (roleTierFilter === 'ASM') params.asmId = roleUserFilter;
+        else if (roleTierFilter === 'COORDINATOR') params.coordinatorId = roleUserFilter;
+        else if (roleTierFilter === 'RM') params.rmId = roleUserFilter;
+        else if (roleTierFilter === 'GM') params.gmId = roleUserFilter;
+        else if (roleTierFilter === 'EXECUTIVE') params.fieldAssigneeId = roleUserFilter;
+      }
+      if (scopeFilter && scopeFilter !== 'all') params.scope = scopeFilter;
+      if (timeframeFilter) params.timeframe = timeframeFilter;
+      if (startDateFilter) params.startDate = startDateFilter;
+      if (endDateFilter) params.endDate = endDateFilter;
+      if (dateFilter) params.date = dateFilter;
+      if (searchQuery) params.search = searchQuery;
+
+      const res = await api.get('/sales/dealers', { params });
+      const exportList = res.data?.dealers || dealers;
+
+      if (!exportList.length) return;
+
+      const exportData = exportList.map((d: any) => {
+        const addedByName = d.createdByUser
+          ? `${d.createdByUser.firstName || ''} ${d.createdByUser.lastName || ''}`.trim()
+          : '';
+        const repName = d.assignedTo
+          ? `${d.assignedTo.firstName || ''} ${d.assignedTo.lastName || ''}`.trim()
+          : '';
+        const asmName = d.asm
+          ? `${d.asm.firstName || ''} ${d.asm.lastName || ''}`.trim()
+          : '';
+        const smName = d.sm
+          ? `${d.sm.firstName || ''} ${d.sm.lastName || ''}`.trim()
+          : '';
+        const coordName = d.coordinator
+          ? `${d.coordinator.firstName || ''} ${d.coordinator.lastName || ''}`.trim()
+          : '';
+        const rmName = d.rm
+          ? `${d.rm.firstName || ''} ${d.rm.lastName || ''}`.trim()
+          : '';
+        const gmName = d.gm
+          ? `${d.gm.firstName || ''} ${d.gm.lastName || ''}`.trim()
+          : '';
+
+        return {
+          'Firm Name': d.name || '',
+          'Legal / Trade Name': d.legalName || '',
+          'Contact Person': d.contactPerson || '',
+          'Primary Phone': d.phone || '',
+          'Alt Phone': d.altPhone || '',
+          'Email': d.email || '',
+          'GSTIN': d.gstin || '',
+          'State': d.state || '',
+          'District': d.district || '',
+          'Area / Tehsil': d.area || '',
+          'Address': d.address || '',
+          'Pincode': d.pincode || '',
+          'Category': d.category || 'Dealer',
+          'Status': d.isActive ? 'Active' : 'Inactive',
+          'Added Date': d.createdAt ? new Date(d.createdAt).toLocaleDateString('en-IN') : '',
+          'Added By': addedByName,
+          'Field Sales Rep': repName,
+          'Area Sales Manager (ASM)': asmName,
+          'Sales Manager (SM)': smName,
+          'Sales Coordinator': coordName,
+          'Regional Manager (RM)': rmName,
+          'General Manager (GM)': gmName,
+          'Visits Count': d._count?.meetings || 0,
+          'Quotations Count': d._count?.quotations || 0,
+        };
+      });
+
+      const repLabel = assignedToFilter
+        ? `${salesTeamUsers.find((u) => u.id === assignedToFilter)?.firstName || ''} ${salesTeamUsers.find((u) => u.id === assignedToFilter)?.lastName || ''}`.trim()
+        : undefined;
+      const authorLabel = createdByIdFilter
+        ? `${allPortalUsers.find((u) => u.id === createdByIdFilter)?.firstName || ''} ${allPortalUsers.find((u) => u.id === createdByIdFilter)?.lastName || ''}`.trim()
+        : undefined;
+      const tierUserLabel = roleTierFilter && roleUserFilter
+        ? `${roleTierFilter}: ${salesTeamUsers.find((u) => u.id === roleUserFilter)?.firstName || ''} ${salesTeamUsers.find((u) => u.id === roleUserFilter)?.lastName || ''}`.trim()
+        : undefined;
+      const zoneLabel = selectedZone
+        ? zones.find((z) => z.id === selectedZone)?.name || selectedZone
+        : undefined;
+
+      exportToExcelWithFilterHeader(
+        exportData,
+        `Dealers_Export_${new Date().toISOString().slice(0, 10)}`,
+        {
+          title: 'Dealers & Partners Registry Report',
+          filters: {
+            'Search': searchQuery || undefined,
+            'Period': timeframeFilter || (startDateFilter && endDateFilter ? `${startDateFilter} to ${endDateFilter}` : dateFilter || undefined),
+            'Scope': scopeFilter !== 'all' ? (scopeFilter === 'my' ? 'Assigned to Me' : scopeFilter === 'team' ? "My Team's Dealers" : 'Unassigned Pool') : undefined,
+            'State': selectedState || undefined,
+            'Zone': zoneLabel,
+            'District': selectedDistrict || undefined,
+            'Area': selectedArea || undefined,
+            'Category': categoryFilter || undefined,
+            'Status': isActiveFilter === 'true' ? 'Active' : isActiveFilter === 'false' ? 'Inactive' : undefined,
+            'Sales Rep': repLabel,
+            'Hierarchy Tier': tierUserLabel,
+            'Added By': authorLabel
+          }
+        },
+        'Dealers'
+      );
+    } catch (err) {
+      console.error('Failed to export dealers to excel', err);
+    } finally {
+      setIsExportingExcel(false);
+    }
+  };
+
   // Check if current user can assign dealers
   const checkAssignmentPermission = async () => {
     try {
@@ -1188,6 +1344,16 @@ export default function DealersPage() {
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            disabled={isExportingExcel || dealers.length === 0}
+            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold bg-surface border border-border rounded-xl text-text-secondary hover:text-text-primary hover:bg-surface-hover transition-colors shadow-2xs cursor-pointer disabled:opacity-50"
+            title="Export filtered dealers to Excel (.xlsx)"
+          >
+            <Download size={14} className={isExportingExcel ? 'animate-bounce text-primary-500' : 'text-text-muted'} />
+            <span>{isExportingExcel ? 'Exporting...' : 'Export Excel'}</span>
+          </button>
           <button
             onClick={() => setShowImportModal(true)}
             className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold bg-surface border border-border rounded-xl text-text-secondary hover:text-text-primary hover:bg-surface-hover transition-colors shadow-2xs cursor-pointer"

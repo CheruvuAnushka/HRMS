@@ -17,10 +17,13 @@ import {
   ChevronRight,
   Search,
   SlidersHorizontal,
-  ChevronDown
+  ChevronDown,
+  Download
 } from 'lucide-react';
 import api from '../../services/api';
 import { getLocalDateStr } from '../../utils/date';
+import SearchableDropdown from '../../components/common/SearchableDropdown';
+import { exportToExcelWithFilterHeader } from '../../utils/export';
 
 interface Meeting {
   id: string;
@@ -113,7 +116,7 @@ function PeriodSelectorDropdown({
       </button>
 
       {isOpen && (
-        <div className="absolute left-0 mt-2 w-80 bg-surface-card border border-border rounded-2xl shadow-xl z-50 p-4 space-y-3 animate-in fade-in zoom-in-95 duration-100">
+        <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] bg-surface-card border border-border rounded-2xl shadow-xl z-50 p-4 space-y-3 animate-in fade-in zoom-in-95 duration-100">
           <div className="flex items-center justify-between pb-2 border-b border-border text-xs font-bold text-text-primary">
             <span>Filter by Visit Date</span>
             {isCustomActive && (
@@ -285,7 +288,7 @@ function MeetingFilterDropdown({
       </button>
 
       {isOpen && (
-        <div className="absolute left-0 sm:right-auto mt-2 w-[340px] sm:w-[380px] bg-surface-card border border-border rounded-2xl shadow-2xl z-50 p-4 space-y-3.5 animate-in fade-in zoom-in-95 duration-100 max-h-[85vh] overflow-y-auto">
+        <div className="absolute right-0 mt-2 w-[340px] sm:w-[380px] max-w-[calc(100vw-2rem)] bg-surface-card border border-border rounded-2xl shadow-2xl z-50 p-4 space-y-3.5 animate-in fade-in zoom-in-95 duration-100 max-h-[85vh] overflow-y-auto">
           <div className="flex items-center justify-between pb-2 border-b border-border">
             <div className="flex items-center gap-2">
               <span className="font-bold text-xs text-text-primary">Visit Filters</span>
@@ -310,101 +313,112 @@ function MeetingFilterDropdown({
             <label className="block text-[11px] font-semibold text-text-secondary mb-1">
               Field Sales Rep (Conducting Visit)
             </label>
-            <select
+            <SearchableDropdown
+              options={[
+                { value: '', label: 'All Representatives' },
+                ...salesTeamUsers.map((u) => ({
+                  value: u.id,
+                  label: `${u.firstName} ${u.lastName} (${u.crmRole || 'Sales Rep'})`
+                }))
+              ]}
               value={assignedToId}
-              onChange={(e) => onAssignedToChange(e.target.value)}
-              className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
-            >
-              <option value="">All Representatives</option>
-              {salesTeamUsers.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.firstName} {u.lastName} ({u.crmRole || 'Sales Rep'})
-                </option>
-              ))}
-            </select>
+              onChange={onAssignedToChange}
+              placeholder="All Representatives"
+              allowClear={true}
+              buttonClassName="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500 font-medium flex items-center justify-between cursor-pointer"
+            />
           </div>
 
           <div>
             <label className="block text-[11px] font-semibold text-text-secondary mb-1">
               Scheduled By / Created By User
             </label>
-            <select
+            <SearchableDropdown
+              options={[
+                { value: '', label: 'Any Scheduler' },
+                ...allPortalUsers.map((u) => ({
+                  value: u.id,
+                  label: `${u.firstName} ${u.lastName}`
+                }))
+              ]}
               value={scheduledById}
-              onChange={(e) => onScheduledByChange(e.target.value)}
-              className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
-            >
-              <option value="">Any Scheduler</option>
-              {allPortalUsers.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.firstName} {u.lastName}
-                </option>
-              ))}
-            </select>
+              onChange={onScheduledByChange}
+              placeholder="Any Scheduler"
+              allowClear={true}
+              buttonClassName="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500 font-medium flex items-center justify-between cursor-pointer"
+            />
           </div>
 
           <div>
             <label className="block text-[11px] font-semibold text-text-secondary mb-1">
               Dealer's Manager (Upline Assignee)
             </label>
-            <select
+            <SearchableDropdown
+              options={[
+                { value: '', label: 'Any Manager' },
+                ...salesTeamUsers.map((u) => ({
+                  value: u.id,
+                  label: `${u.firstName} ${u.lastName} (${u.crmRole || 'Manager'})`
+                }))
+              ]}
               value={dealerAssigneeId}
-              onChange={(e) => onDealerAssigneeChange(e.target.value)}
-              className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
-            >
-              <option value="">Any Manager</option>
-              {salesTeamUsers.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.firstName} {u.lastName} ({u.crmRole || 'Manager'})
-                </option>
-              ))}
-            </select>
+              onChange={onDealerAssigneeChange}
+              placeholder="Any Manager"
+              allowClear={true}
+              buttonClassName="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500 font-medium flex items-center justify-between cursor-pointer"
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="block text-[11px] font-semibold text-text-secondary mb-1">State</label>
-              <select
+              <SearchableDropdown
+                options={[
+                  { value: '', label: 'All States' },
+                  ...availableStates.map((s) => ({ value: s, label: s }))
+                ]}
                 value={state}
-                onChange={(e) => {
-                  onStateChange(e.target.value);
+                onChange={(val) => {
+                  onStateChange(val);
                   onDistrictChange('');
                 }}
-                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
-              >
-                <option value="">All States</option>
-                {availableStates.map((s) => (
-                  <option key={s} value={s}>{s}</option>
-                ))}
-              </select>
+                placeholder="All States"
+                allowClear={true}
+                buttonClassName="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500 font-medium flex items-center justify-between cursor-pointer"
+              />
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-text-secondary mb-1">District</label>
-              <select
+              <SearchableDropdown
+                options={[
+                  { value: '', label: 'All Districts' },
+                  ...availableDistricts.map((d) => ({ value: d, label: d }))
+                ]}
                 value={district}
-                onChange={(e) => onDistrictChange(e.target.value)}
-                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
-              >
-                <option value="">All Districts</option>
-                {availableDistricts.map((d) => (
-                  <option key={d} value={d}>{d}</option>
-                ))}
-              </select>
+                onChange={onDistrictChange}
+                placeholder="All Districts"
+                allowClear={true}
+                buttonClassName="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500 font-medium flex items-center justify-between cursor-pointer"
+              />
             </div>
           </div>
 
           <div>
             <label className="block text-[11px] font-semibold text-text-secondary mb-1">Visit Status</label>
-            <select
+            <SearchableDropdown
+              options={[
+                { value: '', label: 'All Statuses' },
+                { value: 'SCHEDULED', label: 'Pending / Scheduled' },
+                { value: 'COMPLETED', label: 'Completed Check-in' },
+                { value: 'RESCHEDULED', label: 'Rescheduled' },
+                { value: 'CANCELLED', label: 'Cancelled' }
+              ]}
               value={status}
-              onChange={(e) => onStatusChange(e.target.value)}
-              className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500"
-            >
-              <option value="">All Statuses</option>
-              <option value="SCHEDULED">Pending / Scheduled</option>
-              <option value="COMPLETED">Completed Check-in</option>
-              <option value="RESCHEDULED">Rescheduled</option>
-              <option value="CANCELLED">Cancelled</option>
-            </select>
+              onChange={onStatusChange}
+              placeholder="All Statuses"
+              allowClear={true}
+              buttonClassName="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500 font-medium flex items-center justify-between cursor-pointer"
+            />
           </div>
 
           <div className="pt-2 border-t border-border flex justify-end">
@@ -668,6 +682,70 @@ export default function MeetingsPage() {
     return u ? `${u.firstName} ${u.lastName}` : 'Selected Manager';
   };
 
+  const [isExportingExcel, setIsExportingExcel] = useState(false);
+
+  const handleExportExcel = () => {
+    if (!filteredMeetings.length) return;
+    setIsExportingExcel(true);
+    try {
+      const exportData = filteredMeetings.map((m) => {
+        const dateStr = m.scheduledDate ? new Date(m.scheduledDate).toLocaleDateString('en-IN') : '';
+        const repName = m.assignedTo ? `${m.assignedTo.firstName || ''} ${m.assignedTo.lastName || ''}`.trim() : '';
+        const schedulerName = m.scheduledBy ? `${m.scheduledBy.firstName || ''} ${m.scheduledBy.lastName || ''}`.trim() : '';
+        const gpsVerified = m.completionLatitude && m.completionLongitude ? `Yes (${m.completionLatitude.toFixed(4)}, ${m.completionLongitude.toFixed(4)})` : 'No';
+
+        return {
+          'Visit Date': dateStr,
+          'Scheduled Time': m.scheduledTime || 'TBD',
+          'Dealer / Partner Firm': m.dealer?.name || '',
+          'Contact Person': m.dealer?.contactPerson || '',
+          'Primary Phone': m.dealer?.phone || '',
+          'Dealer Category': m.dealer?.category || '',
+          'State': m.dealer?.state || '',
+          'District': m.dealer?.district || '',
+          'Area / Tehsil': m.dealer?.area || '',
+          'Address': m.dealer?.address || '',
+          'Field Sales Rep': repName,
+          'Scheduled By': schedulerName,
+          'Visit Status': m.status || '',
+          'GPS Verified Check-in': gpsVerified,
+          'Completed At': m.completedAt ? new Date(m.completedAt).toLocaleString('en-IN') : '',
+          'Agenda': m.agenda || '',
+          'Instructions': m.remarks || '',
+          'Visit Notes': m.meetingNotes || '',
+          'Outcome': m.outcome || '',
+          'Follow-up Date': m.followUpDate ? new Date(m.followUpDate).toLocaleDateString('en-IN') : '',
+          'Follow-up Type': m.followUpType || '',
+          'Follow-up Done': m.followUpCompleted ? 'Yes' : m.followUpDate ? 'Pending' : '',
+        };
+      });
+
+      exportToExcelWithFilterHeader(
+        exportData,
+        `Field_Visits_Export_${new Date().toISOString().slice(0, 10)}`,
+        {
+          title: 'Field Meetings & Visits Report',
+          filters: {
+            'View Tab': view === 'today' ? "Today's Visits" : view === 'remaining' ? 'Remaining' : view === 'done' ? 'Completed' : view === 'followup' ? 'Follow-ups' : 'All Dates',
+            'Search': searchQuery || undefined,
+            'Period': timeframeFilter || (startDateFilter && endDateFilter ? `${startDateFilter} to ${endDateFilter}` : dateFilter || undefined),
+            'Field Sales Rep': assignedToId ? getAssignedToName(assignedToId) : undefined,
+            'Scheduled By': scheduledById ? getScheduledByName(scheduledById) : undefined,
+            'Dealer Manager': dealerAssigneeId ? getDealerAssigneeName(dealerAssigneeId) : undefined,
+            'State': stateFilter || undefined,
+            'District': districtFilter || undefined,
+            'Visit Status': statusFilter || undefined,
+          }
+        },
+        'Visits'
+      );
+    } catch (err) {
+      console.error('Failed to export meetings to excel', err);
+    } finally {
+      setIsExportingExcel(false);
+    }
+  };
+
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6">
       
@@ -680,13 +758,25 @@ export default function MeetingsPage() {
           </p>
         </div>
 
-        <button
-          onClick={() => navigate('/sales/meetings/schedule')}
-          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-white rounded-xl transition-colors shadow-xs cursor-pointer self-start sm:self-auto"
-        >
-          <Plus size={15} />
-          <span>Schedule New Visits</span>
-        </button>
+        <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            disabled={isExportingExcel || filteredMeetings.length === 0}
+            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold bg-surface border border-border rounded-xl text-text-secondary hover:text-text-primary hover:bg-surface-hover transition-colors shadow-2xs cursor-pointer disabled:opacity-50"
+            title="Export filtered visits to Excel (.xlsx)"
+          >
+            <Download size={14} className={isExportingExcel ? 'animate-bounce text-primary-500' : 'text-text-muted'} />
+            <span>{isExportingExcel ? 'Exporting...' : 'Export Excel'}</span>
+          </button>
+          <button
+            onClick={() => navigate('/sales/meetings/schedule')}
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-white rounded-xl transition-colors shadow-xs cursor-pointer"
+          >
+            <Plus size={15} />
+            <span>Schedule New Visits</span>
+          </button>
+        </div>
       </div>
 
       {/* Modern Unified Command Bar & Filters */}
