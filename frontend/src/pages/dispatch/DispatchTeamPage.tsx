@@ -33,7 +33,7 @@ export default function DispatchTeamPage() {
   const [error, setError] = useState<string | null>(null);
 
   const roleCode = user?.dispatchRole?.toUpperCase();
-  const canEditTeam = isSuperAdmin() || roleCode === 'DISPATCH_HEAD' || roleCode === 'DISPATCH_RM' || roleCode === 'DISPATCH_MANAGER';
+  const canEditTeam = isSuperAdmin() || roleCode === 'DISPATCH_HEAD' || roleCode === 'DISPATCH_RM';
 
   useEffect(() => {
     fetchData();
@@ -118,7 +118,7 @@ export default function DispatchTeamPage() {
     });
     const heads = list.filter((m) => {
       const code = (m.dispatchRole || '').toUpperCase();
-      return code === 'DISPATCH_HEAD' || code === 'DISPATCH_MANAGER' || code === 'HEAD';
+      return code === 'DISPATCH_HEAD' || code === 'HEAD';
     });
     const coordinators = list.filter((m) => {
       const code = (m.dispatchRole || '').toUpperCase();
@@ -126,7 +126,7 @@ export default function DispatchTeamPage() {
     });
     const executives = list.filter((m) => {
       const code = (m.dispatchRole || '').toUpperCase();
-      return !['DISPATCH_RM', 'REGIONAL_MANAGER', 'DISPATCH_HEAD', 'DISPATCH_MANAGER', 'HEAD', 'DISPATCH_COORDINATOR', 'COORDINATOR'].includes(code);
+      return !['DISPATCH_RM', 'REGIONAL_MANAGER', 'DISPATCH_HEAD', 'HEAD', 'DISPATCH_COORDINATOR', 'COORDINATOR'].includes(code);
     });
 
     return [

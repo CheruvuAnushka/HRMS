@@ -129,13 +129,14 @@ export default function RatingDetailPage() {
   const [selectedHalf, setSelectedHalf] = useState<string>('H1');
 
   const [loading, setLoading] = useState(true);
+  const [accessDenied, setAccessDenied] = useState(false);
   const [ratingData, setRatingData] = useState<any>(null);
   const [employeesList, setEmployeesList] = useState<any[]>([]);
 
   useEffect(() => {
-    api.get('/employees?pageSize=300&status=ACTIVE')
-      .then((res) => setEmployeesList(res.data.data || []))
-      .catch((err) => console.error(err));
+    api.get('/ratings/accessible-employees')
+      .then((res) => setEmployeesList(res.data.data || res.data || []))
+      .catch((err) => console.error('Failed to load accessible employees:', err));
   }, []);
   const [editRatingModal, setEditRatingModal] = useState<{
     open: boolean;
@@ -155,13 +156,19 @@ export default function RatingDetailPage() {
       return;
     }
     setLoading(true);
+    setAccessDenied(false);
     api.get(`/ratings/employee/${selectedEmployeeId}?year=${year}`)
       .then((res) => {
         setRatingData(res.data.data);
       })
       .catch((err) => {
         console.error(err);
-        addToast('error', 'Failed to load employee rating details');
+        if (err.response?.status === 403) {
+          setAccessDenied(true);
+          setRatingData(null);
+        } else {
+          addToast('error', err.response?.data?.message || 'Failed to load employee rating details');
+        }
       })
       .finally(() => setLoading(false));
   }, [selectedEmployeeId, year, addToast]);
@@ -304,25 +311,52 @@ export default function RatingDetailPage() {
         </div>
       </div>
 
-      {/* Employee Selector Bar (for Super Admin & Managers) */}
-      {(isSuperAdminOrHR || canEdit) && (
+      {/* Employee Selector Bar (for Super Admin & Managers with Reportees) */}
+      {(isSuperAdminOrHR || employeesList.length > 1) ? (
         <div className="p-3.5 rounded-2xl bg-surface border border-border flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-2 text-xs font-bold text-text-secondary">
             <User className="w-4 h-4 text-primary-500" />
-            <span>Select Employee to Inspect:</span>
+            <span>
+              {isSuperAdminOrHR ? 'Select Organization Employee:' : 'Select Team Reportee to Inspect:'}
+            </span>
           </div>
           <div className="w-full sm:w-80">
             <SearchableEmployeeSelect
               employees={employeesList}
               value={selectedEmployeeId}
               onChange={handleSelectEmployee}
-              placeholder="Search employee by name or code..."
+              placeholder="Search by name or employee code..."
             />
           </div>
         </div>
+      ) : (
+        <div className="px-4 py-2.5 rounded-xl bg-surface border border-border flex items-center gap-2 text-xs font-semibold text-text-muted">
+          <ShieldCheck className="w-4 h-4 text-emerald-500" />
+          <span>Viewing Confidential Personal Performance Evaluation</span>
+        </div>
       )}
 
-      {loading ? (
+      {accessDenied ? (
+        <div className="p-12 text-center bg-surface border border-rose-200 dark:border-rose-900/50 rounded-2xl space-y-4">
+          <ShieldCheck className="w-12 h-12 text-rose-500 mx-auto" />
+          <h3 className="text-base font-bold text-text-primary">Reporting Line Access Restricted</h3>
+          <p className="text-xs text-text-muted max-w-md mx-auto">
+            Performance evaluations are strictly confidential. In accordance with organizational hierarchy, you are only permitted to view evaluations for yourself and your direct or indirect reportees.
+          </p>
+          <button
+            onClick={() => {
+              if (user?.employeeId) {
+                setSearchParams({ employeeId: user.employeeId, year: String(year), period: periodType });
+              } else {
+                navigate('/ratings');
+              }
+            }}
+            className="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-xl text-xs font-bold transition-all shadow-md cursor-pointer"
+          >
+            Return to My Performance
+          </button>
+        </div>
+      ) : loading ? (
         <div className="py-24 text-center">
           <div className="animate-spin rounded-full h-9 w-9 border-b-2 border-primary-500 mx-auto" />
           <p className="text-xs text-text-muted mt-3">Loading performance evaluation metrics...</p>

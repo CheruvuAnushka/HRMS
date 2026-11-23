@@ -13,8 +13,48 @@ export const DEFAULT_SYSTEM_DISPATCH_ROLES = [
 
 /**
  * Ensures default system dispatch roles are seeded for the given tenant
+ * Strictly enforces the 4-tier model:
+ * Rank 1: DISPATCH_RM (Regional Manager)
+ * Rank 2: DISPATCH_HEAD (Dispatch Head)
+ * Rank 3: DISPATCH_COORDINATOR (Dispatch Coordinator)
+ * Rank 4: DISPATCH_EXECUTIVE (Dispatch Executive)
  */
 export async function ensureDefaultDispatchRoles(tenantId: string): Promise<void> {
+  // 1. Delete legacy / deprecated roles
+  const deprecatedCodes = [
+    'DISPATCH_MANAGER',
+    'DELIVERY_AGENT',
+    'dispatch_manager',
+    'delivery_agent',
+    'DRIVER',
+    'driver',
+  ];
+
+  await prisma.dispatchRoleDefinition.deleteMany({
+    where: {
+      tenantId,
+      code: { in: deprecatedCodes },
+    },
+  });
+
+  // 2. Reassign any existing users assigned to deprecated roles
+  await prisma.user.updateMany({
+    where: {
+      tenantId,
+      dispatchRole: { in: ['DISPATCH_MANAGER', 'dispatch_manager'] },
+    },
+    data: { dispatchRole: 'DISPATCH_HEAD' },
+  });
+
+  await prisma.user.updateMany({
+    where: {
+      tenantId,
+      dispatchRole: { in: ['DELIVERY_AGENT', 'delivery_agent', 'DRIVER', 'driver'] },
+    },
+    data: { dispatchRole: 'DISPATCH_EXECUTIVE' },
+  });
+
+  // 3. Upsert and enforce ranks 1, 2, 3, 4
   for (const r of DEFAULT_SYSTEM_DISPATCH_ROLES) {
     const existing = await prisma.dispatchRoleDefinition.findFirst({
       where: { tenantId, code: r.code }
@@ -33,7 +73,34 @@ export async function ensureDefaultDispatchRoles(tenantId: string): Promise<void
           isAuditor: r.code === 'DISPATCH_EXECUTIVE' || r.code === 'DISPATCH_COORDINATOR',
         },
       });
+    } else {
+      await prisma.dispatchRoleDefinition.update({
+        where: { id: existing.id },
+        data: {
+          level: r.level,
+          name: r.name,
+          description: r.description,
+          isSystem: true,
+          isActive: true,
+          isCoordinator: r.code === 'DISPATCH_COORDINATOR',
+          isAuditor: r.code === 'DISPATCH_EXECUTIVE' || r.code === 'DISPATCH_COORDINATOR',
+        },
+      });
     }
+  }
+}
+
+/**
+ * Sweeps all active tenants on system boot to clean up deprecated dispatch roles
+ */
+export async function cleanupAllTenantsDispatchRoles(): Promise<void> {
+  try {
+    const tenants = await prisma.tenant.findMany({ select: { id: true } });
+    for (const t of tenants) {
+      await ensureDefaultDispatchRoles(t.id);
+    }
+  } catch (err) {
+    console.warn('[Dispatch] Auto-cleanup of dispatch roles deferred:', err);
   }
 }
 
@@ -136,7 +203,7 @@ export async function canUserManageStock(
 
   // Check standard dispatch management roles
   const dispatchCode = user.dispatchRole?.toUpperCase();
-  if (dispatchCode === 'DISPATCH_HEAD' || dispatchCode === 'DISPATCH_MANAGER' || dispatchCode === 'DISPATCH_COORDINATOR') {
+  if (dispatchCode === 'DISPATCH_HEAD' || dispatchCode === 'DISPATCH_COORDINATOR') {
     return true;
   }
 

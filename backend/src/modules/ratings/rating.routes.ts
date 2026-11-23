@@ -94,8 +94,20 @@ router.post('/', async (req, res) => {
   sendSuccess(res, rating, 201, 'Rating submitted successfully');
 });
 
+// ─── ACCESSIBLE EMPLOYEES (HIERARCHY SCOPED) ──────────
+router.get('/accessible-employees', async (req, res) => {
+  const adminFlag = isSuperAdminOrHR(req);
+  const list = await ratingService.getAccessibleEmployees(
+    req.user!.tenantId,
+    req.user!.userId,
+    adminFlag
+  );
+  sendSuccess(res, list);
+});
+
 // ─── SCOREBOARD & REPORTS ────────────────────────────
 router.get('/scoreboard', async (req, res) => {
+  const adminFlag = isSuperAdminOrHR(req);
   const query = {
     year: req.query.year ? Number(req.query.year) : undefined,
     month: req.query.month ? Number(req.query.month) : undefined,
@@ -103,7 +115,12 @@ router.get('/scoreboard', async (req, res) => {
     companyId: req.query.companyId as string | undefined,
     departmentId: req.query.departmentId as string | undefined,
   };
-  const scoreboard = await ratingService.getScoreboard(req.user!.tenantId, query);
+  const scoreboard = await ratingService.getScoreboard(
+    req.user!.tenantId,
+    req.user!.userId,
+    adminFlag,
+    query
+  );
   sendSuccess(res, scoreboard);
 });
 
@@ -112,6 +129,29 @@ router.get('/entry', async (req, res) => {
   const { employeeId, month, year } = req.query;
   if (!employeeId || !month || !year) {
     throw new BadRequestError('employeeId, month, and year are required');
+  }
+  const adminFlag = isSuperAdminOrHR(req);
+  if (!adminFlag) {
+    const me = await prisma.employee.findUnique({
+      where: { userId: req.user!.userId },
+      select: { id: true },
+    });
+    const targetId = String(employeeId);
+    const isSelf = me?.id === targetId;
+    let isManager = false;
+    if (me) {
+      const targetEmp = await prisma.employee.findUnique({
+        where: { id: targetId },
+        select: { reportingManagerId: true },
+      });
+      if (targetEmp?.reportingManagerId === me.id) isManager = true;
+      if (!isManager) {
+        isManager = await ratingService.isDescendant(req.user!.tenantId, me.id, targetId);
+      }
+    }
+    if (!isSelf && !isManager) {
+      throw new ForbiddenError('You do not have permission to view this rating entry');
+    }
   }
   const rating = await prisma.monthlyRating.findUnique({
     where: {

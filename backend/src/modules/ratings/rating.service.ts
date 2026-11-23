@@ -536,9 +536,15 @@ export const ratingService = {
 
   /**
    * Retrieves overall scoreboard, rankings, and organizational rating analytics.
+   * Strictly enforces hierarchy scoping:
+   * - Super Admin / Super HR: Sees full tenant scoreboard.
+   * - Reporting Managers: Sees their own score + all direct/indirect downline reportees.
+   * - Individual Contributors: Sees ONLY their own score (no peer ratings).
    */
   async getScoreboard(
     tenantId: string,
+    viewingUserId: string,
+    isSuperAdminOrHR: boolean,
     query: {
       year?: number;
       month?: number;
@@ -555,6 +561,43 @@ export const ratingService = {
       tenantId,
       year: targetYear,
     };
+
+    let scopeType: 'GLOBAL' | 'TEAM' | 'SELF' = 'GLOBAL';
+    if (!isSuperAdminOrHR) {
+      const viewingEmp = await prisma.employee.findUnique({
+        where: { userId: viewingUserId },
+        select: { id: true },
+      });
+
+      if (!viewingEmp) {
+        return {
+          year: targetYear,
+          cycleType: config.cycleType,
+          totalRatings: 0,
+          ratedEmployeesCount: 0,
+          overallOrgAverage: 0,
+          orgCriteriaAverages: {},
+          monthlyBreakdown: {},
+          leaderboard: [],
+          scopeType: 'EMPTY',
+        };
+      }
+
+      // Hierarchy reportees (direct + multi-level indirect downline)
+      const hierarchy = await this.getHierarchyReportees(tenantId, viewingEmp.id);
+      const reporteeIds = [
+        ...hierarchy.direct.map((e: any) => e.id),
+        ...hierarchy.indirect.map((e: any) => e.id),
+      ];
+
+      if (reporteeIds.length > 0) {
+        scopeType = 'TEAM';
+        where.employeeId = { in: [viewingEmp.id, ...reporteeIds] };
+      } else {
+        scopeType = 'SELF';
+        where.employeeId = viewingEmp.id;
+      }
+    }
 
     if (query.quarter) {
       const isFiscal = config?.cycleType === 'FISCAL';
@@ -717,6 +760,7 @@ export const ratingService = {
     return {
       year: targetYear,
       cycleType: config.cycleType,
+      scopeType,
       totalRatings: ratings.length,
       ratedEmployeesCount: leaderboard.length,
       overallOrgAverage:
@@ -776,6 +820,10 @@ export const ratingService = {
       isManager = await this.isDescendant(tenantId, viewingEmp.id, targetEmployeeId);
     }
     const hasFullAccess = isSuperAdminOrHR || isManager;
+
+    if (!hasFullAccess && !isSelf) {
+      throw new ForbiddenError('You do not have permission to view ratings for this employee');
+    }
 
     const currentYear = year || new Date().getFullYear();
 
@@ -1116,6 +1164,64 @@ export const ratingService = {
     }
     const res = await prisma.monthlyRating.deleteMany({ where });
     return { success: true, count: res.count, message: 'Employee ratings deleted successfully' };
+  },
+
+  /**
+   * Retrieves the list of employees the current user is authorized to inspect/rate:
+   * - Super Admin / Super HR: All active employees in the organization.
+   * - Manager: Self + Direct reportees + Indirect reportees in reporting tree.
+   * - Individual contributor: Self only.
+   */
+  async getAccessibleEmployees(tenantId: string, viewingUserId: string, isSuperAdminOrHR: boolean = false) {
+    if (isSuperAdminOrHR) {
+      return prisma.employee.findMany({
+        where: { tenantId, status: 'ACTIVE' },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          employeeCode: true,
+          profileImageUrl: true,
+          department: { select: { id: true, name: true } },
+          designation: { select: { id: true, name: true } },
+          reportingManager: {
+            select: { id: true, firstName: true, lastName: true, employeeCode: true },
+          },
+        },
+        orderBy: [{ firstName: 'asc' }],
+      });
+    }
+
+    const viewingEmp = await prisma.employee.findUnique({
+      where: { userId: viewingUserId },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        employeeCode: true,
+        profileImageUrl: true,
+        department: { select: { id: true, name: true } },
+        designation: { select: { id: true, name: true } },
+        reportingManager: {
+          select: { id: true, firstName: true, lastName: true, employeeCode: true },
+        },
+      },
+    });
+
+    if (!viewingEmp) return [];
+
+    const hierarchy = await this.getHierarchyReportees(tenantId, viewingEmp.id);
+    const list = [
+      viewingEmp,
+      ...hierarchy.direct,
+      ...hierarchy.indirect,
+    ];
+
+    const uniqueMap = new Map<string, any>();
+    for (const emp of list) {
+      uniqueMap.set(emp.id, emp);
+    }
+    return Array.from(uniqueMap.values());
   },
 };
 

@@ -691,7 +691,7 @@ export default function DispatchSettingsPage() {
                   {/* Dispatch Roles */}
                   {roles.map((r) => {
                     const code = r.code.toUpperCase();
-                    const currentAccess = stockPermissions[code] || (r.code === 'DISPATCH_COORDINATOR' || r.code === 'DISPATCH_MANAGER' || r.code === 'DISPATCH_HEAD' ? 'BOTH' : 'NONE');
+                    const currentAccess = stockPermissions[code] || (r.code === 'DISPATCH_COORDINATOR' || r.code === 'DISPATCH_HEAD' ? 'BOTH' : 'NONE');
                     return (
                       <tr key={r.id} className="hover:bg-slate-50/70 transition-colors">
                         <td className="px-4 py-3.5">

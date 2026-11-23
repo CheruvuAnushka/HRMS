@@ -158,6 +158,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (isSuper) return true;
     if (user.canManageStock) return true;
     const role = user.dispatchRole?.toUpperCase();
-    return role === 'DISPATCH_COORDINATOR' || role === 'DISPATCH_MANAGER' || role === 'DISPATCH_HEAD';
+    return role === 'DISPATCH_COORDINATOR' || role === 'DISPATCH_HEAD';
   },
 }));

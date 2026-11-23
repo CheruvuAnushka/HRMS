@@ -163,10 +163,7 @@ export class DispatchService {
         where: {
           tenantId,
           isActive: true,
-          OR: [
-            { dispatchRole: { in: ['DISPATCH_HEAD', 'dispatch_head', 'HEAD', 'head'] } },
-            { dispatchRole: { in: ['DISPATCH_MANAGER', 'dispatch_manager'] } },
-          ],
+          dispatchRole: { in: ['DISPATCH_HEAD', 'dispatch_head', 'HEAD', 'head'] },
           AND: [
             {
               OR: [
@@ -334,7 +331,7 @@ export class DispatchService {
       const roleLevel = userRoleDef?.level;
 
       const isRegionalManager = (roleLevel === 1) || roleCode === 'DISPATCH_RM' || roleCode === 'REGIONAL_MANAGER';
-      const isGodownHead = (roleLevel === 2) || roleCode === 'DISPATCH_HEAD' || roleCode === 'HEAD' || roleCode === 'DISPATCH_MANAGER';
+      const isGodownHead = (roleLevel === 2) || roleCode === 'DISPATCH_HEAD' || roleCode === 'HEAD';
       const isCoordinator = userRoleDef?.isCoordinator === true || (roleLevel === 3) || roleCode === 'DISPATCH_COORDINATOR' || roleCode === 'COORDINATOR';
 
       const user = await prisma.user.findFirst({
@@ -1963,7 +1960,7 @@ export class DispatchService {
     }
 
     const dRole = user.dispatchRole?.toUpperCase();
-    if (dRole === 'DISPATCH_HEAD' || dRole === 'DISPATCH_MANAGER' || dRole === 'DISPATCH_COORDINATOR') {
+    if (dRole === 'DISPATCH_HEAD' || dRole === 'DISPATCH_COORDINATOR') {
       canView = true;
       canUpdate = true;
     }

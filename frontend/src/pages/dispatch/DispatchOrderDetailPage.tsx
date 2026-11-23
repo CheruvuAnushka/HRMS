@@ -1123,7 +1123,7 @@ export default function DispatchOrderDetailPage() {
                   options={[
                     { value: '', label: '-- None / Direct --' },
                     ...assignableUsers
-                      .filter((u: any) => u.dispatchRole === 'DISPATCH_COORDINATOR' || u.dispatchRole === 'DISPATCH_MANAGER' || hasSuperAdmin)
+                      .filter((u: any) => u.dispatchRole === 'DISPATCH_COORDINATOR' || hasSuperAdmin)
                       .map((u: any) => ({
                         value: u.id,
                         label: `${u.firstName} ${u.lastName} (${u.dispatchRole || 'Coordinator'})`

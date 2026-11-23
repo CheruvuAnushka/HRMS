@@ -15,7 +15,7 @@ const dispatchNavItems = [
   { path: '/dispatch/dashboard', label: 'Overview', shortLabel: 'Overview', desc: 'Dispatch volume, timelines & stock health', icon: LayoutDashboard },
   { path: '/dispatch/orders', label: 'Dispatch Orders & Challans', shortLabel: 'Orders', desc: 'Accepted quotations, logistics & challan notes', icon: Truck },
   { path: '/dispatch/inventory', label: 'Stock & Inventory', shortLabel: 'Inventory', desc: 'Real-time item stocks, low alerts & stock adjustments', icon: Boxes },
-  { path: '/dispatch/team', label: 'Dispatch Team', shortLabel: 'Team', desc: 'Logistics personnel & field delivery agents', icon: Users },
+  { path: '/dispatch/team', label: 'Dispatch Team', shortLabel: 'Team', desc: 'Logistics personnel & dispatch executives', icon: Users },
   { path: '/dispatch/settings', label: 'Settings & Roles', shortLabel: 'Settings', desc: 'Dispatch hierarchy ladder & user assignments', icon: Settings },
 ];
 
@@ -29,7 +29,7 @@ export default function DispatchLayout() {
 
   // Determine if manager / admin
   const roleCode = user?.dispatchRole?.toUpperCase();
-  const canAccessSettings = hasSuperAdmin || roleCode === 'DISPATCH_HEAD' || roleCode === 'DISPATCH_MANAGER';
+  const canAccessSettings = hasSuperAdmin || roleCode === 'DISPATCH_HEAD' || roleCode === 'DISPATCH_RM';
 
   // Navigation guard
   useEffect(() => {

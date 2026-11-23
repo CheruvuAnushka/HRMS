@@ -882,7 +882,7 @@ export default function DispatchOrdersPage() {
                           options={[
                             { value: '', label: 'All Coordinators' },
                             ...assignableUsers
-                              .filter((u) => u.dispatchRole === 'DISPATCH_COORDINATOR' || u.dispatchRole === 'DISPATCH_MANAGER' || isSuperAdmin())
+                              .filter((u) => u.dispatchRole === 'DISPATCH_COORDINATOR' || isSuperAdmin())
                               .map((u) => ({
                                 value: u.id,
                                 label: `${u.firstName} ${u.lastName} (${u.dispatchRole || 'Coordinator'})`
@@ -1445,14 +1445,14 @@ export default function DispatchOrdersPage() {
             <form onSubmit={handleSaveAssignment} className="mt-4 space-y-4">
               <div>
                 <label className="block text-xs font-bold text-text-primary mb-1">
-                  Primary Floor Dispatcher / Delivery Agent
+                  Primary Floor Dispatcher / Executive
                 </label>
                 <SearchableDropdown
                   options={[
                     { value: '', label: '-- Unassigned --' },
                     ...assignableUsers.map((u) => ({
                       value: u.id,
-                      label: `${u.firstName} ${u.lastName} (${u.dispatchRole || 'Staff'})`
+                      label: `${u.firstName} ${u.lastName} (${u.dispatchRole || 'Executive'})`
                     }))
                   ]}
                   value={assignForm.assignedToId}
@@ -1474,7 +1474,7 @@ export default function DispatchOrdersPage() {
                   options={[
                     { value: '', label: '-- No Coordinator --' },
                     ...assignableUsers
-                      .filter((u) => u.dispatchRole === 'DISPATCH_COORDINATOR' || u.dispatchRole === 'DISPATCH_MANAGER' || isSuperAdmin())
+                      .filter((u) => u.dispatchRole === 'DISPATCH_COORDINATOR' || isSuperAdmin())
                       .map((u) => ({
                         value: u.id,
                         label: `${u.firstName} ${u.lastName} (${u.dispatchRole || 'Coordinator'})`

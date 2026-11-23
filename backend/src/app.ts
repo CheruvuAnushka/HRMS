@@ -35,6 +35,7 @@ import advanceRoutes from './modules/advance/advance.routes';
 import salesRoutes from './modules/sales/sales.routes';
 import catalogRoutes from './modules/sales/catalog.routes';
 import dispatchRoutes from './modules/dispatch/dispatch.routes';
+import { cleanupAllTenantsDispatchRoles } from './modules/dispatch/dispatch-hierarchy.helper';
 
 const app = express();
 
@@ -99,6 +100,9 @@ app.listen(env.PORT, () => {
   
   // Start Cron Jobs
   startAttendanceCron();
+
+  // Self-heal and sync canonical dispatch roles
+  cleanupAllTenantsDispatchRoles().catch((e) => console.warn('Dispatch roles startup sync notice:', e.message));
 });
 
 export default app;

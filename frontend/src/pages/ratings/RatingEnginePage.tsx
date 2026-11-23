@@ -484,7 +484,11 @@ export default function RatingEnginePage() {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             <div className="p-4 rounded-2xl bg-surface border border-border">
               <span className="text-xs text-text-muted uppercase font-bold tracking-wider block">
-                Org Average Rating
+                {scoreboard?.scopeType === 'TEAM'
+                  ? 'Team Average Rating'
+                  : scoreboard?.scopeType === 'SELF'
+                    ? 'My Average Rating'
+                    : 'Org Average Rating'}
               </span>
               <div className="flex items-baseline gap-1.5 mt-1">
                 <span className="text-2xl font-black text-amber-400 flex items-center gap-1">
@@ -505,7 +509,7 @@ export default function RatingEnginePage() {
 
             <div className="p-4 rounded-2xl bg-surface border border-border">
               <span className="text-xs text-text-muted uppercase font-bold tracking-wider block">
-                Employees Rated
+                {scoreboard?.scopeType === 'SELF' ? 'Months Evaluated' : 'Employees Rated'}
               </span>
               <span className="text-2xl font-black text-text-primary mt-1 block">
                 {scoreboard?.ratedEmployeesCount || 0}
@@ -527,9 +531,26 @@ export default function RatingEnginePage() {
           {/* Leaderboard Table */}
           <div className="bg-surface border border-border rounded-2xl overflow-hidden shadow-sm">
             <div className="p-4 border-b border-border flex items-center justify-between">
-              <h3 className="text-sm font-bold text-text-primary flex items-center gap-2">
-                <Trophy className="w-4 h-4 text-amber-400" /> Performance Leaderboard
-              </h3>
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-bold text-text-primary flex items-center gap-2">
+                  <Trophy className="w-4 h-4 text-amber-400" />
+                  {scoreboard?.scopeType === 'TEAM'
+                    ? 'Reporting Team Leaderboard'
+                    : scoreboard?.scopeType === 'SELF'
+                      ? 'My Performance Summary'
+                      : 'Organization Performance Leaderboard'}
+                </h3>
+                {scoreboard?.scopeType === 'TEAM' && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary-500/10 text-primary-500 border border-primary-500/20">
+                    Downline Hierarchy Only
+                  </span>
+                )}
+                {scoreboard?.scopeType === 'SELF' && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
+                    Personal Record
+                  </span>
+                )}
+              </div>
               <span className="text-xs text-text-muted">
                 Ranked by average 10-criteria performance
               </span>
