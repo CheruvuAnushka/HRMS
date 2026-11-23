@@ -15,6 +15,7 @@ function isSuperAdminOrHR(req: any): boolean {
   const perms = req.permissions;
   const user = req.user;
   if (perms?.isSuperHR || user?.isSuperHR) return true;
+  if (user?.isSuperAdmin) return true;
   const roles = [
     ...(Array.isArray(perms?.roles) ? perms.roles : []),
     ...(Array.isArray(user?.roles) ? user.roles : []),
@@ -22,7 +23,6 @@ function isSuperAdminOrHR(req: any): boolean {
   return roles.some((r: any) => {
     if (!r) return false;
     if (r.isSuperHR) return true;
-    if (r.scope === 'TENANT') return true;
     const name = String(r.roleName || r.name || '').trim().toLowerCase();
     return (
       name === 'super admin' ||
@@ -32,7 +32,8 @@ function isSuperAdminOrHR(req: any): boolean {
       name === 'administrator' ||
       name === 'super hr' ||
       name === 'superhr' ||
-      name === 'super_hr'
+      name === 'super_hr' ||
+      name === 'hr director'
     );
   });
 }

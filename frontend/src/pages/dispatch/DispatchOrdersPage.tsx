@@ -3,10 +3,8 @@ import { useSearchParams, Link } from 'react-router-dom';
 import { 
   Truck, 
   Search, 
-  FileText, 
   AlertCircle,
   X,
-  Printer,
   Eye,
   CheckCircle,
   Lock,
@@ -24,16 +22,21 @@ import { useAuthStore } from '../../stores/authStore';
 import SearchableDropdown from '../../components/common/SearchableDropdown';
 import PeriodSelectorDropdown from '../../components/common/PeriodSelectorDropdown';
 import { exportToExcelWithFilterHeader } from '../../utils/export';
+import QuotationQuickViewModal from '../../components/dispatch/QuotationQuickViewModal';
+import DealerQuickViewModal from '../../components/dispatch/DealerQuickViewModal';
 
 export default function DispatchOrdersPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const selectedOrderIdParam = searchParams.get('selected');
 
   const { isSuperAdmin } = useAuthStore();
   const [orders, setOrders] = useState<any[]>([]);
   const [offices, setOffices] = useState<any[]>([]);
   const [assignableUsers, setAssignableUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+
+  // Quick View Modals State (In-Dispatch viewing without Sales CRM permissions)
+  const [viewQuotationId, setViewQuotationId] = useState<string | null>(null);
+  const [viewDealerId, setViewDealerId] = useState<string | null>(null);
 
   // Search & Filter State (initialized from URL search parameters)
   const [searchTerm, setSearchTerm] = useState(() => searchParams.get('search') || '');
@@ -68,12 +71,10 @@ export default function DispatchOrdersPage() {
 
   // Modals state
   const [selectedOrder, setSelectedOrder] = useState<any | null>(null);
-  const [selectedChallanOffice, setSelectedChallanOffice] = useState<any | null>(null);
   const [statusModalOpen, setStatusModalOpen] = useState(false);
   const [assignModalOpen, setAssignModalOpen] = useState(false);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [verifyPaymentModalOpen, setVerifyPaymentModalOpen] = useState(false);
-  const [challanModalOpen, setChallanModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
 
@@ -114,8 +115,6 @@ export default function DispatchOrdersPage() {
     paymentMode: 'BANK_TRANSFER',
     referenceNumber: '',
   });
-
-  const challanPrintRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     fetchInitialData();
@@ -184,15 +183,6 @@ export default function DispatchOrdersPage() {
     if (filterPopoverOpen) document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [filterPopoverOpen]);
-
-  useEffect(() => {
-    if (selectedOrderIdParam && orders.length > 0) {
-      const found = orders.find((o) => o.id === selectedOrderIdParam);
-      if (found) {
-        handleOpenStatusModal(found);
-      }
-    }
-  }, [selectedOrderIdParam, orders]);
 
   const fetchInitialData = async () => {
     try {
@@ -386,17 +376,6 @@ export default function DispatchOrdersPage() {
     }
   };
 
-  // Print Delivery Challan
-  const handleOpenChallanModal = (order: any) => {
-    setSelectedOrder(order);
-    setSelectedChallanOffice(order.dispatchOffice || null);
-    setChallanModalOpen(true);
-  };
-
-  const handlePrintChallan = () => {
-    window.print();
-  };
-
   // Active Filter Count Calculation
   const activeFilterCount = useMemo(() => {
     let count = 0;
@@ -470,30 +449,30 @@ export default function DispatchOrdersPage() {
       // Date / Period Filter
       if (dateFilter || timeframeFilter || (startDateFilter && endDateFilter)) {
         const orderDateStr = o.createdAt || o.dispatchDate;
-        if (orderDateStr) {
-          const itemDate = new Date(orderDateStr);
-          const now = new Date();
+        if (!orderDateStr) return false;
+        const itemDate = new Date(orderDateStr);
+        if (isNaN(itemDate.getTime())) return false;
+        const now = new Date();
 
-          if (dateFilter) {
-            const filterDate = new Date(dateFilter);
-            if (itemDate.toDateString() !== filterDate.toDateString()) return false;
-          } else if (timeframeFilter === 'today') {
-            if (itemDate.toDateString() !== now.toDateString()) return false;
-          } else if (timeframeFilter === 'week' || timeframeFilter === '7day') {
-            const weekAgo = new Date();
-            weekAgo.setDate(now.getDate() - 7);
-            if (itemDate < weekAgo) return false;
-          } else if (timeframeFilter === 'month') {
-            const monthAgo = new Date();
-            monthAgo.setMonth(now.getMonth() - 1);
-            if (itemDate < monthAgo) return false;
-          } else if (startDateFilter && endDateFilter) {
-            const start = new Date(startDateFilter);
-            start.setHours(0, 0, 0, 0);
-            const end = new Date(endDateFilter);
-            end.setHours(23, 59, 59, 999);
-            if (itemDate < start || itemDate > end) return false;
-          }
+        if (dateFilter) {
+          const filterDate = new Date(dateFilter);
+          if (itemDate.toDateString() !== filterDate.toDateString()) return false;
+        } else if (timeframeFilter === 'today') {
+          if (itemDate.toDateString() !== now.toDateString()) return false;
+        } else if (timeframeFilter === 'week' || timeframeFilter === '7day') {
+          const weekAgo = new Date();
+          weekAgo.setDate(now.getDate() - 7);
+          if (itemDate < weekAgo) return false;
+        } else if (timeframeFilter === 'month') {
+          const monthAgo = new Date();
+          monthAgo.setMonth(now.getMonth() - 1);
+          if (itemDate < monthAgo) return false;
+        } else if (startDateFilter && endDateFilter) {
+          const start = new Date(startDateFilter);
+          start.setHours(0, 0, 0, 0);
+          const end = new Date(endDateFilter);
+          end.setHours(23, 59, 59, 999);
+          if (itemDate < start || itemDate > end) return false;
         }
       }
 
@@ -632,7 +611,7 @@ export default function DispatchOrdersPage() {
             Dispatch Orders & Fulfillment
           </h1>
           <p className="text-xs text-text-muted mt-0.5">
-            Manage multi-tier fulfillment, payment verification gate, assign floor dispatchers, and generate delivery challans.
+            Manage multi-tier fulfillment, payment & credit verification gate, and floor staging and execution.
           </p>
         </div>
 
@@ -660,7 +639,7 @@ export default function DispatchOrdersPage() {
           <div className="relative flex-1">
             <input
               type="text"
-              placeholder="Search by order #, quote #, buyer, vehicle, challan..."
+              placeholder="Search by order #, quote #, buyer, vehicle..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full pl-9 pr-9 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary placeholder:text-text-muted focus:ring-2 focus:ring-primary-500 focus:outline-hidden transition-all"
@@ -1052,14 +1031,15 @@ export default function DispatchOrdersPage() {
                       <div className="text-[11px] text-text-muted mt-0.5 flex items-center gap-1">
                         <span>Quote:</span>
                         {order.quotationId || order.quotation?.id ? (
-                          <Link
-                            to={`/sales/quotations/${order.quotationId || order.quotation?.id}`}
-                            className="font-bold text-primary-600 hover:text-primary-700 hover:underline inline-flex items-center gap-0.5"
-                            title="Open quotation in Sales CRM"
+                          <button
+                            type="button"
+                            onClick={() => setViewQuotationId(order.quotationId || order.quotation?.id)}
+                            className="font-bold text-primary-600 hover:text-primary-700 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+                            title="Quick view quotation items & pricing (no sales permission required)"
                           >
-                            <span>{order.quotation?.quotationNumber || 'Open Quote'}</span>
+                            <span>{order.quotation?.quotationNumber || 'Quick View Quote'}</span>
                             <ExternalLink size={10} />
-                          </Link>
+                          </button>
                         ) : (
                           <span className="font-semibold text-text-secondary">{order.quotation?.quotationNumber || 'N/A'}</span>
                         )}
@@ -1091,14 +1071,15 @@ export default function DispatchOrdersPage() {
                       </div>
                       {order.dealer && (
                         <div className="text-[11px] mt-1">
-                          <Link
-                            to={`/sales/dealers/${order.dealerId || order.dealer.id}`}
-                            className="text-primary-600 hover:text-primary-700 hover:underline font-medium inline-flex items-center gap-1"
-                            title="Open dealer profile in Sales CRM"
+                          <button
+                            type="button"
+                            onClick={() => setViewDealerId(order.dealerId || order.dealer.id)}
+                            className="text-primary-600 hover:text-primary-700 hover:underline font-medium inline-flex items-center gap-1 cursor-pointer"
+                            title="Quick view dealer partner profile"
                           >
                             <span>🤝 {order.dealer.name} ({order.dealer.district})</span>
                             <ExternalLink size={10} />
-                          </Link>
+                          </button>
                         </div>
                       )}
                     </td>
@@ -1244,16 +1225,6 @@ export default function DispatchOrdersPage() {
                         className="px-2.5 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 rounded-lg transition-all cursor-pointer"
                       >
                         + Payment
-                      </button>
-
-                      {/* Challan Modal */}
-                      <button
-                        type="button"
-                        onClick={() => handleOpenChallanModal(order)}
-                        title="Print Delivery Challan"
-                        className="px-2.5 py-1.5 text-xs font-semibold text-amber-700 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300 border border-amber-200 dark:border-amber-800 rounded-lg transition-all cursor-pointer"
-                      >
-                        Challan
                       </button>
                     </td>
                   </tr>
@@ -1545,7 +1516,7 @@ export default function DispatchOrdersPage() {
                   options={[
                     { value: 'PENDING', label: 'Pending (Received from CRM)' },
                     { value: 'PREPARING', label: 'Packaging / Warehouse Allocation' },
-                    { value: 'READY_FOR_DISPATCH', label: 'Ready for Dispatch (Challan Issued)' },
+                    { value: 'READY_FOR_DISPATCH', label: 'Ready for Dispatch (Packaging & Staging Complete)' },
                     { value: 'DISPATCHED', label: 'In Transit / Dispatched (Auto-Deducts Stock)' },
                     { value: 'DELIVERED', label: 'Delivered (Completed Delivery)' },
                     { value: 'CANCELLED', label: 'Cancelled' },
@@ -1640,10 +1611,10 @@ export default function DispatchOrdersPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-text-secondary mb-1">Delivery Challan Number</label>
+                  <label className="block text-xs font-semibold text-text-secondary mb-1">Dispatch Ref / Docket #</label>
                   <input
                     type="text"
-                    placeholder="e.g. DC-2026-001"
+                    placeholder="e.g. DOC-2026-001"
                     value={statusForm.deliveryChallanNumber}
                     onChange={(e) => setStatusForm({ ...statusForm, deliveryChallanNumber: e.target.value })}
                     className="w-full px-3 py-1.5 text-xs bg-surface border border-border rounded-lg text-text-primary"
@@ -1797,203 +1768,23 @@ export default function DispatchOrdersPage() {
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL 5: PRINTABLE DELIVERY CHALLAN */}
+      {/* QUICK VIEW MODALS (In-Dispatch viewing without Sales CRM permissions) */}
       {/* ========================================================================= */}
-      {challanModalOpen && selectedOrder && (() => {
-        const challanOffice = selectedChallanOffice || selectedOrder.dispatchOffice || {
-          name: 'SHREE KALYAN SOLAR ENERGY PRIVATE LIMITED (Jaipur Office)',
-          companyName: 'SHREE KALYAN SOLAR ENERGY PRIVATE LIMITED',
-          address: 'S-1, SECOND FLOOR, SHREE VINAYAK COMPLEX, R-9 RIICO, INDUSTRIAL AREA, JAIPUR- 302041',
-          godownAddress: 'Godown:- 76, NA, VIJAYPURA BAS, NANOSAR, PATWAR HALKA, SINWAR POST BINDAYAKA, Jaipur, Rajasthan, 302012',
-          city: 'Jaipur',
-          state: 'Rajasthan',
-          stateCode: '08',
-          gstin: '08ABNCS8715P1ZC',
-          phone: '+91 141-2800000',
-          email: 'sksolarenergy87@gmail.com',
-          cinNumber: 'U43222RJ2024PTC095938',
-        };
+      {viewQuotationId && (
+        <QuotationQuickViewModal
+          quotationId={viewQuotationId}
+          isOpen={Boolean(viewQuotationId)}
+          onClose={() => setViewQuotationId(null)}
+        />
+      )}
 
-        return (
-          <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4 overflow-y-auto" onClick={() => setChallanModalOpen(false)}>
-            <div className="bg-surface-card rounded-2xl w-full max-w-3xl p-6 sm:p-8 shadow-2xl my-6 border border-border" onClick={(e) => e.stopPropagation()}>
-              {/* Modal Top Bar */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border print:hidden">
-                <div className="flex items-center gap-2">
-                  <FileText size={20} className="text-primary-600 flex-shrink-0" />
-                  <div>
-                    <h3 className="text-base font-bold text-text-primary leading-tight">
-                      Official Delivery Challan & Dispatch Note
-                    </h3>
-                    <div className="flex items-center gap-2 text-xs text-text-muted mt-1">
-                      <span>Dispatch Office:</span>
-                      {selectedOrder.availableOffices && selectedOrder.availableOffices.length > 1 ? (
-                        <div className="w-64">
-                          <SearchableDropdown
-                            options={selectedOrder.availableOffices.map((o: any) => ({
-                              value: o.id,
-                              label: o.name
-                            }))}
-                            value={challanOffice.id || ''}
-                            onChange={(val) => {
-                              const chosen = selectedOrder.availableOffices.find((o: any) => o.id === val);
-                              if (chosen) setSelectedChallanOffice(chosen);
-                            }}
-                            placeholder="Select Office"
-                            buttonClassName="w-full px-2 py-1 bg-surface border border-border rounded-lg text-xs text-text-primary font-medium flex items-center justify-between cursor-pointer"
-                          />
-                        </div>
-                      ) : (
-                        <span className="font-semibold text-text-primary">{challanOffice.name}</span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handlePrintChallan}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer"
-                  >
-                    <Printer size={15} />
-                    <span>Print Challan</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setChallanModalOpen(false)}
-                    className="p-2 text-text-muted hover:text-text-primary rounded-xl hover:bg-surface-hover cursor-pointer"
-                  >
-                    <X size={18} />
-                  </button>
-                </div>
-              </div>
-
-              {/* Printable Body */}
-              <div ref={challanPrintRef} className="pt-6 font-sans text-slate-900 bg-white p-4 rounded-xl">
-                {/* Header */}
-                <div className="border-b-2 border-slate-900 pb-4 text-center">
-                  <h2 className="text-lg font-black uppercase tracking-wide text-slate-900">
-                    {challanOffice.companyName || challanOffice.name || 'SHREE KALYAN SOLAR ENERGY PRIVATE LIMITED'}
-                  </h2>
-                  <p className="text-[11px] text-slate-600 font-medium mt-0.5">
-                    {challanOffice.address || 'Office Address'}
-                  </p>
-                  {challanOffice.godownAddress && (
-                    <p className="text-[10.5px] text-slate-700 font-bold mt-0.5">
-                      {challanOffice.godownAddress}
-                    </p>
-                  )}
-                  <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] font-semibold text-slate-700 mt-1">
-                    <span>GSTIN: <b>{challanOffice.gstin || '08ABNCS8715P1ZC'}</b></span>
-                    <span>State: <b>{challanOffice.state || 'Rajasthan'} ({challanOffice.stateCode || '08'})</b></span>
-                    <span>CIN: <b>{challanOffice.cinNumber || 'U43222RJ2024PTC095938'}</b></span>
-                  </div>
-                </div>
-
-                {/* Document Title Banner */}
-                <div className="bg-slate-100 border border-slate-300 py-1.5 px-3 my-3 text-center">
-                  <span className="text-xs font-black uppercase tracking-widest text-slate-800">
-                    DELIVERY CHALLAN / DISPATCH PASS
-                  </span>
-                  <span className="text-[10px] text-slate-500 block font-medium">
-                    (Issued under Rule 55 of CGST Rules, 2017)
-                  </span>
-                </div>
-
-                {/* Challan Meta & Consignee */}
-                <div className="grid grid-cols-2 gap-4 text-xs border border-slate-200 p-3 rounded-lg mb-4">
-                  <div>
-                    <span className="font-bold text-slate-500 uppercase text-[10px] block">Consignee / Recipient:</span>
-                    <div className="font-black text-sm text-slate-900 mt-0.5">
-                      {selectedOrder.quotation?.buyerName || selectedOrder.dealer?.name || 'Customer'}
-                    </div>
-                    <div className="text-slate-600 mt-0.5">
-                      {selectedOrder.destination || selectedOrder.shippingAddress || 'No destination address'}
-                    </div>
-                    {selectedOrder.dealer && (
-                      <div className="text-[11px] font-semibold text-amber-700 mt-1">
-                        Dealer Partner: {selectedOrder.dealer.name} ({selectedOrder.dealer.district})
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="space-y-1 text-right">
-                    <div>
-                      <span className="text-slate-500">Challan / Order #:</span>{' '}
-                      <b className="text-slate-900">{selectedOrder.deliveryChallanNumber || selectedOrder.orderNumber}</b>
-                    </div>
-                    <div>
-                      <span className="text-slate-500">Date:</span>{' '}
-                      <b className="text-slate-900">{new Date().toLocaleDateString('en-IN')}</b>
-                    </div>
-                    <div>
-                      <span className="text-slate-500">Linked Quotation:</span>{' '}
-                      <b className="text-slate-900">{selectedOrder.quotation?.quotationNumber || 'N/A'}</b>
-                    </div>
-                    <div>
-                      <span className="text-slate-500">Vehicle Number:</span>{' '}
-                      <b className="text-slate-900">{selectedOrder.vehicleNumber || 'Pending'}</b>
-                    </div>
-                    <div>
-                      <span className="text-slate-500">Driver:</span>{' '}
-                      <b className="text-slate-900">{selectedOrder.driverName || 'N/A'} {selectedOrder.driverPhone ? `(${selectedOrder.driverPhone})` : ''}</b>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Items Table */}
-                <table className="w-full text-xs text-left border border-slate-200 mb-4">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
-                    <tr>
-                      <th className="p-2 border-r border-slate-200">#</th>
-                      <th className="p-2 border-r border-slate-200">Item Description</th>
-                      <th className="p-2 border-r border-slate-200">HSN</th>
-                      <th className="p-2 text-right border-r border-slate-200">Quantity</th>
-                      <th className="p-2 text-right">Unit</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {(selectedOrder.items || []).map((it: any, idx: number) => (
-                      <tr key={it.id || idx}>
-                        <td className="p-2 border-r border-slate-200 text-slate-500">{idx + 1}</td>
-                        <td className="p-2 border-r border-slate-200 font-semibold text-slate-800">
-                          {it.productName || it.catalogItem?.name || 'Product'}
-                        </td>
-                        <td className="p-2 border-r border-slate-200 text-slate-500">
-                          {it.catalogItem?.hsnCode || '8541'}
-                        </td>
-                        <td className="p-2 text-right border-r border-slate-200 font-bold text-slate-900">
-                          {it.quantity}
-                        </td>
-                        <td className="p-2 text-right text-slate-500">
-                          {it.catalogItem?.unit || 'Nos'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-
-                {/* Signatures */}
-                <div className="grid grid-cols-2 gap-8 pt-8 mt-6 border-t border-slate-200 text-xs">
-                  <div>
-                    <div className="h-10 border-b border-slate-300"></div>
-                    <span className="block text-center mt-1 font-semibold text-slate-600">
-                      Receiver's Signature & Stamp
-                    </span>
-                  </div>
-                  <div>
-                    <div className="h-10 border-b border-slate-300"></div>
-                    <span className="block text-center mt-1 font-semibold text-slate-600">
-                      Authorized Signatory (Godown Dispatch)
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
+      {viewDealerId && (
+        <DealerQuickViewModal
+          dealerId={viewDealerId}
+          isOpen={Boolean(viewDealerId)}
+          onClose={() => setViewDealerId(null)}
+        />
+      )}
     </div>
   );
 }

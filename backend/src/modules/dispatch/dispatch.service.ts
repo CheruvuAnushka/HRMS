@@ -1,12 +1,12 @@
 import prisma from '../../config/database';
-import { 
-  getDispatchRoleLevels, 
-  getDispatchSubordinateIds, 
+import {
+  getDispatchRoleLevels,
+  getDispatchSubordinateIds,
   canUserManageStock,
   ensureDefaultDispatchRoles,
   isSuperRole
 } from './dispatch-hierarchy.helper';
-import { BadRequestError, NotFoundError, UnauthorizedError } from '../../utils/errors';
+import { BadRequestError, NotFoundError, UnauthorizedError, ForbiddenError } from '../../utils/errors';
 
 const KALYAN_DEFAULTS = {
   companyName: 'SHREE KALYAN SOLAR ENERGY PRIVATE LIMITED',
@@ -55,11 +55,11 @@ export class DispatchService {
     const fallbackEmail = salesConfig?.companyEmail || KALYAN_DEFAULTS.companyEmail;
     const fallbackPhone = '+91 141-2800000';
 
-    const resolvedOffice = 
+    const resolvedOffice =
       order.office ||
-      order.quotation?.office || 
-      order.quotation?.createdBy?.employee?.office || 
-      order.assignedTo?.employee?.office || 
+      order.quotation?.office ||
+      order.quotation?.createdBy?.employee?.office ||
+      order.assignedTo?.employee?.office ||
       jaipurOffice;
 
     const officeDisplayName = resolvedOffice?.name && resolvedOffice.name !== 'HQ'
@@ -88,8 +88,8 @@ export class DispatchService {
    */
   private formatOfficeOption(office: any, salesConfig: any) {
     const fallbackComp = salesConfig?.companyName || KALYAN_DEFAULTS.companyName;
-    const displayName = office.name && office.name !== 'HQ' 
-      ? office.name 
+    const displayName = office.name && office.name !== 'HQ'
+      ? office.name
       : `${office.company?.name || fallbackComp} (Jaipur Office)`;
 
     return {
@@ -206,9 +206,9 @@ export class DispatchService {
 
     if (dispatchOrder) {
       // Auto-backfill missing officeId, headId, coordinatorId if needed
-      const needsUpdate = (!dispatchOrder.officeId && resolvedOfficeId) || 
-                          (!dispatchOrder.headId && headUser?.id) || 
-                          (!dispatchOrder.coordinatorId && coordinatorUser?.id);
+      const needsUpdate = (!dispatchOrder.officeId && resolvedOfficeId) ||
+        (!dispatchOrder.headId && headUser?.id) ||
+        (!dispatchOrder.coordinatorId && coordinatorUser?.id);
       if (needsUpdate) {
         dispatchOrder = await prisma.dispatchOrder.update({
           where: { id: dispatchOrder.id },
@@ -323,8 +323,8 @@ export class DispatchService {
     if (!isSuper) {
       const userRoleDef = currentUser.dispatchRole
         ? await prisma.dispatchRoleDefinition.findFirst({
-            where: { tenantId, code: { equals: currentUser.dispatchRole, mode: 'insensitive' }, isActive: true }
-          })
+          where: { tenantId, code: { equals: currentUser.dispatchRole, mode: 'insensitive' }, isActive: true }
+        })
         : null;
 
       const roleCode = (currentUser.dispatchRole || userRoleDef?.code || '').toUpperCase();
@@ -685,13 +685,13 @@ export class DispatchService {
                 firstName: true,
                 lastName: true,
                 email: true,
+                crmRole: true,
+                dispatchRole: true,
                 employee: {
-                  include: {
-                    office: {
-                      include: {
-                        company: true,
-                      },
-                    },
+                  select: {
+                    phone: true,
+                    employeeCode: true,
+                    designation: { select: { name: true } },
                   },
                 },
               },
@@ -703,8 +703,10 @@ export class DispatchService {
                 lastName: true,
                 email: true,
                 crmRole: true,
+                dispatchRole: true,
                 employee: {
                   select: {
+                    phone: true,
                     employeeCode: true,
                     designation: { select: { name: true } },
                   },
@@ -728,7 +730,15 @@ export class DispatchService {
             payments: {
               include: {
                 receivedBy: {
-                  select: { id: true, firstName: true, lastName: true, email: true },
+                  select: {
+                    id: true,
+                    firstName: true,
+                    lastName: true,
+                    email: true,
+                    crmRole: true,
+                    dispatchRole: true,
+                    employee: { select: { phone: true } },
+                  },
                 },
               },
               orderBy: { paymentDate: 'desc' },
@@ -757,28 +767,48 @@ export class DispatchService {
             lastName: true,
             email: true,
             dispatchRole: true,
-            employee: {
-              include: {
-                office: {
-                  include: {
-                    company: true,
-                  },
-                },
-              },
-            },
+            employee: { select: { phone: true } },
           },
         },
         coordinator: {
-          select: { id: true, firstName: true, lastName: true, email: true, dispatchRole: true },
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            dispatchRole: true,
+            employee: { select: { phone: true } },
+          },
         },
         manager: {
-          select: { id: true, firstName: true, lastName: true, email: true, dispatchRole: true },
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            dispatchRole: true,
+            employee: { select: { phone: true } },
+          },
         },
         head: {
-          select: { id: true, firstName: true, lastName: true, email: true, dispatchRole: true },
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            dispatchRole: true,
+            employee: { select: { phone: true } },
+          },
         },
         paymentVerifiedBy: {
-          select: { id: true, firstName: true, lastName: true, email: true, dispatchRole: true },
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            dispatchRole: true,
+            employee: { select: { phone: true } },
+          },
         },
         items: {
           include: {
@@ -936,6 +966,11 @@ export class DispatchService {
 
     if (!order) throw new NotFoundError('Dispatch order not found');
 
+    // Strict Rule: Payment verification or authorized credit gate MUST be satisfied before dispatch
+    if (newStatus === 'DISPATCHED' && !order.isPaymentVerified) {
+      throw new BadRequestError('Cannot dispatch order: Payment verification gate is locked. Dispatch Coordinator or Admin must verify customer payment or authorize credit dispatch first.');
+    }
+
     const shouldDeductStock = (newStatus === 'DISPATCHED' || newStatus === 'DELIVERED') && !order.isStockDeducted;
 
     // Resolve which office this order is being fulfilled from
@@ -948,6 +983,10 @@ export class DispatchService {
       fulfillmentOfficeId = defaultOffice?.id || null;
     }
 
+    if (newStatus === 'DISPATCHED' && !fulfillmentOfficeId) {
+      throw new BadRequestError('Cannot dispatch order: No fulfillment godown/office is assigned. Please assign an office before dispatching.');
+    }
+
     const office = fulfillmentOfficeId
       ? await prisma.office.findUnique({ where: { id: fulfillmentOfficeId } })
       : null;
@@ -956,23 +995,40 @@ export class DispatchService {
     return prisma.$transaction(async (tx: any) => {
       // Deduct stock if transitioning to DISPATCHED or DELIVERED for the first time
       if (shouldDeductStock && fulfillmentOfficeId) {
-        // Pass 1: Pre-check stock availability across all ordered items
+        // Pass 1: Strict Stock Fulfillment Check across all ordered items
         for (const item of order.items) {
-          if (item.productId && item.dispatchedQuantity > 0) {
-            const officeStock = await tx.productOfficeStock.findUnique({
-              where: {
-                productId_officeId: {
-                  productId: item.productId,
-                  officeId: fulfillmentOfficeId,
+          const qtyNeeded = Number(item.dispatchedQuantity || item.orderedQuantity || 0);
+          if (qtyNeeded > 0) {
+            let targetProductId = item.productId;
+            if (!targetProductId && item.description) {
+              const catalogMatch = await tx.productCatalogItem.findFirst({
+                where: {
+                  tenantId,
+                  OR: [
+                    { name: { equals: item.description, mode: 'insensitive' } },
+                    { itemCode: { equals: item.description, mode: 'insensitive' } },
+                  ],
                 },
-              },
-            });
+              });
+              if (catalogMatch) targetProductId = catalogMatch.id;
+            }
 
-            const available = officeStock ? officeStock.stockQuantity : 0;
-            if (available < item.dispatchedQuantity) {
-              throw new BadRequestError(
-                `Cannot dispatch: Insufficient stock at "${officeName}" for "${item.description}" (Required: ${item.dispatchedQuantity}, Available: ${available}). Please update stock manually or transfer stock from another office.`
-              );
+            if (targetProductId) {
+              const officeStock = await tx.productOfficeStock.findUnique({
+                where: {
+                  productId_officeId: {
+                    productId: targetProductId,
+                    officeId: fulfillmentOfficeId,
+                  },
+                },
+              });
+
+              const available = officeStock ? officeStock.stockQuantity : 0;
+              if (available < qtyNeeded) {
+                throw new BadRequestError(
+                  `Cannot dispatch order: Insufficient stock at "${officeName}" for "${item.description}" (Required: ${qtyNeeded}, Available: ${available}). Order cannot be dispatched without stock fulfillment. Please replenish inventory or transfer order to a godown with available stock.`
+                );
+              }
             }
           }
         }
@@ -1108,13 +1164,16 @@ export class DispatchService {
   }
 
   /**
-   * Verify customer payment for a dispatch order (performed by Godown Coordinator or Admin)
+   * Verify customer payment for a dispatch order (performed by Coordinator, Godown Head, Regional Manager, or Admin)
+   * Supports both verified upfront payments and Credit Approvals (dispatched on credit terms)
    */
   async verifyDispatchPayment(
     tenantId: string,
     orderId: string,
     verifierUserId: string,
     data: {
+      isCreditApproved?: boolean;
+      creditTerms?: string;
       notes?: string;
       amount?: number;
       paymentMode?: string;
@@ -1128,6 +1187,22 @@ export class DispatchService {
     });
     if (!order) throw new NotFoundError('Dispatch order not found');
 
+    const user = await prisma.user.findFirst({
+      where: { id: verifierUserId },
+      include: { userRoles: { include: { role: true } } },
+    });
+    if (!user) throw new NotFoundError('User not found');
+
+    const isSuper = isSuperRole(user) || user.userRoles?.some((ur: any) => isSuperRole(ur.role));
+    if (!isSuper) {
+      const roleLevels = await getDispatchRoleLevels(tenantId);
+      const userLevel = user.dispatchRole ? roleLevels[user.dispatchRole.toUpperCase()] ?? 999 : 999;
+      // Allow Rank 1 (RM), Rank 2 (Head), Rank 3 (Coordinator). If coordinator is on leave, Head or RM can verify.
+      if (userLevel > 3) {
+        throw new ForbiddenError('Only Dispatch Coordinators, Godown Heads, Regional Managers, or Admins can verify payments');
+      }
+    }
+
     // If explicit payment data supplied, record as quotation payment
     if (data.amount && Number(data.amount) > 0) {
       await this.addDispatchPayment(
@@ -1138,10 +1213,25 @@ export class DispatchService {
           paymentMode: data.paymentMode || 'UPI',
           referenceNumber: data.referenceNumber,
           receiptUrl: data.receiptUrl,
-          notes: data.notes || 'Verified by Coordinator',
+          notes: data.notes || `Verified by ${user.firstName} ${user.lastName}`,
         },
         verifierUserId
       );
+    }
+
+    // Format payment notes to clearly document credit authorization vs verified cash/bank payment
+    let formattedNotes = data.notes || '';
+    if (data.isCreditApproved) {
+      const termsLabel = data.creditTerms || 'Net Credit Terms';
+      formattedNotes = `[CREDIT_DISPATCH_APPROVED | ${termsLabel}]: ${data.notes || 'Approved for dispatch under credit facility'}`;
+
+      // Also update quotation payment terms if provided
+      if (data.creditTerms && order.quotationId) {
+        await prisma.quotation.update({
+          where: { id: order.quotationId },
+          data: { paymentTerms: data.creditTerms }
+        });
+      }
     }
 
     const updated = await prisma.dispatchOrder.update({
@@ -1150,7 +1240,7 @@ export class DispatchService {
         isPaymentVerified: true,
         paymentVerifiedById: verifierUserId,
         paymentVerifiedAt: new Date(),
-        paymentNotes: data.notes || null,
+        paymentNotes: formattedNotes || null,
       },
       include: {
         paymentVerifiedBy: { select: { id: true, firstName: true, lastName: true, dispatchRole: true } },
@@ -1159,6 +1249,41 @@ export class DispatchService {
     });
 
     return updated;
+  }
+
+  /**
+   * Update or attach Proforma Invoice (PI) / Tax Invoice to a dispatch order
+   */
+  async updateProformaInvoice(
+    tenantId: string,
+    orderId: string,
+    userId: string,
+    data: {
+      invoiceNumber?: string;
+      invoiceDate?: string;
+      invoiceUrl?: string;
+      notes?: string;
+    }
+  ) {
+    const order = await prisma.dispatchOrder.findFirst({
+      where: { id: orderId, tenantId },
+    });
+    if (!order) throw new NotFoundError('Dispatch order not found');
+
+    const updateData: any = {};
+    if (data.invoiceNumber !== undefined) updateData.invoiceNumber = data.invoiceNumber?.trim() || null;
+    if (data.invoiceDate) updateData.invoiceDate = new Date(data.invoiceDate);
+    if (data.invoiceUrl !== undefined) updateData.invoiceUrl = data.invoiceUrl;
+    if (data.notes !== undefined) updateData.dispatchNotes = data.notes;
+
+    return prisma.dispatchOrder.update({
+      where: { id: orderId },
+      data: updateData,
+      include: {
+        paymentVerifiedBy: { select: { id: true, firstName: true, lastName: true, dispatchRole: true } },
+        assignedTo: { select: { id: true, firstName: true, lastName: true, dispatchRole: true } },
+      },
+    });
   }
 
   /**
@@ -1214,6 +1339,132 @@ export class DispatchService {
     });
 
     return payment;
+  }
+
+  /**
+   * Central ledger: Get all payments across quotations and dispatch orders
+   */
+  async getAllPayments(
+    tenantId: string,
+    filters: {
+      search?: string;
+      officeId?: string;
+      paymentMode?: string;
+      timeframe?: string;
+      date?: string;
+      startDate?: string;
+      endDate?: string;
+    } = {}
+  ) {
+    const where: any = {
+      tenantId,
+    };
+
+    if (filters.paymentMode && filters.paymentMode !== 'ALL') {
+      where.paymentMode = filters.paymentMode;
+    }
+
+    // Office filter through quotation or linked dispatch order
+    if (filters.officeId && filters.officeId !== 'ALL') {
+      where.quotation = {
+        OR: [
+          { officeId: filters.officeId },
+          { dispatchOrder: { officeId: filters.officeId } }
+        ]
+      };
+    }
+
+    // Date range filter
+    if (filters.date) {
+      const d = new Date(filters.date);
+      const start = new Date(d);
+      start.setHours(0, 0, 0, 0);
+      const end = new Date(d);
+      end.setHours(23, 59, 59, 999);
+      where.paymentDate = { gte: start, lte: end };
+    } else if (filters.timeframe === 'today') {
+      const now = new Date();
+      const start = new Date(now);
+      start.setHours(0, 0, 0, 0);
+      const end = new Date(now);
+      end.setHours(23, 59, 59, 999);
+      where.paymentDate = { gte: start, lte: end };
+    } else if (filters.timeframe === 'week' || filters.timeframe === '7day') {
+      const weekAgo = new Date();
+      weekAgo.setDate(weekAgo.getDate() - 7);
+      where.paymentDate = { gte: weekAgo };
+    } else if (filters.timeframe === 'month') {
+      const monthAgo = new Date();
+      monthAgo.setMonth(monthAgo.getMonth() - 1);
+      where.paymentDate = { gte: monthAgo };
+    } else if (filters.startDate && filters.endDate) {
+      const start = new Date(filters.startDate);
+      start.setHours(0, 0, 0, 0);
+      const end = new Date(filters.endDate);
+      end.setHours(23, 59, 59, 999);
+      where.paymentDate = { gte: start, lte: end };
+    }
+
+    // Search query filter
+    if (filters.search && filters.search.trim()) {
+      const q = filters.search.trim();
+      where.OR = [
+        { referenceNumber: { contains: q, mode: 'insensitive' } },
+        { notes: { contains: q, mode: 'insensitive' } },
+        { quotation: { quotationNumber: { contains: q, mode: 'insensitive' } } },
+        { quotation: { buyerName: { contains: q, mode: 'insensitive' } } },
+        { quotation: { dealer: { name: { contains: q, mode: 'insensitive' } } } },
+        { quotation: { dispatchOrder: { orderNumber: { contains: q, mode: 'insensitive' } } } },
+        { receivedBy: { firstName: { contains: q, mode: 'insensitive' } } },
+        { receivedBy: { lastName: { contains: q, mode: 'insensitive' } } },
+      ];
+    }
+
+    const payments = await prisma.quotationPayment.findMany({
+      where,
+      include: {
+        receivedBy: {
+          select: { id: true, firstName: true, lastName: true, email: true, crmRole: true, dispatchRole: true }
+        },
+        quotation: {
+          select: {
+            id: true,
+            quotationNumber: true,
+            buyerName: true,
+            buyerAddress: true,
+            grandTotal: true,
+            status: true,
+            date: true,
+            paymentTerms: true,
+            office: { select: { id: true, name: true, city: true, code: true } },
+            dealer: { select: { id: true, name: true, phone: true, state: true, district: true } },
+            dispatchOrder: {
+              select: {
+                id: true,
+                orderNumber: true,
+                status: true,
+                isPaymentVerified: true,
+                paymentVerifiedAt: true,
+                paymentNotes: true,
+                isStockDeducted: true,
+                office: { select: { id: true, name: true, city: true } },
+                assignedTo: { select: { id: true, firstName: true, lastName: true } },
+                paymentVerifiedBy: { select: { id: true, firstName: true, lastName: true } }
+              }
+            }
+          }
+        }
+      },
+      orderBy: { paymentDate: 'desc' }
+    });
+
+    const totalAmount = payments.reduce((sum, p) => sum + (p.amount || 0), 0);
+
+    return {
+      payments,
+      totalAmount,
+      count: payments.length,
+    };
   }
 
   // =========================================================================
@@ -1795,7 +2046,13 @@ export class DispatchService {
   ) {
     const isSuper = await this.checkSuperAdmin(userId, userRoles, tenantId);
     if (!isSuper) {
-      throw new UnauthorizedError('Only Super Admin can transfer an order between offices.');
+      const roleLevels = await getDispatchRoleLevels(tenantId);
+      const user = await prisma.user.findFirst({ where: { id: userId, tenantId } });
+      const userLevel = user?.dispatchRole ? roleLevels[user.dispatchRole.toUpperCase()] ?? 999 : 999;
+      // Only Regional Managers (Rank 1) and Dispatch Heads (Rank 2) can transfer orders between offices
+      if (userLevel > 2) {
+        throw new ForbiddenError('Only Regional Managers, Dispatch Heads, and Super Admins can transfer orders between offices/godowns.');
+      }
     }
 
     const order = await prisma.dispatchOrder.findFirst({
@@ -2062,8 +2319,22 @@ export class DispatchService {
   async getDispatchRoles(tenantId: string) {
     await ensureDefaultDispatchRoles(tenantId);
 
+    const deprecatedCodes = [
+      'DISPATCH_MANAGER',
+      'DELIVERY_AGENT',
+      'dispatch_manager',
+      'delivery_agent',
+      'DRIVER',
+      'driver',
+      'DISPATCH_DRIVER',
+      'dispatch_driver',
+    ];
+
     const roles = await prisma.dispatchRoleDefinition.findMany({
-      where: { tenantId },
+      where: {
+        tenantId,
+        code: { notIn: deprecatedCodes },
+      },
       orderBy: { level: 'asc' },
     });
 
@@ -2441,18 +2712,18 @@ export class DispatchService {
         isDispatchUser: grant,
         ...(grant
           ? {
-              ...(options?.isDispatchOnly !== undefined ? { isDispatchOnly: Boolean(options.isDispatchOnly) } : {}),
-              ...(options?.dispatchRole !== undefined ? { dispatchRole: options.dispatchRole ? options.dispatchRole.trim().toUpperCase() : null } : {}),
-              ...(options?.dispatchReportsToId !== undefined ? { dispatchReportsToId: options.dispatchReportsToId } : {}),
-              ...(options?.canManageStock !== undefined ? { canManageStock: Boolean(options.canManageStock) } : {}),
-              ...(Array.isArray(options?.allowedOfficeIds) ? { allowedOfficeIds: options.allowedOfficeIds } : {}),
-            }
+            ...(options?.isDispatchOnly !== undefined ? { isDispatchOnly: Boolean(options.isDispatchOnly) } : {}),
+            ...(options?.dispatchRole !== undefined ? { dispatchRole: options.dispatchRole ? options.dispatchRole.trim().toUpperCase() : null } : {}),
+            ...(options?.dispatchReportsToId !== undefined ? { dispatchReportsToId: options.dispatchReportsToId } : {}),
+            ...(options?.canManageStock !== undefined ? { canManageStock: Boolean(options.canManageStock) } : {}),
+            ...(Array.isArray(options?.allowedOfficeIds) ? { allowedOfficeIds: options.allowedOfficeIds } : {}),
+          }
           : {
-              isDispatchOnly: false,
-              dispatchRole: null,
-              dispatchReportsToId: null,
-              canManageStock: false,
-            }),
+            isDispatchOnly: false,
+            dispatchRole: null,
+            dispatchReportsToId: null,
+            canManageStock: false,
+          }),
       },
       select: {
         id: true,

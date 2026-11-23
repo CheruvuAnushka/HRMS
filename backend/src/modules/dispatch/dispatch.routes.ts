@@ -1,4 +1,8 @@
 import { Router } from 'express';
+import multer from 'multer';
+import path from 'path';
+import fs from 'fs';
+import { v4 as uuidv4 } from 'uuid';
 import { authenticate } from '../../middleware/auth';
 import { dispatchService } from './dispatch.service';
 import { getAssignableDispatchUsers } from './dispatch-hierarchy.helper';
@@ -6,6 +10,11 @@ import { BadRequestError } from '../../utils/errors';
 import prisma from '../../config/database';
 
 const router = Router();
+
+const piUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 50 * 1024 * 1024 }, // 50MB
+});
 
 // Protect all dispatch routes with authentication
 router.use(authenticate);
@@ -108,6 +117,15 @@ router.get('/orders', async (req: any, res) => {
   res.json(orders);
 });
 
+// Central Payments Ledger (linked to quotations and dispatch orders)
+router.get('/payments', async (req: any, res) => {
+  const result = await dispatchService.getAllPayments(
+    req.user.tenantId,
+    req.query
+  );
+  res.json(result);
+});
+
 router.get('/orders/:id', async (req: any, res) => {
   const order = await dispatchService.getDispatchOrderById(req.user.tenantId, req.params.id);
   res.json(order);
@@ -159,6 +177,48 @@ router.post('/orders/:id/payments', async (req: any, res) => {
 
 router.put('/orders/:id/verify-payment', async (req: any, res) => {
   const result = await dispatchService.verifyDispatchPayment(
+    req.user.tenantId,
+    req.params.id,
+    req.user.id,
+    req.body
+  );
+  res.json(result);
+});
+
+// Upload Proforma Invoice (PI) document
+router.post('/orders/:id/upload-pi', piUpload.single('file'), async (req: any, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: 'No file uploaded' });
+    }
+    const tenantId = req.user.tenantId;
+    const dir = path.resolve(__dirname, `../../../uploads/${tenantId}/proforma-invoices`);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+
+    const ext = path.extname(req.file.originalname) || '.pdf';
+    const filename = `${uuidv4()}${ext}`;
+    fs.writeFileSync(path.join(dir, filename), req.file.buffer);
+
+    const url = `/uploads/${tenantId}/proforma-invoices/${filename}`;
+
+    const invoiceNumber = req.body.invoiceNumber;
+    const invoiceDate = req.body.invoiceDate;
+    const updated = await dispatchService.updateProformaInvoice(tenantId, req.params.id, req.user.id, {
+      invoiceUrl: url,
+      invoiceNumber,
+      invoiceDate,
+    });
+
+    res.json({ success: true, url, filename: req.file.originalname, order: updated });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: 'Failed to upload Proforma Invoice', error: error.message });
+  }
+});
+
+router.put('/orders/:id/proforma-invoice', async (req: any, res) => {
+  const result = await dispatchService.updateProformaInvoice(
     req.user.tenantId,
     req.params.id,
     req.user.id,

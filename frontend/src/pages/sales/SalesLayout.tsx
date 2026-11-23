@@ -8,7 +8,8 @@ import {
   Settings,
   Package,
   Users,
-  BarChart3
+  BarChart3,
+  IndianRupee
 } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
 
@@ -19,6 +20,7 @@ const salesNavItems = [
   { path: '/sales/team', label: 'Sales Team', shortLabel: 'Team', desc: '5-tier hierarchy & members', icon: Users },
   { path: '/sales/reports', label: 'Reports & Analytics', shortLabel: 'Reports', desc: 'Person, State, District & Pincode analytics', icon: BarChart3 },
   { path: '/sales/quotations', label: 'Quotations & Invoicing', shortLabel: 'Quotations', desc: 'Proposals, estimates & payment ledger', icon: FileText },
+  { path: '/sales/payments', label: 'All Payments', shortLabel: 'Payments', desc: 'Central payments ledger linked to quotes & orders', icon: IndianRupee },
   { path: '/sales/items', label: 'Items Catalog', shortLabel: 'Items', desc: 'Solar modules, inverters & prices', icon: Package },
   { path: '/sales/catalogs', label: 'Supplier Catalogs', shortLabel: 'Catalogs', desc: 'Supplier PDFs and brochures', icon: FileText },
   { path: '/sales/settings', label: 'Settings', shortLabel: 'Settings', desc: 'Quotation defaults & team access', icon: Settings },

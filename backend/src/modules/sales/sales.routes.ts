@@ -14,6 +14,7 @@ import { meetingService } from './meeting.service';
 import { gstService } from './gst.service';
 import { getAssignableSalesUsers } from './sales-hierarchy.helper';
 import { INDIAN_STATES, NORTHERN_STATES, NORTHERN_DISTRICTS } from '../../utils/india-geo';
+import { dispatchService } from '../dispatch/dispatch.service';
 
 const router = Router();
 
@@ -1293,6 +1294,19 @@ router.put('/meetings/:id/follow-up-done', async (req: any, res) => {
     res.json(meeting);
   } catch (error: any) {
     res.status(500).json({ message: 'Failed to update follow-up', error: error.message });
+  }
+});
+
+// Central Payments Ledger (linked to quotations and dispatch orders)
+router.get('/payments', requireSalesAccess, async (req: any, res) => {
+  try {
+    const result = await dispatchService.getAllPayments(
+      req.user.tenantId,
+      req.query
+    );
+    res.json(result);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Failed to fetch payments ledger', error: error.message });
   }
 });
 

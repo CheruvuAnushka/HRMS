@@ -156,7 +156,9 @@ export default function DispatchSettingsPage() {
     try {
       setLoadingRoles(true);
       const res = await api.get('/dispatch/roles');
-      setRoles(res.data);
+      const deprecated = ['DISPATCH_MANAGER', 'DELIVERY_AGENT', 'DRIVER', 'DISPATCH_DRIVER'];
+      const cleanRoles = (res.data || []).filter((r: DispatchRoleItem) => !deprecated.includes(r.code.toUpperCase()));
+      setRoles(cleanRoles);
     } catch (err) {
       console.error('Failed to load dispatch roles:', err);
     } finally {
@@ -397,7 +399,7 @@ export default function DispatchSettingsPage() {
                 Dispatch Organizational Hierarchy Ladder
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Roles are ordered from highest authority (Rank #1) to field delivery staff. Use the <b>↑</b> and <b>↓</b> buttons to rearrange levels.
+                4-tier logistics hierarchy: Rank #1 Regional Manager & Rank #2 Dispatch Head (inter-office transfer), Rank #3 Central Coordinator (payment/credit & allocation), and Rank #4 Floor Executive (packaging & dispatch).
               </p>
             </div>
 

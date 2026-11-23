@@ -5,10 +5,10 @@ export interface DispatchRoleLevelMap {
 }
 
 export const DEFAULT_SYSTEM_DISPATCH_ROLES = [
-  { code: 'DISPATCH_RM', name: 'Regional Manager (Dispatch)', level: 1, description: 'Regional Overseer across multiple godowns & warehouses' },
-  { code: 'DISPATCH_HEAD', name: 'Dispatch Head', level: 2, description: 'Godown / Warehouse Head (1 per Office)' },
-  { code: 'DISPATCH_COORDINATOR', name: 'Dispatch Coordinator', level: 3, description: 'Payment Verifier & Challan Coordinator (1 per Office)' },
-  { code: 'DISPATCH_EXECUTIVE', name: 'Dispatch Executive', level: 4, description: 'Warehouse Packaging & Dispatch Floor Executive' },
+  { code: 'DISPATCH_RM', name: 'Regional Manager (Dispatch)', level: 1, description: 'Regional Overseer across multiple godowns & warehouses (Can transfer orders between offices)' },
+  { code: 'DISPATCH_HEAD', name: 'Dispatch Head', level: 2, description: 'Godown / Warehouse Head (Can transfer orders between offices)' },
+  { code: 'DISPATCH_COORDINATOR', name: 'Dispatch Coordinator', level: 3, description: 'Payment & Credit Verifier, Gatekeeper & Order Allocator (Central Coordinator)' },
+  { code: 'DISPATCH_EXECUTIVE', name: 'Dispatch Executive', level: 4, description: 'Warehouse Packaging, Staging & Dispatch Execution' },
 ];
 
 /**
@@ -28,6 +28,8 @@ export async function ensureDefaultDispatchRoles(tenantId: string): Promise<void
     'delivery_agent',
     'DRIVER',
     'driver',
+    'DISPATCH_DRIVER',
+    'dispatch_driver',
   ];
 
   await prisma.dispatchRoleDefinition.deleteMany({
@@ -49,7 +51,7 @@ export async function ensureDefaultDispatchRoles(tenantId: string): Promise<void
   await prisma.user.updateMany({
     where: {
       tenantId,
-      dispatchRole: { in: ['DELIVERY_AGENT', 'delivery_agent', 'DRIVER', 'driver'] },
+      dispatchRole: { in: ['DELIVERY_AGENT', 'delivery_agent', 'DRIVER', 'driver', 'DISPATCH_DRIVER', 'dispatch_driver'] },
     },
     data: { dispatchRole: 'DISPATCH_EXECUTIVE' },
   });

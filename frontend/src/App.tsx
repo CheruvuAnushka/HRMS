@@ -63,6 +63,7 @@ const SalesItemsPage = lazy(() => import('./pages/sales/SalesItemsPage'));
 const SalesTeamPage = lazy(() => import('./pages/sales/SalesTeamPage'));
 const SalesReportsPage = lazy(() => import('./pages/sales/SalesReportsPage'));
 const SalesSettingsPage = lazy(() => import('./pages/sales/SalesSettingsPage'));
+const AllPaymentsPage = lazy(() => import('./pages/common/AllPaymentsPage'));
 
 // Dispatch Module
 const DispatchLayout = lazy(() => import('./pages/dispatch/DispatchLayout'));
@@ -282,6 +283,7 @@ export default function App() {
                   <Route path="items" element={<SalesItemsPage />} />
                   <Route path="team" element={<SalesTeamPage />} />
                   <Route path="reports" element={<SalesReportsPage />} />
+                  <Route path="payments" element={<AllPaymentsPage module="sales" />} />
                   <Route path="settings" element={<SalesSettingsPage />} />
                   <Route path="leads" element={<Navigate to="/sales/dealers" replace />} />
                   <Route path="contacts" element={<Navigate to="/sales/dealers" replace />} />
@@ -294,6 +296,7 @@ export default function App() {
                   <Route path="dashboard" element={<DispatchDashboardPage />} />
                   <Route path="orders" element={<DispatchOrdersPage />} />
                   <Route path="orders/:id" element={<DispatchOrderDetailPage />} />
+                  <Route path="payments" element={<AllPaymentsPage module="dispatch" />} />
                   <Route path="inventory" element={<DispatchInventoryPage />} />
                   <Route path="team" element={<DispatchTeamPage />} />
                   <Route path="settings" element={<DispatchSettingsPage />} />
