@@ -265,10 +265,10 @@ export default function DealerDetailPage() {
 
   const completedMeetings = dealer.meetings.filter((m) => m.status === 'COMPLETED');
   const scheduledMeetings = dealer.meetings.filter((m) => m.status === 'SCHEDULED');
-  const filteredDealerMeetings = useMemo(() => {
-    if (meetingFilterStatus === 'ALL') return dealer.meetings;
-    return dealer.meetings.filter((m) => m.status === meetingFilterStatus);
-  }, [dealer.meetings, meetingFilterStatus]);
+  const filteredDealerMeetings = (dealer.meetings || []).filter((m) => {
+    if (meetingFilterStatus === 'ALL') return true;
+    return m.status === meetingFilterStatus;
+  });
   const totalQuotationValue = dealer.quotations.reduce((sum, q) => sum + (Number(q.grandTotal) || 0), 0);
   const isOriginalLocation = (dealer.locationTag || 'ORIGINAL').toUpperCase() === 'ORIGINAL';
 
