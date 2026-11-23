@@ -440,7 +440,7 @@ export class QuotationService {
 
     const amountInWords = convertNumberToWords(grandTotal);
 
-    return prisma.quotation.create({
+    const quotation = await prisma.quotation.create({
       data: {
         leadId: finalLeadId,
         dealerId: finalDealerId,
@@ -508,6 +508,16 @@ export class QuotationService {
         }
       }
     });
+
+    // Auto-create initial Dispatch Order for the quotation in the designated Office/Godown
+    try {
+      const { dispatchService } = await import('../dispatch/dispatch.service');
+      await dispatchService.ensureDispatchOrderForQuotation(quotation.id, tenantId);
+    } catch (err) {
+      console.error('Failed to auto-create dispatch order upon quotation creation:', err);
+    }
+
+    return quotation;
   }
 
   async updateQuotationStatus(id: string, status: any, updatedById?: string) {

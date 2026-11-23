@@ -173,6 +173,7 @@ model Tenant {
   stockRolePermissions    StockRolePermission[]
   monthlyRatings          MonthlyRating[]
   ratingWindowExceptions  RatingWindowException[]
+  dailyInventoryAudits    DailyInventoryAudit[]
 
   @@map("tenants")
 }
@@ -259,9 +260,10 @@ model Office {
   holidays    Holiday[]
   shifts      Shift[]
   quotations  Quotation[]
-  productStocks   ProductOfficeStock[]
-  dispatchOrders  DispatchOrder[]
-  stockMovements  ItemStockMovement[]
+  productStocks        ProductOfficeStock[]
+  dispatchOrders       DispatchOrder[]
+  stockMovements       ItemStockMovement[]
+  dailyInventoryAudits DailyInventoryAudit[]
 
   @@index([companyId])
   @@index([managerId])
@@ -366,8 +368,11 @@ model User {
   assignedDispatches    DispatchOrder[]     @relation("DispatchAssignee")
   coordinatedDispatches DispatchOrder[]     @relation("DispatchCoordinator")
   managedDispatches     DispatchOrder[]     @relation("DispatchManager")
-  headedDispatches      DispatchOrder[]     @relation("DispatchHead")
-  stockMovementsCreated ItemStockMovement[] @relation("StockMovementCreator")
+  headedDispatches         DispatchOrder[]       @relation("DispatchHead")
+  verifiedDispatchPayments DispatchOrder[]       @relation("DispatchPaymentVerifier")
+  dailyAuditsConducted     DailyInventoryAudit[] @relation("DailyAuditAuditor")
+  dailyAuditsReviewed      DailyInventoryAudit[] @relation("DailyAuditReviewer")
+  stockMovementsCreated    ItemStockMovement[]   @relation("StockMovementCreator")
 
   @@unique([tenantId, email])
   @@index([tenantId])
@@ -1701,6 +1706,7 @@ model ProductCatalogItem {
   dispatchOrderItems DispatchOrderItem[]
   stockMovements     ItemStockMovement[]
   officeStocks       ProductOfficeStock[]
+  dailyAuditItems    DailyInventoryAuditItem[]
 
   @@index([configId])
   @@index([category])
@@ -2194,16 +2200,18 @@ model CrmZone {
 }
 
 model DispatchRoleDefinition {
-  id          String   @id @default(uuid())
-  tenantId    String
-  code        String
-  name        String
-  level       Int
-  description String?
-  isSystem    Boolean  @default(false)
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id            String   @id @default(uuid())
+  tenantId      String
+  code          String
+  name          String
+  level         Int
+  description   String?
+  isSystem      Boolean  @default(false)
+  isActive      Boolean  @default(true)
+  isCoordinator Boolean  @default(false)
+  isAuditor     Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
@@ -2245,23 +2253,30 @@ model DispatchOrder {
   dispatchNotes         String?
   isStockDeducted       Boolean             @default(false)
   officeId              String?
+  isPaymentVerified     Boolean             @default(false)
+  paymentVerifiedById   String?
+  paymentVerifiedAt     DateTime?
+  paymentNotes          String?
   createdAt             DateTime            @default(now())
   updatedAt             DateTime            @updatedAt
 
-  tenant         Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  quotation      Quotation           @relation(fields: [quotationId], references: [id], onDelete: Cascade)
-  dealer         Dealer?             @relation(fields: [dealerId], references: [id], onDelete: SetNull)
-  office         Office?             @relation(fields: [officeId], references: [id], onDelete: SetNull)
-  assignedTo     User?               @relation("DispatchAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
-  coordinator    User?               @relation("DispatchCoordinator", fields: [coordinatorId], references: [id], onDelete: SetNull)
-  manager        User?               @relation("DispatchManager", fields: [managerId], references: [id], onDelete: SetNull)
-  head           User?               @relation("DispatchHead", fields: [headId], references: [id], onDelete: SetNull)
-  items          DispatchOrderItem[]
-  stockMovements ItemStockMovement[]
+  tenant            Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  quotation         Quotation           @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  dealer            Dealer?             @relation(fields: [dealerId], references: [id], onDelete: SetNull)
+  office            Office?             @relation(fields: [officeId], references: [id], onDelete: SetNull)
+  assignedTo        User?               @relation("DispatchAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  coordinator       User?               @relation("DispatchCoordinator", fields: [coordinatorId], references: [id], onDelete: SetNull)
+  manager           User?               @relation("DispatchManager", fields: [managerId], references: [id], onDelete: SetNull)
+  head              User?               @relation("DispatchHead", fields: [headId], references: [id], onDelete: SetNull)
+  paymentVerifiedBy User?               @relation("DispatchPaymentVerifier", fields: [paymentVerifiedById], references: [id], onDelete: SetNull)
+  items             DispatchOrderItem[]
+  stockMovements    ItemStockMovement[]
 
   @@index([tenantId])
   @@index([status])
   @@index([officeId])
+  @@index([isPaymentVerified])
+  @@index([paymentVerifiedById])
   @@index([assignedToId])
   @@index([coordinatorId])
   @@index([managerId])
@@ -2357,4 +2372,60 @@ model StockRolePermission {
   @@unique([tenantId, roleCode, module])
   @@index([tenantId])
   @@map("stock_role_permissions")
+}
+
+enum InventoryAuditStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
+model DailyInventoryAudit {
+  id              String               @id @default(uuid())
+  tenantId        String
+  officeId        String
+  auditDate       DateTime             @default(now())
+  status          InventoryAuditStatus @default(SUBMITTED)
+  auditorId       String
+  submittedAt     DateTime             @default(now())
+  reviewedById    String?
+  reviewedAt      DateTime?
+  reviewNotes     String?
+  rejectionReason String?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  tenant     Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  office     Office                    @relation(fields: [officeId], references: [id], onDelete: Cascade)
+  auditor    User                      @relation("DailyAuditAuditor", fields: [auditorId], references: [id])
+  reviewedBy User?                     @relation("DailyAuditReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  items      DailyInventoryAuditItem[]
+
+  @@index([tenantId])
+  @@index([officeId])
+  @@index([auditDate])
+  @@index([status])
+  @@index([auditorId])
+  @@map("daily_inventory_audits")
+}
+
+model DailyInventoryAuditItem {
+  id                  String   @id @default(uuid())
+  auditId             String
+  productId           String
+  expectedSystemStock Float    @default(0)
+  physicalCount       Float    @default(0)
+  variance            Float    @default(0)
+  discrepancyReason   String?
+  matchedOrderNumber  String?
+  matchedOrderId      String?
+  createdAt           DateTime @default(now())
+
+  audit   DailyInventoryAudit @relation(fields: [auditId], references: [id], onDelete: Cascade)
+  product ProductCatalogItem  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([auditId])
+  @@index([productId])
+  @@map("daily_inventory_audit_items")
 }

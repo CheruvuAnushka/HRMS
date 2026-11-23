@@ -19,6 +19,7 @@ import {
   Save
 } from 'lucide-react';
 import api from '../../services/api';
+import SearchableDropdown from '../../components/common/SearchableDropdown';
 
 type SettingsTab = 'roles' | 'users' | 'stock-permissions';
 
@@ -28,6 +29,8 @@ interface DispatchRoleItem {
   name: string;
   level: number;
   description?: string;
+  isCoordinator?: boolean;
+  isAuditor?: boolean;
   isSystem: boolean;
   isActive: boolean;
   userCount: number;
@@ -52,6 +55,8 @@ export default function DispatchSettingsPage() {
     code: '',
     level: 1,
     description: '',
+    isCoordinator: false,
+    isAuditor: false,
   });
 
   // Users & Access state
@@ -221,6 +226,8 @@ export default function DispatchSettingsPage() {
         code: r.code,
         level: r.level,
         description: r.description || '',
+        isCoordinator: Boolean(r.isCoordinator),
+        isAuditor: Boolean(r.isAuditor),
       });
     } else {
       setEditingRole(null);
@@ -229,6 +236,8 @@ export default function DispatchSettingsPage() {
         code: '',
         level: roles.length + 1,
         description: '',
+        isCoordinator: false,
+        isAuditor: false,
       });
     }
     setRoleModalOpen(true);
@@ -256,6 +265,8 @@ export default function DispatchSettingsPage() {
         await api.put(`/dispatch/roles/${editingRole.id}`, {
           name: roleForm.name.trim(),
           description: roleForm.description.trim() || undefined,
+          isCoordinator: roleForm.isCoordinator,
+          isAuditor: roleForm.isAuditor,
         });
       } else {
         await api.post('/dispatch/roles', {
@@ -263,6 +274,8 @@ export default function DispatchSettingsPage() {
           code: roleForm.code.trim().toUpperCase() || undefined,
           level: Number(roleForm.level),
           description: roleForm.description.trim() || undefined,
+          isCoordinator: roleForm.isCoordinator,
+          isAuditor: roleForm.isAuditor,
         });
       }
 
@@ -884,19 +897,20 @@ export default function DispatchSettingsPage() {
               {!editingRole && (
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Hierarchy Rank Position *</label>
-                  <select
-                    value={roleForm.level}
-                    onChange={(e) => setRoleForm({ ...roleForm, level: Number(e.target.value) })}
-                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-semibold"
-                  >
-                    <option value={1}>Top of Ladder (Level 1)</option>
-                    {roles.map((r) => (
-                      <option key={r.id} value={r.level + 1}>
-                        Below {r.name} (Level {r.level + 1})
-                      </option>
-                    ))}
-                    <option value={roles.length + 1}>Bottom of Ladder (Level {roles.length + 1})</option>
-                  </select>
+                  <SearchableDropdown
+                    options={[
+                      { value: '1', label: 'Top of Ladder (Level 1)' },
+                      ...roles.map((r) => ({
+                        value: String(r.level + 1),
+                        label: `Below ${r.name} (Level ${r.level + 1})`
+                      })),
+                      { value: String(roles.length + 1), label: `Bottom of Ladder (Level ${roles.length + 1})` }
+                    ]}
+                    value={String(roleForm.level)}
+                    onChange={(val) => setRoleForm({ ...roleForm, level: Number(val) })}
+                    placeholder="Hierarchy Rank Position"
+                    buttonClassName="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 font-semibold flex items-center justify-between cursor-pointer"
+                  />
                 </div>
               )}
 
@@ -909,6 +923,43 @@ export default function DispatchSettingsPage() {
                   onChange={(e) => setRoleForm({ ...roleForm, description: e.target.value })}
                   className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800"
                 />
+              </div>
+
+              {/* Special Capabilities & Authorities */}
+              <div className="space-y-2 pt-2 border-t border-slate-200">
+                <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wider block">
+                  Role Capabilities & Gate Authorities
+                </span>
+
+                <label className="flex items-start gap-2.5 p-2.5 bg-slate-50 border border-slate-200 rounded-xl cursor-pointer hover:bg-slate-100/70 transition-all">
+                  <input
+                    type="checkbox"
+                    checked={roleForm.isCoordinator}
+                    onChange={(e) => setRoleForm({ ...roleForm, isCoordinator: e.target.checked })}
+                    className="mt-0.5 rounded text-primary-600 focus:ring-primary-500 cursor-pointer"
+                  />
+                  <div className="text-xs">
+                    <span className="font-bold text-slate-800 block">Office / Godown Coordinator Authority</span>
+                    <span className="text-[11px] text-slate-500">
+                      Empowers this role to verify customer payments and unlock dispatch orders for floor staff assignment.
+                    </span>
+                  </div>
+                </label>
+
+                <label className="flex items-start gap-2.5 p-2.5 bg-slate-50 border border-slate-200 rounded-xl cursor-pointer hover:bg-slate-100/70 transition-all">
+                  <input
+                    type="checkbox"
+                    checked={roleForm.isAuditor}
+                    onChange={(e) => setRoleForm({ ...roleForm, isAuditor: e.target.checked })}
+                    className="mt-0.5 rounded text-primary-600 focus:ring-primary-500 cursor-pointer"
+                  />
+                  <div className="text-xs">
+                    <span className="font-bold text-slate-800 block">Inventory Physical Auditor Authority</span>
+                    <span className="text-[11px] text-slate-500">
+                      Empowers this role to submit daily physical godown audits and receive rejection recount flyer alerts.
+                    </span>
+                  </div>
+                </label>
               </div>
 
               <div className="flex justify-end gap-2.5 pt-2">
@@ -992,36 +1043,42 @@ export default function DispatchSettingsPage() {
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Dispatch Hierarchy Role
                 </label>
-                <select
+                <SearchableDropdown
+                  options={[
+                    { value: '', label: '-- No Dispatch Role --' },
+                    ...roles.map((r) => ({
+                      value: r.code,
+                      label: `Rank #${r.level}: ${r.name} (${r.code})${r.isCoordinator ? ' [Coordinator]' : ''}${r.isAuditor ? ' [Auditor]' : ''}`
+                    }))
+                  ]}
                   value={userForm.dispatchRole}
-                  onChange={(e) => setUserForm({ ...userForm, dispatchRole: e.target.value })}
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800"
-                >
-                  <option value="">-- No Dispatch Role --</option>
-                  {roles.map((r) => (
-                    <option key={r.id} value={r.code}>
-                      Rank #{r.level}: {r.name} ({r.code})
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setUserForm({ ...userForm, dispatchRole: val })}
+                  placeholder="Select Dispatch Role"
+                  allowClear={true}
+                  buttonClassName="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 flex items-center justify-between cursor-pointer"
+                />
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Reporting Manager
                 </label>
-                <select
+                <SearchableDropdown
+                  options={[
+                    { value: '', label: '-- No Direct Reporting Manager --' },
+                    ...team
+                      .filter((t) => t.id !== editUserModal.id)
+                      .map((t) => ({
+                        value: t.id,
+                        label: `${t.firstName} ${t.lastName} (${t.dispatchRole || 'Staff'})`
+                      }))
+                  ]}
                   value={userForm.dispatchReportsToId}
-                  onChange={(e) => setUserForm({ ...userForm, dispatchReportsToId: e.target.value })}
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800"
-                >
-                  <option value="">-- No Direct Reporting Manager --</option>
-                  {team.filter(t => t.id !== editUserModal.id).map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.firstName} {t.lastName} ({t.dispatchRole || 'Staff'})
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setUserForm({ ...userForm, dispatchReportsToId: val })}
+                  placeholder="Select Reporting Manager"
+                  allowClear={true}
+                  buttonClassName="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 flex items-center justify-between cursor-pointer"
+                />
               </div>
 
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">

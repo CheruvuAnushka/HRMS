@@ -18,10 +18,13 @@ import {
   MapPin,
   X,
   PackageCheck,
-  AlertCircle
+  AlertCircle,
+  Lock,
+  CheckCircle
 } from 'lucide-react';
 import api from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
+import SearchableDropdown from '../../components/common/SearchableDropdown';
 
 export default function DispatchOrderDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -37,6 +40,7 @@ export default function DispatchOrderDetailPage() {
   const [statusModalOpen, setStatusModalOpen] = useState(false);
   const [assignModalOpen, setAssignModalOpen] = useState(false);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
+  const [verifyPaymentModalOpen, setVerifyPaymentModalOpen] = useState(false);
   const [transferModalOpen, setTransferModalOpen] = useState(false);
   const [previewReceipt, setPreviewReceipt] = useState<{ url: string; title: string } | null>(null);
 
@@ -76,6 +80,15 @@ export default function DispatchOrderDetailPage() {
     paymentDate: new Date().toISOString().split('T')[0],
     receiptUrl: '',
     notes: '',
+  });
+
+  // Verify Payment Form
+  const [verifyPaymentForm, setVerifyPaymentForm] = useState({
+    isPaymentVerified: true,
+    paymentNotes: '',
+    amount: '',
+    paymentMode: 'BANK_TRANSFER',
+    referenceNumber: '',
   });
 
   // Transfer Office Form (Super Admin)
@@ -202,6 +215,28 @@ export default function DispatchOrderDetailPage() {
       await fetchOrderDetails();
     } catch (err: any) {
       setModalError(err.response?.data?.message || 'Failed to assign personnel');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // Payment Verification Submit
+  const handleVerifyPaymentSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      setSubmitting(true);
+      setModalError(null);
+      await api.put(`/dispatch/orders/${id}/verify-payment`, {
+        isPaymentVerified: verifyPaymentForm.isPaymentVerified,
+        paymentNotes: verifyPaymentForm.paymentNotes,
+        amount: verifyPaymentForm.amount ? Number(verifyPaymentForm.amount) : undefined,
+        paymentMode: verifyPaymentForm.paymentMode,
+        referenceNumber: verifyPaymentForm.referenceNumber,
+      });
+      setVerifyPaymentModalOpen(false);
+      await fetchOrderDetails();
+    } catch (err: any) {
+      setModalError(err.response?.data?.message || 'Failed to verify payment');
     } finally {
       setSubmitting(false);
     }
@@ -344,7 +379,18 @@ export default function DispatchOrderDetailPage() {
             </div>
             <div className="text-xs text-slate-500 mt-1 flex items-center gap-2 flex-wrap">
               <span>Linked Quotation:</span>
-              <span className="font-bold text-slate-800">{order.quotation?.quotationNumber || 'N/A'}</span>
+              {order.quotationId || order.quotation?.id ? (
+                <Link
+                  to={`/sales/quotations/${order.quotationId || order.quotation?.id}`}
+                  className="font-bold text-primary-600 hover:text-primary-700 hover:underline inline-flex items-center gap-1"
+                  title="Open quotation in Sales CRM"
+                >
+                  <span>{order.quotation?.quotationNumber || 'Open Quote'}</span>
+                  <ExternalLink size={11} />
+                </Link>
+              ) : (
+                <span className="font-bold text-slate-800">{order.quotation?.quotationNumber || 'N/A'}</span>
+              )}
               <span>•</span>
               <span>Fulfillment Godown:</span>
               <span className="font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
@@ -356,9 +402,29 @@ export default function DispatchOrderDetailPage() {
 
         {/* Action Buttons */}
         <div className="flex items-center gap-2 flex-wrap">
+          {!order.isPaymentVerified && (
+            <button
+              onClick={() => {
+                setVerifyPaymentForm({
+                  isPaymentVerified: true,
+                  paymentNotes: order.paymentNotes || '',
+                  amount: order.balanceDue > 0 ? String(order.balanceDue) : '',
+                  paymentMode: 'BANK_TRANSFER',
+                  referenceNumber: '',
+                });
+                setModalError(null);
+                setVerifyPaymentModalOpen(true);
+              }}
+              className="px-3.5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-all flex items-center gap-1.5 shadow-xs cursor-pointer"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              Verify Payment
+            </button>
+          )}
+
           <button
             onClick={() => setStatusModalOpen(true)}
-            className="px-3.5 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-all flex items-center gap-1.5"
+            className="px-3.5 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer"
           >
             <Truck className="w-3.5 h-3.5 text-slate-600" />
             Update Status & Logistics
@@ -366,15 +432,19 @@ export default function DispatchOrderDetailPage() {
 
           <button
             onClick={() => setAssignModalOpen(true)}
-            className="px-3.5 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-all flex items-center gap-1.5"
+            className="px-3.5 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer"
           >
-            <User className="w-3.5 h-3.5 text-slate-600" />
+            {order.isPaymentVerified ? (
+              <User className="w-3.5 h-3.5 text-slate-600" />
+            ) : (
+              <Lock className="w-3.5 h-3.5 text-amber-600" />
+            )}
             Assign Staff
           </button>
 
           <button
             onClick={() => setPaymentModalOpen(true)}
-            className="px-3.5 py-2 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-xl transition-all flex items-center gap-1.5"
+            className="px-3.5 py-2 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer"
           >
             <CreditCard className="w-3.5 h-3.5 text-emerald-600" />
             + Record Payment
@@ -383,7 +453,7 @@ export default function DispatchOrderDetailPage() {
           {hasSuperAdmin && (
             <button
               onClick={() => setTransferModalOpen(true)}
-              className="px-3.5 py-2 text-xs font-bold text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 rounded-xl transition-all flex items-center gap-1.5"
+              className="px-3.5 py-2 text-xs font-bold text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer"
               title="Transfer this order to another branch office"
             >
               <Building2 className="w-3.5 h-3.5 text-purple-600" />
@@ -400,6 +470,78 @@ export default function DispatchOrderDetailPage() {
           </Link>
         </div>
       </div>
+
+      {/* Payment Verification Gate Banner */}
+      {!order.isPaymentVerified ? (
+        <div className="p-4 bg-amber-50 dark:bg-amber-950/40 border-2 border-amber-300 dark:border-amber-700 rounded-2xl flex items-start justify-between gap-4 text-amber-900 dark:text-amber-100 shadow-2xs">
+          <div className="flex items-start gap-3">
+            <Lock className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
+            <div className="text-xs">
+              <span className="font-extrabold text-sm block mb-0.5 text-amber-900 dark:text-amber-200">
+                Payment Verification Gate: Order Fulfillment Locked
+              </span>
+              <span className="text-amber-800 dark:text-amber-300">
+                This order is visible to the Godown Head, but lower-level floor dispatchers cannot be assigned and no shipment can proceed until payment is verified by the Office Coordinator or Admin.
+              </span>
+              {order.paymentNotes && (
+                <div className="mt-1 text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                  Verification Remark: {order.paymentNotes}
+                </div>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setVerifyPaymentForm({
+                isPaymentVerified: true,
+                paymentNotes: order.paymentNotes || '',
+                amount: order.balanceDue > 0 ? String(order.balanceDue) : '',
+                paymentMode: 'BANK_TRANSFER',
+                referenceNumber: '',
+              });
+              setModalError(null);
+              setVerifyPaymentModalOpen(true);
+            }}
+            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 flex-shrink-0 cursor-pointer"
+          >
+            <ShieldCheck size={15} />
+            <span>Verify Payment & Unlock</span>
+          </button>
+        </div>
+      ) : (
+        <div className="p-3.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700 rounded-2xl flex items-center justify-between gap-3 text-emerald-900 dark:text-emerald-100 shadow-2xs">
+          <div className="flex items-center gap-2.5 text-xs">
+            <CheckCircle className="w-5 h-5 text-emerald-600 flex-shrink-0" />
+            <div>
+              <span className="font-bold text-emerald-800 dark:text-emerald-200">
+                Payment Verified & Gate Unlocked
+              </span>
+              <span className="text-emerald-700 dark:text-emerald-300 ml-1.5">
+                Verified by <b>{order.paymentVerifiedBy ? `${order.paymentVerifiedBy.firstName} ${order.paymentVerifiedBy.lastName}` : 'Office Coordinator / Admin'}</b>
+                {order.paymentVerifiedAt && ` on ${new Date(order.paymentVerifiedAt).toLocaleString('en-IN')}`}. Order is unlocked for Godown Head to assign floor dispatch staff.
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setVerifyPaymentForm({
+                isPaymentVerified: true,
+                paymentNotes: order.paymentNotes || '',
+                amount: '',
+                paymentMode: 'BANK_TRANSFER',
+                referenceNumber: '',
+              });
+              setModalError(null);
+              setVerifyPaymentModalOpen(true);
+            }}
+            className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+          >
+            Edit Verification
+          </button>
+        </div>
+      )}
 
       {/* Low-stock blocker alert banner if any item stock is insufficient */}
       {hasInsufficientStock && !order.isStockDeducted && (
@@ -683,7 +825,16 @@ export default function DispatchOrderDetailPage() {
             {order.dealer && (
               <div className="pt-2 border-t border-slate-100">
                 <div className="text-[11px] text-amber-700 font-bold uppercase tracking-wider">Assigned Dealer</div>
-                <div className="text-xs font-bold text-slate-800 mt-0.5">{order.dealer.name}</div>
+                <div className="text-xs font-bold text-slate-800 mt-0.5">
+                  <Link
+                    to={`/sales/dealers/${order.dealerId || order.dealer.id}`}
+                    className="text-primary-600 hover:text-primary-700 hover:underline inline-flex items-center gap-1 font-bold"
+                    title="Open dealer profile in Sales CRM"
+                  >
+                    <span>{order.dealer.name}</span>
+                    <ExternalLink size={11} />
+                  </Link>
+                </div>
                 <div className="text-[11px] text-slate-500">
                   {order.dealer.district}, {order.dealer.state}
                 </div>
@@ -798,18 +949,20 @@ export default function DispatchOrderDetailPage() {
             <form onSubmit={handleStatusSubmit} className="mt-4 space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Status *</label>
-                <select
+                <SearchableDropdown
+                  options={[
+                    { value: 'PENDING', label: 'PENDING' },
+                    { value: 'PREPARING', label: 'PREPARING' },
+                    { value: 'READY_FOR_DISPATCH', label: 'READY_FOR_DISPATCH' },
+                    { value: 'DISPATCHED', label: 'DISPATCHED (Deducts Warehouse Stock)' },
+                    { value: 'DELIVERED', label: 'DELIVERED' },
+                    { value: 'CANCELLED', label: 'CANCELLED' },
+                  ]}
                   value={statusForm.status}
-                  onChange={(e) => setStatusForm({ ...statusForm, status: e.target.value })}
-                  className="w-full text-xs px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-amber-500 font-semibold"
-                >
-                  <option value="PENDING">PENDING</option>
-                  <option value="PREPARING">PREPARING</option>
-                  <option value="READY_FOR_DISPATCH">READY_FOR_DISPATCH</option>
-                  <option value="DISPATCHED">DISPATCHED (Deducts Warehouse Stock)</option>
-                  <option value="DELIVERED">DELIVERED</option>
-                  <option value="CANCELLED">CANCELLED</option>
-                </select>
+                  onChange={(val) => setStatusForm({ ...statusForm, status: val })}
+                  placeholder="Select Status"
+                  buttonClassName="w-full text-xs px-3 py-2 border border-slate-200 rounded-xl font-semibold flex items-center justify-between cursor-pointer"
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -926,6 +1079,19 @@ export default function DispatchOrderDetailPage() {
               </button>
             </div>
 
+            {/* Payment verification lock alert */}
+            {!order.isPaymentVerified && (
+              <div className="mt-3 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs flex items-start gap-2">
+                <AlertCircle size={16} className="text-amber-600 mt-0.5 flex-shrink-0" />
+                <div>
+                  <span className="font-bold">Payment Not Verified!</span>
+                  <p className="mt-0.5 text-[11px] text-amber-700 dark:text-amber-300">
+                    Coordinator or Admin must verify customer payment before floor dispatchers can be assigned.
+                  </p>
+                </div>
+              </div>
+            )}
+
             {modalError && (
               <div className="mt-4 p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700">
                 {modalError}
@@ -935,36 +1101,40 @@ export default function DispatchOrderDetailPage() {
             <form onSubmit={handleAssignSubmit} className="mt-4 space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Field Dispatcher *</label>
-                <select
+                <SearchableDropdown
+                  options={[
+                    { value: '', label: '-- Select Dispatch Agent --' },
+                    ...assignableUsers.map((u: any) => ({
+                      value: u.id,
+                      label: `${u.firstName} ${u.lastName} (${u.dispatchRole || 'Staff'})`
+                    }))
+                  ]}
                   value={assignForm.assignedToId}
-                  onChange={(e) => setAssignForm({ ...assignForm, assignedToId: e.target.value })}
-                  className="w-full text-xs px-3 py-2 border border-slate-200 rounded-xl font-medium"
-                >
-                  <option value="">-- Select Dispatch Agent --</option>
-                  {assignableUsers.map((u: any) => (
-                    <option key={u.id} value={u.id}>
-                      {u.firstName} {u.lastName} ({u.dispatchRole || 'Staff'})
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setAssignForm({ ...assignForm, assignedToId: val })}
+                  placeholder="Select Dispatch Agent"
+                  allowClear={true}
+                  buttonClassName="w-full text-xs px-3 py-2 border border-slate-200 rounded-xl font-medium flex items-center justify-between cursor-pointer"
+                />
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Dispatch Coordinator</label>
-                <select
+                <SearchableDropdown
+                  options={[
+                    { value: '', label: '-- None / Direct --' },
+                    ...assignableUsers
+                      .filter((u: any) => u.dispatchRole === 'DISPATCH_COORDINATOR' || u.dispatchRole === 'DISPATCH_MANAGER' || hasSuperAdmin)
+                      .map((u: any) => ({
+                        value: u.id,
+                        label: `${u.firstName} ${u.lastName} (${u.dispatchRole || 'Coordinator'})`
+                      }))
+                  ]}
                   value={assignForm.coordinatorId}
-                  onChange={(e) => setAssignForm({ ...assignForm, coordinatorId: e.target.value })}
-                  className="w-full text-xs px-3 py-2 border border-slate-200 rounded-xl font-medium"
-                >
-                  <option value="">-- None / Direct --</option>
-                  {assignableUsers
-                    .filter((u: any) => u.dispatchRole === 'DISPATCH_COORDINATOR' || u.dispatchRole === 'DISPATCH_MANAGER' || hasSuperAdmin)
-                    .map((u: any) => (
-                      <option key={u.id} value={u.id}>
-                        {u.firstName} {u.lastName} ({u.dispatchRole || 'Coordinator'})
-                      </option>
-                    ))}
-                </select>
+                  onChange={(val) => setAssignForm({ ...assignForm, coordinatorId: val })}
+                  placeholder="Select Coordinator"
+                  allowClear={true}
+                  buttonClassName="w-full text-xs px-3 py-2 border border-slate-200 rounded-xl font-medium flex items-center justify-between cursor-pointer"
+                />
               </div>
 
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
@@ -1027,18 +1197,20 @@ export default function DispatchOrderDetailPage() {
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Payment Mode *</label>
-                  <select
+                  <SearchableDropdown
+                    options={[
+                      { value: 'UPI', label: 'UPI / QR Code' },
+                      { value: 'BANK_TRANSFER', label: 'Bank Transfer (NEFT/RTGS/IMPS)' },
+                      { value: 'CASH', label: 'Cash on Delivery / Godown' },
+                      { value: 'CHEQUE', label: 'Cheque / Demand Draft' },
+                      { value: 'CREDIT_CARD', label: 'Credit / Debit Card' },
+                      { value: 'OTHER', label: 'Other' },
+                    ]}
                     value={paymentForm.paymentMode}
-                    onChange={(e) => setPaymentForm({ ...paymentForm, paymentMode: e.target.value })}
-                    className="w-full text-xs px-3 py-2 border border-slate-200 rounded-xl font-semibold"
-                  >
-                    <option value="UPI">UPI / QR Code</option>
-                    <option value="BANK_TRANSFER">Bank Transfer (NEFT/RTGS/IMPS)</option>
-                    <option value="CASH">Cash on Delivery / Godown</option>
-                    <option value="CHEQUE">Cheque / Demand Draft</option>
-                    <option value="CREDIT_CARD">Credit / Debit Card</option>
-                    <option value="OTHER">Other</option>
-                  </select>
+                    onChange={(val) => setPaymentForm({ ...paymentForm, paymentMode: val })}
+                    placeholder="Select Mode"
+                    buttonClassName="w-full text-xs px-3 py-2 border border-slate-200 rounded-xl font-semibold flex items-center justify-between cursor-pointer"
+                  />
                 </div>
               </div>
 
@@ -1155,19 +1327,19 @@ export default function DispatchOrderDetailPage() {
             <form onSubmit={handleTransferSubmit} className="mt-4 space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Target Fulfillment Office *</label>
-                <select
-                  required
+                <SearchableDropdown
+                  options={[
+                    { value: '', label: '-- Select Target Office --' },
+                    ...offices.map((off: any) => ({
+                      value: off.id,
+                      label: `${off.name} (${off.city}, ${off.state})`
+                    }))
+                  ]}
                   value={transferForm.toOfficeId}
-                  onChange={(e) => setTransferForm({ ...transferForm, toOfficeId: e.target.value })}
-                  className="w-full text-xs px-3 py-2 border border-slate-200 rounded-xl font-bold"
-                >
-                  <option value="">-- Select Target Office --</option>
-                  {offices.map((off: any) => (
-                    <option key={off.id} value={off.id}>
-                      {off.name} ({off.city}, {off.state})
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setTransferForm({ ...transferForm, toOfficeId: val })}
+                  placeholder="Select Target Office"
+                  buttonClassName="w-full text-xs px-3 py-2 border border-slate-200 rounded-xl font-bold flex items-center justify-between cursor-pointer"
+                />
                 <p className="text-[11px] text-slate-400 mt-1">
                   Once transferred, stock deduction and challan generation will resolve from this new branch.
                 </p>
@@ -1175,18 +1347,20 @@ export default function DispatchOrderDetailPage() {
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Reassign Dispatcher (Optional)</label>
-                <select
+                <SearchableDropdown
+                  options={[
+                    { value: '', label: '-- Keep Current / Clear --' },
+                    ...assignableUsers.map((u: any) => ({
+                      value: u.id,
+                      label: `${u.firstName} ${u.lastName} (${u.dispatchRole || 'Staff'})`
+                    }))
+                  ]}
                   value={transferForm.assignedToId}
-                  onChange={(e) => setTransferForm({ ...transferForm, assignedToId: e.target.value })}
-                  className="w-full text-xs px-3 py-2 border border-slate-200 rounded-xl"
-                >
-                  <option value="">-- Keep Current / Clear --</option>
-                  {assignableUsers.map((u: any) => (
-                    <option key={u.id} value={u.id}>
-                      {u.firstName} {u.lastName} ({u.dispatchRole || 'Staff'})
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setTransferForm({ ...transferForm, assignedToId: val })}
+                  placeholder="Keep Current / Clear"
+                  allowClear={true}
+                  buttonClassName="w-full text-xs px-3 py-2 border border-slate-200 rounded-xl flex items-center justify-between cursor-pointer"
+                />
               </div>
 
               <div>
@@ -1205,16 +1379,159 @@ export default function DispatchOrderDetailPage() {
                 <button
                   type="button"
                   onClick={() => setTransferModalOpen(false)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl"
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="px-4 py-2 text-xs font-bold text-white bg-purple-600 hover:bg-purple-700 rounded-xl disabled:opacity-50"
+                  className="px-4 py-2 text-xs font-bold text-white bg-purple-600 hover:bg-purple-700 rounded-xl disabled:opacity-50 cursor-pointer"
                 >
                   {submitting ? 'Transferring...' : 'Transfer Order'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL 5: VERIFY PAYMENT MODAL */}
+      {/* ========================================================================= */}
+      {verifyPaymentModalOpen && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => setVerifyPaymentModalOpen(false)}>
+          <div className="bg-white rounded-2xl w-full max-w-md p-6 shadow-2xl border border-slate-200" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+              <div className="flex items-center gap-2">
+                <ShieldCheck size={20} className="text-emerald-600" />
+                <h3 className="text-base font-bold text-slate-900">
+                  Verify Customer Payment
+                </h3>
+              </div>
+              <button onClick={() => setVerifyPaymentModalOpen(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="mt-4 p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1 text-xs">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Order Number:</span>
+                <span className="font-bold text-slate-800">{order.orderNumber}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Buyer:</span>
+                <span className="font-bold text-slate-800">{order.quotation?.buyerName || order.dealer?.name}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Grand Total:</span>
+                <span className="font-bold text-slate-900">{formatINR(order.grandTotal)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Total Paid:</span>
+                <span className="font-bold text-emerald-600">{formatINR(order.totalPaid)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Pending Balance:</span>
+                <span className="font-bold text-amber-600">{formatINR(order.balanceDue)}</span>
+              </div>
+            </div>
+
+            {modalError && (
+              <div className="mt-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
+                {modalError}
+              </div>
+            )}
+
+            <form onSubmit={handleVerifyPaymentSubmit} className="mt-4 space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-800 mb-1">
+                  Payment Verification Status *
+                </label>
+                <SearchableDropdown
+                  options={[
+                    { value: 'true', label: 'Payment Verified & Approved (Unlock Order) ✅' },
+                    { value: 'false', label: 'Hold / Unverified (Keep Locked) 🔒' },
+                  ]}
+                  value={String(verifyPaymentForm.isPaymentVerified)}
+                  onChange={(val) => setVerifyPaymentForm({ ...verifyPaymentForm, isPaymentVerified: val === 'true' })}
+                  placeholder="Select verification status"
+                  buttonClassName="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 font-semibold flex items-center justify-between cursor-pointer"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Coordinator / Admin Verification Remarks
+                </label>
+                <textarea
+                  rows={2}
+                  placeholder="e.g. Verified 100% advance received via bank NEFT."
+                  value={verifyPaymentForm.paymentNotes}
+                  onChange={(e) => setVerifyPaymentForm({ ...verifyPaymentForm, paymentNotes: e.target.value })}
+                  className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:ring-1 focus:ring-primary-500"
+                />
+              </div>
+
+              <div className="pt-2 border-t border-slate-200 space-y-3">
+                <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wider block">
+                  Optional: Record Payment Simultaneously
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-500 mb-1">Amount (₹)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      placeholder="e.g. 50000"
+                      value={verifyPaymentForm.amount}
+                      onChange={(e) => setVerifyPaymentForm({ ...verifyPaymentForm, amount: e.target.value })}
+                      className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-900 font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-500 mb-1">Payment Mode</label>
+                    <SearchableDropdown
+                      options={[
+                        { value: 'BANK_TRANSFER', label: 'NEFT / RTGS' },
+                        { value: 'UPI', label: 'UPI / QR' },
+                        { value: 'CHEQUE', label: 'Cheque' },
+                        { value: 'CASH', label: 'Cash' },
+                        { value: 'OTHER', label: 'Other' },
+                      ]}
+                      value={verifyPaymentForm.paymentMode}
+                      onChange={(val) => setVerifyPaymentForm({ ...verifyPaymentForm, paymentMode: val })}
+                      placeholder="Payment Mode"
+                      buttonClassName="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 font-medium flex items-center justify-between cursor-pointer"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-500 mb-1">Transaction Ref / UTR #</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. UTR-98234823"
+                    value={verifyPaymentForm.referenceNumber}
+                    onChange={(e) => setVerifyPaymentForm({ ...verifyPaymentForm, referenceNumber: e.target.value })}
+                    className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setVerifyPaymentModalOpen(false)}
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="px-5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs transition-all disabled:opacity-50 cursor-pointer"
+                >
+                  {submitting ? 'Verifying...' : 'Confirm Verification & Unlock'}
                 </button>
               </div>
             </form>

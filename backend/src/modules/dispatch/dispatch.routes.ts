@@ -157,6 +157,16 @@ router.post('/orders/:id/payments', async (req: any, res) => {
   res.json(payment);
 });
 
+router.put('/orders/:id/verify-payment', async (req: any, res) => {
+  const result = await dispatchService.verifyDispatchPayment(
+    req.user.tenantId,
+    req.params.id,
+    req.user.id,
+    req.body
+  );
+  res.json(result);
+});
+
 router.put('/orders/:id/transfer-office', async (req: any, res) => {
   const { toOfficeId, assignedToId, coordinatorId, notes } = req.body;
   if (!toOfficeId) throw new BadRequestError('toOfficeId is required');
@@ -221,6 +231,61 @@ router.post('/inventory/transfer', async (req: any, res) => {
     },
     req.user.id,
     req.user.roles
+  );
+  res.json(result);
+});
+
+// =========================================================================
+// DAILY PHYSICAL INVENTORY AUDIT & GODOWN HEAD APPROVAL
+// =========================================================================
+router.get('/inventory/daily-audit/form', async (req: any, res) => {
+  const officeId = req.query.officeId || req.user.officeId;
+  if (!officeId) throw new BadRequestError('officeId query param is required');
+
+  const form = await dispatchService.getDailyAuditForm(
+    req.user.tenantId,
+    String(officeId),
+    req.user.id
+  );
+  res.json(form);
+});
+
+router.post('/inventory/daily-audit/submit', async (req: any, res) => {
+  const { officeId, items } = req.body;
+  const targetOfficeId = officeId || req.user.officeId;
+  if (!targetOfficeId) throw new BadRequestError('officeId is required');
+
+  const result = await dispatchService.submitDailyAudit(
+    req.user.tenantId,
+    String(targetOfficeId),
+    req.user.id,
+    { items }
+  );
+  res.json(result);
+});
+
+router.get('/inventory/daily-audit/list', async (req: any, res) => {
+  const audits = await dispatchService.getDailyAuditsList(req.user.tenantId, req.query);
+  res.json(audits);
+});
+
+router.get('/inventory/daily-audit/:id', async (req: any, res) => {
+  const audit = await dispatchService.getDailyAuditById(req.user.tenantId, req.params.id);
+  res.json(audit);
+});
+
+router.post('/inventory/daily-audit/:id/review', async (req: any, res) => {
+  const { decision, reviewNotes, rejectionReason } = req.body;
+  if (!decision || (decision !== 'APPROVE' && decision !== 'REJECT')) {
+    throw new BadRequestError('Valid decision (APPROVE or REJECT) is required');
+  }
+
+  const result = await dispatchService.reviewDailyAudit(
+    req.user.tenantId,
+    req.params.id,
+    req.user.id,
+    decision,
+    { reviewNotes, rejectionReason }
   );
   res.json(result);
 });

@@ -119,6 +119,7 @@ export class DispatchService {
         lineItems: {
           orderBy: { order: 'asc' },
         },
+        payments: true,
         createdBy: true,
       },
     });
@@ -151,6 +152,9 @@ export class DispatchService {
       orderNumber = `DSP-${baseCode}-${Date.now().toString().slice(-4)}`;
     }
 
+    const totalPayments = (quotation.payments || []).reduce((sum: number, p: any) => sum + (p.amount || 0), 0);
+    const hasFullPayment = totalPayments > 0 && totalPayments >= (quotation.grandTotal || 0);
+
     // Create Dispatch Order and copy line items
     dispatchOrder = await prisma.dispatchOrder.create({
       data: {
@@ -159,6 +163,7 @@ export class DispatchService {
         dealerId: quotation.dealerId,
         orderNumber,
         status: 'PENDING',
+        isPaymentVerified: hasFullPayment,
         officeId: quotation.officeId || null,
         shippingAddress: quotation.consigneeAddress || quotation.buyerAddress,
         destination: quotation.destination,
@@ -220,6 +225,8 @@ export class DispatchService {
       search?: string;
       dealerId?: string;
       assignedToId?: string;
+      officeId?: string;
+      paymentStatus?: string;
       startDate?: string;
       endDate?: string;
     }
@@ -233,20 +240,36 @@ export class DispatchService {
     const where: any = { tenantId };
 
     if (!isSuper) {
-      const roleCode = currentUser.dispatchRole?.toUpperCase();
-      if (roleCode === 'DISPATCH_HEAD' || roleCode === 'DISPATCH_MANAGER') {
-        // Warehouse / Logistics managers see all tenant orders
-      } else if (roleCode === 'DISPATCH_COORDINATOR') {
-        // Coordinator sees assigned orders, coordinator role orders, or downline orders
-        const downlineIds = await getDispatchSubordinateIds(currentUser.id, tenantId);
-        where.OR = [
-          { coordinatorId: currentUser.id },
-          { managerId: currentUser.id },
-          { assignedToId: currentUser.id },
-          { assignedToId: { in: downlineIds } },
-        ];
+      const userRoleDef = currentUser.dispatchRole
+        ? await prisma.dispatchRoleDefinition.findFirst({
+            where: { tenantId, code: { equals: currentUser.dispatchRole, mode: 'insensitive' }, isActive: true }
+          })
+        : null;
+
+      const isGodownHead = (userRoleDef?.level === 1) || currentUser.dispatchRole?.toUpperCase() === 'DISPATCH_HEAD';
+      const isCoordinator = userRoleDef?.isCoordinator === true || currentUser.dispatchRole?.toUpperCase() === 'DISPATCH_COORDINATOR';
+      const userOfficeId = (currentUser as any).officeId;
+
+      if (isGodownHead) {
+        // Godown Head sees all orders in their office/godown
+        if (userOfficeId) {
+          where.OR = [
+            { officeId: userOfficeId },
+            { officeId: null },
+            { headId: currentUser.id }
+          ];
+        }
+      } else if (isCoordinator) {
+        // Coordinator sees all orders in their office/godown to verify payments
+        if (userOfficeId) {
+          where.OR = [
+            { officeId: userOfficeId },
+            { officeId: null },
+            { coordinatorId: currentUser.id }
+          ];
+        }
       } else {
-        // Executive or Delivery Agent sees orders assigned to them
+        // Lower-level floor staff: only see orders that have been assigned to them
         where.assignedToId = currentUser.id;
       }
     }
@@ -254,6 +277,16 @@ export class DispatchService {
     // 3. Apply filters
     if (query?.status && query.status !== 'ALL') {
       where.status = query.status;
+    }
+
+    if (query?.officeId && query.officeId !== 'ALL') {
+      where.officeId = query.officeId;
+    }
+
+    if (query?.paymentStatus === 'VERIFIED') {
+      where.isPaymentVerified = true;
+    } else if (query?.paymentStatus === 'UNVERIFIED') {
+      where.isPaymentVerified = false;
     }
 
     if (query?.dealerId) {
@@ -457,6 +490,9 @@ export class DispatchService {
         coordinator: {
           select: { id: true, firstName: true, lastName: true, email: true, dispatchRole: true },
         },
+        paymentVerifiedBy: {
+          select: { id: true, firstName: true, lastName: true, email: true, dispatchRole: true },
+        },
         items: true,
       },
       orderBy: { createdAt: 'desc' },
@@ -628,6 +664,9 @@ export class DispatchService {
           select: { id: true, firstName: true, lastName: true, email: true, dispatchRole: true },
         },
         head: {
+          select: { id: true, firstName: true, lastName: true, email: true, dispatchRole: true },
+        },
+        paymentVerifiedBy: {
           select: { id: true, firstName: true, lastName: true, email: true, dispatchRole: true },
         },
         items: {
@@ -938,6 +977,10 @@ export class DispatchService {
     const order = await prisma.dispatchOrder.findFirst({ where: { id, tenantId } });
     if (!order) throw new NotFoundError('Dispatch order not found');
 
+    if (!order.isPaymentVerified && assignments.assignedToId) {
+      throw new BadRequestError('Cannot assign order: Customer payment must be verified by the Godown Coordinator or Admin before delegation to floor dispatch staff.');
+    }
+
     return prisma.dispatchOrder.update({
       where: { id },
       data: {
@@ -946,7 +989,65 @@ export class DispatchService {
         managerId: assignments.managerId !== undefined ? assignments.managerId : order.managerId,
         headId: assignments.headId !== undefined ? assignments.headId : order.headId,
       },
+      include: {
+        assignedTo: { select: { id: true, firstName: true, lastName: true, email: true, dispatchRole: true } },
+        paymentVerifiedBy: { select: { id: true, firstName: true, lastName: true, dispatchRole: true } },
+      }
     });
+  }
+
+  /**
+   * Verify customer payment for a dispatch order (performed by Godown Coordinator or Admin)
+   */
+  async verifyDispatchPayment(
+    tenantId: string,
+    orderId: string,
+    verifierUserId: string,
+    data: {
+      notes?: string;
+      amount?: number;
+      paymentMode?: string;
+      referenceNumber?: string;
+      receiptUrl?: string;
+    }
+  ) {
+    const order = await prisma.dispatchOrder.findFirst({
+      where: { id: orderId, tenantId },
+      include: { quotation: true }
+    });
+    if (!order) throw new NotFoundError('Dispatch order not found');
+
+    // If explicit payment data supplied, record as quotation payment
+    if (data.amount && Number(data.amount) > 0) {
+      await this.addDispatchPayment(
+        tenantId,
+        orderId,
+        {
+          amount: Number(data.amount),
+          paymentMode: data.paymentMode || 'UPI',
+          referenceNumber: data.referenceNumber,
+          receiptUrl: data.receiptUrl,
+          notes: data.notes || 'Verified by Coordinator',
+        },
+        verifierUserId
+      );
+    }
+
+    const updated = await prisma.dispatchOrder.update({
+      where: { id: orderId },
+      data: {
+        isPaymentVerified: true,
+        paymentVerifiedById: verifierUserId,
+        paymentVerifiedAt: new Date(),
+        paymentNotes: data.notes || null,
+      },
+      include: {
+        paymentVerifiedBy: { select: { id: true, firstName: true, lastName: true, dispatchRole: true } },
+        assignedTo: { select: { id: true, firstName: true, lastName: true, dispatchRole: true } },
+      }
+    });
+
+    return updated;
   }
 
   /**
@@ -1911,6 +2012,8 @@ export class DispatchService {
           description: data.description?.trim() || null,
           isSystem: false,
           isActive: true,
+          isCoordinator: Boolean((data as any).isCoordinator),
+          isAuditor: Boolean((data as any).isAuditor),
         },
       });
     });
@@ -1931,6 +2034,8 @@ export class DispatchService {
         name: data.name?.trim() || role.name,
         description: data.description !== undefined ? (data.description?.trim() || null) : role.description,
         isActive: data.isActive !== undefined ? Boolean(data.isActive) : role.isActive,
+        isCoordinator: (data as any).isCoordinator !== undefined ? Boolean((data as any).isCoordinator) : role.isCoordinator,
+        isAuditor: (data as any).isAuditor !== undefined ? Boolean((data as any).isAuditor) : role.isAuditor,
       },
     });
   }
@@ -2200,6 +2305,8 @@ export class DispatchService {
     const readyOrders = orders.filter((o: any) => o.status === 'READY_FOR_DISPATCH').length;
     const dispatchedOrders = orders.filter((o: any) => o.status === 'DISPATCHED').length;
     const deliveredOrders = orders.filter((o: any) => o.status === 'DELIVERED').length;
+    const unverifiedPaymentOrders = orders.filter((o: any) => !o.isPaymentVerified).length;
+    const verifiedPendingAssignment = orders.filter((o: any) => o.isPaymentVerified && !o.assignedToId).length;
 
     const totalOrderValue = orders.reduce((sum: number, o: any) => sum + (o.grandTotal || 0), 0);
     const totalPaymentsCollected = orders.reduce((sum: number, o: any) => sum + (o.totalPaid || 0), 0);
@@ -2216,6 +2323,8 @@ export class DispatchService {
       kpis: {
         totalOrders,
         pendingOrders,
+        unverifiedPaymentOrders,
+        verifiedPendingAssignment,
         preparingOrders,
         readyOrders,
         dispatchedOrders,
@@ -2230,6 +2339,332 @@ export class DispatchService {
       recentOrders,
       lowStockItems: inventory.filter((i: any) => i.isLowStock).slice(0, 8),
     };
+  }
+
+  // =========================================================================
+  // DAILY PHYSICAL INVENTORY AUDIT & GODOWN HEAD APPROVAL WORKFLOW
+  // =========================================================================
+
+  /**
+   * Get the active daily physical inventory audit form for a godown/office
+   */
+  async getDailyAuditForm(tenantId: string, officeId: string, _userId: string) {
+    const office = await prisma.office.findFirst({
+      where: { id: officeId, company: { tenantId } },
+      select: { id: true, name: true, code: true, godownAddress: true, city: true, state: true }
+    });
+    if (!office) throw new NotFoundError('Godown / Office location not found');
+
+    // Get all catalog products with current stock for this office
+    const products = await prisma.productCatalogItem.findMany({
+      where: { config: { tenantId }, isActive: true },
+      select: {
+        id: true,
+        itemCode: true,
+        name: true,
+        category: true,
+        unit: true,
+        sellingRate: true,
+        officeStocks: {
+          where: { officeId },
+          select: { stockQuantity: true }
+        }
+      },
+      orderBy: [{ category: 'asc' }, { name: 'asc' }]
+    });
+
+    // Recent dispatches in the last 7 days from this office to help explain variances
+    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const recentOrderItems = await prisma.dispatchOrderItem.findMany({
+      where: {
+        dispatchOrder: {
+          tenantId,
+          officeId,
+          status: { in: ['READY_FOR_DISPATCH', 'DISPATCHED', 'DELIVERED'] },
+          updatedAt: { gte: sevenDaysAgo }
+        }
+      },
+      select: {
+        productId: true,
+        dispatchedQuantity: true,
+        dispatchOrder: {
+          select: { id: true, orderNumber: true, status: true, updatedAt: true }
+        }
+      }
+    });
+
+    const items = products.map((p) => {
+      const stock = p.officeStocks[0]?.stockQuantity || 0;
+      const matchingDispatches = recentOrderItems
+        .filter((oi) => oi.productId === p.id)
+        .map((oi) => ({
+          orderId: oi.dispatchOrder.id,
+          orderNumber: oi.dispatchOrder.orderNumber,
+          quantity: oi.dispatchedQuantity,
+          status: oi.dispatchOrder.status,
+          date: oi.dispatchOrder.updatedAt
+        }));
+
+      return {
+        productId: p.id,
+        itemCode: p.itemCode,
+        name: p.name,
+        category: p.category,
+        unit: p.unit,
+        expectedSystemStock: stock,
+        recentDispatches: matchingDispatches
+      };
+    });
+
+    // Check for any rejected audit in the last 48 hours to display alert flyer for the auditor
+    const fortyEightHoursAgo = new Date(Date.now() - 48 * 60 * 60 * 1000);
+    const rejectedAudit = await prisma.dailyInventoryAudit.findFirst({
+      where: {
+        tenantId,
+        officeId,
+        status: 'REJECTED',
+        updatedAt: { gte: fortyEightHoursAgo }
+      },
+      orderBy: { updatedAt: 'desc' },
+      include: { reviewedBy: { select: { firstName: true, lastName: true } } }
+    });
+
+    const rejectionFlyer = rejectedAudit ? {
+      auditId: rejectedAudit.id,
+      auditDate: rejectedAudit.auditDate,
+      rejectedAt: rejectedAudit.updatedAt,
+      rejectionReason: rejectedAudit.rejectionReason,
+      reviewedByName: rejectedAudit.reviewedBy
+        ? `${rejectedAudit.reviewedBy.firstName} ${rejectedAudit.reviewedBy.lastName}`.trim()
+        : 'Godown Head'
+    } : null;
+
+    return {
+      office,
+      auditDate: new Date(),
+      items,
+      rejectionFlyer
+    };
+  }
+
+  /**
+   * Submit Daily Physical Inventory Audit for Godown Head review
+   */
+  async submitDailyAudit(
+    tenantId: string,
+    officeId: string,
+    auditorId: string,
+    data: {
+      items: Array<{
+        productId: string;
+        expectedSystemStock: number;
+        physicalCount: number;
+        discrepancyReason?: string;
+        matchedOrderNumber?: string;
+        matchedOrderId?: string;
+      }>;
+    }
+  ) {
+    if (!data.items || data.items.length === 0) {
+      throw new BadRequestError('At least one item physical count is required');
+    }
+
+    const audit = await prisma.dailyInventoryAudit.create({
+      data: {
+        tenantId,
+        officeId,
+        auditorId,
+        status: 'SUBMITTED',
+        items: {
+          create: data.items.map((it) => ({
+            productId: it.productId,
+            expectedSystemStock: Number(it.expectedSystemStock) || 0,
+            physicalCount: Number(it.physicalCount) || 0,
+            variance: (Number(it.physicalCount) || 0) - (Number(it.expectedSystemStock) || 0),
+            discrepancyReason: it.discrepancyReason || null,
+            matchedOrderNumber: it.matchedOrderNumber || null,
+            matchedOrderId: it.matchedOrderId || null
+          }))
+        }
+      },
+      include: {
+        items: true,
+        office: true,
+        auditor: { select: { id: true, firstName: true, lastName: true } }
+      }
+    });
+
+    return audit;
+  }
+
+  /**
+   * Get all Daily Physical Inventory Audits list
+   */
+  async getDailyAuditsList(
+    tenantId: string,
+    query?: { officeId?: string; status?: string; startDate?: string; endDate?: string }
+  ) {
+    const where: any = { tenantId };
+    if (query?.officeId && query.officeId !== 'ALL') where.officeId = query.officeId;
+    if (query?.status && query.status !== 'ALL') where.status = query.status as any;
+    if (query?.startDate || query?.endDate) {
+      where.auditDate = {};
+      if (query.startDate) where.auditDate.gte = new Date(query.startDate);
+      if (query.endDate) where.auditDate.lte = new Date(query.endDate);
+    }
+
+    const audits = await prisma.dailyInventoryAudit.findMany({
+      where,
+      include: {
+        office: { select: { id: true, name: true, code: true, godownAddress: true } },
+        auditor: { select: { id: true, firstName: true, lastName: true, email: true } },
+        reviewedBy: { select: { id: true, firstName: true, lastName: true } },
+        items: {
+          select: {
+            id: true,
+            variance: true,
+            discrepancyReason: true
+          }
+        }
+      },
+      orderBy: { auditDate: 'desc' }
+    });
+
+    return audits.map((a: any) => {
+      const totalItems = a.items.length;
+      const discrepancyCount = a.items.filter((i: any) => i.variance !== 0).length;
+      const matchedCount = totalItems - discrepancyCount;
+      return {
+        id: a.id,
+        officeId: a.officeId,
+        officeName: a.office.name,
+        auditDate: a.auditDate,
+        status: a.status,
+        auditorName: `${a.auditor.firstName} ${a.auditor.lastName}`.trim(),
+        reviewedByName: a.reviewedBy ? `${a.reviewedBy.firstName} ${a.reviewedBy.lastName}`.trim() : null,
+        reviewedAt: a.reviewedAt,
+        rejectionReason: a.rejectionReason,
+        reviewNotes: a.reviewNotes,
+        totalItems,
+        matchedCount,
+        discrepancyCount
+      };
+    });
+  }
+
+  /**
+   * Get full details of a specific Daily Inventory Audit
+   */
+  async getDailyAuditById(tenantId: string, id: string) {
+    const audit = await prisma.dailyInventoryAudit.findFirst({
+      where: { id, tenantId },
+      include: {
+        office: true,
+        auditor: { select: { id: true, firstName: true, lastName: true, email: true, dispatchRole: true } },
+        reviewedBy: { select: { id: true, firstName: true, lastName: true, dispatchRole: true } },
+        items: {
+          include: {
+            product: {
+              select: {
+                id: true,
+                itemCode: true,
+                name: true,
+                category: true,
+                unit: true
+              }
+            }
+          }
+        }
+      }
+    });
+    if (!audit) throw new NotFoundError('Daily audit record not found');
+    return audit;
+  }
+
+  /**
+   * Review Daily Physical Inventory Audit (Godown Head / Admin Approval or Rejection)
+   */
+  async reviewDailyAudit(
+    tenantId: string,
+    id: string,
+    reviewerUserId: string,
+    decision: 'APPROVE' | 'REJECT',
+    data: { reviewNotes?: string; rejectionReason?: string }
+  ) {
+    const audit = await prisma.dailyInventoryAudit.findFirst({
+      where: { id, tenantId },
+      include: { items: true, office: true }
+    });
+    if (!audit) throw new NotFoundError('Daily audit record not found');
+    if (audit.status !== 'SUBMITTED') {
+      throw new BadRequestError(`Cannot review audit with status ${audit.status}`);
+    }
+
+    if (decision === 'REJECT') {
+      const updated = await prisma.dailyInventoryAudit.update({
+        where: { id },
+        data: {
+          status: 'REJECTED',
+          reviewedById: reviewerUserId,
+          reviewedAt: new Date(),
+          rejectionReason: data.rejectionReason || 'Count discrepancy unverified. Please recount physical stock.',
+          reviewNotes: data.reviewNotes || null
+        }
+      });
+      return updated;
+    }
+
+    // APPROVE
+    // Update real ProductOfficeStock and log stock movements for any variance items
+    for (const item of audit.items) {
+      if (item.variance !== 0) {
+        // Upsert stock in ProductOfficeStock
+        await prisma.productOfficeStock.upsert({
+          where: {
+            productId_officeId: {
+              productId: item.productId,
+              officeId: audit.officeId
+            }
+          },
+          create: {
+            tenantId,
+            productId: item.productId,
+            officeId: audit.officeId,
+            stockQuantity: item.physicalCount
+          },
+          update: {
+            stockQuantity: item.physicalCount
+          }
+        });
+
+        // Log movement in ItemStockMovement
+        await prisma.itemStockMovement.create({
+          data: {
+            tenantId,
+            productId: item.productId,
+            officeId: audit.officeId,
+            changeType: item.variance > 0 ? 'MANUAL_ADD' : 'MANUAL_DEDUCT',
+            quantity: Math.abs(item.variance),
+            previousStock: item.expectedSystemStock,
+            newStock: item.physicalCount,
+            reason: `Daily physical audit approval: ${item.discrepancyReason || 'Stock adjusted to verified count'}`,
+            createdById: reviewerUserId
+          }
+        });
+      }
+    }
+
+    const updated = await prisma.dailyInventoryAudit.update({
+      where: { id },
+      data: {
+        status: 'APPROVED',
+        reviewedById: reviewerUserId,
+        reviewedAt: new Date(),
+        reviewNotes: data.reviewNotes || null
+      }
+    });
+
+    return updated;
   }
 }
 

@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import api from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
+import SearchableDropdown from '../../components/common/SearchableDropdown';
 
 export default function DispatchTeamPage() {
   const { isSuperAdmin, user } = useAuthStore();
@@ -230,36 +231,42 @@ export default function DispatchTeamPage() {
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Dispatch Hierarchy Role
                 </label>
-                <select
+                <SearchableDropdown
+                  options={[
+                    { value: '', label: '-- No Dispatch Role --' },
+                    ...roles.map((r) => ({
+                      value: r.code,
+                      label: `Rank #${r.level}: ${r.name} (${r.code})`
+                    }))
+                  ]}
                   value={form.dispatchRole}
-                  onChange={(e) => setForm({ ...form, dispatchRole: e.target.value })}
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800"
-                >
-                  <option value="">-- No Dispatch Role --</option>
-                  {roles.map((r) => (
-                    <option key={r.id} value={r.code}>
-                      Rank #{r.level}: {r.name} ({r.code})
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setForm({ ...form, dispatchRole: val })}
+                  placeholder="Select Dispatch Role"
+                  allowClear={true}
+                  buttonClassName="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 flex items-center justify-between cursor-pointer"
+                />
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Reporting Dispatch Manager
                 </label>
-                <select
+                <SearchableDropdown
+                  options={[
+                    { value: '', label: '-- No Direct Reporting Manager --' },
+                    ...team
+                      .filter((t) => t.id !== editUser.id)
+                      .map((t) => ({
+                        value: t.id,
+                        label: `${t.firstName} ${t.lastName} (${t.dispatchRole || 'Staff'})`
+                      }))
+                  ]}
                   value={form.dispatchReportsToId}
-                  onChange={(e) => setForm({ ...form, dispatchReportsToId: e.target.value })}
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800"
-                >
-                  <option value="">-- No Direct Reporting Manager --</option>
-                  {team.filter(t => t.id !== editUser.id).map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.firstName} {t.lastName} ({t.dispatchRole || 'Staff'})
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setForm({ ...form, dispatchReportsToId: val })}
+                  placeholder="Select Reporting Manager"
+                  allowClear={true}
+                  buttonClassName="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 flex items-center justify-between cursor-pointer"
+                />
               </div>
 
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
