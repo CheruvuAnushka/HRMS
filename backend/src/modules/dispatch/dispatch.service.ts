@@ -248,22 +248,29 @@ export class DispatchService {
 
       const isGodownHead = (userRoleDef?.level === 1) || currentUser.dispatchRole?.toUpperCase() === 'DISPATCH_HEAD';
       const isCoordinator = userRoleDef?.isCoordinator === true || currentUser.dispatchRole?.toUpperCase() === 'DISPATCH_COORDINATOR';
-      const userOfficeId = (currentUser as any).officeId;
+
+      const user = await prisma.user.findFirst({
+        where: { id: currentUser.id, tenantId },
+        select: { allowedOfficeIds: true, employee: { select: { officeId: true } } }
+      });
+      const allowedOfficeIds = user?.allowedOfficeIds || [];
+      const userOfficeId = user?.employee?.officeId;
+      const targetOfficeIds = allowedOfficeIds.length > 0 ? allowedOfficeIds : (userOfficeId ? [userOfficeId] : []);
 
       if (isGodownHead) {
-        // Godown Head sees all orders in their office/godown
-        if (userOfficeId) {
+        // Godown Head sees all orders in their assigned offices/godowns
+        if (targetOfficeIds.length > 0) {
           where.OR = [
-            { officeId: userOfficeId },
+            { officeId: { in: targetOfficeIds } },
             { officeId: null },
             { headId: currentUser.id }
           ];
         }
       } else if (isCoordinator) {
-        // Coordinator sees all orders in their office/godown to verify payments
-        if (userOfficeId) {
+        // Coordinator sees all orders in their assigned offices/godowns to verify payments
+        if (targetOfficeIds.length > 0) {
           where.OR = [
-            { officeId: userOfficeId },
+            { officeId: { in: targetOfficeIds } },
             { officeId: null },
             { coordinatorId: currentUser.id }
           ];
@@ -2116,6 +2123,7 @@ export class DispatchService {
       dispatchReportsToId?: string | null;
       isDispatchOnly?: boolean;
       canManageStock?: boolean;
+      allowedOfficeIds?: string[];
     }
   ) {
     const user = await prisma.user.findFirst({
@@ -2153,6 +2161,7 @@ export class DispatchService {
         isDispatchUser: Boolean(data.dispatchRole || data.isDispatchOnly || user.isDispatchUser),
         isDispatchOnly: data.isDispatchOnly !== undefined ? Boolean(data.isDispatchOnly) : user.isDispatchOnly,
         canManageStock: data.canManageStock !== undefined ? Boolean(data.canManageStock) : user.canManageStock,
+        ...(Array.isArray(data.allowedOfficeIds) ? { allowedOfficeIds: data.allowedOfficeIds } : {}),
       },
       select: {
         id: true,
@@ -2164,6 +2173,7 @@ export class DispatchService {
         dispatchReportsToId: true,
         isDispatchOnly: true,
         canManageStock: true,
+        allowedOfficeIds: true,
       },
     });
 
@@ -2193,6 +2203,7 @@ export class DispatchService {
         dispatchRole: true,
         dispatchReportsToId: true,
         canManageStock: true,
+        allowedOfficeIds: true,
         dispatchReportsTo: {
           select: { id: true, firstName: true, lastName: true, dispatchRole: true },
         },
@@ -2226,6 +2237,7 @@ export class DispatchService {
         dispatchRole: true,
         dispatchReportsToId: true,
         canManageStock: true,
+        allowedOfficeIds: true,
         dispatchReportsTo: {
           select: { id: true, firstName: true, lastName: true, dispatchRole: true },
         },
@@ -2250,7 +2262,13 @@ export class DispatchService {
     tenantId: string,
     userId: string,
     grant: boolean,
-    isDispatchOnly?: boolean
+    options?: {
+      isDispatchOnly?: boolean;
+      dispatchRole?: string | null;
+      dispatchReportsToId?: string | null;
+      canManageStock?: boolean;
+      allowedOfficeIds?: string[];
+    }
   ) {
     const user = await prisma.user.findFirst({ where: { id: userId, tenantId } });
     if (!user) throw new NotFoundError('User not found in tenant');
@@ -2261,7 +2279,11 @@ export class DispatchService {
         isDispatchUser: grant,
         ...(grant
           ? {
-              ...(isDispatchOnly !== undefined ? { isDispatchOnly: Boolean(isDispatchOnly) } : {}),
+              ...(options?.isDispatchOnly !== undefined ? { isDispatchOnly: Boolean(options.isDispatchOnly) } : {}),
+              ...(options?.dispatchRole !== undefined ? { dispatchRole: options.dispatchRole ? options.dispatchRole.trim().toUpperCase() : null } : {}),
+              ...(options?.dispatchReportsToId !== undefined ? { dispatchReportsToId: options.dispatchReportsToId } : {}),
+              ...(options?.canManageStock !== undefined ? { canManageStock: Boolean(options.canManageStock) } : {}),
+              ...(Array.isArray(options?.allowedOfficeIds) ? { allowedOfficeIds: options.allowedOfficeIds } : {}),
             }
           : {
               isDispatchOnly: false,
@@ -2278,7 +2300,9 @@ export class DispatchService {
         isDispatchUser: true,
         isDispatchOnly: true,
         dispatchRole: true,
+        dispatchReportsToId: true,
         canManageStock: true,
+        allowedOfficeIds: true,
       },
     });
   }

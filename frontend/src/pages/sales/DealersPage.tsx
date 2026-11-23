@@ -1329,7 +1329,7 @@ export default function DealersPage() {
   }, [dealers, selectedDealerIds]);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 max-w-full overflow-x-hidden">
       
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1792,21 +1792,23 @@ export default function DealersPage() {
           <div className="flex items-center gap-4">
             <div className="flex items-center gap-1.5 text-xs text-text-secondary">
               <span className="font-medium">Rows per page:</span>
-              <select
-                value={pageSize}
-                onChange={(e) => {
-                  const val = e.target.value === 'all' ? 'all' : Number(e.target.value);
-                  setPageSize(val);
+              <SearchableDropdown
+                options={[
+                  { value: '100', label: '100' },
+                  { value: '250', label: '250 (Default)' },
+                  { value: '500', label: '500' },
+                  { value: '1000', label: '1000' },
+                  { value: 'all', label: `All (${total})` }
+                ]}
+                value={String(pageSize)}
+                onChange={(val) => {
+                  const parsed = val === 'all' ? 'all' : Number(val);
+                  setPageSize(parsed);
                   setPage(1);
                 }}
-                className="px-2 py-1 bg-surface border border-border rounded-lg text-xs font-semibold text-text-primary focus:outline-hidden focus:ring-1 focus:ring-primary-500 cursor-pointer"
-              >
-                <option value={100}>100</option>
-                <option value={250}>250 (Default)</option>
-                <option value={500}>500</option>
-                <option value={1000}>1000</option>
-                <option value="all">All ({total})</option>
-              </select>
+                className="w-32"
+                buttonClassName="px-2.5 py-1 bg-surface border border-border rounded-lg text-xs font-semibold text-text-primary focus:outline-hidden focus:ring-1 focus:ring-primary-500 cursor-pointer flex items-center justify-between"
+              />
             </div>
 
             <div>
@@ -3279,6 +3281,12 @@ function AddDealerModal({
       return;
     }
 
+    if (!isAdmin && !visitingCardFile && !shopPhotoFile) {
+      setError('Dealer photo upload is mandatory for field staff. Please upload at least one image (Visiting Card or Shop/Storefront Photo) before registering this dealer.');
+      setLoading(false);
+      return;
+    }
+
     try {
       let visitingCardUrl: string | undefined;
       let shopPhotoUrl: string | undefined;
@@ -3530,17 +3538,19 @@ function AddDealerModal({
             </div>
             <div>
               <label className="block text-xs font-semibold text-text-secondary mb-1">Category</label>
-              <select
+              <SearchableDropdown
+                options={[
+                  { value: 'Solar Dealer', label: 'Solar Dealer' },
+                  { value: 'Distributor', label: 'Distributor' },
+                  { value: 'EPC Contractor', label: 'EPC Contractor' },
+                  { value: 'Electrical Contractor', label: 'Electrical Contractor' },
+                  { value: 'Retailer', label: 'Retailer' }
+                ]}
                 value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
-              >
-                <option value="Solar Dealer">Solar Dealer</option>
-                <option value="Distributor">Distributor</option>
-                <option value="EPC Contractor">EPC Contractor</option>
-                <option value="Electrical Contractor">Electrical Contractor</option>
-                <option value="Retailer">Retailer</option>
-              </select>
+                onChange={setCategory}
+                placeholder="Select Category"
+                buttonClassName="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 font-medium flex items-center justify-between cursor-pointer"
+              />
             </div>
           </div>
 
@@ -3687,8 +3697,18 @@ function AddDealerModal({
 
             {/* 3. Visiting Card & Shop Photo Uploads */}
             <div className="pt-2 border-t border-border">
-              <label className="block text-xs font-bold text-text-primary mb-1">
-                Visiting Card & Shop Photo <span className="font-normal text-text-muted">(Optional)</span>
+              <label className="block text-xs font-bold text-text-primary mb-1 flex items-center justify-between">
+                <span className="flex items-center gap-1.5">
+                  <span>Visiting Card & Shop Photo</span>
+                  {!isAdmin && <span className="text-rose-500 font-bold">*</span>}
+                </span>
+                {!isAdmin ? (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800">
+                    Mandatory for Field Staff
+                  </span>
+                ) : (
+                  <span className="font-normal text-text-muted text-[11px]">(Optional for Super Admin)</span>
+                )}
               </label>
               <p className="text-[11px] text-text-muted mb-3">
                 Upload photos of the dealer's business visiting card or storefront for identity, visiting proof, and location verification.
@@ -4525,17 +4545,19 @@ function EditDealerModal({
             </div>
             <div>
               <label className="block text-xs font-semibold text-text-secondary mb-1">Category</label>
-              <select
+              <SearchableDropdown
+                options={[
+                  { value: 'Solar Dealer', label: 'Solar Dealer' },
+                  { value: 'Distributor', label: 'Distributor' },
+                  { value: 'EPC Contractor', label: 'EPC Contractor' },
+                  { value: 'Electrical Contractor', label: 'Electrical Contractor' },
+                  { value: 'Retailer', label: 'Retailer' }
+                ]}
                 value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
-              >
-                <option value="Solar Dealer">Solar Dealer</option>
-                <option value="Distributor">Distributor</option>
-                <option value="EPC Contractor">EPC Contractor</option>
-                <option value="Electrical Contractor">Electrical Contractor</option>
-                <option value="Retailer">Retailer</option>
-              </select>
+                onChange={setCategory}
+                placeholder="Select Category"
+                buttonClassName="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-primary-500 font-medium flex items-center justify-between cursor-pointer"
+              />
             </div>
           </div>
 

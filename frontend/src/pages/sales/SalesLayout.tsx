@@ -90,7 +90,7 @@ export default function SalesLayout() {
       {/* Main Body Area */}
       <div className="flex-1 flex min-w-0">
         {/* Content Area with Maximum Horizontal Space */}
-        <main className="flex-1 min-w-0 p-4 sm:p-6 overflow-y-auto">
+        <main className="flex-1 min-w-0 p-4 sm:p-6 overflow-y-auto overflow-x-hidden">
           <Outlet />
         </main>
       </div>

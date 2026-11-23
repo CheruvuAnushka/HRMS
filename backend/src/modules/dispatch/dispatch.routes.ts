@@ -83,7 +83,7 @@ router.get('/all-portal-users', async (req: any, res) => {
 });
 
 router.post('/access/toggle', async (req: any, res) => {
-  const { userId, grant, isDispatchOnly } = req.body;
+  const { userId, grant, isDispatchOnly, dispatchRole, dispatchReportsToId, canManageStock, allowedOfficeIds } = req.body;
   if (!userId) throw new BadRequestError('userId is required');
   if (typeof grant !== 'boolean') throw new BadRequestError('grant boolean is required');
 
@@ -91,7 +91,7 @@ router.post('/access/toggle', async (req: any, res) => {
     req.user.tenantId,
     userId,
     grant,
-    isDispatchOnly
+    { isDispatchOnly, dispatchRole, dispatchReportsToId, canManageStock, allowedOfficeIds }
   );
   res.json(result);
 });

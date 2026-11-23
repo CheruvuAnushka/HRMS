@@ -560,7 +560,7 @@ class DealerService {
    * Create a single dealer with optional GSTIN, PIN Code, exact location coordinates, and location tag.
    * Enforces independent uniqueness for phone and GSTIN.
    */
-  async createDealer(tenantId: string, data: CreateDealerInput, createdById: string) {
+  async createDealer(tenantId: string, data: CreateDealerInput, createdById: string, isSuperAdminParam?: boolean) {
     if (!data.name || data.name.trim() === '') {
       throw new Error('Firm / Dealer Name is mandatory.');
     }
@@ -609,7 +609,7 @@ class DealerService {
       throw new Error(`Invalid Indian PIN code: "${cleanPin}". It must be a 6-digit postal code.`);
     }
 
-    // Check if creator is Admin or GM: Location is NOT mandatory for Admin & GM!
+    // Check creator roles for permissions (Super Admin, GM, Admin)
     const creator = await prisma.user.findUnique({
       where: { id: createdById },
       select: {
@@ -618,10 +618,17 @@ class DealerService {
       }
     });
 
+    const isCreatorSuperAdmin =
+      Boolean(isSuperAdminParam) ||
+      creator?.userRoles?.some((ur) =>
+        /super\s*admin/i.test(ur.role.name) || ur.role.name === 'SUPER_ADMIN'
+      );
+
     const isCreatorAdminOrGm =
+      isCreatorSuperAdmin ||
       creator?.crmRole === 'GM' ||
       creator?.userRoles?.some((ur) =>
-        ur.role.name.toLowerCase().includes('admin') || ur.role.name === 'SUPER_ADMIN'
+        ur.role.name.toLowerCase().includes('admin')
       );
 
     // Exact location and location tag (Original vs Somewhere else)
@@ -631,6 +638,15 @@ class DealerService {
     if (!isCreatorAdminOrGm) {
       if (lat === null || lng === null || isNaN(lat) || isNaN(lng)) {
         throw new Error('Exact GPS Location (Latitude and Longitude) is required when adding a dealer.');
+      }
+    }
+
+    // Mandatory image upload when not super admin: Must have storefront photo or visiting card
+    if (!isCreatorSuperAdmin) {
+      const hasVisitingCard = Boolean(data.visitingCardUrl && data.visitingCardUrl.trim() !== '');
+      const hasShopPhoto = Boolean(data.shopPhotoUrl && data.shopPhotoUrl.trim() !== '');
+      if (!hasVisitingCard && !hasShopPhoto) {
+        throw new Error('Dealer photo upload is mandatory. Please upload a storefront photo or visiting card image.');
       }
     }
 

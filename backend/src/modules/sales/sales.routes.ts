@@ -1134,7 +1134,7 @@ router.post('/dealers', async (req: any, res) => {
     if (!req.isSuperAdmin && req.body.assignedToId) {
       delete req.body.assignedToId;
     }
-    const dealer = await dealerService.createDealer(req.user.tenantId, req.body, req.user.userId);
+    const dealer = await dealerService.createDealer(req.user.tenantId, req.body, req.user.userId, req.isSuperAdmin);
     res.status(201).json(dealer);
   } catch (error: any) {
     res.status(400).json({ message: error.message || 'Failed to create dealer' });

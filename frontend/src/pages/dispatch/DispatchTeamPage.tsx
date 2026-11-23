@@ -4,7 +4,8 @@ import {
   Users, 
   Search, 
   X,
-  Settings
+  Settings,
+  Building2
 } from 'lucide-react';
 import api from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
@@ -14,6 +15,7 @@ export default function DispatchTeamPage() {
   const { isSuperAdmin, user } = useAuthStore();
   const [team, setTeam] = useState<any[]>([]);
   const [roles, setRoles] = useState<any[]>([]);
+  const [offices, setOffices] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
 
@@ -24,6 +26,8 @@ export default function DispatchTeamPage() {
     dispatchReportsToId: '',
     isDispatchOnly: false,
     canManageStock: false,
+    allowedOfficeIds: [] as string[],
+    allowAllOffices: false,
   });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,12 +42,14 @@ export default function DispatchTeamPage() {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [usersRes, rolesRes] = await Promise.all([
+      const [usersRes, rolesRes, officesRes] = await Promise.all([
         api.get('/dispatch/team-users'),
         api.get('/dispatch/roles'),
+        api.get('/dispatch/offices'),
       ]);
       setTeam(usersRes.data);
       setRoles(rolesRes.data);
+      setOffices(officesRes.data || []);
     } catch (err) {
       console.error('Failed to load dispatch team:', err);
     } finally {
@@ -53,11 +59,14 @@ export default function DispatchTeamPage() {
 
   const handleOpenEdit = (member: any) => {
     setEditUser(member);
+    const existing = member.allowedOfficeIds || [];
     setForm({
       dispatchRole: member.dispatchRole || '',
       dispatchReportsToId: member.dispatchReportsToId || '',
       isDispatchOnly: Boolean(member.isDispatchOnly),
       canManageStock: Boolean(member.canManageStock),
+      allowedOfficeIds: existing,
+      allowAllOffices: existing.length === 0,
     });
     setError(null);
   };
@@ -73,6 +82,7 @@ export default function DispatchTeamPage() {
         dispatchReportsToId: form.dispatchReportsToId || null,
         isDispatchOnly: form.isDispatchOnly,
         canManageStock: form.canManageStock,
+        allowedOfficeIds: form.allowAllOffices ? [] : form.allowedOfficeIds,
       });
       setEditUser(null);
       fetchData();
@@ -171,6 +181,22 @@ export default function DispatchTeamPage() {
 
                 <div className="space-y-1.5 pt-3 border-t border-slate-100 text-xs">
                   <div className="flex items-center justify-between text-slate-600">
+                    <span className="text-[11px] text-slate-400">Assigned Godowns:</span>
+                    {(!member.allowedOfficeIds || member.allowedOfficeIds.length === 0) ? (
+                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                        🌐 All Godowns (Global)
+                      </span>
+                    ) : (
+                      <span 
+                        className="text-[11px] font-semibold text-slate-800 text-right truncate max-w-[150px]"
+                        title={member.allowedOfficeIds.map((oid: string) => offices.find(o => o.id === oid)?.name).filter(Boolean).join(', ')}
+                      >
+                        📍 {member.allowedOfficeIds.length} Godown{member.allowedOfficeIds.length > 1 ? 's' : ''} ({member.allowedOfficeIds.map((oid: string) => offices.find(o => o.id === oid)?.name).filter(Boolean).join(', ')})
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between text-slate-600">
                     <span className="text-[11px] text-slate-400">Stock Authority:</span>
                     <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                       member.canManageStock 
@@ -198,7 +224,7 @@ export default function DispatchTeamPage() {
                     onClick={() => handleOpenEdit(member)}
                     className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl transition-all"
                   >
-                    Edit Role & Manager
+                    Edit Role, Godowns & Access
                   </button>
                 </div>
               )}
@@ -210,10 +236,10 @@ export default function DispatchTeamPage() {
       {/* Edit Member Modal */}
       {editUser && (
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => setEditUser(null)}>
-          <div className="bg-white rounded-2xl w-full max-w-md p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+          <div className="bg-white rounded-2xl w-full max-w-lg p-6 shadow-2xl max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <h3 className="text-base font-bold text-slate-900">
-                Configure Dispatch Role: {editUser.firstName} {editUser.lastName}
+                Configure Dispatch Access: {editUser.firstName} {editUser.lastName}
               </h3>
               <button onClick={() => setEditUser(null)} className="text-slate-400 hover:text-slate-600">
                 <X size={18} />
@@ -267,6 +293,73 @@ export default function DispatchTeamPage() {
                   allowClear={true}
                   buttonClassName="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 flex items-center justify-between cursor-pointer"
                 />
+              </div>
+
+              {/* Assigned Godowns / Offices (Single or Multiple) */}
+              <div className="space-y-2 pt-2 border-t border-slate-200">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                    <Building2 size={14} className="text-amber-600" />
+                    <span>
+                      Assigned Godowns / Offices ({form.allowAllOffices ? 'All Godowns' : `${form.allowedOfficeIds.length} Selected`})
+                    </span>
+                  </label>
+                  <label className="flex items-center gap-1.5 text-xs text-amber-700 font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={form.allowAllOffices}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setForm(prev => ({
+                          ...prev,
+                          allowAllOffices: checked,
+                          allowedOfficeIds: checked ? [] : (prev.allowedOfficeIds.length > 0 ? prev.allowedOfficeIds : offices.map(o => o.id))
+                        }));
+                      }}
+                      className="rounded text-amber-600 focus:ring-amber-500"
+                    />
+                    <span>All Godowns (Global)</span>
+                  </label>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Select single or multiple warehouses/godowns this user is authorized to manage, view, and fulfill orders from.
+                </p>
+
+                {!form.allowAllOffices && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto p-2 bg-slate-50 border border-slate-200 rounded-xl">
+                    {offices.map((off) => {
+                      const isChecked = form.allowedOfficeIds.includes(off.id);
+                      return (
+                        <label
+                          key={off.id}
+                          className={`flex items-start gap-2 p-2 rounded-lg border text-xs cursor-pointer transition-all ${
+                            isChecked
+                              ? 'bg-amber-50/70 border-amber-300 text-amber-900 font-medium'
+                              : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100/60'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => {
+                              const next = isChecked
+                                ? form.allowedOfficeIds.filter((id) => id !== off.id)
+                                : [...form.allowedOfficeIds, off.id];
+                              setForm(prev => ({ ...prev, allowedOfficeIds: next }));
+                            }}
+                            className="mt-0.5 rounded text-amber-600 focus:ring-amber-500"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-bold truncate">{off.name}</div>
+                            <div className="text-[10px] text-slate-400 truncate">
+                              {off.city || off.stateName || 'Godown'} {off.code ? `• [${off.code}]` : ''}
+                            </div>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">

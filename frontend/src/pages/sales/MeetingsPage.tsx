@@ -212,6 +212,9 @@ function PeriodSelectorDropdown({
 
 function MeetingFilterDropdown({
   activeCount,
+  dealerId,
+  onDealerChange,
+  dealersList,
   assignedToId,
   onAssignedToChange,
   scheduledById,
@@ -231,6 +234,9 @@ function MeetingFilterDropdown({
   onClearAll
 }: {
   activeCount: number;
+  dealerId?: string;
+  onDealerChange?: (val: string) => void;
+  dealersList?: any[];
   assignedToId: string;
   onAssignedToChange: (val: string) => void;
   scheduledById: string;
@@ -308,6 +314,28 @@ function MeetingFilterDropdown({
               </button>
             )}
           </div>
+
+          {dealersList && onDealerChange && (
+            <div>
+              <label className="block text-[11px] font-semibold text-text-secondary mb-1">
+                Filter by Specific Dealer / Partner
+              </label>
+              <SearchableDropdown
+                options={[
+                  { value: '', label: 'All Dealers / Partners' },
+                  ...dealersList.map((d) => ({
+                    value: d.id,
+                    label: `${d.name} (${d._count?.meetings ?? 0} visits)${d.city || d.district ? ` · ${d.city || d.district}` : ''}`
+                  }))
+                ]}
+                value={dealerId || ''}
+                onChange={onDealerChange}
+                placeholder="Search or Select Dealer..."
+                allowClear={true}
+                buttonClassName="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary focus:ring-1 focus:ring-primary-500 font-medium flex items-center justify-between cursor-pointer"
+              />
+            </div>
+          )}
 
           <div>
             <label className="block text-[11px] font-semibold text-text-secondary mb-1">
@@ -475,6 +503,7 @@ export default function MeetingsPage() {
   const [assignedToId, setAssignedToId] = useState<string>(searchParams.get('assignedToId') || searchParams.get('userId') || '');
   const [scheduledById, setScheduledById] = useState<string>(searchParams.get('scheduledById') || searchParams.get('createdById') || '');
   const [dealerAssigneeId, setDealerAssigneeId] = useState<string>(searchParams.get('dealerAssigneeId') || '');
+  const [selectedDealerId, setSelectedDealerId] = useState<string>(searchParams.get('dealerId') || '');
   const [stateFilter, setStateFilter] = useState<string>(searchParams.get('state') || '');
   const [districtFilter, setDistrictFilter] = useState<string>(searchParams.get('district') || '');
 
@@ -483,12 +512,13 @@ export default function MeetingsPage() {
 
   const [salesTeamUsers, setSalesTeamUsers] = useState<any[]>([]);
   const [allPortalUsers, setAllPortalUsers] = useState<any[]>([]);
+  const [dealersList, setDealersList] = useState<any[]>([]);
 
   // Active meeting for check-in completion modal
   const [activeMeetingForDone, setActiveMeetingForDone] = useState<Meeting | null>(null);
   const [activeMeetingForReschedule, setActiveMeetingForReschedule] = useState<Meeting | null>(null);
 
-  // Load team and portal users for filters
+  // Load team, portal users, and dealers for filters
   useEffect(() => {
     api.get('/sales/team/users')
       .then((res) => {
@@ -500,6 +530,13 @@ export default function MeetingsPage() {
         }
       })
       .catch((err) => console.error('Failed to load team users for visit filters:', err));
+
+    api.get('/sales/dealers', { params: { all: 'true', limit: 10000 } })
+      .then((res) => {
+        const list = res.data?.dealers || (Array.isArray(res.data) ? res.data : []);
+        setDealersList(list);
+      })
+      .catch((err) => console.error('Failed to load dealers for visits filter:', err));
   }, []);
 
   const fetchMeetings = async () => {
@@ -514,6 +551,7 @@ export default function MeetingsPage() {
       if (assignedToId) params.assignedToId = assignedToId;
       if (scheduledById) params.scheduledById = scheduledById;
       if (dealerAssigneeId) params.dealerAssigneeId = dealerAssigneeId;
+      if (selectedDealerId) params.dealerId = selectedDealerId;
       if (stateFilter) params.state = stateFilter;
       if (districtFilter) params.district = districtFilter;
 
@@ -552,6 +590,9 @@ export default function MeetingsPage() {
     if (searchParams.has('dealerAssigneeId')) {
       setDealerAssigneeId(searchParams.get('dealerAssigneeId') || '');
     }
+    if (searchParams.has('dealerId')) {
+      setSelectedDealerId(searchParams.get('dealerId') || '');
+    }
     if (searchParams.has('state')) setStateFilter(searchParams.get('state') || '');
     if (searchParams.has('district')) setDistrictFilter(searchParams.get('district') || '');
   }, [searchParams]);
@@ -568,9 +609,15 @@ export default function MeetingsPage() {
     assignedToId,
     scheduledById,
     dealerAssigneeId,
+    selectedDealerId,
     stateFilter,
     districtFilter
   ]);
+
+  const selectedDealerObj = useMemo(() => {
+    if (!selectedDealerId) return null;
+    return dealersList.find((d) => d.id === selectedDealerId) || null;
+  }, [dealersList, selectedDealerId]);
 
   // Available states & districts extracted from meetings
   const availableStates = useMemo(() => {
@@ -635,6 +682,7 @@ export default function MeetingsPage() {
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
+    if (selectedDealerId) count++;
     if (assignedToId) count++;
     if (scheduledById) count++;
     if (dealerAssigneeId) count++;
@@ -642,7 +690,7 @@ export default function MeetingsPage() {
     if (districtFilter) count++;
     if (statusFilter) count++;
     return count;
-  }, [assignedToId, scheduledById, dealerAssigneeId, stateFilter, districtFilter, statusFilter]);
+  }, [selectedDealerId, assignedToId, scheduledById, dealerAssigneeId, stateFilter, districtFilter, statusFilter]);
 
   const hasAnyFilterActive = Boolean(
     activeFilterCount > 0 ||
@@ -654,6 +702,7 @@ export default function MeetingsPage() {
 
   const handleClearAllFilters = () => {
     setSearchQuery('');
+    setSelectedDealerId('');
     setAssignedToId('');
     setScheduledById('');
     setDealerAssigneeId('');
@@ -727,6 +776,7 @@ export default function MeetingsPage() {
           title: 'Field Meetings & Visits Report',
           filters: {
             'View Tab': view === 'today' ? "Today's Visits" : view === 'remaining' ? 'Remaining' : view === 'done' ? 'Completed' : view === 'followup' ? 'Follow-ups' : 'All Dates',
+            'Selected Dealer': selectedDealerObj ? `${selectedDealerObj.name} (${selectedDealerObj.phone || ''})` : undefined,
             'Search': searchQuery || undefined,
             'Period': timeframeFilter || (startDateFilter && endDateFilter ? `${startDateFilter} to ${endDateFilter}` : dateFilter || undefined),
             'Field Sales Rep': assignedToId ? getAssignedToName(assignedToId) : undefined,
@@ -875,6 +925,7 @@ export default function MeetingsPage() {
                   if (date) next.date = date;
                   if (startDate) next.startDate = startDate;
                   if (endDate) next.endDate = endDate;
+                  if (selectedDealerId) next.dealerId = selectedDealerId;
                   setSearchParams(next);
                 }}
                 onClear={() => {
@@ -882,12 +933,52 @@ export default function MeetingsPage() {
                   setDateFilter('');
                   setStartDateFilter('');
                   setEndDateFilter('');
-                  setSearchParams({ view });
+                  const next: any = { view };
+                  if (selectedDealerId) next.dealerId = selectedDealerId;
+                  setSearchParams(next);
                 }}
               />
 
+              {/* Dealer Filter Dropdown */}
+              <div className="w-56 sm:w-64 min-w-[200px]">
+                <SearchableDropdown
+                  options={[
+                    { value: '', label: 'All Dealers (No Filter)' },
+                    ...dealersList.map((d) => ({
+                      value: d.id,
+                      label: `${d.name} (${d._count?.meetings ?? 0} visits)`
+                    }))
+                  ]}
+                  value={selectedDealerId}
+                  onChange={(val) => {
+                    setSelectedDealerId(val);
+                    const next: any = { view: val && view === 'today' ? 'all' : view };
+                    if (val) next.dealerId = val;
+                    if (dateFilter) next.date = dateFilter;
+                    if (timeframeFilter) next.timeframe = timeframeFilter;
+                    if (assignedToId) next.assignedToId = assignedToId;
+                    setSearchParams(next);
+                    if (val && view === 'today') setView('all');
+                  }}
+                  placeholder="Filter by Dealer..."
+                  allowClear={true}
+                  buttonClassName="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary font-medium flex items-center justify-between cursor-pointer"
+                />
+              </div>
+
               <MeetingFilterDropdown
                 activeCount={activeFilterCount}
+                dealerId={selectedDealerId}
+                onDealerChange={(val) => {
+                  setSelectedDealerId(val);
+                  const next: any = { view: val && view === 'today' ? 'all' : view };
+                  if (val) next.dealerId = val;
+                  if (dateFilter) next.date = dateFilter;
+                  if (timeframeFilter) next.timeframe = timeframeFilter;
+                  setSearchParams(next);
+                  if (val && view === 'today') setView('all');
+                }}
+                dealersList={dealersList}
                 assignedToId={assignedToId}
                 onAssignedToChange={(val) => {
                   setAssignedToId(val);
@@ -971,6 +1062,23 @@ export default function MeetingsPage() {
         {hasAnyFilterActive && (
           <div className="flex flex-wrap items-center gap-1.5 py-1 animate-in fade-in duration-150">
             <span className="text-[11px] font-bold text-text-muted mr-1">Active:</span>
+
+            {selectedDealerObj && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                <span>Dealer: {selectedDealerObj.name}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedDealerId('');
+                    const next: any = { view };
+                    setSearchParams(next);
+                  }}
+                  className="hover:text-indigo-900 dark:hover:text-white cursor-pointer ml-0.5"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
 
             {searchQuery && (
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-primary-50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 border border-primary-200 dark:border-primary-800">
@@ -1120,6 +1228,83 @@ export default function MeetingsPage() {
           </div>
         )}
       </div>
+
+      {/* Active Dealer Visits Banner & Summary */}
+      {selectedDealerObj && (
+        <div className="bg-indigo-50/80 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs animate-in fade-in duration-100">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold text-lg flex-shrink-0">
+              🤝
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-sm font-bold text-text-primary">
+                  {selectedDealerObj.name}
+                </h3>
+                {selectedDealerObj.category && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">
+                    {selectedDealerObj.category}
+                  </span>
+                )}
+              </div>
+              <div className="text-xs text-text-muted mt-0.5 flex items-center gap-3 flex-wrap">
+                <span>📍 {selectedDealerObj.city ? `${selectedDealerObj.city}, ` : ''}{selectedDealerObj.state}</span>
+                {selectedDealerObj.phone && <span>📞 {selectedDealerObj.phone}</span>}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 flex-wrap sm:flex-nowrap">
+            <div className="bg-surface-card px-3.5 py-1.5 rounded-xl border border-border text-center">
+              <span className="text-[10px] font-bold text-emerald-600 uppercase block">Visits Done</span>
+              <span className="text-base font-black text-emerald-600">{completedVisits}</span>
+            </div>
+            <div className="bg-surface-card px-3.5 py-1.5 rounded-xl border border-border text-center">
+              <span className="text-[10px] font-bold text-blue-600 uppercase block">Scheduled</span>
+              <span className="text-base font-black text-blue-600">{remainingVisits}</span>
+            </div>
+            <div className="bg-surface-card px-3.5 py-1.5 rounded-xl border border-border text-center">
+              <span className="text-[10px] font-bold text-text-muted uppercase block">Total Visits</span>
+              <span className="text-base font-black text-text-primary">{filteredMeetings.length}</span>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => navigate(`/sales/dealers/${selectedDealerObj.id}`)}
+                className="px-3 py-1.5 bg-surface hover:bg-surface-hover text-text-primary border border-border rounded-xl text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+              >
+                <span>Dealer Details</span>
+                <ExternalLink size={11} />
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  navigate(`/sales/meetings/schedule?dealerIds=${selectedDealerObj.id}`, {
+                    state: { dealers: [selectedDealerObj] }
+                  })
+                }
+                className="px-3 py-1.5 bg-primary-600 hover:bg-primary-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+              >
+                <Plus size={11} />
+                <span>Schedule</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedDealerId('');
+                  const next: any = { view };
+                  setSearchParams(next);
+                }}
+                className="p-1.5 hover:bg-rose-50 text-text-muted hover:text-rose-600 rounded-xl border border-border transition-colors cursor-pointer"
+                title="Clear dealer filter"
+              >
+                <X size={16} />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Meetings List */}
       {loading ? (
@@ -1572,17 +1757,19 @@ function CompleteMeetingModal({
           {/* Outcome & Notes */}
           <div>
             <label className="block text-xs font-semibold text-text-secondary mb-1">Meeting Outcome</label>
-            <select
+            <SearchableDropdown
+              options={[
+                { value: 'POSITIVE', label: 'Positive / High Interest' },
+                { value: 'INTERESTED', label: 'Interested in Pricing' },
+                { value: 'FOLLOW_UP_NEEDED', label: 'Follow-up Call Required' },
+                { value: 'NOT_INTERESTED', label: 'Not Interested' },
+                { value: 'ORDER_CLOSED', label: 'Deal / Order Finalized' }
+              ]}
               value={outcome}
-              onChange={(e) => setOutcome(e.target.value)}
-              className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
-            >
-              <option value="POSITIVE">Positive / High Interest</option>
-              <option value="INTERESTED">Interested in Pricing</option>
-              <option value="FOLLOW_UP_NEEDED">Follow-up Call Required</option>
-              <option value="NOT_INTERESTED">Not Interested</option>
-              <option value="ORDER_CLOSED">Deal / Order Finalized</option>
-            </select>
+              onChange={setOutcome}
+              placeholder="Select Outcome"
+              buttonClassName="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary focus:ring-2 focus:ring-primary-500 font-medium flex items-center justify-between cursor-pointer"
+            />
           </div>
 
           <div>
@@ -1634,15 +1821,17 @@ function CompleteMeetingModal({
                 </div>
                 <div className="sm:col-span-2">
                   <label className="block text-[11px] font-semibold text-text-secondary mb-1">Follow-Up Type</label>
-                  <select
+                  <SearchableDropdown
+                    options={[
+                      { value: 'MEETING', label: 'Physical Visit / Meeting (Creates Scheduled Follow-up Visit)' },
+                      { value: 'CALL', label: 'Phone Call Reminder (Creates In-App Notification Reminder)' },
+                      { value: 'SAMPLE_DELIVERY', label: 'Sample / Catalog Delivery' }
+                    ]}
                     value={followUpType}
-                    onChange={(e) => setFollowUpType(e.target.value)}
-                    className="w-full px-3 py-1.5 bg-surface border border-border rounded-lg text-xs text-text-primary font-medium"
-                  >
-                    <option value="MEETING">Physical Visit / Meeting (Creates Scheduled Follow-up Visit)</option>
-                    <option value="CALL">Phone Call Reminder (Creates In-App Notification Reminder)</option>
-                    <option value="SAMPLE_DELIVERY">Sample / Catalog Delivery</option>
-                  </select>
+                    onChange={setFollowUpType}
+                    placeholder="Select Follow-Up Type"
+                    buttonClassName="w-full px-3 py-1.5 bg-surface border border-border rounded-lg text-xs text-text-primary font-medium flex items-center justify-between cursor-pointer"
+                  />
                 </div>
                 
                 {followUpType === 'MEETING' ? (

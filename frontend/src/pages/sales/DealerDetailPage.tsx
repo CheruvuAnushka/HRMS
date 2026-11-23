@@ -130,6 +130,7 @@ export default function DealerDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'overview' | 'meetings' | 'quotations'>('overview');
+  const [meetingFilterStatus, setMeetingFilterStatus] = useState<'ALL' | 'COMPLETED' | 'SCHEDULED' | 'CANCELLED'>('ALL');
   const [copiedGstin, setCopiedGstin] = useState(false);
   const [previewImage, setPreviewImage] = useState<{ url: string; title: string } | null>(null);
   const [showEditModal, setShowEditModal] = useState(false);
@@ -264,6 +265,10 @@ export default function DealerDetailPage() {
 
   const completedMeetings = dealer.meetings.filter((m) => m.status === 'COMPLETED');
   const scheduledMeetings = dealer.meetings.filter((m) => m.status === 'SCHEDULED');
+  const filteredDealerMeetings = useMemo(() => {
+    if (meetingFilterStatus === 'ALL') return dealer.meetings;
+    return dealer.meetings.filter((m) => m.status === meetingFilterStatus);
+  }, [dealer.meetings, meetingFilterStatus]);
   const totalQuotationValue = dealer.quotations.reduce((sum, q) => sum + (Number(q.grandTotal) || 0), 0);
   const isOriginalLocation = (dealer.locationTag || 'ORIGINAL').toUpperCase() === 'ORIGINAL';
 
@@ -426,15 +431,24 @@ export default function DealerDetailPage() {
 
       {/* KPI Counters */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <div className="bg-surface border border-border rounded-xl p-4 shadow-2xs">
+        <div 
+          onClick={() => setActiveTab('meetings')}
+          className="bg-surface border border-border rounded-xl p-4 shadow-2xs hover:border-primary-400 dark:hover:border-primary-600 transition-all cursor-pointer group"
+          title="Click to view all visits for this dealer"
+        >
           <div className="flex items-center justify-between text-text-muted mb-1">
-            <span className="text-xs font-semibold">Total Visits Logged</span>
+            <span className="text-xs font-semibold group-hover:text-primary-600 transition-colors">Total Visits Logged</span>
             <Calendar size={16} className="text-primary-500" />
           </div>
-          <div className="text-2xl font-black text-text-primary">{dealer.meetings.length}</div>
-          <div className="text-[11px] text-text-muted mt-1">
-            <span className="text-emerald-600 font-semibold">{completedMeetings.length} Completed</span>
-            {scheduledMeetings.length > 0 && <span> · {scheduledMeetings.length} Scheduled</span>}
+          <div className="text-2xl font-black text-text-primary group-hover:text-primary-600 transition-colors">{dealer.meetings.length}</div>
+          <div className="text-[11px] text-text-muted mt-1 flex items-center justify-between">
+            <div>
+              <span className="text-emerald-600 font-semibold">{completedMeetings.length} Completed</span>
+              {scheduledMeetings.length > 0 && <span> · {scheduledMeetings.length} Scheduled</span>}
+            </div>
+            <span className="text-[10px] text-primary-600 font-bold group-hover:translate-x-0.5 transition-transform hidden sm:inline">
+              View →
+            </span>
           </div>
         </div>
 
@@ -768,6 +782,130 @@ export default function DealerDetailPage() {
                   </div>
                 </div>
               )}
+
+              {/* Recent Visits & Field Audits Card */}
+              <div className="bg-surface border border-border rounded-xl p-5 shadow-2xs space-y-4">
+                <div className="flex items-center justify-between pb-3 border-b border-border">
+                  <div className="flex items-center gap-2">
+                    <Calendar size={16} className="text-primary-600" />
+                    <h3 className="text-sm font-bold text-text-primary">
+                      Visits & Field Logs ({dealer.meetings.length})
+                    </h3>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigate(`/sales/meetings/schedule?dealerIds=${dealer.id}`, {
+                          state: { dealers: [dealer] }
+                        })
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-primary-600 hover:bg-primary-700 text-white font-semibold text-xs flex items-center gap-1 transition-colors cursor-pointer"
+                    >
+                      <CalendarPlus size={12} />
+                      <span>Schedule</span>
+                    </button>
+                    {dealer.meetings.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('meetings')}
+                        className="px-2.5 py-1 rounded-lg bg-surface hover:bg-surface-hover border border-border text-primary-600 text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+                      >
+                        <span>View All ({dealer.meetings.length})</span>
+                        <ChevronRight size={13} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {dealer.meetings.length === 0 ? (
+                  <div className="text-center py-6 text-text-muted text-xs space-y-1">
+                    <p className="font-semibold text-text-primary">No Visits Logged Yet</p>
+                    <p className="text-[11px]">Schedule a visit to record field discussions, outcomes, and GPS check-ins.</p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {dealer.meetings.slice(0, 3).map((m) => {
+                      const isCompleted = m.status === 'COMPLETED';
+                      const isScheduled = m.status === 'SCHEDULED';
+                      const isCancelled = m.status === 'CANCELLED';
+
+                      return (
+                        <div
+                          key={m.id}
+                          className="p-3.5 bg-slate-50/60 dark:bg-slate-800/30 border border-border rounded-xl space-y-2 text-xs"
+                        >
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${
+                                  isCompleted
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    : isScheduled
+                                    ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                    : isCancelled
+                                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                    : 'bg-amber-50 text-amber-700 border-amber-200'
+                                }`}
+                              >
+                                {m.status}
+                              </span>
+
+                              {m.outcome && (
+                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                                  {m.outcome}
+                                </span>
+                              )}
+
+                              <span className="font-semibold text-text-primary">
+                                {new Date(m.scheduledDate).toLocaleDateString('en-IN', {
+                                  weekday: 'short',
+                                  day: 'numeric',
+                                  month: 'short'
+                                })}{' '}
+                                at {m.scheduledTime || 'TBD'}
+                              </span>
+                            </div>
+
+                            {m.assignedTo && (
+                              <span className="text-[11px] text-text-muted">
+                                Rep: <strong className="text-text-primary">{m.assignedTo.firstName} {m.assignedTo.lastName}</strong>
+                              </span>
+                            )}
+                          </div>
+
+                          {m.agenda && (
+                            <div className="text-text-secondary text-[11px]">
+                              <strong>Agenda:</strong> {m.agenda}
+                            </div>
+                          )}
+
+                          {m.meetingNotes && (
+                            <div className="text-[11px] bg-white dark:bg-surface p-2 rounded-lg border border-border text-text-secondary">
+                              <strong className="block text-text-primary text-[10px] uppercase font-bold mb-0.5">Discussion Notes:</strong>
+                              <p className="whitespace-pre-wrap line-clamp-2">{m.meetingNotes}</p>
+                            </div>
+                          )}
+
+                          {isCompleted && m.googleMapsLink && (
+                            <div className="pt-1 flex justify-end">
+                              <a
+                                href={m.googleMapsLink}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-primary-600 hover:underline flex items-center gap-1 font-semibold text-[11px]"
+                              >
+                                <span>GPS Pin</span>
+                                <ExternalLink size={10} />
+                              </a>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Right Col: Media & Meta */}
@@ -902,22 +1040,72 @@ export default function DealerDetailPage() {
       {/* Tab 2: Visits / Meetings */}
       {activeTab === 'meetings' && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-text-primary">
-              All Visits & Meetings ({dealer.meetings.length})
-            </h3>
-            <button
-              onClick={() =>
-                navigate(`/sales/meetings/schedule?dealerIds=${dealer.id}`, {
-                  state: { dealers: [dealer] }
-                })
-              }
-              className="px-3 py-1.5 rounded-lg bg-primary-600 hover:bg-primary-700 text-white font-semibold text-xs flex items-center gap-1.5 transition-colors"
-            >
-              <CalendarPlus size={13} />
-              <span>Schedule New Visit</span>
-            </button>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-border">
+            <div>
+              <h3 className="text-sm font-bold text-text-primary flex items-center gap-2">
+                <span>All Visits & Field Logs</span>
+                <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-primary-100 dark:bg-primary-950 text-primary-700 dark:text-primary-300">
+                  {dealer.meetings.length}
+                </span>
+              </h3>
+              <p className="text-xs text-text-muted mt-0.5">
+                Complete record of sales representative visits, agendas, discussion notes, and GPS check-ins for {dealer.name}.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              <Link
+                to={`/sales/meetings?dealerId=${dealer.id}&view=all`}
+                className="px-3 py-1.5 rounded-lg bg-surface hover:bg-surface-hover border border-border text-xs font-semibold text-text-primary flex items-center gap-1.5 transition-colors"
+                title="View in full Field Visits CRM"
+              >
+                <ExternalLink size={12} />
+                <span>Open in Visits CRM</span>
+              </Link>
+              <button
+                type="button"
+                onClick={() =>
+                  navigate(`/sales/meetings/schedule?dealerIds=${dealer.id}`, {
+                    state: { dealers: [dealer] }
+                  })
+                }
+                className="px-3 py-1.5 rounded-lg bg-primary-600 hover:bg-primary-700 text-white font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <CalendarPlus size={13} />
+                <span>Schedule New Visit</span>
+              </button>
+            </div>
           </div>
+
+          {/* Sub-filter tabs */}
+          {dealer.meetings.length > 0 && (
+            <div className="flex items-center gap-1 bg-surface p-1 rounded-xl border border-border overflow-x-auto">
+              {[
+                { id: 'ALL', label: 'All Visits', count: dealer.meetings.length },
+                { id: 'COMPLETED', label: 'Completed', count: completedMeetings.length, badgeClass: 'bg-emerald-100 text-emerald-800' },
+                { id: 'SCHEDULED', label: 'Scheduled / Pending', count: scheduledMeetings.length, badgeClass: 'bg-blue-100 text-blue-800' },
+                { id: 'CANCELLED', label: 'Cancelled', count: dealer.meetings.filter(m => m.status === 'CANCELLED').length, badgeClass: 'bg-rose-100 text-rose-800' }
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setMeetingFilterStatus(tab.id as any)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+                    meetingFilterStatus === tab.id
+                      ? 'bg-surface-card text-text-primary shadow-2xs border border-border'
+                      : 'text-text-muted hover:text-text-primary'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                    meetingFilterStatus === tab.id ? 'bg-primary-100 text-primary-700' : 'bg-surface border border-border text-text-muted'
+                  }`}>
+                    {tab.count}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
 
           {dealer.meetings.length === 0 ? (
             <div className="bg-surface border border-border rounded-xl p-12 text-center">
@@ -925,9 +1113,20 @@ export default function DealerDetailPage() {
               <p className="text-sm font-bold text-text-primary">No Visits Logged Yet</p>
               <p className="text-xs text-text-muted mt-1">Schedule a visit to start logging notes and GPS check-ins.</p>
             </div>
+          ) : filteredDealerMeetings.length === 0 ? (
+            <div className="bg-surface border border-border rounded-xl p-8 text-center text-xs text-text-muted">
+              <p className="font-semibold text-text-primary">No {meetingFilterStatus.toLowerCase()} visits found</p>
+              <button
+                type="button"
+                onClick={() => setMeetingFilterStatus('ALL')}
+                className="mt-2 text-primary-600 hover:underline font-bold"
+              >
+                Show All Visits
+              </button>
+            </div>
           ) : (
             <div className="space-y-3">
-              {dealer.meetings.map((m) => {
+              {filteredDealerMeetings.map((m) => {
                 const isCompleted = m.status === 'COMPLETED';
                 const isScheduled = m.status === 'SCHEDULED';
                 const isCancelled = m.status === 'CANCELLED';

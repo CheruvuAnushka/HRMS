@@ -16,7 +16,9 @@ import {
   UserX,
   CheckCircle2,
   ShieldCheck,
-  Save
+  Save,
+  Building2,
+  ChevronRight
 } from 'lucide-react';
 import api from '../../services/api';
 import SearchableDropdown from '../../components/common/SearchableDropdown';
@@ -62,7 +64,17 @@ export default function DispatchSettingsPage() {
   // Users & Access state
   const [team, setTeam] = useState<any[]>([]);
   const [allPortalUsers, setAllPortalUsers] = useState<any[]>([]);
+  const [offices, setOffices] = useState<any[]>([]);
   const [showAddUserModal, setShowAddUserModal] = useState(false);
+  const [selectedUserToGrant, setSelectedUserToGrant] = useState<any | null>(null);
+  const [grantForm, setGrantForm] = useState({
+    dispatchRole: '',
+    dispatchReportsToId: '',
+    isDispatchOnly: false,
+    canManageStock: false,
+    allowedOfficeIds: [] as string[],
+    allowAllOffices: false,
+  });
   const [portalUserSearch, setPortalUserSearch] = useState('');
   const [togglingAccessUserId, setTogglingAccessUserId] = useState<string | null>(null);
   const [revokeConfirmUser, setRevokeConfirmUser] = useState<any | null>(null);
@@ -75,6 +87,8 @@ export default function DispatchSettingsPage() {
     dispatchReportsToId: '',
     isDispatchOnly: false,
     canManageStock: false,
+    allowedOfficeIds: [] as string[],
+    allowAllOffices: false,
   });
 
   const [submitting, setSubmitting] = useState(false);
@@ -160,12 +174,14 @@ export default function DispatchSettingsPage() {
   const fetchUsers = async () => {
     try {
       setLoadingUsers(true);
-      const [teamRes, portalRes] = await Promise.all([
+      const [teamRes, portalRes, officesRes] = await Promise.all([
         api.get('/dispatch/team-users'),
         api.get('/dispatch/all-portal-users'),
+        api.get('/dispatch/offices'),
       ]);
       setTeam(teamRes.data);
       setAllPortalUsers(portalRes.data);
+      setOffices(officesRes.data || []);
     } catch (err) {
       console.error('Failed to load dispatch users:', err);
     } finally {
@@ -173,14 +189,33 @@ export default function DispatchSettingsPage() {
     }
   };
 
-  const handleToggleAccess = async (userId: string, grant: boolean, isDispatchOnly = false) => {
+  const handleToggleAccess = async (
+    userId: string,
+    grant: boolean,
+    opts?: {
+      isDispatchOnly?: boolean;
+      dispatchRole?: string;
+      dispatchReportsToId?: string;
+      canManageStock?: boolean;
+      allowedOfficeIds?: string[];
+    }
+  ) => {
     try {
       setTogglingAccessUserId(userId);
-      await api.post('/dispatch/access/toggle', { userId, grant, isDispatchOnly });
+      await api.post('/dispatch/access/toggle', {
+        userId,
+        grant,
+        isDispatchOnly: opts?.isDispatchOnly || false,
+        dispatchRole: opts?.dispatchRole || null,
+        dispatchReportsToId: opts?.dispatchReportsToId || null,
+        canManageStock: opts?.canManageStock || false,
+        allowedOfficeIds: opts?.allowedOfficeIds || [],
+      });
       showToast('success', grant ? 'Dispatch module access granted successfully' : 'Dispatch access revoked');
       await fetchUsers();
       if (grant) {
         setShowAddUserModal(false);
+        setSelectedUserToGrant(null);
       } else {
         setRevokeConfirmUser(null);
       }
@@ -306,11 +341,14 @@ export default function DispatchSettingsPage() {
   // User Handlers
   const handleOpenUserModal = (u: any) => {
     setEditUserModal(u);
+    const existing = u.allowedOfficeIds || [];
     setUserForm({
       dispatchRole: u.dispatchRole || '',
       dispatchReportsToId: u.dispatchReportsToId || '',
       isDispatchOnly: Boolean(u.isDispatchOnly),
       canManageStock: Boolean(u.canManageStock),
+      allowedOfficeIds: existing,
+      allowAllOffices: existing.length === 0,
     });
     setError(null);
   };
@@ -326,6 +364,7 @@ export default function DispatchSettingsPage() {
         dispatchReportsToId: userForm.dispatchReportsToId || null,
         isDispatchOnly: userForm.isDispatchOnly,
         canManageStock: userForm.canManageStock,
+        allowedOfficeIds: userForm.allowAllOffices ? [] : userForm.allowedOfficeIds,
       });
       setEditUserModal(null);
       fetchUsers();
@@ -584,6 +623,7 @@ export default function DispatchSettingsPage() {
                 <tr>
                   <th className="px-4 py-3">User & Designation</th>
                   <th className="px-4 py-3">Dispatch Hierarchy Role</th>
+                  <th className="px-4 py-3">Assigned Godowns / Offices</th>
                   <th className="px-4 py-3">Direct Reporting Line</th>
                   <th className="px-4 py-3">Stock Management</th>
                   <th className="px-4 py-3">Portal Scope</th>
@@ -593,14 +633,14 @@ export default function DispatchSettingsPage() {
               <tbody className="divide-y divide-slate-100">
                 {loadingUsers ? (
                   <tr>
-                    <td colSpan={6} className="py-12 text-center text-slate-400">
+                    <td colSpan={7} className="py-12 text-center text-slate-400">
                       <div className="w-6 h-6 border-2 border-amber-600 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
                       Loading dispatch team members...
                     </td>
                   </tr>
                 ) : team.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-12 text-center text-slate-400">
+                    <td colSpan={7} className="py-12 text-center text-slate-400">
                       <p className="font-semibold text-slate-700 mb-1">No dispatch users assigned yet</p>
                       <p className="text-xs text-slate-400 mb-3">Click "Grant Dispatch Access" to invoke users from your organization.</p>
                       <button
@@ -638,6 +678,28 @@ export default function DispatchSettingsPage() {
                           </span>
                         ) : (
                           <span className="text-slate-400 italic">No Role Assigned</span>
+                        )}
+                      </td>
+
+                      <td className="px-4 py-3">
+                        {(!u.allowedOfficeIds || u.allowedOfficeIds.length === 0) ? (
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 inline-flex items-center gap-1">
+                            <span>🌐 All Godowns (Global)</span>
+                          </span>
+                        ) : (
+                          <div className="flex flex-wrap gap-1 max-w-xs">
+                            {u.allowedOfficeIds.map((oid: string) => {
+                              const off = offices.find((o) => o.id === oid);
+                              return (
+                                <span
+                                  key={oid}
+                                  className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200"
+                                >
+                                  📍 {off ? off.name : 'Godown'}
+                                </span>
+                              );
+                            })}
+                          </div>
                         )}
                       </td>
 
@@ -1081,6 +1143,70 @@ export default function DispatchSettingsPage() {
                 />
               </div>
 
+              {/* Assigned Godowns / Offices */}
+              <div className="space-y-2 pt-2 border-t border-slate-200">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-bold text-slate-700">
+                    Assigned Godowns / Offices ({userForm.allowAllOffices ? 'All Godowns' : `${userForm.allowedOfficeIds.length} Selected`})
+                  </label>
+                  <label className="flex items-center gap-1.5 text-xs text-amber-700 font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={userForm.allowAllOffices}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setUserForm(prev => ({
+                          ...prev,
+                          allowAllOffices: checked,
+                          allowedOfficeIds: checked ? [] : (prev.allowedOfficeIds.length > 0 ? prev.allowedOfficeIds : offices.map(o => o.id))
+                        }));
+                      }}
+                      className="rounded text-amber-600 focus:ring-amber-500"
+                    />
+                    <span>All Godowns (Global)</span>
+                  </label>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Select single or multiple warehouses/godowns this user is authorized to manage, view, and fulfill orders from.
+                </p>
+
+                {!userForm.allowAllOffices && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto p-2 bg-slate-50 border border-slate-200 rounded-xl">
+                    {offices.map((off) => {
+                      const isChecked = userForm.allowedOfficeIds.includes(off.id);
+                      return (
+                        <label
+                          key={off.id}
+                          className={`flex items-start gap-2 p-2 rounded-lg border text-xs cursor-pointer transition-all ${
+                            isChecked
+                              ? 'bg-amber-50/70 border-amber-300 text-amber-900 font-medium'
+                              : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100/60'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => {
+                              const next = isChecked
+                                ? userForm.allowedOfficeIds.filter((id) => id !== off.id)
+                                : [...userForm.allowedOfficeIds, off.id];
+                              setUserForm(prev => ({ ...prev, allowedOfficeIds: next }));
+                            }}
+                            className="mt-0.5 rounded text-amber-600 focus:ring-amber-500"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-bold truncate">{off.name}</div>
+                            <div className="text-[10px] text-slate-400 truncate">
+                              {off.city || off.stateName || 'Godown'} {off.code ? `• [${off.code}]` : ''}
+                            </div>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input
@@ -1129,95 +1255,317 @@ export default function DispatchSettingsPage() {
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL: GRANT DISPATCH ACCESS */}
+      {/* MODAL: GRANT DISPATCH ACCESS (WITH SINGLE OR MULTIPLE OFFICE ASSIGNMENT) */}
       {/* ========================================================================= */}
       {showAddUserModal && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => setShowAddUserModal(false)}>
-          <div className="bg-white rounded-2xl w-full max-w-lg p-6 shadow-2xl flex flex-col max-h-[85vh]" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => { setShowAddUserModal(false); setSelectedUserToGrant(null); }}>
+          <div className="bg-white rounded-2xl w-full max-w-lg p-6 shadow-2xl flex flex-col max-h-[88vh]" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div>
-                <h3 className="text-base font-bold text-slate-900">
-                  Grant Dispatch Module Access
+                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <UserPlus size={18} className="text-amber-600" />
+                  <span>{selectedUserToGrant ? 'Configure Dispatch Access' : 'Grant Dispatch Module Access'}</span>
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Invoke employees from your organization into the Dispatch & Logistics team.
+                  {selectedUserToGrant 
+                    ? `Assign hierarchy role and single or multiple warehouse/godowns to ${selectedUserToGrant.firstName} ${selectedUserToGrant.lastName}`
+                    : 'Select employees from your organization to assign dispatch roles and godowns.'}
                 </p>
               </div>
-              <button onClick={() => setShowAddUserModal(false)} className="text-slate-400 hover:text-slate-600">
+              <button onClick={() => { setShowAddUserModal(false); setSelectedUserToGrant(null); }} className="text-slate-400 hover:text-slate-600">
                 <X size={18} />
               </button>
             </div>
 
-            {/* Search Input */}
-            <div className="pt-3 pb-2">
-              <div className="relative">
-                <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="Search employee by name, email, or designation..."
-                  value={portalUserSearch}
-                  onChange={(e) => setPortalUserSearch(e.target.value)}
-                  className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
-                  autoFocus
-                />
-              </div>
-            </div>
-
-            {/* Unassigned Users List */}
-            <div className="flex-1 overflow-y-auto divide-y divide-slate-100 pr-1 py-1">
-              {unassignedPortalUsers.length === 0 ? (
-                <div className="py-12 text-center text-slate-400 text-xs">
-                  {allPortalUsers.length === 0
-                    ? 'Loading organization employees...'
-                    : team.length === allPortalUsers.length
-                    ? 'All organization employees already have Dispatch access.'
-                    : `No employees found matching "${portalUserSearch}".`}
-                </div>
-              ) : (
-                unassignedPortalUsers.map((u) => (
-                  <div key={u.id} className="py-2.5 px-2 flex items-center justify-between gap-3 hover:bg-slate-50 rounded-xl transition-colors">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-8 h-8 rounded-full bg-slate-100 text-slate-700 font-bold text-xs flex items-center justify-center flex-shrink-0">
-                        {u.firstName?.[0]}{u.lastName?.[0]}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-slate-900 truncate">
-                          {u.firstName} {u.lastName}
-                        </div>
-                        <div className="text-[11px] text-slate-400 truncate">
-                          {u.email} {u.employee?.designation?.name ? `• ${u.employee.designation.name}` : ''}
-                        </div>
-                      </div>
-                    </div>
-
-                    <button
-                      onClick={() => handleToggleAccess(u.id, true)}
-                      disabled={togglingAccessUserId === u.id}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs disabled:opacity-50 flex-shrink-0"
-                    >
-                      {togglingAccessUserId === u.id ? (
-                        <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                      ) : (
-                        <>
-                          <UserPlus size={13} />
-                          <span>Grant Access</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
-
-            <div className="pt-3 border-t border-slate-200 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setShowAddUserModal(false)}
-                className="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl"
+            {/* STEP 2: Configure Selected User with Office Assignment */}
+            {selectedUserToGrant ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleToggleAccess(selectedUserToGrant.id, true, {
+                    isDispatchOnly: grantForm.isDispatchOnly,
+                    dispatchRole: grantForm.dispatchRole || undefined,
+                    dispatchReportsToId: grantForm.dispatchReportsToId || undefined,
+                    canManageStock: grantForm.canManageStock,
+                    allowedOfficeIds: grantForm.allowAllOffices ? [] : grantForm.allowedOfficeIds,
+                  });
+                }}
+                className="flex-1 overflow-y-auto pr-1 py-3 space-y-4"
               >
-                Close
-              </button>
-            </div>
+                {/* User Summary Card */}
+                <div className="p-3 bg-amber-50/70 border border-amber-200 rounded-xl flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-full bg-amber-600 text-white font-bold text-sm flex items-center justify-center">
+                      {selectedUserToGrant.firstName?.[0]}{selectedUserToGrant.lastName?.[0]}
+                    </div>
+                    <div>
+                      <div className="font-bold text-slate-900 text-xs">
+                        {selectedUserToGrant.firstName} {selectedUserToGrant.lastName}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {selectedUserToGrant.email} {selectedUserToGrant.employee?.designation?.name ? `• ${selectedUserToGrant.employee.designation.name}` : ''}
+                      </div>
+                      {selectedUserToGrant.employee?.office?.name && (
+                        <div className="text-[10px] text-amber-800 font-semibold mt-0.5">
+                          Base Office: {selectedUserToGrant.employee.office.name}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedUserToGrant(null)}
+                    className="text-xs text-amber-700 font-semibold hover:underline"
+                  >
+                    Change User
+                  </button>
+                </div>
+
+                {/* Role Selection */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Dispatch Hierarchy Role
+                  </label>
+                  <SearchableDropdown
+                    options={[
+                      { value: '', label: '-- No Dispatch Role (Staff) --' },
+                      ...roles.map((r) => ({
+                        value: r.code,
+                        label: `Rank #${r.level}: ${r.name} (${r.code})${r.isCoordinator ? ' [Coordinator]' : ''}${r.isAuditor ? ' [Auditor]' : ''}`
+                      }))
+                    ]}
+                    value={grantForm.dispatchRole}
+                    onChange={(val) => setGrantForm({ ...grantForm, dispatchRole: val })}
+                    placeholder="Select Dispatch Role"
+                    allowClear={true}
+                    buttonClassName="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 flex items-center justify-between cursor-pointer"
+                  />
+                </div>
+
+                {/* Reporting Manager */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Reporting Manager
+                  </label>
+                  <SearchableDropdown
+                    options={[
+                      { value: '', label: '-- No Direct Reporting Manager --' },
+                      ...team.map((t) => ({
+                        value: t.id,
+                        label: `${t.firstName} ${t.lastName} (${t.dispatchRole || 'Staff'})`
+                      }))
+                    ]}
+                    value={grantForm.dispatchReportsToId}
+                    onChange={(val) => setGrantForm({ ...grantForm, dispatchReportsToId: val })}
+                    placeholder="Select Reporting Manager"
+                    allowClear={true}
+                    buttonClassName="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 flex items-center justify-between cursor-pointer"
+                  />
+                </div>
+
+                {/* Assigned Godowns / Offices (Single or Multiple) */}
+                <div className="space-y-2 pt-2 border-t border-slate-200">
+                  <div className="flex items-center justify-between">
+                    <label className="block text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                      <Building2 size={14} className="text-amber-600" />
+                      <span>
+                        Assigned Godowns / Offices ({grantForm.allowAllOffices ? 'All Godowns' : `${grantForm.allowedOfficeIds.length} Selected`})
+                      </span>
+                    </label>
+                    <label className="flex items-center gap-1.5 text-xs text-amber-700 font-semibold cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={grantForm.allowAllOffices}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setGrantForm(prev => ({
+                            ...prev,
+                            allowAllOffices: checked,
+                            allowedOfficeIds: checked ? [] : (prev.allowedOfficeIds.length > 0 ? prev.allowedOfficeIds : offices.map(o => o.id))
+                          }));
+                        }}
+                        className="rounded text-amber-600 focus:ring-amber-500"
+                      />
+                      <span>All Godowns (Global)</span>
+                    </label>
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    Assign single or multiple godowns/warehouses. Orders in these locations will be visible to this user.
+                  </p>
+
+                  {!grantForm.allowAllOffices && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto p-2 bg-slate-50 border border-slate-200 rounded-xl">
+                      {offices.map((off) => {
+                        const isChecked = grantForm.allowedOfficeIds.includes(off.id);
+                        return (
+                          <label
+                            key={off.id}
+                            className={`flex items-start gap-2 p-2 rounded-lg border text-xs cursor-pointer transition-all ${
+                              isChecked
+                                ? 'bg-amber-50/70 border-amber-300 text-amber-900 font-medium'
+                                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100/60'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() => {
+                                const next = isChecked
+                                  ? grantForm.allowedOfficeIds.filter((id) => id !== off.id)
+                                  : [...grantForm.allowedOfficeIds, off.id];
+                                setGrantForm(prev => ({ ...prev, allowedOfficeIds: next }));
+                              }}
+                              className="mt-0.5 rounded text-amber-600 focus:ring-amber-500"
+                            />
+                            <div className="min-w-0">
+                              <div className="font-bold truncate">{off.name}</div>
+                              <div className="text-[10px] text-slate-400 truncate">
+                                {off.city || off.stateName || 'Godown'} {off.code ? `• [${off.code}]` : ''}
+                              </div>
+                            </div>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Additional Settings */}
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={grantForm.isDispatchOnly}
+                      onChange={(e) => setGrantForm({ ...grantForm, isDispatchOnly: e.target.checked })}
+                      className="rounded text-amber-600 focus:ring-amber-500"
+                    />
+                    <span className="text-xs font-semibold text-slate-800">
+                      Dispatch Only User (Strict portal isolation)
+                    </span>
+                  </label>
+
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={grantForm.canManageStock}
+                      onChange={(e) => setGrantForm({ ...grantForm, canManageStock: e.target.checked })}
+                      className="rounded text-emerald-600 focus:ring-emerald-500"
+                    />
+                    <span className="text-xs font-semibold text-slate-800">
+                      Authorize Stock & Inventory Adjustments
+                    </span>
+                  </label>
+                </div>
+
+                <div className="pt-3 border-t border-slate-200 flex justify-end gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedUserToGrant(null)}
+                    className="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl"
+                  >
+                    Back to List
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={togglingAccessUserId === selectedUserToGrant.id}
+                    className="inline-flex items-center gap-1.5 px-5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs disabled:opacity-50"
+                  >
+                    {togglingAccessUserId === selectedUserToGrant.id ? (
+                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    ) : (
+                      <>
+                        <UserPlus size={14} />
+                        <span>Confirm & Grant Access</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              /* STEP 1: Search and Select Employee */
+              <div className="flex-1 flex flex-col min-h-0">
+                {/* Search Input */}
+                <div className="pt-3 pb-2">
+                  <div className="relative">
+                    <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      placeholder="Search employee by name, email, or designation..."
+                      value={portalUserSearch}
+                      onChange={(e) => setPortalUserSearch(e.target.value)}
+                      className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
+                      autoFocus
+                    />
+                  </div>
+                </div>
+
+                {/* Unassigned Users List */}
+                <div className="flex-1 overflow-y-auto divide-y divide-slate-100 pr-1 py-1">
+                  {unassignedPortalUsers.length === 0 ? (
+                    <div className="py-12 text-center text-slate-400 text-xs">
+                      {allPortalUsers.length === 0
+                        ? 'Loading organization employees...'
+                        : team.length === allPortalUsers.length
+                        ? 'All organization employees already have Dispatch access.'
+                        : `No employees found matching "${portalUserSearch}".`}
+                    </div>
+                  ) : (
+                    unassignedPortalUsers.map((u) => (
+                      <div key={u.id} className="py-2.5 px-2 flex items-center justify-between gap-3 hover:bg-slate-50 rounded-xl transition-colors">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-8 h-8 rounded-full bg-slate-100 text-slate-700 font-bold text-xs flex items-center justify-center flex-shrink-0">
+                            {u.firstName?.[0]}{u.lastName?.[0]}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-slate-900 truncate">
+                              {u.firstName} {u.lastName}
+                            </div>
+                            <div className="text-[11px] text-slate-400 truncate">
+                              {u.email} {u.employee?.designation?.name ? `• ${u.employee.designation.name}` : ''}
+                            </div>
+                            {u.employee?.office?.name && (
+                              <div className="text-[10px] text-slate-500">
+                                📍 Office: {u.employee.office.name}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedUserToGrant(u);
+                            const empOffice = u.employee?.officeId ? [u.employee.officeId] : [];
+                            setGrantForm({
+                              dispatchRole: '',
+                              dispatchReportsToId: '',
+                              isDispatchOnly: false,
+                              canManageStock: false,
+                              allowedOfficeIds: empOffice,
+                              allowAllOffices: empOffice.length === 0,
+                            });
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex-shrink-0 cursor-pointer"
+                        >
+                          <span>Select & Configure</span>
+                          <ChevronRight size={13} />
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <div className="pt-3 border-t border-slate-200 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => { setShowAddUserModal(false); setSelectedUserToGrant(null); }}
+                    className="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl"
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

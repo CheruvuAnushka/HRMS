@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { Search, ChevronDown, Check, X } from 'lucide-react';
 
@@ -72,6 +72,24 @@ export default function SearchableDropdown({
     }
   }, [isOpen]);
 
+  const menuStyle = useMemo(() => {
+    if (!rect) return {};
+    const menuWidth = Math.max(rect.width, 180);
+    let left = rect.left;
+    if (left + menuWidth > window.innerWidth - 8) {
+      left = Math.max(8, window.innerWidth - menuWidth - 8);
+    }
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUpwards = spaceBelow < 280 && rect.top > spaceBelow;
+    const top = openUpwards ? Math.max(8, rect.top - Math.min(280, rect.top - 8) - 4) : rect.bottom + 4;
+    return {
+      top,
+      left,
+      width: menuWidth,
+      maxHeight: 280
+    };
+  }, [rect]);
+
   const filteredOptions = options.filter((opt) =>
     opt.label.toLowerCase().includes(search.toLowerCase())
   );
@@ -120,12 +138,7 @@ export default function SearchableDropdown({
         <div 
           ref={menuRef}
           className="fixed z-[9999] bg-surface-light border border-border rounded-lg shadow-xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-100"
-          style={{
-            top: rect.bottom + 4,
-            left: rect.left,
-            width: rect.width,
-            maxHeight: 280
-          }}
+          style={menuStyle}
         >
           <div className="p-2 border-b border-border relative">
             <Search size={14} className="absolute left-4 top-1/2 -translate-y-1/2 text-text-muted" />
