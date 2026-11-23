@@ -120,7 +120,11 @@ export class DispatchService {
           orderBy: { order: 'asc' },
         },
         payments: true,
-        createdBy: true,
+        createdBy: {
+          include: {
+            employee: true,
+          },
+        },
       },
     });
 
@@ -134,6 +138,69 @@ export class DispatchService {
       throw new UnauthorizedError('Quotation does not belong to this tenant');
     }
 
+    // Resolve Office/Godown location for this quotation
+    let resolvedOfficeId = quotation.officeId;
+    if (!resolvedOfficeId && quotation.createdBy?.employee?.officeId) {
+      resolvedOfficeId = quotation.createdBy.employee.officeId;
+    }
+    if (!resolvedOfficeId) {
+      const primaryOffice = await prisma.office.findFirst({
+        where: { company: { tenantId }, isActive: true },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true },
+      });
+      if (primaryOffice) {
+        resolvedOfficeId = primaryOffice.id;
+      }
+    }
+
+    // Find designated Dispatch Head and Dispatch Coordinator for this office
+    let headUser: any = null;
+    let coordinatorUser: any = null;
+
+    if (resolvedOfficeId) {
+      headUser = await prisma.user.findFirst({
+        where: {
+          tenantId,
+          isActive: true,
+          OR: [
+            { dispatchRole: { in: ['DISPATCH_HEAD', 'dispatch_head', 'HEAD', 'head'] } },
+            { dispatchRole: { in: ['DISPATCH_MANAGER', 'dispatch_manager'] } },
+          ],
+          AND: [
+            {
+              OR: [
+                { allowedOfficeIds: { has: resolvedOfficeId } },
+                { employee: { officeId: resolvedOfficeId } },
+                { allowedOfficeIds: { isEmpty: true } },
+              ],
+            },
+          ],
+        },
+        select: { id: true },
+      });
+
+      coordinatorUser = await prisma.user.findFirst({
+        where: {
+          tenantId,
+          isActive: true,
+          OR: [
+            { dispatchRole: { in: ['DISPATCH_COORDINATOR', 'dispatch_coordinator', 'COORDINATOR', 'coordinator'] } },
+          ],
+          AND: [
+            {
+              OR: [
+                { allowedOfficeIds: { has: resolvedOfficeId } },
+                { employee: { officeId: resolvedOfficeId } },
+                { allowedOfficeIds: { isEmpty: true } },
+              ],
+            },
+          ],
+        },
+        select: { id: true },
+      });
+    }
+
     // Check if order already exists
     let dispatchOrder = await prisma.dispatchOrder.findUnique({
       where: { quotationId },
@@ -141,6 +208,21 @@ export class DispatchService {
     });
 
     if (dispatchOrder) {
+      // Auto-backfill missing officeId, headId, coordinatorId if needed
+      const needsUpdate = (!dispatchOrder.officeId && resolvedOfficeId) || 
+                          (!dispatchOrder.headId && headUser?.id) || 
+                          (!dispatchOrder.coordinatorId && coordinatorUser?.id);
+      if (needsUpdate) {
+        dispatchOrder = await prisma.dispatchOrder.update({
+          where: { id: dispatchOrder.id },
+          data: {
+            officeId: dispatchOrder.officeId || resolvedOfficeId || null,
+            headId: dispatchOrder.headId || headUser?.id || null,
+            coordinatorId: dispatchOrder.coordinatorId || coordinatorUser?.id || null,
+          },
+          include: { items: true },
+        });
+      }
       return dispatchOrder;
     }
 
@@ -155,7 +237,7 @@ export class DispatchService {
     const totalPayments = (quotation.payments || []).reduce((sum: number, p: any) => sum + (p.amount || 0), 0);
     const hasFullPayment = totalPayments > 0 && totalPayments >= (quotation.grandTotal || 0);
 
-    // Create Dispatch Order and copy line items
+    // Create Dispatch Order and copy line items with auto-assignment
     dispatchOrder = await prisma.dispatchOrder.create({
       data: {
         tenantId,
@@ -164,7 +246,9 @@ export class DispatchService {
         orderNumber,
         status: 'PENDING',
         isPaymentVerified: hasFullPayment,
-        officeId: quotation.officeId || null,
+        officeId: resolvedOfficeId || null,
+        headId: headUser?.id || null,
+        coordinatorId: coordinatorUser?.id || null,
         shippingAddress: quotation.consigneeAddress || quotation.buyerAddress,
         destination: quotation.destination,
         dispatchedThrough: quotation.dispatchedThrough,
@@ -246,8 +330,12 @@ export class DispatchService {
           })
         : null;
 
-      const isGodownHead = (userRoleDef?.level === 1) || currentUser.dispatchRole?.toUpperCase() === 'DISPATCH_HEAD';
-      const isCoordinator = userRoleDef?.isCoordinator === true || currentUser.dispatchRole?.toUpperCase() === 'DISPATCH_COORDINATOR';
+      const roleCode = (currentUser.dispatchRole || userRoleDef?.code || '').toUpperCase();
+      const roleLevel = userRoleDef?.level;
+
+      const isRegionalManager = (roleLevel === 1) || roleCode === 'DISPATCH_RM' || roleCode === 'REGIONAL_MANAGER';
+      const isGodownHead = (roleLevel === 2) || roleCode === 'DISPATCH_HEAD' || roleCode === 'HEAD' || roleCode === 'DISPATCH_MANAGER';
+      const isCoordinator = userRoleDef?.isCoordinator === true || (roleLevel === 3) || roleCode === 'DISPATCH_COORDINATOR' || roleCode === 'COORDINATOR';
 
       const user = await prisma.user.findFirst({
         where: { id: currentUser.id, tenantId },
@@ -257,26 +345,45 @@ export class DispatchService {
       const userOfficeId = user?.employee?.officeId;
       const targetOfficeIds = allowedOfficeIds.length > 0 ? allowedOfficeIds : (userOfficeId ? [userOfficeId] : []);
 
-      if (isGodownHead) {
-        // Godown Head sees all orders in their assigned offices/godowns
+      if (isRegionalManager) {
+        // Regional Manager sees all orders in their assigned godowns; if no specific godowns assigned, sees all
+        if (targetOfficeIds.length > 0) {
+          where.OR = [
+            { officeId: { in: targetOfficeIds } },
+            { officeId: null },
+            { managerId: currentUser.id }
+          ];
+        }
+      } else if (isGodownHead) {
+        // Godown Head sees all orders in their assigned godown or where they are head
         if (targetOfficeIds.length > 0) {
           where.OR = [
             { officeId: { in: targetOfficeIds } },
             { officeId: null },
             { headId: currentUser.id }
           ];
+        } else {
+          where.OR = [
+            { headId: currentUser.id },
+            { officeId: null }
+          ];
         }
       } else if (isCoordinator) {
-        // Coordinator sees all orders in their assigned offices/godowns to verify payments
+        // Coordinator sees all orders in their assigned godown to verify payments
         if (targetOfficeIds.length > 0) {
           where.OR = [
             { officeId: { in: targetOfficeIds } },
             { officeId: null },
             { coordinatorId: currentUser.id }
           ];
+        } else {
+          where.OR = [
+            { coordinatorId: currentUser.id },
+            { officeId: null }
+          ];
         }
       } else {
-        // Lower-level floor staff: only see orders that have been assigned to them
+        // Lower-level floor staff / Executive: only see orders that have been assigned to them
         where.assignedToId = currentUser.id;
       }
     }
@@ -1183,8 +1290,14 @@ export class DispatchService {
       const isLowStock = effectiveStock <= min;
       const isOutOfStock = effectiveStock <= 0;
 
+      const specText = item.wattsPerPanel ? `${item.wattsPerPanel}W` : '';
+      const skuText = item.itemCode ? `[${item.itemCode}]` : '';
+      const displayName = [item.name, specText, skuText].filter(Boolean).join(' ');
+
       return {
         ...item,
+        displayName,
+        formattedName: displayName,
         officeBreakdown,
         displayStock: effectiveStock,
         isLowStock,
@@ -2222,6 +2335,58 @@ export class DispatchService {
   }
 
   /**
+   * Get configured designated physical stock auditors for each office/godown
+   */
+  async getGodownAuditors(tenantId: string) {
+    const config = await this.getSalesConfig(tenantId);
+    const bankDetails = (config.bankDetails as any) || {};
+    const auditorsMap: Record<string, string> = bankDetails.godownAuditors || {};
+
+    const auditorUserIds = Object.values(auditorsMap).filter(Boolean);
+    const users = await prisma.user.findMany({
+      where: { id: { in: auditorUserIds }, tenantId },
+      select: { id: true, firstName: true, lastName: true, email: true, dispatchRole: true }
+    });
+    const userMap = new Map(users.map(u => [u.id, u]));
+
+    const result: Record<string, any> = {};
+    for (const [officeId, userId] of Object.entries(auditorsMap)) {
+      result[officeId] = {
+        auditorUserId: userId,
+        user: userMap.get(userId) || null
+      };
+    }
+    return result;
+  }
+
+  /**
+   * Set designated physical stock auditor for a godown/office
+   */
+  async setGodownAuditor(tenantId: string, officeId: string, auditorUserId: string | null) {
+    const config = await this.getSalesConfig(tenantId);
+    const bankDetails = (config.bankDetails as any) || {};
+    const auditorsMap: Record<string, string> = { ...(bankDetails.godownAuditors || {}) };
+
+    if (auditorUserId) {
+      auditorsMap[officeId] = auditorUserId;
+    } else {
+      delete auditorsMap[officeId];
+    }
+
+    await prisma.salesModuleConfig.update({
+      where: { id: config.id },
+      data: {
+        bankDetails: {
+          ...bankDetails,
+          godownAuditors: auditorsMap
+        }
+      }
+    });
+
+    return { officeId, auditorUserId, success: true };
+  }
+
+  /**
    * Fetch all active organization users to allow granting Dispatch access
    */
   async getAllPortalUsersForDispatch(tenantId: string) {
@@ -2387,6 +2552,9 @@ export class DispatchService {
         itemCode: true,
         name: true,
         category: true,
+        subCategory: true,
+        description: true,
+        wattsPerPanel: true,
         unit: true,
         sellingRate: true,
         officeStocks: {
@@ -2429,12 +2597,20 @@ export class DispatchService {
           date: oi.dispatchOrder.updatedAt
         }));
 
+      const specText = (p as any).wattsPerPanel ? `${(p as any).wattsPerPanel}W` : '';
+      const skuText = p.itemCode ? `[${p.itemCode}]` : '';
+      const displayName = [p.name, specText, skuText].filter(Boolean).join(' ');
+
       return {
         productId: p.id,
         itemCode: p.itemCode,
         name: p.name,
+        productName: displayName,
+        displayName,
         category: p.category,
-        unit: p.unit,
+        subCategory: p.subCategory,
+        unit: p.unit || 'Nos',
+        systemStock: stock,
         expectedSystemStock: stock,
         recentDispatches: matchingDispatches
       };
@@ -2467,7 +2643,8 @@ export class DispatchService {
       office,
       auditDate: new Date(),
       items,
-      rejectionFlyer
+      rejectionFlyer,
+      recentRejectedAudit: rejectionFlyer,
     };
   }
 
@@ -2479,9 +2656,11 @@ export class DispatchService {
     officeId: string,
     auditorId: string,
     data: {
+      notes?: string;
       items: Array<{
         productId: string;
-        expectedSystemStock: number;
+        expectedSystemStock?: number;
+        systemStock?: number;
         physicalCount: number;
         discrepancyReason?: string;
         matchedOrderNumber?: string;
@@ -2493,22 +2672,33 @@ export class DispatchService {
       throw new BadRequestError('At least one item physical count is required');
     }
 
+    const productIds = data.items.map(i => i.productId);
+    const officeStocks = await prisma.productOfficeStock.findMany({
+      where: { officeId, productId: { in: productIds } }
+    });
+    const stockMap = new Map(officeStocks.map(os => [os.productId, os.stockQuantity]));
+
     const audit = await prisma.dailyInventoryAudit.create({
       data: {
         tenantId,
         officeId,
         auditorId,
         status: 'SUBMITTED',
+        reviewNotes: data.notes || null,
         items: {
-          create: data.items.map((it) => ({
-            productId: it.productId,
-            expectedSystemStock: Number(it.expectedSystemStock) || 0,
-            physicalCount: Number(it.physicalCount) || 0,
-            variance: (Number(it.physicalCount) || 0) - (Number(it.expectedSystemStock) || 0),
-            discrepancyReason: it.discrepancyReason || null,
-            matchedOrderNumber: it.matchedOrderNumber || null,
-            matchedOrderId: it.matchedOrderId || null
-          }))
+          create: data.items.map((it) => {
+            const expStock = it.expectedSystemStock ?? it.systemStock ?? (stockMap.get(it.productId) || 0);
+            const phys = Number(it.physicalCount || 0);
+            return {
+              productId: it.productId,
+              expectedSystemStock: expStock,
+              physicalCount: phys,
+              variance: phys - expStock,
+              discrepancyReason: it.discrepancyReason || null,
+              matchedOrderNumber: it.matchedOrderNumber || null,
+              matchedOrderId: it.matchedOrderId || null
+            };
+          })
         }
       },
       include: {

@@ -5,23 +5,21 @@ export interface DispatchRoleLevelMap {
 }
 
 export const DEFAULT_SYSTEM_DISPATCH_ROLES = [
-  { code: 'DISPATCH_HEAD', name: 'Dispatch Head', level: 1, description: 'Head of Logistics & Warehouse Operations' },
-  { code: 'DISPATCH_MANAGER', name: 'Dispatch Manager', level: 2, description: 'Warehouse & Regional Fulfillment Manager' },
-  { code: 'DISPATCH_COORDINATOR', name: 'Dispatch Coordinator', level: 3, description: 'Dispatch & Challan Inward/Outward Coordinator' },
+  { code: 'DISPATCH_RM', name: 'Regional Manager (Dispatch)', level: 1, description: 'Regional Overseer across multiple godowns & warehouses' },
+  { code: 'DISPATCH_HEAD', name: 'Dispatch Head', level: 2, description: 'Godown / Warehouse Head (1 per Office)' },
+  { code: 'DISPATCH_COORDINATOR', name: 'Dispatch Coordinator', level: 3, description: 'Payment Verifier & Challan Coordinator (1 per Office)' },
   { code: 'DISPATCH_EXECUTIVE', name: 'Dispatch Executive', level: 4, description: 'Warehouse Packaging & Dispatch Floor Executive' },
-  { code: 'DELIVERY_AGENT', name: 'Delivery Agent / Driver', level: 5, description: 'Fleet Driver & On-Site Delivery Personnel' },
 ];
 
 /**
  * Ensures default system dispatch roles are seeded for the given tenant
  */
 export async function ensureDefaultDispatchRoles(tenantId: string): Promise<void> {
-  const count = await prisma.dispatchRoleDefinition.count({
-    where: { tenantId },
-  });
-
-  if (count === 0) {
-    for (const r of DEFAULT_SYSTEM_DISPATCH_ROLES) {
+  for (const r of DEFAULT_SYSTEM_DISPATCH_ROLES) {
+    const existing = await prisma.dispatchRoleDefinition.findFirst({
+      where: { tenantId, code: r.code }
+    });
+    if (!existing) {
       await prisma.dispatchRoleDefinition.create({
         data: {
           tenantId,
@@ -31,6 +29,8 @@ export async function ensureDefaultDispatchRoles(tenantId: string): Promise<void
           description: r.description,
           isSystem: true,
           isActive: true,
+          isCoordinator: r.code === 'DISPATCH_COORDINATOR',
+          isAuditor: r.code === 'DISPATCH_EXECUTIVE' || r.code === 'DISPATCH_COORDINATOR',
         },
       });
     }

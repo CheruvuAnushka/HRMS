@@ -612,18 +612,18 @@ export default function DispatchDashboardPage() {
             </div>
           </Link>
 
-          {/* Bottom Counter: Total Network All-Time */}
-          <div
-            onClick={() => setActiveTab('all')}
+          {/* Bottom Counter: Total Network All-Time (Navigates to all orders without timeframe filter) */}
+          <Link
+            to={selectedOfficeId ? `/dispatch/orders?officeId=${selectedOfficeId}` : "/dispatch/orders"}
             className="px-4 py-2.5 bg-surface hover:bg-blue-100/60 dark:hover:bg-blue-950/40 border-t border-border flex items-center justify-between text-[11px] transition-colors group cursor-pointer"
-            title="Filter dashboard table to all orders"
+            title="Open all orders in orders manager"
           >
             <span className="text-text-muted font-medium group-hover:text-blue-900">Total in System:</span>
             <span className="font-extrabold text-text-primary group-hover:text-blue-700 flex items-center gap-1">
               {allOrders.length} orders
-              <ArrowUpRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />
+              <ArrowUpRight className="w-3 h-3 ml-0.5" />
             </span>
-          </div>
+          </Link>
         </div>
 
         {/* 2. Awaiting Payment Verification (Locked Gate) */}

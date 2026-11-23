@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { 
   Users, 
@@ -18,13 +18,13 @@ export default function DispatchTeamPage() {
   const [offices, setOffices] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
+  const [officeFilter, setOfficeFilter] = useState('ALL');
 
   // Edit User Modal
   const [editUser, setEditUser] = useState<any | null>(null);
   const [form, setForm] = useState({
     dispatchRole: '',
     dispatchReportsToId: '',
-    isDispatchOnly: false,
     canManageStock: false,
     allowedOfficeIds: [] as string[],
     allowAllOffices: false,
@@ -33,7 +33,7 @@ export default function DispatchTeamPage() {
   const [error, setError] = useState<string | null>(null);
 
   const roleCode = user?.dispatchRole?.toUpperCase();
-  const canEditTeam = isSuperAdmin() || roleCode === 'DISPATCH_HEAD' || roleCode === 'DISPATCH_MANAGER';
+  const canEditTeam = isSuperAdmin() || roleCode === 'DISPATCH_HEAD' || roleCode === 'DISPATCH_RM' || roleCode === 'DISPATCH_MANAGER';
 
   useEffect(() => {
     fetchData();
@@ -63,7 +63,6 @@ export default function DispatchTeamPage() {
     setForm({
       dispatchRole: member.dispatchRole || '',
       dispatchReportsToId: member.dispatchReportsToId || '',
-      isDispatchOnly: Boolean(member.isDispatchOnly),
       canManageStock: Boolean(member.canManageStock),
       allowedOfficeIds: existing,
       allowAllOffices: existing.length === 0,
@@ -80,7 +79,6 @@ export default function DispatchTeamPage() {
       await api.put(`/dispatch/users/${editUser.id}/dispatch-role`, {
         dispatchRole: form.dispatchRole || null,
         dispatchReportsToId: form.dispatchReportsToId || null,
-        isDispatchOnly: form.isDispatchOnly,
         canManageStock: form.canManageStock,
         allowedOfficeIds: form.allowAllOffices ? [] : form.allowedOfficeIds,
       });
@@ -93,14 +91,51 @@ export default function DispatchTeamPage() {
     }
   };
 
-  const filteredTeam = team.filter((m) => {
-    if (!searchTerm.trim()) return true;
-    const q = searchTerm.toLowerCase();
-    const name = `${m.firstName} ${m.lastName}`.toLowerCase();
-    const email = m.email?.toLowerCase() || '';
-    const role = m.dispatchRole?.toLowerCase() || '';
-    return name.includes(q) || email.includes(q) || role.includes(q);
-  });
+  const filteredTeam = useMemo(() => {
+    return team.filter((m) => {
+      // 1. Office filter
+      if (officeFilter !== 'ALL') {
+        const hasOffice = !m.allowedOfficeIds || m.allowedOfficeIds.length === 0 || m.allowedOfficeIds.includes(officeFilter);
+        if (!hasOffice) return false;
+      }
+
+      // 2. Search term
+      if (!searchTerm.trim()) return true;
+      const q = searchTerm.toLowerCase();
+      const name = `${m.firstName} ${m.lastName}`.toLowerCase();
+      const email = m.email?.toLowerCase() || '';
+      const role = m.dispatchRole?.toLowerCase() || '';
+      return name.includes(q) || email.includes(q) || role.includes(q);
+    });
+  }, [team, officeFilter, searchTerm]);
+
+  // Group team members into the 4 dispatch hierarchy tiers
+  const tierCategories = useMemo(() => {
+    const list = filteredTeam;
+    const rms = list.filter((m) => {
+      const code = (m.dispatchRole || '').toUpperCase();
+      return code === 'DISPATCH_RM' || code === 'REGIONAL_MANAGER';
+    });
+    const heads = list.filter((m) => {
+      const code = (m.dispatchRole || '').toUpperCase();
+      return code === 'DISPATCH_HEAD' || code === 'DISPATCH_MANAGER' || code === 'HEAD';
+    });
+    const coordinators = list.filter((m) => {
+      const code = (m.dispatchRole || '').toUpperCase();
+      return code === 'DISPATCH_COORDINATOR' || code === 'COORDINATOR';
+    });
+    const executives = list.filter((m) => {
+      const code = (m.dispatchRole || '').toUpperCase();
+      return !['DISPATCH_RM', 'REGIONAL_MANAGER', 'DISPATCH_HEAD', 'DISPATCH_MANAGER', 'HEAD', 'DISPATCH_COORDINATOR', 'COORDINATOR'].includes(code);
+    });
+
+    return [
+      { key: 'rm', title: 'Tier 1: Regional Managers', badge: 'Multi-Godown Oversight', members: rms, color: 'text-purple-700 bg-purple-50 border-purple-200' },
+      { key: 'head', title: 'Tier 2: Dispatch & Warehouse Heads', badge: '1 per Godown Location', members: heads, color: 'text-indigo-700 bg-indigo-50 border-indigo-200' },
+      { key: 'coord', title: 'Tier 3: Dispatch Coordinators', badge: 'Payment & Challan Gate', members: coordinators, color: 'text-amber-700 bg-amber-50 border-amber-200' },
+      { key: 'exec', title: 'Tier 4: Dispatch Executives & Floor Staff', badge: 'Packaging & Execution', members: executives, color: 'text-emerald-700 bg-emerald-50 border-emerald-200' },
+    ];
+  }, [filteredTeam]);
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
@@ -112,16 +147,34 @@ export default function DispatchTeamPage() {
             Dispatch & Logistics Team
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Personnel assigned to warehouse management, dispatch coordination, and field delivery.
+            4-Tier logistics hierarchy: Regional Managers, Warehouse Heads, Coordinators, and Floor Executives.
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 w-full sm:w-auto">
-          <div className="relative flex-1 sm:w-64">
+        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+          {/* Godown Filter */}
+          <div className="w-full sm:w-56">
+            <SearchableDropdown
+              options={[
+                { value: 'ALL', label: 'All Godowns & Warehouses' },
+                ...offices.map((off) => ({
+                  value: off.id,
+                  label: `${off.name} (${off.city})`,
+                })),
+              ]}
+              value={officeFilter}
+              onChange={setOfficeFilter}
+              placeholder="Filter by Godown..."
+              buttonClassName="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-900 font-bold flex items-center justify-between cursor-pointer"
+            />
+          </div>
+
+          {/* Search Bar */}
+          <div className="relative flex-1 sm:w-60">
             <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
-              placeholder="Search by name, email, or role..."
+              placeholder="Search member..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full pl-9 pr-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500 text-slate-900"
@@ -129,109 +182,133 @@ export default function DispatchTeamPage() {
           </div>
 
           <Link
-            to="/dispatch/settings?tab=users"
+            to="/settings?tab=users"
             className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-900 text-white rounded-xl text-xs font-bold hover:bg-slate-800 transition-all shadow-xs whitespace-nowrap"
+            title="Manage master user accounts, login credentials, and 'Dispatch Only' restrictions in Main Settings"
           >
             <Settings size={14} />
-            <span className="hidden sm:inline">Manage Team Access</span>
+            <span className="hidden sm:inline">Manage Users in Settings</span>
           </Link>
         </div>
       </div>
 
-      {/* Team Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {loading ? (
-          <div className="col-span-full p-12 text-center text-slate-500 text-xs">
-            <div className="w-8 h-8 border-3 border-amber-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-            Loading team roster...
-          </div>
-        ) : filteredTeam.length === 0 ? (
-          <div className="col-span-full p-12 text-center text-slate-400 text-xs flex flex-col items-center gap-2">
-            <Users size={32} className="text-slate-300" />
-            <p className="font-semibold text-slate-600">No dispatch staff found</p>
-            <p className="text-slate-400">Assign dispatch roles to users in Settings or using the button below.</p>
-          </div>
-        ) : (
-          filteredTeam.map((member) => (
-            <div key={member.id} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between hover:border-slate-300 transition-all">
-              <div>
-                <div className="flex items-start justify-between gap-3 mb-3">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-amber-700 flex items-center justify-center text-white font-bold text-sm shadow-xs">
-                      {member.firstName?.[0]}{member.lastName?.[0]}
-                    </div>
-                    <div>
-                      <h3 className="font-bold text-slate-900 text-sm">
-                        {member.firstName} {member.lastName}
-                      </h3>
-                      <p className="text-[11px] text-slate-400">{member.email}</p>
-                    </div>
-                  </div>
-
-                  {member.dispatchRole ? (
-                    <span className="px-2 py-0.5 rounded text-[10px] font-black bg-amber-50 text-amber-800 border border-amber-200">
-                      {member.dispatchRole}
-                    </span>
-                  ) : (
-                    <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-500">
-                      General
-                    </span>
-                  )}
+      {/* Team Grouped by 4-Tier Hierarchy */}
+      {loading ? (
+        <div className="p-16 text-center text-slate-500 text-xs">
+          <div className="w-8 h-8 border-3 border-amber-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+          Loading logistics team roster...
+        </div>
+      ) : filteredTeam.length === 0 ? (
+        <div className="p-16 text-center text-slate-400 text-xs flex flex-col items-center gap-2 bg-white rounded-2xl border border-slate-200">
+          <Users size={32} className="text-slate-300" />
+          <p className="font-semibold text-slate-600">No dispatch staff found matching this filter</p>
+          <p className="text-slate-400">Assign dispatch roles in Main Settings or clear filters above.</p>
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {tierCategories.map((tier) => (
+            <div key={tier.key} className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-bold text-slate-900">{tier.title}</h2>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${tier.color}`}>
+                    {tier.badge}
+                  </span>
                 </div>
-
-                <div className="space-y-1.5 pt-3 border-t border-slate-100 text-xs">
-                  <div className="flex items-center justify-between text-slate-600">
-                    <span className="text-[11px] text-slate-400">Assigned Godowns:</span>
-                    {(!member.allowedOfficeIds || member.allowedOfficeIds.length === 0) ? (
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
-                        🌐 All Godowns (Global)
-                      </span>
-                    ) : (
-                      <span 
-                        className="text-[11px] font-semibold text-slate-800 text-right truncate max-w-[150px]"
-                        title={member.allowedOfficeIds.map((oid: string) => offices.find(o => o.id === oid)?.name).filter(Boolean).join(', ')}
-                      >
-                        📍 {member.allowedOfficeIds.length} Godown{member.allowedOfficeIds.length > 1 ? 's' : ''} ({member.allowedOfficeIds.map((oid: string) => offices.find(o => o.id === oid)?.name).filter(Boolean).join(', ')})
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center justify-between text-slate-600">
-                    <span className="text-[11px] text-slate-400">Stock Authority:</span>
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                      member.canManageStock 
-                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' 
-                        : 'bg-slate-50 text-slate-400'
-                    }`}>
-                      {member.canManageStock ? '✓ Stock Manager' : 'No Stock Access'}
-                    </span>
-                  </div>
-
-                  {member.isDispatchOnly && (
-                    <div className="flex items-center justify-between text-slate-600">
-                      <span className="text-[11px] text-slate-400">Portal Restriction:</span>
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">
-                        Dispatch Only
-                      </span>
-                    </div>
-                  )}
-                </div>
+                <span className="text-xs text-slate-400 font-semibold">
+                  {tier.members.length} Member{tier.members.length === 1 ? '' : 's'}
+                </span>
               </div>
 
-              {canEditTeam && (
-                <div className="mt-4 pt-3 border-t border-slate-100 flex justify-end">
-                  <button
-                    onClick={() => handleOpenEdit(member)}
-                    className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl transition-all"
-                  >
-                    Edit Role, Godowns & Access
-                  </button>
+              {tier.members.length === 0 ? (
+                <div className="p-4 bg-slate-50/70 border border-dashed border-slate-200 rounded-xl text-xs text-slate-400 italic text-center">
+                  No staff members currently assigned to {tier.title.toLowerCase()}.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {tier.members.map((member) => (
+                    <div
+                      key={member.id}
+                      className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between hover:border-slate-300 transition-all"
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-3 mb-3">
+                          <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-amber-700 flex items-center justify-center text-white font-bold text-sm shadow-xs flex-shrink-0">
+                              {member.firstName?.[0]}{member.lastName?.[0]}
+                            </div>
+                            <div className="min-w-0">
+                              <h3 className="font-bold text-slate-900 text-sm truncate">
+                                {member.firstName} {member.lastName}
+                              </h3>
+                              <p className="text-[11px] text-slate-400 truncate">{member.email}</p>
+                            </div>
+                          </div>
+
+                          {member.dispatchRole && (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-black bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
+                              {member.dispatchRole}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="space-y-1.5 pt-3 border-t border-slate-100 text-xs">
+                          <div className="flex items-center justify-between text-slate-600">
+                            <span className="text-[11px] text-slate-400">Assigned Godowns:</span>
+                            {(!member.allowedOfficeIds || member.allowedOfficeIds.length === 0) ? (
+                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                                🌐 All Godowns (Global)
+                              </span>
+                            ) : (
+                              <span 
+                                className="text-[11px] font-semibold text-slate-800 text-right truncate max-w-[160px]"
+                                title={member.allowedOfficeIds.map((oid: string) => offices.find(o => o.id === oid)?.name).filter(Boolean).join(', ')}
+                              >
+                                📍 {member.allowedOfficeIds.length} Godown{member.allowedOfficeIds.length > 1 ? 's' : ''} ({member.allowedOfficeIds.map((oid: string) => offices.find(o => o.id === oid)?.name).filter(Boolean).join(', ')})
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex items-center justify-between text-slate-600">
+                            <span className="text-[11px] text-slate-400">Stock Authority:</span>
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                              member.canManageStock 
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' 
+                                : 'bg-slate-50 text-slate-400'
+                            }`}>
+                              {member.canManageStock ? '✓ Stock Manager' : 'No Stock Access'}
+                            </span>
+                          </div>
+
+                          {member.isDispatchOnly && (
+                            <div className="flex items-center justify-between text-slate-600">
+                              <span className="text-[11px] text-slate-400">Portal Restriction:</span>
+                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">
+                                Dispatch Only
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {canEditTeam && (
+                        <div className="mt-4 pt-3 border-t border-slate-100 flex justify-end">
+                          <button
+                            onClick={() => handleOpenEdit(member)}
+                            className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl transition-all cursor-pointer"
+                          >
+                            Configure Role & Godowns
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
-          ))
-        )}
-      </div>
+          ))}
+        </div>
+      )}
 
       {/* Edit Member Modal */}
       {editUser && (
@@ -239,7 +316,7 @@ export default function DispatchTeamPage() {
           <div className="bg-white rounded-2xl w-full max-w-lg p-6 shadow-2xl max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <h3 className="text-base font-bold text-slate-900">
-                Configure Dispatch Access: {editUser.firstName} {editUser.lastName}
+                Configure Logistics Access: {editUser.firstName} {editUser.lastName}
               </h3>
               <button onClick={() => setEditUser(null)} className="text-slate-400 hover:text-slate-600">
                 <X size={18} />
@@ -366,18 +443,6 @@ export default function DispatchTeamPage() {
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
-                    checked={form.isDispatchOnly}
-                    onChange={(e) => setForm({ ...form, isDispatchOnly: e.target.checked })}
-                    className="rounded text-amber-600 focus:ring-amber-500"
-                  />
-                  <span className="text-xs font-semibold text-slate-800">
-                    Dispatch Only User (Blocks all HRMS & Sales tabs)
-                  </span>
-                </label>
-
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
                     checked={form.canManageStock}
                     onChange={(e) => setForm({ ...form, canManageStock: e.target.checked })}
                     className="rounded text-emerald-600 focus:ring-emerald-500"
@@ -386,20 +451,27 @@ export default function DispatchTeamPage() {
                     Can Manage Stock (Inward, Outward & Adjustments)
                   </span>
                 </label>
+
+                <p className="text-[11px] text-slate-500">
+                  Note: Module restrictions (e.g. restricting this user strictly to "Dispatch Only") are managed centrally in{' '}
+                  <Link to="/settings?tab=users" className="text-amber-600 font-bold hover:underline">
+                    Main Settings &rarr; Users
+                  </Link>.
+                </p>
               </div>
 
               <div className="flex justify-end gap-2.5 pt-2">
                 <button
                   type="button"
                   onClick={() => setEditUser(null)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl"
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="px-5 py-2 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-xl shadow-xs transition-all disabled:opacity-50"
+                  className="px-5 py-2 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-xl shadow-xs transition-all disabled:opacity-50 cursor-pointer"
                 >
                   {submitting ? 'Saving...' : 'Save Configuration'}
                 </button>

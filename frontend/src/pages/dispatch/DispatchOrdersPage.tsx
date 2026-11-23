@@ -26,7 +26,7 @@ import PeriodSelectorDropdown from '../../components/common/PeriodSelectorDropdo
 import { exportToExcelWithFilterHeader } from '../../utils/export';
 
 export default function DispatchOrdersPage() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const selectedOrderIdParam = searchParams.get('selected');
 
   const { isSuperAdmin } = useAuthStore();
@@ -35,20 +35,31 @@ export default function DispatchOrdersPage() {
   const [assignableUsers, setAssignableUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Search & Filter State
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedOfficeId, setSelectedOfficeId] = useState('');
-  const [statusFilter, setStatusFilter] = useState('ALL');
-  const [paymentVerificationFilter, setPaymentVerificationFilter] = useState('ALL');
-  const [paymentFilter, setPaymentFilter] = useState('ALL');
-  const [assignedToFilter, setAssignedToFilter] = useState('');
-  const [coordinatorFilter, setCoordinatorFilter] = useState('');
+  // Search & Filter State (initialized from URL search parameters)
+  const [searchTerm, setSearchTerm] = useState(() => searchParams.get('search') || '');
+  const [selectedOfficeId, setSelectedOfficeId] = useState(() => searchParams.get('officeId') || '');
+  const [statusFilter, setStatusFilter] = useState(() => searchParams.get('status') || 'ALL');
+  const [paymentVerificationFilter, setPaymentVerificationFilter] = useState(() => {
+    const pv = searchParams.get('paymentVerified');
+    if (pv === 'false') return 'UNVERIFIED';
+    if (pv === 'true') return 'VERIFIED';
+    return searchParams.get('paymentStatus') || 'ALL';
+  });
+  const [paymentFilter, setPaymentFilter] = useState(() => searchParams.get('payment') || 'ALL');
+  const [assignedToFilter, setAssignedToFilter] = useState(() => searchParams.get('assignedToId') || '');
+  const [coordinatorFilter, setCoordinatorFilter] = useState(() => searchParams.get('coordinatorId') || '');
+  const [assignedStatusFilter, setAssignedStatusFilter] = useState<'ALL' | 'UNASSIGNED' | 'ASSIGNED'>(() => {
+    const a = searchParams.get('assigned');
+    if (a === 'false') return 'UNASSIGNED';
+    if (a === 'true') return 'ASSIGNED';
+    return 'ALL';
+  });
 
-  // Period Filter State
-  const [timeframeFilter, setTimeframeFilter] = useState('');
-  const [dateFilter, setDateFilter] = useState('');
-  const [startDateFilter, setStartDateFilter] = useState('');
-  const [endDateFilter, setEndDateFilter] = useState('');
+  // Period Filter State (initialized from URL search parameters)
+  const [timeframeFilter, setTimeframeFilter] = useState(() => searchParams.get('timeframe') || '');
+  const [dateFilter, setDateFilter] = useState(() => searchParams.get('date') || '');
+  const [startDateFilter, setStartDateFilter] = useState(() => searchParams.get('startDate') || '');
+  const [endDateFilter, setEndDateFilter] = useState(() => searchParams.get('endDate') || '');
 
   // Popover State
   const [filterPopoverOpen, setFilterPopoverOpen] = useState(false);
@@ -109,6 +120,56 @@ export default function DispatchOrdersPage() {
   useEffect(() => {
     fetchInitialData();
   }, []);
+
+  // Sync state dynamically when URL search parameters change
+  useEffect(() => {
+    const qSearch = searchParams.get('search');
+    if (qSearch !== null) setSearchTerm(qSearch);
+
+    const qOffice = searchParams.get('officeId');
+    if (qOffice !== null) setSelectedOfficeId(qOffice);
+
+    const qStatus = searchParams.get('status');
+    if (qStatus !== null) setStatusFilter(qStatus);
+
+    const qPv = searchParams.get('paymentVerified');
+    const qPs = searchParams.get('paymentStatus');
+    if (qPv === 'false') {
+      setPaymentVerificationFilter('UNVERIFIED');
+    } else if (qPv === 'true') {
+      setPaymentVerificationFilter('VERIFIED');
+    } else if (qPs) {
+      setPaymentVerificationFilter(qPs);
+    }
+
+    const qPayment = searchParams.get('payment');
+    if (qPayment !== null) setPaymentFilter(qPayment);
+
+    const qAssignedTo = searchParams.get('assignedToId');
+    if (qAssignedTo !== null) setAssignedToFilter(qAssignedTo);
+
+    const qCoord = searchParams.get('coordinatorId');
+    if (qCoord !== null) setCoordinatorFilter(qCoord);
+
+    const qAssigned = searchParams.get('assigned');
+    if (qAssigned === 'false') {
+      setAssignedStatusFilter('UNASSIGNED');
+    } else if (qAssigned === 'true') {
+      setAssignedStatusFilter('ASSIGNED');
+    }
+
+    const qTf = searchParams.get('timeframe');
+    if (qTf !== null) setTimeframeFilter(qTf);
+
+    const qDate = searchParams.get('date');
+    if (qDate !== null) setDateFilter(qDate);
+
+    const qStart = searchParams.get('startDate');
+    if (qStart !== null) setStartDateFilter(qStart);
+
+    const qEnd = searchParams.get('endDate');
+    if (qEnd !== null) setEndDateFilter(qEnd);
+  }, [searchParams]);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -345,6 +406,7 @@ export default function DispatchOrdersPage() {
     if (selectedOfficeId) count++;
     if (assignedToFilter) count++;
     if (coordinatorFilter) count++;
+    if (assignedStatusFilter !== 'ALL') count++;
     if (timeframeFilter || dateFilter || (startDateFilter && endDateFilter)) count++;
     return count;
   }, [
@@ -354,6 +416,7 @@ export default function DispatchOrdersPage() {
     selectedOfficeId,
     assignedToFilter,
     coordinatorFilter,
+    assignedStatusFilter,
     timeframeFilter,
     dateFilter,
     startDateFilter,
@@ -367,11 +430,13 @@ export default function DispatchOrdersPage() {
     setSelectedOfficeId('');
     setAssignedToFilter('');
     setCoordinatorFilter('');
+    setAssignedStatusFilter('ALL');
     setTimeframeFilter('');
     setDateFilter('');
     setStartDateFilter('');
     setEndDateFilter('');
     setSearchTerm('');
+    setSearchParams({});
   };
 
   // Filter Orders List
@@ -397,6 +462,10 @@ export default function DispatchOrdersPage() {
       // Staff filters
       if (assignedToFilter && o.assignedToId !== assignedToFilter) return false;
       if (coordinatorFilter && o.coordinatorId !== coordinatorFilter) return false;
+
+      // Assignment status filter (assigned / unassigned)
+      if (assignedStatusFilter === 'UNASSIGNED' && Boolean(o.assignedToId)) return false;
+      if (assignedStatusFilter === 'ASSIGNED' && !o.assignedToId) return false;
 
       // Date / Period Filter
       if (dateFilter || timeframeFilter || (startDateFilter && endDateFilter)) {
@@ -879,6 +948,15 @@ export default function DispatchOrdersPage() {
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-surface border border-border text-text-primary">
                 <span>Staff: <b>{assignableUsers.find((u) => u.id === assignedToFilter)?.firstName || assignedToFilter}</b></span>
                 <button type="button" onClick={() => setAssignedToFilter('')} className="text-text-muted hover:text-text-primary">
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+
+            {assignedStatusFilter !== 'ALL' && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-surface border border-border text-text-primary">
+                <span>Assignment: <b>{assignedStatusFilter === 'UNASSIGNED' ? 'Unassigned Orders' : 'Assigned Orders'}</b></span>
+                <button type="button" onClick={() => setAssignedStatusFilter('ALL')} className="text-text-muted hover:text-text-primary">
                   <X size={12} />
                 </button>
               </span>

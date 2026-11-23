@@ -109,8 +109,13 @@ export default function DispatchInventoryPage() {
     office: any;
     auditDate: string;
     recentRejectedAudit: any | null;
+    rejectionFlyer?: any | null;
     items: any[];
   } | null>(null);
+
+  // Selective Audit: products selected for physical counting
+  const [selectedAuditProductIds, setSelectedAuditProductIds] = useState<string[]>([]);
+  const [godownAuditors, setGodownAuditors] = useState<Record<string, any>>({});
 
   // Auditor form inputs keyed by productId
   const [auditInputs, setAuditInputs] = useState<Record<string, { physicalCount: string; discrepancyReason: string }>>({});
@@ -126,6 +131,12 @@ export default function DispatchInventoryPage() {
   const [reviewActionNotes, setReviewActionNotes] = useState('');
   const [reviewSubmitting, setReviewSubmitting] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.get('/dispatch/godowns/auditors')
+      .then(res => setGodownAuditors(res.data || {}))
+      .catch(err => console.error('Failed to load godown auditors', err));
+  }, []);
 
   const categories = [
     'Solar Panels',
@@ -224,11 +235,16 @@ export default function DispatchInventoryPage() {
       const res = await api.get(`/dispatch/inventory/daily-audit/form?officeId=${offId}`);
       setAuditFormData(res.data);
 
+      const itemsList = res.data.items || [];
+      // Select all items by default for convenience, auditor can selectively toggle
+      setSelectedAuditProductIds(itemsList.map((it: any) => it.productId));
+
       // Prepopulate physical counts with systemStock as baseline
       const initialInputs: Record<string, { physicalCount: string; discrepancyReason: string }> = {};
-      (res.data.items || []).forEach((it: any) => {
+      itemsList.forEach((it: any) => {
+        const expStock = Number(it.systemStock ?? it.expectedSystemStock ?? 0);
         initialInputs[it.productId] = {
-          physicalCount: String(it.systemStock),
+          physicalCount: String(expStock),
           discrepancyReason: ''
         };
       });
@@ -257,15 +273,26 @@ export default function DispatchInventoryPage() {
     e.preventDefault();
     if (!auditOfficeId || !auditFormData) return;
 
+    const itemsToSubmit = (auditFormData.items || []).filter((it: any) =>
+      selectedAuditProductIds.includes(it.productId)
+    );
+
+    if (itemsToSubmit.length === 0) {
+      setAuditSubmitError('Please select at least one item to audit before submitting.');
+      return;
+    }
+
     try {
       setSubmitting(true);
       setAuditSubmitError(null);
       setAuditSubmitSuccess(null);
 
-      const itemsPayload = (auditFormData.items || []).map((it) => {
-        const input = auditInputs[it.productId] || { physicalCount: String(it.systemStock), discrepancyReason: '' };
+      const itemsPayload = itemsToSubmit.map((it: any) => {
+        const expStock = Number(it.systemStock ?? it.expectedSystemStock ?? 0);
+        const input = auditInputs[it.productId] || { physicalCount: String(expStock), discrepancyReason: '' };
         return {
           productId: it.productId,
+          expectedSystemStock: expStock,
           physicalCount: Number(input.physicalCount || 0),
           discrepancyReason: input.discrepancyReason || undefined
         };
@@ -277,7 +304,7 @@ export default function DispatchInventoryPage() {
         items: itemsPayload
       });
 
-      setAuditSubmitSuccess('Daily physical audit submitted successfully! It is now routed to the Godown Head for verification and live stock approval.');
+      setAuditSubmitSuccess('Daily physical audit submitted successfully! It is now routed to the Godown Head and Regional Manager for verification and live stock approval.');
       setAuditNotes('');
       fetchSubmittedAudits();
     } catch (err: any) {
@@ -306,6 +333,7 @@ export default function DispatchInventoryPage() {
       setReviewSubmitting(true);
       setReviewError(null);
       await api.post(`/dispatch/inventory/daily-audit/${selectedAuditForReview.id}/review`, {
+        decision: action,
         action,
         rejectionReason: action === 'REJECT' ? reviewActionNotes : undefined,
         reviewNotes: action === 'APPROVE' ? reviewActionNotes : undefined,
@@ -764,7 +792,7 @@ export default function DispatchInventoryPage() {
                         <tr key={item.id} className="hover:bg-surface-hover/70 transition-all">
                           {/* Name & Code */}
                           <td className="px-4 py-3.5">
-                            <div className="font-bold text-text-primary text-[13px]">{item.name}</div>
+                            <div className="font-bold text-text-primary text-[13px]">{item.displayName || item.name}</div>
                             <div className="text-[11px] text-text-muted mt-0.5">
                               Code: <span className="font-mono font-semibold text-text-secondary">{item.itemCode || 'N/A'}</span>
                             </div>
@@ -894,7 +922,7 @@ export default function DispatchInventoryPage() {
         <div className="space-y-6 animate-in fade-in duration-100">
           {/* Godown Selection & Status Header */}
           <div className="bg-surface-card p-4 rounded-2xl border border-border shadow-2xs flex flex-col md:flex-row items-center justify-between gap-3">
-            <div className="flex items-center gap-2 w-full md:w-auto">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-3 w-full md:w-auto">
               <span className="text-xs font-bold text-text-secondary flex items-center gap-1.5">
                 <Building2 size={15} className="text-primary-600" />
                 Select Godown for Daily Physical Audit:
@@ -911,6 +939,13 @@ export default function DispatchInventoryPage() {
                   buttonClassName="w-full px-3 py-2 bg-surface border border-border rounded-xl text-xs text-text-primary font-bold flex items-center justify-between cursor-pointer"
                 />
               </div>
+
+              {auditOfficeId && godownAuditors[auditOfficeId]?.user && (
+                <div className="text-xs text-text-muted flex items-center gap-1.5 bg-surface px-3 py-1.5 rounded-xl border border-border">
+                  <UserCheck size={14} className="text-primary-600 flex-shrink-0" />
+                  <span>Designated Auditor: <b className="text-text-primary">{godownAuditors[auditOfficeId].user.firstName} {godownAuditors[auditOfficeId].user.lastName}</b></span>
+                </div>
+              )}
             </div>
 
             <div className="flex items-center gap-2">
@@ -921,7 +956,7 @@ export default function DispatchInventoryPage() {
           </div>
 
           {/* REJECTION ALERT FLYER NOTIFICATION (Prominently alerts auditor if rejected within 48h) */}
-          {auditFormData?.recentRejectedAudit && (
+          {(auditFormData?.recentRejectedAudit || auditFormData?.rejectionFlyer) && (
             <div className="p-4 bg-rose-50 dark:bg-rose-950/40 border-2 border-rose-400 dark:border-rose-700 rounded-2xl text-rose-900 dark:text-rose-100 shadow-md animate-in fade-in duration-150">
               <div className="flex items-start gap-3">
                 <div className="p-2 bg-rose-100 dark:bg-rose-900/60 text-rose-700 dark:text-rose-300 rounded-xl flex-shrink-0 mt-0.5">
@@ -932,19 +967,16 @@ export default function DispatchInventoryPage() {
                     ⚠️ Attention Auditor: Previous Physical Audit Was Rejected!
                   </span>
                   <p className="text-rose-800 dark:text-rose-300 font-medium leading-relaxed">
-                    The audit submitted for <b>{auditFormData.office?.name}</b> on{' '}
-                    <b>{new Date(auditFormData.recentRejectedAudit.auditDate).toLocaleDateString('en-IN')}</b> was rejected by Godown Head{' '}
+                    The audit submitted for <b>{auditFormData.office?.name}</b> was rejected by Godown Head{' '}
                     <b>
-                      {auditFormData.recentRejectedAudit.reviewer
-                        ? `${auditFormData.recentRejectedAudit.reviewer.firstName} ${auditFormData.recentRejectedAudit.reviewer.lastName}`
-                        : 'Godown Head'}
+                      {(auditFormData.recentRejectedAudit?.reviewedByName || auditFormData.rejectionFlyer?.reviewedByName) || 'Godown Head'}
                     </b>.
                   </p>
                   <div className="mt-2 p-2.5 bg-white/70 dark:bg-black/30 border border-rose-300 dark:border-rose-800 rounded-xl font-bold text-rose-900 dark:text-rose-200">
-                    Reason from Godown Head: "{auditFormData.recentRejectedAudit.rejectionReason}"
+                    Reason from Godown Head: "{(auditFormData.recentRejectedAudit?.rejectionReason || auditFormData.rejectionFlyer?.rejectionReason)}"
                   </div>
                   <p className="mt-2 text-[11px] text-rose-700 dark:text-rose-400 font-semibold">
-                    👉 Please conduct a careful recount of all physical shelves and resubmit today's count below.
+                    👉 Please conduct a careful recount of the physical shelves and submit today's verified count below.
                   </p>
                 </div>
               </div>
@@ -968,17 +1000,66 @@ export default function DispatchInventoryPage() {
 
           {/* Physical Count Form Table */}
           <div className="bg-surface-card rounded-2xl border border-border shadow-2xs overflow-hidden">
-            <div className="p-4 border-b border-border flex items-center justify-between">
+            <div className="p-4 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-bold text-text-primary flex items-center gap-2">
                   <ClipboardCheck size={16} className="text-primary-600" />
                   Physical Stock Count Worksheet: {auditFormData?.office?.name || 'Selected Godown'}
                 </h3>
                 <p className="text-[11px] text-text-muted mt-0.5">
-                  Enter physical inventory on floor. System cross-checks current sales/dispatches automatically and flags variances.
+                  Select and count items physically on the warehouse floor. System automatically cross-checks recent sales and flags variances.
                 </p>
               </div>
             </div>
+
+            {/* Selective Audit Toolbar */}
+            {auditFormData && (auditFormData.items || []).length > 0 && (
+              <div className="p-3 bg-surface border-b border-border flex flex-col md:flex-row items-center justify-between gap-3">
+                <div className="flex items-center gap-2 w-full md:w-auto flex-1">
+                  <span className="text-xs font-semibold text-text-secondary whitespace-nowrap">
+                    Selective Audit:
+                  </span>
+                  <div className="w-full md:w-80">
+                    <SearchableDropdown
+                      options={(auditFormData?.items || [])
+                        .filter((it: any) => !selectedAuditProductIds.includes(it.productId))
+                        .map((it: any) => ({
+                          value: it.productId,
+                          label: `${it.displayName || it.productName || it.name} (${it.category})`,
+                        }))}
+                      value=""
+                      onChange={(val) => {
+                        if (val && !selectedAuditProductIds.includes(val)) {
+                          setSelectedAuditProductIds((prev) => [...prev, val]);
+                        }
+                      }}
+                      placeholder="➕ Search & add item to count..."
+                      buttonClassName="w-full px-3 py-1.5 bg-surface-card border border-border rounded-xl text-xs text-text-primary flex items-center justify-between cursor-pointer"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 self-end md:self-auto">
+                  <span className="text-[11px] font-bold text-text-muted px-2.5 py-1 bg-surface-card rounded-lg border border-border">
+                    Auditing <span className="text-primary-600 font-black">{selectedAuditProductIds.length}</span> of {auditFormData?.items?.length || 0} items
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedAuditProductIds((auditFormData?.items || []).map((it: any) => it.productId))}
+                    className="px-2.5 py-1 text-xs font-semibold text-primary-700 bg-primary-50 dark:bg-primary-950/40 border border-primary-200 dark:border-primary-800 rounded-lg hover:bg-primary-100 transition-colors cursor-pointer"
+                  >
+                    Select All
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedAuditProductIds([])}
+                    className="px-2.5 py-1 text-xs font-semibold text-text-muted hover:text-text-primary border border-border rounded-lg transition-colors cursor-pointer"
+                  >
+                    Clear All
+                  </button>
+                </div>
+              </div>
+            )}
 
             {auditLoading ? (
               <div className="p-12 text-center text-text-muted text-xs">
@@ -995,131 +1076,159 @@ export default function DispatchInventoryPage() {
                   <table className="w-full text-left text-xs">
                     <thead className="bg-surface text-text-secondary font-bold border-b border-border">
                       <tr>
-                        <th className="px-4 py-3">Product Name & Code</th>
+                        <th className="px-4 py-3">Product Name & Specifications</th>
                         <th className="px-4 py-3">Category</th>
-                        <th className="px-4 py-3 text-center">System Expected Stock</th>
+                        <th className="px-4 py-3 text-center">System Stock</th>
                         <th className="px-4 py-3 text-center">Physical Count</th>
                         <th className="px-4 py-3 text-center">Variance</th>
                         <th className="px-4 py-3">Auto-Detected Sales / Auditor Reason</th>
+                        <th className="px-3 py-3 text-center">Remove</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
-                      {auditFormData.items.map((it: any) => {
-                        const inputVal = auditInputs[it.productId]?.physicalCount ?? String(it.systemStock);
-                        const numPhysical = Number(inputVal || 0);
-                        const variance = numPhysical - it.systemStock;
-                        const reason = auditInputs[it.productId]?.discrepancyReason || '';
+                      {selectedAuditProductIds.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="p-8 text-center text-text-muted text-xs">
+                            No items selected for today's physical count. Use the search dropdown above to add specific items, or click <b>"Select All"</b>.
+                          </td>
+                        </tr>
+                      ) : (
+                        auditFormData.items
+                          .filter((it: any) => selectedAuditProductIds.includes(it.productId))
+                          .map((it: any) => {
+                            const expStock = Number(it.systemStock ?? it.expectedSystemStock ?? 0);
+                            const inputVal = auditInputs[it.productId]?.physicalCount ?? String(expStock);
+                            const numPhysical = Number(inputVal || 0);
+                            const variance = numPhysical - expStock;
+                            const reason = auditInputs[it.productId]?.discrepancyReason || '';
 
-                        return (
-                          <tr key={it.productId} className="hover:bg-surface-hover/70 transition-all">
-                            {/* Product Name */}
-                            <td className="px-4 py-3.5">
-                              <div className="font-bold text-text-primary">{it.productName}</div>
-                              <div className="text-[11px] text-text-muted font-mono">{it.itemCode}</div>
-                            </td>
-
-                            {/* Category */}
-                            <td className="px-4 py-3.5">
-                              <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-surface border border-border text-text-secondary">
-                                {it.category}
-                              </span>
-                            </td>
-
-                            {/* Expected Stock */}
-                            <td className="px-4 py-3.5 text-center font-extrabold text-text-primary text-sm">
-                              {it.systemStock} <span className="text-xs font-normal text-text-muted">{it.unit}</span>
-                            </td>
-
-                            {/* Physical Count Input */}
-                            <td className="px-4 py-3.5 text-center">
-                              <input
-                                type="number"
-                                step="0.01"
-                                required
-                                value={inputVal}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setAuditInputs((prev) => ({
-                                    ...prev,
-                                    [it.productId]: {
-                                      ...prev[it.productId],
-                                      physicalCount: val,
-                                      discrepancyReason: prev[it.productId]?.discrepancyReason || ''
-                                    }
-                                  }));
-                                }}
-                                className="w-24 px-2 py-1.5 text-center bg-surface border border-border rounded-lg font-black text-text-primary focus:ring-2 focus:ring-primary-500 text-sm"
-                              />
-                            </td>
-
-                            {/* Variance Badge */}
-                            <td className="px-4 py-3.5 text-center">
-                              {variance === 0 ? (
-                                <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                                  ✓ Matches (0)
-                                </span>
-                              ) : variance > 0 ? (
-                                <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                                  +{variance} {it.unit} (Surplus)
-                                </span>
-                              ) : (
-                                <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
-                                  {variance} {it.unit} (Loss/Deficit)
-                                </span>
-                              )}
-                            </td>
-
-                            {/* Auto-Linked Dispatches & Discrepancy Reason */}
-                            <td className="px-4 py-3.5">
-                              {/* If recent sales exist for this product from this godown, display clickable orders */}
-                              {it.recentDispatches && it.recentDispatches.length > 0 && (
-                                <div className="mb-1.5">
-                                  <span className="text-[10px] font-bold text-text-muted uppercase tracking-wider block">
-                                    Recent Dispatches From Godown:
-                                  </span>
-                                  <div className="flex flex-wrap gap-1 mt-0.5">
-                                    {it.recentDispatches.map((d: any) => (
-                                      <Link
-                                        key={d.orderId}
-                                        to={`/dispatch/orders/${d.orderId}`}
-                                        target="_blank"
-                                        title={`View Order #${d.orderNumber}`}
-                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-primary-50 dark:bg-primary-950/40 border border-primary-200 dark:border-primary-800 text-primary-700 dark:text-primary-300 rounded text-[10px] font-semibold hover:underline"
-                                      >
-                                        <span>{d.orderNumber} ({d.quantity} {it.unit})</span>
-                                        <ExternalLink size={9} />
-                                      </Link>
-                                    ))}
+                            return (
+                              <tr key={it.productId} className="hover:bg-surface-hover/70 transition-all">
+                                {/* Product Name & Spec */}
+                                <td className="px-4 py-3.5">
+                                  <div className="font-bold text-text-primary">
+                                    {it.displayName || it.productName || it.name}
                                   </div>
-                                </div>
-                              )}
+                                  <div className="text-[11px] text-text-muted font-mono">
+                                    {it.itemCode ? `SKU: ${it.itemCode}` : ''}
+                                  </div>
+                                </td>
 
-                              {/* Input for discrepancy reason if variance !== 0 */}
-                              {variance !== 0 && (
-                                <div>
+                                {/* Category */}
+                                <td className="px-4 py-3.5">
+                                  <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-surface border border-border text-text-secondary">
+                                    {it.category}
+                                  </span>
+                                </td>
+
+                                {/* Expected Stock */}
+                                <td className="px-4 py-3.5 text-center font-extrabold text-text-primary text-sm">
+                                  {expStock} <span className="text-xs font-normal text-text-muted">{it.unit || 'Nos'}</span>
+                                </td>
+
+                                {/* Physical Count Input */}
+                                <td className="px-4 py-3.5 text-center">
                                   <input
-                                    type="text"
-                                    placeholder="Explain variance reason..."
-                                    value={reason}
+                                    type="number"
+                                    step="0.01"
+                                    required
+                                    value={inputVal}
                                     onChange={(e) => {
                                       const val = e.target.value;
                                       setAuditInputs((prev) => ({
                                         ...prev,
                                         [it.productId]: {
                                           ...prev[it.productId],
-                                          physicalCount: prev[it.productId]?.physicalCount ?? String(it.systemStock),
-                                          discrepancyReason: val
+                                          physicalCount: val,
+                                          discrepancyReason: prev[it.productId]?.discrepancyReason || ''
                                         }
                                       }));
                                     }}
-                                    className="w-full px-2 py-1 text-xs bg-surface border border-border rounded-lg text-text-primary"
+                                    className="w-24 px-2 py-1.5 text-center bg-surface border border-border rounded-lg font-black text-text-primary focus:ring-2 focus:ring-primary-500 text-sm"
                                   />
-                                </div>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })}
+                                </td>
+
+                                {/* Variance Badge */}
+                                <td className="px-4 py-3.5 text-center">
+                                  {variance === 0 ? (
+                                    <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                                      ✓ Matches (0)
+                                    </span>
+                                  ) : variance > 0 ? (
+                                    <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                                      +{variance} {it.unit || 'Nos'} (Surplus)
+                                    </span>
+                                  ) : (
+                                    <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                                      {variance} {it.unit || 'Nos'} (Loss/Deficit)
+                                    </span>
+                                  )}
+                                </td>
+
+                                {/* Auto-Linked Dispatches & Discrepancy Reason */}
+                                <td className="px-4 py-3.5">
+                                  {/* If recent sales exist for this product from this godown, display clickable orders */}
+                                  {it.recentDispatches && it.recentDispatches.length > 0 && (
+                                    <div className="mb-1.5">
+                                      <span className="text-[10px] font-bold text-text-muted uppercase tracking-wider block">
+                                        Recent Dispatches From Godown:
+                                      </span>
+                                      <div className="flex flex-wrap gap-1 mt-0.5">
+                                        {it.recentDispatches.map((d: any) => (
+                                          <Link
+                                            key={d.orderId}
+                                            to={`/dispatch/orders/${d.orderId}`}
+                                            target="_blank"
+                                            title={`View Order #${d.orderNumber}`}
+                                            className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-primary-50 dark:bg-primary-950/40 border border-primary-200 dark:border-primary-800 text-primary-700 dark:text-primary-300 rounded text-[10px] font-semibold hover:underline"
+                                          >
+                                            <span>{d.orderNumber} ({d.quantity} {it.unit || 'Nos'})</span>
+                                            <ExternalLink size={9} />
+                                          </Link>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {/* Input for discrepancy reason if variance !== 0 */}
+                                  {variance !== 0 && (
+                                    <div>
+                                      <input
+                                        type="text"
+                                        placeholder="Explain variance reason..."
+                                        value={reason}
+                                        onChange={(e) => {
+                                          const val = e.target.value;
+                                          setAuditInputs((prev) => ({
+                                            ...prev,
+                                            [it.productId]: {
+                                              ...prev[it.productId],
+                                              physicalCount: prev[it.productId]?.physicalCount ?? String(expStock),
+                                              discrepancyReason: val
+                                            }
+                                          }));
+                                        }}
+                                        className="w-full px-2 py-1 text-xs bg-surface border border-border rounded-lg text-text-primary"
+                                      />
+                                    </div>
+                                  )}
+                                </td>
+
+                                {/* Remove Button */}
+                                <td className="px-3 py-3.5 text-center">
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedAuditProductIds((prev) => prev.filter((id) => id !== it.productId))}
+                                    title="Remove item from today's audit count"
+                                    className="p-1 text-text-muted hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-lg transition-colors cursor-pointer"
+                                  >
+                                    <X size={15} />
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -1137,11 +1246,11 @@ export default function DispatchInventoryPage() {
 
                   <button
                     type="submit"
-                    disabled={submitting}
+                    disabled={submitting || selectedAuditProductIds.length === 0}
                     className="px-6 py-2.5 text-xs font-bold text-white bg-primary-600 hover:bg-primary-700 rounded-xl shadow-xs transition-all disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2"
                   >
                     <ClipboardCheck size={16} />
-                    <span>{submitting ? 'Submitting Audit...' : 'Submit Daily Physical Audit'}</span>
+                    <span>{submitting ? 'Submitting Audit...' : `Submit Daily Physical Audit (${selectedAuditProductIds.length} Items)`}</span>
                   </button>
                 </div>
               </form>

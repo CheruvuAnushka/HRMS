@@ -891,8 +891,9 @@ export default function DealersPage() {
   useEffect(() => {
     api.get('/sales/roles')
       .then((res) => {
-        if (res.data?.crmRoles && Array.isArray(res.data.crmRoles)) {
-          setCrmRoles(res.data.crmRoles.filter((r: any) => r.isActive !== false));
+        const rolesArray = Array.isArray(res.data) ? res.data : (res.data?.crmRoles || []);
+        if (rolesArray.length > 0) {
+          setCrmRoles(rolesArray.filter((r: any) => r.isActive !== false));
         }
       })
       .catch((err) => console.error('Failed to load CRM roles:', err));
@@ -1454,7 +1455,7 @@ export default function DealersPage() {
               onSortChange={(sb, so) => { setSortBy(sb); setSortOrder(so as any); setPage(1); }}
               salesTeamUsers={salesTeamUsers}
               allPortalUsers={allPortalUsers}
-              crmRoles={crmRoles}
+              crmRoles={effectiveRoles}
               geoHierarchy={geoHierarchy}
               onClearAll={handleClearAllFilters}
             />

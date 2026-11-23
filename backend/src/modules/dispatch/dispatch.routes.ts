@@ -238,6 +238,21 @@ router.post('/inventory/transfer', async (req: any, res) => {
 // =========================================================================
 // DAILY PHYSICAL INVENTORY AUDIT & GODOWN HEAD APPROVAL
 // =========================================================================
+router.get('/godowns/auditors', async (req: any, res) => {
+  const result = await dispatchService.getGodownAuditors(req.user.tenantId);
+  res.json(result);
+});
+
+router.post('/godowns/:officeId/auditor', async (req: any, res) => {
+  const { auditorUserId } = req.body;
+  const result = await dispatchService.setGodownAuditor(
+    req.user.tenantId,
+    req.params.officeId,
+    auditorUserId || null
+  );
+  res.json(result);
+});
+
 router.get('/inventory/daily-audit/form', async (req: any, res) => {
   const officeId = req.query.officeId || req.user.officeId;
   if (!officeId) throw new BadRequestError('officeId query param is required');
